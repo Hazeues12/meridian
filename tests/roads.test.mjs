@@ -63,3 +63,13 @@ test('date-line map patches only request their two adjacent longitude columns',a
  const tiles=tilesFor(14,{west,east,north:-16,south:-16.0001});
  assert.deepEqual(tiles.map(t=>t.x),[16383,0]);
 });
+
+test('a mapped junction can be inside 1.35 m but two rounded buckets away',()=>{
+ const t=new Traffic({
+  r_vstart:Uint32Array.of(0,2,4), r_v:Float32Array.of(0,0,10.45,0,11.58,0,20,0),
+  r_class:Uint8Array.of(1,2), r_dir:Int8Array.of(1,1)
+ },{roadY:Float32Array.of(0,0,0,0),rng:()=>.5});
+ const car=t.spawn('car',0);t._place(car,0,.95,1);
+ t._advance(car,2);
+ assert.equal(car.v,2);
+});

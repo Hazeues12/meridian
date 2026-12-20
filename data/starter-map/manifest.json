@@ -15,6 +15,11 @@
     "vector/10/262/380",
     "vector/12/1050/1522",
     "vector/12/702/1635",
+    "vector/14/16034/10290",
+    "vector/14/16035/10289",
+    "vector/14/16035/10290",
+    "vector/14/16036/10288",
+    "vector/14/16036/10289",
     "vector/14/2809/6541",
     "vector/14/2809/6542",
     "vector/14/2809/6543",
@@ -24,6 +29,9 @@
     "vector/14/2811/6541",
     "vector/14/2811/6542",
     "vector/14/2811/6543",
+    "vector/14/3361/6314",
+    "vector/14/3361/6315",
+    "vector/14/3361/6316",
     "vector/14/4202/6088",
     "vector/14/4202/6089",
     "vector/14/4202/6090",
@@ -32,7 +40,17 @@
     "vector/14/4203/6090",
     "vector/14/4204/6088",
     "vector/14/4204/6089",
-    "vector/14/4204/6090"
+    "vector/14/4204/6090",
+    "vector/14/8030/5378",
+    "vector/14/8031/5378",
+    "vector/14/8031/5379",
+    "vector/14/8031/5380",
+    "vector/14/8032/5380"
   ],
-  "bytes": 5903515
+  "bytes": 6031631,
+  "ruralCorridors": [
+    "Saguache, Colorado",
+    "Llanidloes, Wales",
+    "Murchison, New Zealand"
+  ]
 }

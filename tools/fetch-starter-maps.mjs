@@ -1,3 +1,4 @@
+import ruralCorridors from '../src/data/rural-corridors.json' with { type: 'json' };
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -15,6 +16,7 @@ for (const [,lat,lon] of cities) {
     for(let a=x-radius;a<=x+radius;a++) for(let b=y-radius;b<=y+radius;b++) wanted.add([kind,z,a,b].join('/'));
   }
 }
+for (const c of ruralCorridors) for (const key of c.tiles) wanted.add('vector/14/' + key);
 const entries = [...wanted].sort();
 let total = 0;
 for(const key of entries) {
@@ -29,5 +31,5 @@ for(const key of entries) {
   mkdirSync(dirname(out),{recursive:true});
   writeFileSync(out,data);
 }
-writeFileSync('data/starter-map/manifest.json',JSON.stringify({cities:cities.map(([name])=>name),template,attribution,downloaded:new Date().toISOString(),entries,bytes:total},null,2)+'\n');
+writeFileSync('data/starter-map/manifest.json',JSON.stringify({cities:cities.map(([name])=>name),ruralCorridors:ruralCorridors.map(c=>c.name),template,attribution,downloaded:new Date().toISOString(),entries,bytes:total},null,2)+'\n');
 console.log(`${entries.length} tiles, ${total} bytes`);

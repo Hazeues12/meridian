@@ -1,3 +1,4 @@
+import ruralCorridors from '../data/rural-corridors.json';
 import { PLACE_COUNT, findPlaces, parseMapCoordinates } from '../data/place-search.js';
 import { saveCurrentArea } from '../offline/area.js';
 import { canPrepareOffline, offlineStatus, prepareOffline } from '../offline/install.js';
@@ -351,10 +352,10 @@ export class UI {
       const download=h('button',{onclick:async()=>{
         download.disabled=true;
         offline.textContent='Downloading the game and map packs…';
-        try { await prepareOffline(); offline.textContent='Ready offline on this device: global overview plus New York, Chicago and Los Angeles map packs.'; download.textContent='Offline pack ready'; }
+        try { await prepareOffline(); offline.textContent='Ready offline on this device: world overview, city packs and three rural corridors.'; download.textContent='Offline pack ready'; }
         catch { offline.textContent='Offline download wasn’t verified. Check storage and your connection, then try again.'; download.disabled=false; }
       }},'Download for offline play');
-      const status=h('div',{class:'muted'}, 'Save the game, world overview, and bundled cities on this device.');
+      const status=h('div',{class:'muted'}, 'Save the game, world overview, and bundled city and rural map detail on this device.');
       const saved=h('div',{class:'muted',role:'status'});
       const area=h('button',{onclick:async()=>{
         area.disabled=true; saved.textContent='Downloading map detail around your current location…';
@@ -365,11 +366,15 @@ export class UI {
         finally {area.disabled=false;}
       }},'Save current area');
       this._offlineRow=h('div',{style:'margin:8px 0'},download,area,status,offline,saved);
-      offlineStatus().then(s=>{if(s?.ready){download.textContent='Offline pack ready';download.disabled=true;offline.textContent='New York, downtown Chicago and downtown Los Angeles are ready on this device.';}}).catch(()=>{});
-    } else this._offlineRow=h('div',{class:'muted'},'Standalone build: global overview and bundled cities are already in this file.');
+      offlineStatus().then(s=>{if(s?.ready){download.textContent='Offline pack ready';download.disabled=true;offline.textContent='City and rural map packs are ready on this device.';}}).catch(()=>{});
+    } else this._offlineRow=h('div',{class:'muted'},'Standalone build: global overview and bundled city and rural map detail are already in this file.');
     this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, 'Close (M)')),
       h('div', { class: 'muted' }, 'Tap anywhere to travel. Detailed buildings, roads and elevation stream where mapped; recently visited tiles may be kept on this device. The global overview is built in.'),
-      this._offlineRow, h('h3', {}, 'US states'), h('div', { class: 'states' }, US_STATES.map(([st, name, lat, lon]) => h('button', { title: name, onclick: () => go(lat, lon, `${name}, ${st}`) }, st))),
+      this._offlineRow,
+      h('h3', {}, 'Rural routes'),
+      h('div', { class: 'muted' }, 'Jump to a mapped highway approach. The bundled road detail covers the approach into town, not the whole region.'),
+      h('div', {}, ruralCorridors.map(({ name, highway }) => h('button', { style: 'margin:3px', onclick: () => go(...highway, name + ' highway approach') }, name))),
+      h('h3', {}, 'US states'), h('div', { class: 'states' }, US_STATES.map(([st, name, lat, lon]) => h('button', { title: name, onclick: () => go(lat, lon, `${name}, ${st}`) }, st))),
       h('h3', {}, 'World'), h('div', { style: 'margin:8px 0' }, inp, h('button', { style: 'margin-left:8px', onclick: () => go(40.758, -73.9855, 'Times Square, New York') }, 'Home: New York')), mapStatus, list, cv);
   }
 }

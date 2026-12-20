@@ -98,6 +98,25 @@ export class Traffic {
     return a;
   }
 
+  // Shared by ambient traffic and the corridor QA. Search all rounded buckets
+  // intersecting the allowed radius; a ±0.55 m probe can miss a valid neighbor.
+  junctionOptions(endV, p, kind = 'car') {
+    const rv = this.rv, x = rv[2 * endV], z = rv[2 * endV + 1], radius = 1.35;
+    const keys = [];
+    if (this.dir) {
+      for (let a = Math.round(x - radius); a <= Math.round(x + radius); a++)
+        for (let b = Math.round(z - radius); b <= Math.round(z + radius); b++) keys.push(a + ',' + b);
+    } else keys.push(this._key(x, z));
+    const opts = [];
+    for (const key of keys) for (const o of this.ends.get(key) || []) {
+      if (o.p === p || (kind === 'ped' && this.cls[o.p] < 3) || (kind === 'car' && this.dir?.[o.p] && this.dir[o.p] !== o.dir)) continue;
+      if (this.roadY && Math.abs(this.roadY[endV] - this.roadY[o.point]) > 2.25) continue;
+      if (!this.roadY && this.flags && this.flags[p] !== this.flags[o.p]) continue;
+      if (Math.hypot(x - rv[2 * o.point], z - rv[2 * o.point + 1]) <= radius) opts.push(o);
+    }
+    return opts;
+  }
+
   _advance(a, dist) {
     const { vs, rv } = this;
     let guard = 0;
@@ -108,19 +127,9 @@ export class Traffic {
       dist -= remain;
       const next = a.v + a.dir;
       const continuous=next>=first&&next<=last, endV=a.dir>0?a.v+1:a.v;
-      const allowed=o=>{
-        if(o.p===p || (a.kind==='ped'&&this.cls[o.p]<3) || (a.kind==='car'&&this.dir?.[o.p]&&this.dir[o.p]!==o.dir))return false;
-        if(this.roadY && Math.abs(this.roadY[endV]-this.roadY[o.point])>2.25)return false;
-        if(!this.roadY && this.flags && this.flags[p]!==this.flags[o.p])return false;
-        return Math.hypot(rv[2*endV]-rv[2*o.point],rv[2*endV+1]-rv[2*o.point+1])<=1.35;
-      };
-      const x=rv[2*endV], z=rv[2*endV+1];
-      let opts=[];
-      // Through traffic stays on its mapped way; at a tile edge or real junction it can continue onto another way.
-      if(!continuous || (this.dir && this.rng()<0.12)){
-        const keys=this.dir?new Set([0,-0.55,0.55].flatMap(dx=>[0,-0.55,0.55].map(dz=>this._key(x+dx,z+dz)))):[this._key(x,z)];
-        for(const key of keys)for(const o of this.ends.get(key)||[])if(allowed(o))opts.push(o);
-      }
+      // Through traffic stays on its mapped way; deviations can start at shared junctions.
+      const kind = a.kind;
+      const opts = !continuous || (this.dir && this.rng() < 0.12) ? this.junctionOptions(endV, p, kind) : [];
       if(opts.length&&(a.kind==='car'||this.rng()<0.8)){
         if(a.kind==='car'&&this.dir&&!continuous){
           // Prefer following the same heading on a seam instead of taking a sharp exit at random.
