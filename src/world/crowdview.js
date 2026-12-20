@@ -17,7 +17,9 @@ export class CrowdView {
     for (const m of [this.carBody, this.carCab, this.pedMesh]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; scene.add(m); }
     const thG = new THREE.BoxGeometry(1, 1, 1); this.threatMesh = new THREE.InstancedMesh(thG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x330808 }), 40);
     this.threatMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.threatMesh.frustumCulled = false; this.threatMesh.count = 0; scene.add(this.threatMesh);
-    this.group = [this.carBody, this.carCab, this.pedMesh, this.threatMesh];
+    const dbG = new THREE.DodecahedronGeometry(1, 0); this.debrisMesh = new THREE.InstancedMesh(dbG, new THREE.MeshLambertMaterial({ color: 0xbdb7ac, emissive: 0x2e2b27, flatShading: true }), 160); // concrete chunks
+    this.debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.debrisMesh.frustumCulled = false; this.debrisMesh.count = 0; scene.add(this.debrisMesh);
+    this.group = [this.carBody, this.carCab, this.pedMesh, this.threatMesh, this.debrisMesh];
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(0, 0, 0, 'YXZ'); this._s = new THREE.Vector3(1, 1, 1); this._p = new THREE.Vector3(); this._c = new THREE.Color();
     this.bodies = new Map(); // agent -> physics body
     bus.on('power:grab', ({ body }) => { const a = body.data?.agent; if (a) { a.detached = true; a.speed = 0; } });
@@ -82,6 +84,17 @@ export class CrowdView {
       e.set(0, mech ? 0 : performance.now() * 0.004 + b.data.phase, 0); q.setFromEuler(e); p.set(b.x, b.y - (mech ? b.r * 0.4 : 0), b.z); s.set(w, h, w); m.compose(p, q, s); s.set(1, 1, 1);
       this.threatMesh.setMatrixAt(th, m); c.setHex(b.data?.color ?? 0x802020); this.threatMesh.setColorAt(th, c); th++;
     }
+    let db = 0; const now = performance.now() * 0.001; // rubble: tumble while moving, settle, and clear away after half a minute
+    for (const b of this.physics.bodies) {
+      if (b.kind !== 'debris') continue;
+      b.born ??= now; if (now - b.born > 30) { b.dead = true; continue; }
+      if (db >= 160) continue;
+      b.spin = (b.spin ?? b.id * 1.7) + Math.hypot(b.vx, b.vz) * 0.02;
+      e.set(b.spin, b.spin * 0.7, b.id); q.setFromEuler(e); p.set(b.x, b.y, b.z); s.setScalar(b.r * 0.7); m.compose(p, q, s); s.set(1, 1, 1);
+      this.debrisMesh.setMatrixAt(db++, m);
+    }
+    for (let i = this.physics.bodies.length - 1; i >= 0; i--) if (this.physics.bodies[i].dead && this.physics.bodies[i].kind === 'debris') this.physics.remove(this.physics.bodies[i]);
+    this.debrisMesh.count = db; this.debrisMesh.instanceMatrix.needsUpdate = true;
     this.threatMesh.count = th; this.threatMesh.instanceMatrix.needsUpdate = true; if (this.threatMesh.instanceColor) this.threatMesh.instanceColor.needsUpdate = true;
     this.pedMesh.count = k; this.pedMesh.instanceMatrix.needsUpdate = true; if (this.pedMesh.instanceColor) this.pedMesh.instanceColor.needsUpdate = true;
   }

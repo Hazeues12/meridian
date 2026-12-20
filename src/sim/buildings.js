@@ -191,7 +191,14 @@ export class BuildingIndex {
   }
 
   /** First alive building hit by the segment a→b: {i,t,x,y,z,nx,ny,nz} or null. t in [0,1]. */
-  raycast(ax, ay, az, bx, by, bz) {
+  /** True if (x,y,z) is inside building i's volume. */
+  inside(i, x, y, z) {
+    if (!this.valid[i] || y > this.top[i] || y < this.bot[i]) return false;
+    const b = 4 * i; if (x < this.bb[b] || x > this.bb[b + 2] || z < this.bb[b + 1] || z > this.bb[b + 3]) return false;
+    return this._pip(i, x, z);
+  }
+
+  raycast(ax, ay, az, bx, by, bz, exclude = -1) {
     const dx = bx - ax, dy = by - ay, dz = bz - az;
     if (!this.grid.size) return null;
     let cx = Math.floor(ax / CELL), cz = Math.floor(az / CELL);
@@ -205,7 +212,7 @@ export class BuildingIndex {
     for (let guard = 0; guard <= maxCells; guard++) {
       const l = this.grid.get(this._key(cx, cz));
       if (l) for (const i of l) {
-        if (this.stamp[i] === this._stamp || !this.alive[i]) continue;
+        if (this.stamp[i] === this._stamp || !this.alive[i] || i === exclude) continue;
         this.stamp[i] = this._stamp;
         const h = this._hitBuilding(i, ax, ay, az, dx, dy, dz, Math.min(bestT, 1 + 1e-9));
         if (h && h.t < bestT) { bestT = h.t; best = { i, ...h }; }

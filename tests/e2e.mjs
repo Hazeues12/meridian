@@ -36,9 +36,16 @@ async function open(args) {
   const hud = await page.evaluate(() => {
     const vis = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 20 && r.height > 8 && getComputedStyle(el).display !== 'none'; };
     const g = window.__meridian;
-    return { place: g.ui.place, objective: vis(g.ui.objTitle), minimap: !!document.querySelector('canvas:not(#game)'), text: document.body.innerText.length };
+    return { place: g.ui.place, speedo: vis(g.ui.speedo), placeShown: getComputedStyle(g.ui.placeEl).opacity === '1', noEmergencyCard: getComputedStyle(g.ui.objEl).display === 'none' || g.director.active().length > 0 };
   });
-  check('HUD is visible with a place name', hud.objective && /New York|Manhattan|Theater|Midtown|District/i.test(hud.place), hud.place);
+  check('clean HUD: place name shown on arrival, speed panel visible, no empty emergency card', hud.speedo && hud.placeShown && hud.noEmergencyCard && /New York|Manhattan|Theater|Midtown|District/i.test(hud.place), JSON.stringify(hud));
+  const look = await page.evaluate(() => { const g = window.__meridian, p0 = g.aim.pitch; g.input.look(0, -150); g.step(1 / 30); const up = g.aim.pitch - p0; g.input.look(0, 150); g.step(1 / 30); return up; });
+  check('moving the mouse up looks up (not inverted)', look > 0.2, `pitch change ${look.toFixed(2)}`);
+  await page.keyboard.press('u'); await page.evaluate(() => window.__meridian.step(1 / 30));
+  const off = await page.evaluate(() => ({ off: window.__meridian.ui.hud.classList.contains('off'), speedo: getComputedStyle(window.__meridian.ui.speedo).display }));
+  await page.keyboard.press('u'); await page.evaluate(() => window.__meridian.step(1 / 30));
+  const back = await page.evaluate(() => !window.__meridian.ui.hud.classList.contains('off'));
+  check('U hides the HUD and brings it back', off.off && off.speedo === 'none' && back, JSON.stringify(off));
 
   // real key presses reach the game
   const before = await page.evaluate(() => ({ x: window.__meridian.fs.x, y: window.__meridian.fs.y, z: window.__meridian.fs.z }));
@@ -66,20 +73,23 @@ async function open(args) {
     for (let i = 0; i < 90; i++) { g.step(1 / 30); await tick(); } // tiles load between frames, as in real play
     let near = 0; I.queryRadius(g.fs.x, g.fs.z, 400, () => near++);
     g.input.hold('ArrowUp');
-    let inside = 0, maxJump = 0, prev = null, frames = 0;
+    let inside = 0, maxJump = 0, prev = null, frames = 0, breaches = 0, lastIn = -99;
     for (let i = 0; i < 240; i++) {
       if (i === 80) g.input.hold('ArrowRight'); if (i === 140) g.input.release('ArrowRight');
       g.step(1 / 30); frames++; if (i % 4 === 0) await tick();
       const p = g.camera.position, h = g.fs;
-      if (I.containsAt(p.x, p.y, p.z) >= 0) inside++;
-      if (prev) { const camMove = Math.hypot(p.x - prev.cx, p.y - prev.cy, p.z - prev.cz), heroMove = Math.hypot(h.x - prev.hx, h.y - prev.hy, h.z - prev.hz); maxJump = Math.max(maxJump, camMove - heroMove); }
-      prev = { cx: p.x, cy: p.y, cz: p.z, hx: h.x, hy: h.y, hz: h.z };
+      const ci = I.containsAt(p.x, p.y, p.z);
+      if (h.phasing >= 0) lastIn = i;
+      if (ci >= 0 && h.phasing < 0 && i - lastIn > 20) inside++; // inside a building only counts when the hero is not in there (or just came out of one)
+      if (prev && h.phasing < 0 && prev.ph < 0) { const camMove = Math.hypot(p.x - prev.cx, p.y - prev.cy, p.z - prev.cz), heroMove = Math.hypot(h.x - prev.hx, h.y - prev.hy, h.z - prev.hz); maxJump = Math.max(maxJump, camMove - heroMove); }
+      breaches += g.impacts.filter((e) => e.kind === 'breach').length;
+      prev = { cx: p.x, cy: p.y, cz: p.z, hx: h.x, hy: h.y, hz: h.z, ph: h.phasing };
     }
     g.input.release('ArrowUp');
-    return { inside, frames, near, maxJump: Math.round(maxJump * 10) / 10, fov: Math.round(g.camera.fov) };
+    return { inside, frames, near, breaches, maxJump: Math.round(maxJump * 10) / 10, fov: Math.round(g.camera.fov) };
   });
   check('Midtown is actually loaded for the camera test', cam.near > 100, `${cam.near} buildings within 400 m`);
-  check('flying low through Midtown, the camera never ends up inside a building', cam.inside === 0, `${cam.inside} of ${cam.frames} frames inside`);
+  check('flying low through Midtown, the camera never ends up inside a building the hero is not in', cam.inside === 0, `${cam.inside} of ${cam.frames} frames, ${cam.breaches} walls broken through on the way`);
   check('the camera never jumps more than 4 m beyond the hero\'s own motion in one frame', cam.maxJump < 4, `worst ${cam.maxJump} m, fov ${cam.fov}`);
 
   // menu and map open on their keys, are on screen, and pause the world

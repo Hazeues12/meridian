@@ -8,10 +8,21 @@ import { LOW_POWER } from '../core/device.js';
 export const NEAR = LOW_POWER ? 1300 : 2200, FAR = LOW_POWER ? 4000 : 7000; // detail-0 radius / outer load radius (meters); phones load far less
 
 const WINDOWS_VERT_DECL = 'varying vec3 vWPos;';
-const WINDOWS_FRAG_DECL = `varying vec3 vWPos; uniform float uNight; uniform vec4 uXray;
+export const MAX_HOLES = 24;
+const WINDOWS_FRAG_DECL = `varying vec3 vWPos; uniform float uNight; uniform vec4 uXray; uniform vec4 uHoles[${MAX_HOLES}];
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }`;
 const WINDOWS_FRAG_BODY = `
 {
+  { // holes the hero punched through walls: cut them out, scorch the rim
+    float rim = 0.0;
+    for (int k = 0; k < ${MAX_HOLES}; k++) { vec4 hh = uHoles[k]; if (hh.w <= 0.0) continue; float d = length(vWPos - hh.xyz) / hh.w; if (d < 1.0) discard; rim = max(rim, 1.0 - smoothstep(1.0, 1.5, d)); }
+    diffuseColor.rgb *= 1.0 - 0.75 * rim;
+  }
+  { // walls right in front of the camera fade out instead of the camera jumping around them
+    float cd = length(vWPos - cameraPosition);
+    if (cd < 3.5) { float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (dither < 1.0 - cd / 3.5) discard; }
+  }
+  if (!gl_FrontFacing) diffuseColor.rgb *= 0.28; // the inside of a wall, seen through a hole
   if (uXray.w > 0.0) { // x-ray vision: screen-door dither away everything near the hero
     float xd = length(vWPos - uXray.xyz);
     if (xd < uXray.w) {
@@ -37,13 +48,13 @@ const WINDOWS_FRAG_BODY = `
   }
 }`;
 
-function buildingMaterial(night, xray) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+function buildingMaterial(night, xray, holes) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }); // double-sided so a hole shows the inside, not the sky
   applyCurvature(m);
   const curv = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     curv(shader, r);
-    shader.uniforms.uNight = night; shader.uniforms.uXray = xray;
+    shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_VERT_DECL)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -78,7 +89,8 @@ export class City {
     this.scene = scene; this.index = index; this.groundAt = groundAt;
     this.group = new THREE.Group(); scene.add(this.group);
     this.xray = { value: new THREE.Vector4(0, 0, 0, 0) }; // xyz = centre, w = radius (0 = off)
-    this.matB = buildingMaterial(nightUniform, this.xray);
+    this.holes = { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4(0, 0, 0, 0)) }; this.holeN = 0;
+    this.matB = buildingMaterial(nightUniform, this.xray, this.holes);
     this.matF = flatMaterial();
     this.recs = new Map();  // tile key -> {key, tile, blk, b:{x0,z0,x1,z1,cx,cz,r}, segs, roadY, cell, task}
     this.active = true;
@@ -97,7 +109,9 @@ export class City {
     return rec;
   }
   removeTile(key) { const r = this.recs.get(key); if (!r) return; this._dropCell(r); r.task = null; this.recs.delete(key); }
-  clear() { for (const k of [...this.recs.keys()]) this.removeTile(k); }
+  clear() { for (const k of [...this.recs.keys()]) this.removeTile(k); for (const v of this.holes.value) v.set(0, 0, 0, 0); this.holeN = 0; }
+  /** Punch a round hole (radius r) at a point on a wall. The oldest hole closes when there are more than MAX_HOLES. */
+  addHole(p, r) { this.holes.value[this.holeN++ % MAX_HOLES].set(p[0], p[1], p[2], r); }
 
   *_build(rec, detail) {
     const { cx, cz, x0, z0, x1, z1, r } = rec.b, a = rec.tile.arrays, I = this.index;

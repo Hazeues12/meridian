@@ -40,12 +40,13 @@ export class DamageModel {
   clear() { this.hp.clear(); this.max.clear(); this.burning.clear(); this.collapsed.clear(); }
   hpOf(i) { return this.hp.has(i) ? this.hp.get(i) : this.maxHp(i); }
   /** Returns 'ok' | 'burning' | 'collapsed' (or 'gone' if already collapsed). */
-  damage(i, amount, point = null) {
+  /** opts.fire = false: structural damage only (impacts crack buildings, they don't set them alight). */
+  damage(i, amount, point = null, opts = null) {
     if (!this.index.alive[i] || this.collapsed.has(i)) return 'gone';
     const max = this.maxHp(i), hp = applyDamage(this.hpOf(i), amount, 0);
     this.hp.set(i, hp);
     if (hp <= max * thresholds.collapsed) { this.collapse(i, point); return 'collapsed'; }
-    if (hp <= max * thresholds.burning) { this.burning.add(i); return 'burning'; }
+    if (hp <= max * thresholds.burning && opts?.fire !== false) { this.burning.add(i); return 'burning'; }
     return 'ok';
   }
   collapse(i, point = null) {

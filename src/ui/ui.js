@@ -12,19 +12,25 @@ import { TOUCH } from '../core/device.js';
 import { US_STATES } from '../config/states.js';
 
 const CSS = `
-#mhud{position:fixed;inset:0;pointer-events:none;font:13px/1.35 system-ui,sans-serif;color:#eaf1ff;text-shadow:0 1px 2px #000b;z-index:50}
-#mhud .box{position:absolute;background:rgba(8,14,26,.55);border:1px solid rgba(160,190,255,.18);border-radius:10px;padding:8px 10px}
-#mhud .bar{height:7px;background:rgba(255,255,255,.12);border-radius:4px;overflow:hidden;margin:3px 0 6px}
+#mhud{position:fixed;inset:0;pointer-events:none;font:13px/1.35 system-ui,sans-serif;color:#f2f6ff;text-shadow:0 1px 3px #000c;z-index:50;transition:opacity .3s}
+#mhud.off>*:not(.toast):not(.attr){display:none!important}
+#mhud .box{position:absolute;background:rgba(8,13,24,.5);border-radius:12px;padding:8px 12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#mhud .bar{height:4px;background:rgba(255,255,255,.15);border-radius:3px;overflow:hidden;margin:5px 0 2px}
 #mhud .bar>i{display:block;height:100%;width:0;transition:width .15s}
-#mhud .tl{top:12px;left:12px;width:236px}#mhud .top{top:12px;left:50%;transform:translateX(-50%);width:min(500px,52vw)}
-#mhud .news{top:12px;right:12px;width:min(310px,26vw)}#mhud .news div{margin:2px 0;opacity:.95}
-#mhud .mm{bottom:12px;left:12px;padding:4px;border-radius:50%}#mhud canvas{display:block;border-radius:50%}
-#mhud .hint{bottom:12px;left:50%;transform:translateX(-50%);max-width:70vw;text-align:center;transition:opacity .6s}
-#mhud .chips{bottom:12px;right:12px;display:flex;gap:6px}#mhud .chip{padding:2px 8px;border-radius:9px;background:#243;font-weight:600}
-#mhud .cross{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border:2px solid rgba(255,255,255,.55);border-radius:50%}
-#mhud .toast{top:96px;left:50%;transform:translateX(-50%);max-width:60vw;text-align:center;font-size:15px;font-weight:600;transition:opacity .5s}
-#mhud .attr{position:absolute;right:6px;bottom:3px;font-size:10px;opacity:.7}#mhud.touch .attr{bottom:auto;top:3px;right:50%;transform:translateX(50%)}
-#mhud .arrow{display:inline-block;width:18px;text-align:center;font-size:16px;color:#ff7a5c}
+#mhud .place{top:16px;left:18px;transition:opacity .8s}#mhud .place b{display:block;font-size:22px;font-weight:700;letter-spacing:.2px}#mhud .place span{font-size:13px;opacity:.8}
+#mhud .speedo{left:178px;bottom:18px;min-width:150px;padding:8px 12px}#mhud .speedo b{font-size:20px;font-weight:700}#mhud .speedo .sub{font-size:12px;opacity:.75}
+#mhud .rep{font-size:12px;margin-top:3px;transition:opacity .6s}
+#mhud .top{top:14px;left:50%;transform:translateX(-50%);width:min(420px,60vw);padding:8px 14px;border-left:3px solid #ff5a3c}
+#mhud .mm{bottom:14px;left:14px;padding:3px;border-radius:50%;opacity:.92}#mhud canvas{display:block;border-radius:50%;width:150px;height:150px}
+#mhud .hint{bottom:18px;left:50%;transform:translateX(-50%);max-width:min(640px,60vw);text-align:center;transition:opacity .8s;font-size:12px}
+#mhud .chips{bottom:18px;right:16px;display:flex;gap:6px;background:none;padding:0;backdrop-filter:none}#mhud .chip{padding:3px 9px;border-radius:9px;background:rgba(8,13,24,.6);font-size:11px;font-weight:700;letter-spacing:.4px}
+#mhud .cross{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border:2px solid rgba(255,255,255,.6);border-radius:50%}
+#mhud .toast{top:112px;left:50%;transform:translateX(-50%);max-width:min(560px,80vw);text-align:center;font-size:14px;font-weight:600;transition:opacity .5s}
+#mhud .arrow{display:inline-block;width:18px;text-align:center;font-size:15px;color:#ff7a5c}
+#mhud .attr{position:absolute;right:6px;bottom:3px;font-size:10px;opacity:.6}
+#mhud.touch .place{top:10px;left:12px}#mhud.touch .place b{font-size:16px}#mhud.touch .speedo{left:12px;top:58px;bottom:auto;min-width:0}#mhud.touch .speedo b{font-size:15px}
+#mhud.touch .top{left:auto;right:10px;transform:none;width:min(260px,46vw);font-size:12px}#mhud.touch .mm,#mhud.touch .chips{display:none}
+#mhud.touch .toast{top:auto;bottom:170px;font-size:13px}#mhud.touch .hint{bottom:auto;top:50%;margin-top:44px}#mhud.touch .attr{bottom:auto;top:3px;right:50%;transform:translateX(50%)}
 .mov{position:fixed;inset:0;background:rgba(5,9,18,.88);z-index:80;display:none;color:#dfe8f8;font:14px/1.45 system-ui,sans-serif;overflow:auto}
 .mov .in{max-width:900px;margin:24px auto;padding:0 18px}.mov h2{margin:4px 0 10px}.mov h3{margin:14px 0 6px;font-size:15px;color:#9fc0ff}
 .mov button,.mov select,.mov input{font:inherit;background:#1a2640;color:#e8f0ff;border:1px solid #38507f;border-radius:7px;padding:5px 10px;cursor:pointer}
@@ -32,8 +38,6 @@ const CSS = `
 .mov .row{display:flex;gap:10px;align-items:baseline;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.07)}.mov .row b{min-width:240px}
 .mov .tag{font-size:11px;font-weight:700;padding:1px 7px;border-radius:8px;min-width:58px;text-align:center}.tag.live{background:#1f6b46}.tag.partial{background:#8a6a12}.tag.stub{background:#6b2a2a}
 .mov .card{background:#101a2e;border:1px solid #2b3f66;border-radius:9px;padding:10px 12px;margin:8px 0}.mov .muted{color:#8da0c4}
-#mhud.touch .tl{width:150px;font-size:11px;padding:6px 8px}#mhud.touch .top{left:auto;right:10px;transform:none;width:min(230px,46vw);font-size:12px}
-#mhud.touch .news,#mhud.touch .mm,#mhud.touch .chips{display:none}#mhud.touch .toast{top:auto;bottom:170px;max-width:80vw;font-size:13px}#mhud.touch .hint{bottom:auto;top:50%;margin-top:40px;font-size:12px}
 .mov .states{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px}.mov .states button{padding:8px 0}
 .mov canvas{max-width:100%;border:1px solid #38507f;border-radius:8px;cursor:crosshair}.mov pre{white-space:pre-wrap;margin:6px 0}
 `;
@@ -46,7 +50,7 @@ function h(tag, props = {}, ...kids) {
 }
 const fmtTime = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
 const fmtSpeed = (v) => (v >= 340 ? `Mach ${(v / 340).toFixed(v > 3400 ? 0 : 1)}` : `${Math.round(v * 3.6)} km/h`);
-const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: turn'], ['W A S D', 'Forward, back, and slide sideways'], ['Mouse', 'Look and steer (click the game to capture the mouse). Without the mouse the camera settles behind you'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car or machine, press again to throw'], ['E (hold)', 'Rescue people / brace a failing building'], ['X', 'X-ray: see-through hole in nearby walls'], ['V', 'Super-hearing: find far-off emergencies'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['Z', 'Camera distance'], ['Tab', 'Menu'], ['H', 'This help']];
+const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: turn'], ['W A S D', 'Forward, back, and slide sideways'], ['Mouse', 'Look and steer (click the game to capture the mouse). Without the mouse the camera settles behind you'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car or machine, press again to throw'], ['E (hold)', 'Rescue people / brace a failing building'], ['X', 'X-ray: see-through hole in nearby walls'], ['V', 'Super-hearing: find far-off emergencies'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['U', 'Hide or show the HUD'], ['Z', 'Camera distance'], ['Tab', 'Menu'], ['H', 'This help'], ['Tab → Options', 'Invert look, look speed, turn speed']];
 
 export class UI {
   constructor(game) {
@@ -65,19 +69,25 @@ export class UI {
   _hud() {
     const R = this.hud = h('div', { id: 'mhud', class: TOUCH ? 'touch' : '' }); document.body.append(R);
     const bar = (color) => { const i = h('i', { style: `background:${color}` }); return { wrap: h('div', { class: 'bar' }, i), i }; };
-    this.eBar = bar('#46d6ff'); this.tBar = bar('#5be38b'); this.fBar = bar('#ff8a5c');
-    this.tier = h('div'); this.place1 = h('div', { class: 'muted', style: 'opacity:.8' }); this.rumor = h('div', { style: 'font-size:12px;opacity:.75;margin-top:2px' });
-    R.append(h('div', { class: 'box tl' }, this.place1, this.tier, h('div', { style: 'font-size:11px;opacity:.7;margin-top:4px' }, 'Energy'), this.eBar.wrap, h('div', { style: 'font-size:11px;opacity:.7' }, 'Trust here'), this.tBar.wrap, h('div', { style: 'font-size:11px;opacity:.7' }, 'Fear'), this.fBar.wrap, this.rumor));
-    this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { style: 'opacity:.9;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:3px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
-    R.append(h('div', { class: 'box top' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta));
-    this.newsEl = h('div', { class: 'box news' }); R.append(this.newsEl);
+    // place name: appears when you arrive somewhere new, then fades (the world is the show, not the HUD)
+    this.placeB = h('b'); this.placeS = h('span'); this.placeEl = h('div', { class: 'place', style: 'opacity:0' }, this.placeB, this.placeS);
+    // speed, height and energy in one small corner panel; trust and fear only show up when they change
+    this.speedB = h('b'); this.speedS = h('div', { class: 'sub' }); this.eBar = bar('#46d6ff'); this.repEl = h('div', { class: 'rep', style: 'opacity:0' });
+    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.eBar.wrap, this.repEl);
+    // the emergency card only exists while there is an emergency
+    this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { style: 'opacity:.85;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:2px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
+    this.objEl = h('div', { class: 'box top', style: 'display:none' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta);
     this.mm = h('canvas', { width: 168, height: 168 }); this.mmOff = document.createElement('canvas'); this.mmOff.width = this.mmOff.height = 42;
-    R.append(h('div', { class: 'box mm' }, this.mm));
-    this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick: fly · drag anywhere else: look · Up/Down to climb · turn the phone sideways for the best view' : 'Arrows fly and turn · Space up · C down · Shift boost · mouse to look (click to capture) · LMB heat vision · RMB freeze · hold E to rescue · M map · Tab menu');
-    this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:12px;opacity:0;transition:opacity .4s' });
-    R.append(this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
+    this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick to fly · drag to look · Up / Down to climb · turn the phone sideways' : 'Arrows fly and turn · Space up · C down · Shift boost · mouse to look (click first) · U hides the HUD · Tab menu · H all controls');
+    this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:16px;opacity:0;transition:opacity .4s' });
+    R.append(this.placeEl, this.speedo, this.objEl, h('div', { class: 'box mm' }, this.mm), this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
     R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · OpenFreeMap · AWS Terrain Tiles')); // required credit for the streamed map data
+    this.placeShowT = 0; this._repSeen = null; this.repShowT = 0;
+    this.setHud(this.g.state.flags.hud !== false);
   }
+  /** Show or hide the HUD (U key, or Options). Toasts and the map credit stay. */
+  setHud(on) { this.hudOn = on; this.hud.classList.toggle('off', !on); this.g.state.flags.hud = on; }
+
 
   _overlay() { const o = h('div', { class: 'mov' }); const inn = h('div', { class: 'in' }); o.append(inn); document.body.append(o); return { o, inn }; }
 
@@ -100,19 +110,31 @@ export class UI {
   update(dt, inp) {
     const g = this.g; this.t += dt;
     if (inp.menu) this.setOpen('menu'); if (inp.map) this.setOpen('map'); if (inp.help) this.setOpen('help');
+    if (inp.hud) { this.setHud(!this.hudOn); this.toast(this.hudOn ? 'HUD on' : 'HUD hidden (press U to bring it back)', 2.5); }
     if (inp.radio && g.audio) { g.audio.unlock(); g.audio.cycle(); }
     if (this.open) return;
     const fs = g.fs, hero = g.state.hero, p = g.powers, rep = g.rep, dist = districtLL(hero.lat, hero.lon), sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0);
-    this.eBar.i.style.width = `${hero.energy}%`; this.eBar.i.style.opacity = p.exhausted ? 0.45 : 1;
-    const tr = rep.trust(dist), fe = rep.fear(dist); this.tBar.i.style.width = `${(tr + 100) / 2}%`; this.tBar.i.style.background = tr >= 0 ? '#5be38b' : '#d66'; this.fBar.i.style.width = `${(fe + 100) / 2}%`;
-    this.tier.textContent = `${fs.mode === 'fly' ? TIERS[fs.tier].name : 'On foot'} · ${fmtSpeed(sp)} · alt ${Math.round(Math.max(0, fs.y - g.env.groundAt(fs.x, fs.z)))} m`;
-    this.placeT -= dt; if (this.placeT <= 0) { this.placeT = 1; this.place = this._placeName(); this.place1.textContent = this.place; this.rumor.textContent = rep.topRumor(dist) ? `“${rep.topRumor(dist)}”` : ''; }
-    this._objective(); this._news(); this._chips(inp); this._minimap(dt);
+    this.speedB.textContent = fmtSpeed(sp);
+    this.speedS.textContent = `${fs.mode === 'fly' ? TIERS[fs.tier].name : 'On foot'} · ${Math.round(Math.max(0, fs.y - g.env.groundAt(fs.x, fs.z)))} m up`;
+    this.eBar.i.style.width = `${hero.energy}%`; this.eBar.i.style.background = p.exhausted ? '#7a8799' : '#46d6ff';
+    this.eBar.wrap.style.visibility = hero.energy < 99.5 || p.heat.on || p.freeze.on ? 'visible' : 'hidden'; // full energy is not news
+    const tr = Math.round(rep.trust(dist)), fe = Math.round(rep.fear(dist)), key = `${dist}|${tr}|${fe}`;
+    if (this._repSeen !== null && key !== this._repSeen && this._repSeen.split('|')[0] === dist) this.repShowT = 6;
+    this._repSeen = key; this.repShowT -= dt;
+    this.repEl.textContent = `Trust ${tr > 0 ? '+' : ''}${tr} · Fear ${fe}`; this.repEl.style.opacity = this.repShowT > 0 ? 1 : 0;
+    this.placeT -= dt;
+    if (this.placeT <= 0) {
+      this.placeT = 1; const name = this._placeName();
+      if (name !== this.place) { this.place = name; const [a, ...b] = name.split(', '); this.placeB.textContent = a; this.placeS.textContent = b.join(', '); this.placeShowT = 4.5; }
+    }
+    this.placeShowT -= dt; this.placeEl.style.opacity = this.placeShowT > 0 ? 1 : 0;
+    this._objective(); this._chips(inp); if (!TOUCH) this._minimap(dt);
     this.hintT -= dt; this.hintEl.style.opacity = this.hintT > 0 ? 1 : 0;
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.toastEl.style.opacity = 0; }
     const a = g.audio; if (a && a.stationShown > 0) { a.stationShown -= dt; this.radioEl.textContent = `♪ ${a.stationName}`; this.radioEl.style.opacity = a.stationShown > 0 ? 1 : 0; }
-    this.cross.style.display = p.heat.on || p.freeze.on || p.held || document.pointerLockElement ? 'block' : 'none';
+    this.cross.style.display = p.heat.on || p.freeze.on || p.held ? 'block' : 'none';
   }
+
 
   _placeName() {
     const g = this.g, ll = g.state.hero, p = g.stream?.placeNear(g.fs.x, g.fs.z);
@@ -125,19 +147,16 @@ export class UI {
   _objective() {
     const g = this.g, fs = g.fs, hear = g.powers.hearing, reach = hear ? 40000 : 4000; let best = null, bd = 1e12;
     for (const i of g.director.active()) { if (i.status !== 'open') continue; const s = g.director.siteOf(i.id); if (!s) continue; const d = Math.hypot(s.x - fs.x, s.z - fs.z); if (d < bd && d < reach) { bd = d; best = { i, s, d }; } }
+    this.objEl.style.display = best ? 'block' : 'none';
     if (!best) { this.arrow.style.visibility = 'hidden'; this.objTitle.textContent = 'No emergency in range'; this.objGoal.textContent = hear ? 'Listening… nothing out there right now.' : 'They find you in time. Fly over the city, or turn on super-hearing (V) to listen further out.'; this.objBar.wrap.style.visibility = 'hidden'; this.objMeta.textContent = `Saved ${g.state.stats.saved} · Buildings lost ${g.state.stats.destroyed}`; return; }
     const { i, s, d } = best, T = INCIDENT_TYPES[i.type], brg = Math.atan2(s.x - fs.x, -(s.z - fs.z));
     this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${brg - g.aim.yaw}rad)`;
     this.objTitle.textContent = `${T.label}${T.status === 'partial' ? ' (partial)' : ''} · ${i.place}`; this.objGoal.textContent = T.goal;
     this.objBar.wrap.style.visibility = 'visible'; this.objBar.i.style.width = `${Math.max(0, i.hazard)}%`;
-    this.objMeta.textContent = `${d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'} away · time left ${fmtTime(i.timer)} · rescued ${i.saved}/${i.civilians}${i.hazard <= 45 && d < 45 ? ' · HOLD E' : ''}`;
+    this.objMeta.textContent = `${d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'} · ${fmtTime(i.timer)} left${i.civilians ? ` · ${i.saved}/${i.civilians} saved` : ''}${i.hazard <= 45 && d < 45 ? (TOUCH ? ' · HOLD RESCUE' : ' · HOLD E') : ''}`;
   }
 
-  _news() {
-    const n = this.g.news; if (this._newsLen === n.length && this._newsTop === n[0]?.text) return; this._newsLen = n.length; this._newsTop = n[0]?.text;
-    this.newsEl.replaceChildren(h('div', { style: 'font-size:11px;opacity:.65;font-weight:700' }, 'NEWS'), ...n.slice(0, 4).map((x, k) => h('div', { style: `opacity:${1 - k * 0.2}` }, x.text)));
-    this.newsEl.style.display = n.length ? 'block' : 'none';
-  }
+
 
   _chips(inp) {
     const p = this.g.powers, w = this.g.weather, on = [];
@@ -183,6 +202,7 @@ export class UI {
     const g = this.g, s = g.state;
     b.append(h('p', { class: 'muted' }, 'What is playable now and what is reduced or missing. “Live” works; “partial” is a smaller version; “stub” is not connected.'));
     for (const st of [...STATUS].sort((a, c) => STATUS_ORDER[a.status] - STATUS_ORDER[c.status])) b.append(h('div', { class: 'row' }, h('span', { class: `tag ${st.status}` }, st.status), h('b', {}, st.name), h('span', { class: 'muted' }, st.note)));
+    if (g.news.length) b.append(h('h3', {}, 'Latest news'), ...g.news.slice(0, 6).map((n) => h('div', { class: 'muted' }, n.text)));
     b.append(h('h3', {}, 'Your game so far'), h('div', {}, `Saved ${s.stats.saved} people · ${s.stats.incidentsDone} emergencies handled · ${s.stats.destroyed} buildings lost · ${(s.stats.distance / 1000).toFixed(1)} km flown · game time ${Math.floor(g.clock.hour)}:${String(Math.floor((g.clock.hour % 1) * 60)).padStart(2, '0')}`));
   }
 
@@ -225,6 +245,12 @@ export class UI {
 
   _tOptions(b) {
     const g = this.g, a = g.audio;
+    const F = g.state.flags, row = (...k) => h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0' }, ...k);
+    const slider = (key, min, max, step, label) => { const v = h('span', { class: 'muted' }, `${(F[key] ?? 1).toFixed(2)}×`); return row(label, h('input', { type: 'range', min, max, step, value: F[key] ?? 1, oninput: (e) => { F[key] = +e.target.value; v.textContent = `${F[key].toFixed(2)}×`; } }), v); };
+    b.append(h('h3', {}, 'Controls'),
+      row(h('button', { class: F.invertY ? 'on' : '', onclick: () => { F.invertY = !F.invertY; this._again(); } }, F.invertY ? 'Invert vertical look: on' : 'Invert vertical look: off'), h('span', { class: 'muted' }, 'Off: moving the mouse up looks up.')),
+      slider('sens', 0.3, 2.5, 0.05, 'Mouse / touch look speed'), slider('turn', 0.4, 2, 0.05, 'Arrow-key turn speed'),
+      h('h3', {}, 'Screen'), row(h('button', { class: this.hudOn ? 'on' : '', onclick: () => { this.setHud(!this.hudOn); this._again(); } }, this.hudOn ? 'HUD: shown' : 'HUD: hidden'), h('span', { class: 'muted' }, 'U toggles it while playing.')));
     b.append(h('h3', {}, 'Sound'), h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, h('button', { onclick: () => { a.unlock(); a.setMuted(!a.muted); this._again(); } }, a.muted ? 'Unmute' : 'Mute'), 'Volume', h('input', { type: 'range', min: 0, max: 100, value: Math.round(a.vol * 100), oninput: (e) => a.setVolume(e.target.value / 100) })),
       h('h3', {}, 'Radio'), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, STATIONS.map((n, i) => (i === 4 && !a.userUrl ? null : h('button', { class: a.station === i ? 'on' : '', onclick: () => { a.unlock(); a.setStation(i); this._again(); } }, n)))),
       h('div', { style: 'margin-top:8px' }, 'Play your own music: ', h('input', { type: 'file', accept: 'audio/*', onchange: (e) => { const f = e.target.files[0]; if (f) { a.unlock(); a.loadUserFile(f); this._again(); } } })), h('div', { class: 'muted' }, 'Your file plays from this device only. It is not uploaded or saved.'),

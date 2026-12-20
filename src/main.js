@@ -20,7 +20,8 @@ import { Avatar } from './hero/avatar.js';
 import { ChaseCamera } from './hero/chasecam.js';
 import { createBus } from './core/bus.js';
 import { Physics } from './sim/physics.js';
-import { DamageModel } from './sim/damage.js';
+import { DamageModel, footprintArea } from './sim/damage.js';
+import { wallResistance, impactDamage, SCRAPE_SPEED } from './sim/impact.js';
 import { Powers, makeCollapseHandler } from './hero/powers.js';
 import { Particles } from './fx/particles.js';
 import { Beam } from './fx/beams.js';
@@ -115,7 +116,10 @@ export class Game {
     this.aim = { yaw: this.fs.yaw, pitch: -0.12 };
     this.avatar = new Avatar(this.scene, (x, z) => this.terrain.groundAt(x, z));
     this.chase = new ChaseCamera(this.camera);
-    this.env = { groundAt: (x, z) => this.terrain.groundAt(x, z), buildings: this.buildings, buildingsActive: true };
+    this.env = {
+      groundAt: (x, z) => this.terrain.groundAt(x, z), buildings: this.buildings, buildingsActive: true,
+      wallResist: (i) => wallResistance(this.buildings.top[i] - this.buildings.base[i], footprintArea(this.buildings, i)),
+    };
     this.impacts = []; // hero impact events from this frame
     this.bus = createBus();
     this.fx = new Particles(this.scene); this.beam = new Beam(this.scene);
@@ -190,7 +194,7 @@ export class Game {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.terrain.setFrame(next);
-    this.stream.reset(next); this.buildings.clear(); this.city.clear(); this.damage.clear(); // tiles reload in the new frame
+    this.stream.reset(next); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
     this.director.reset(); // incident actors live in the old frame's coordinates, so they end here
@@ -297,8 +301,10 @@ export class Game {
     // keys turn with a little wind-up so taps are precise and holds swing round smoothly
     const a = this.aim; a.turnV = a.turnV || 0; a.idle = (a.idle || 0) + dt;
     a.turnV += ((inp.turn || 0) * 2.1 - a.turnV) * (1 - Math.exp(-(inp.turn ? 7 : 12) * dt));
-    a.yaw += inp.lookX * 0.0022 + a.turnV * dt;
-    a.pitch = Math.max(-1.4, Math.min(1.4, a.pitch + inp.lookY * 0.0022));
+    // mouse and touch look: moving up looks up (it was inverted before). Settings live in the save: sensitivity, invert, turn speed.
+    const F = this.state.flags, sens = 0.0022 * (Number.isFinite(F.sens) ? F.sens : 1), inv = F.invertY ? -1 : 1;
+    a.yaw += inp.lookX * sens + a.turnV * dt * (Number.isFinite(F.turn) ? F.turn : 1);
+    a.pitch = Math.max(-1.4, Math.min(1.4, a.pitch - inp.lookY * sens * inv));
     if (inp.mouseMoved || inp.turn) a.idle = 0;
     // keyboard and touch players never fight the camera: after a moment without mouse input it eases back to a level view
     if (a.idle > 1.2 && !inp.mouseMoved) a.pitch += (-0.12 - a.pitch) * (1 - Math.exp(-1.5 * dt));
@@ -310,10 +316,17 @@ export class Game {
       aimYaw: this.aim.yaw, aimPitch: fs.mode === 'fly' ? flyPitch : 0,
       throttle: inp.throttle, strafe: inp.strafe, lift: inp.lift, brake: inp.brake, boost: inp.boost, run: inp.run, jump: inp.jump, toggleFly: inp.toggleFly,
     }, dt, this.env);
-    for (const e of this.impacts) { // ramming: kinetic damage grows with speed squared, so supersonic flight through a tower is a decision
-      if (e.kind === 'building' && e.speed > 90) {
-        this.damage.damage(e.id, e.speed * e.speed * 0.004, e.point);
-        this.fx.emit('dust', e.point, 10, [0, 3, 0], 3); this.fx.emit('spark', e.point, 10, [0, 5, 0], 2);
+    for (const e of this.impacts) { // impacts: energy-based (sim/impact.js). Breaking through leaves a hole; only big hits bring a building down
+      if (e.kind === 'breach') {
+        const dmg = impactDamage(e.speed, e.absorbed), s = Math.min(1, e.speed / 400);
+        this.damage.damage(e.id, dmg, e.point, { fire: false });
+        this.city.addHole(e.point, 2.4 + s * 3.5);
+        this.fx.emit('dust', e.point, 18 + s * 40, [0, 2, 0], 4 + s * 10); this.fx.emit('spark', e.point, 8, [0, 4, 0], 3);
+        for (let k = 0; k < 2 + Math.round(s * 5); k++) this.physics.add({ pos: [e.point[0], e.point[1], e.point[2]], vel: [(fs.vx * 0.4) + (Math.random() - 0.5) * 12, Math.random() * 5, (fs.vz * 0.4) + (Math.random() - 0.5) * 12], radius: 0.5 + Math.random() * 0.6, mass: 120, kind: 'debris' });
+        this.bus.emit('hero:impact', e);
+      } else if (e.kind === 'building' && e.speed > SCRAPE_SPEED) {
+        this.damage.damage(e.id, impactDamage(e.speed, 0), e.point, { fire: false });
+        this.fx.emit('dust', e.point, 10, [0, 3, 0], 3); this.fx.emit('spark', e.point, 6, [0, 5, 0], 2);
         this.bus.emit('hero:impact', e);
       } else if (e.kind === 'ground' && e.speed > 150) {
         this.fx.emit('boom', e.point, 4, [0, 4, 0], 6); this.fx.emit('dust', e.point, 40, [0, 8, 0], 14);

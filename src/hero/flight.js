@@ -1,5 +1,7 @@
 // Hero movement: speed-tiered flight and on-foot mode, with swept collision against real buildings and the analytic terrain.
 // Pure logic (no THREE) so it is unit-tested. Local frame: x east, y up, z south. Yaw 0 faces north (-z).
+// Fast enough, the hero punches through walls instead of bouncing (rules in sim/impact.js); env.wallResist(i) says how heavy a building is.
+import { breach } from '../sim/impact.js';
 
 export const TIERS = [
   { name: 'Cruise', cap: 45 }, { name: 'Fast', cap: 160 }, { name: 'Supersonic', cap: 420 }, { name: 'Hypersonic', cap: 1500 }, { name: 'Warp', cap: 12000 },
@@ -14,11 +16,11 @@ const wrap = (a) => ((((a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math
 export function forwardOf(yaw, pitch) { const cp = Math.cos(pitch); return [Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp]; }
 
 export function makeFlightState(x, y, z, yaw = 0) {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, yaw, pitch: 0, roll: 0, tier: 1, mode: 'fly', grounded: false, speed: 0, hSpeed: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, yaw, pitch: 0, roll: 0, tier: 1, mode: 'fly', grounded: false, speed: 0, hSpeed: 0, phasing: -1 };
 }
 
 function popOut(s, env) {
-  if (!env.buildingsActive || !env.buildings) return;
+  if (!env.buildingsActive || !env.buildings || s.phasing >= 0) return; // inside a building we broke into: that's allowed
   if (env.buildings.containsAt(s.x, s.y, s.z) >= 0) { // stacked parts: climb to the highest roof over this spot
     s.y = env.buildings.topAt(s.x, s.z) + R; s.vy = Math.max(s.vy, 0);
   }
@@ -32,8 +34,15 @@ function moveWithCollision(s, h, env, events, groundMode) {
     if (len > 1e-9) {
       const ux = (x1 - x0) / len, uy = (y1 - y0) / len, uz = (z1 - z0) / len;
       const reach = groundMode ? 0.5 : R;
-      const hit = env.buildings.raycast(x0, y0, z0, x1 + ux * reach, y1 + uy * reach, z1 + uz * reach);
-      if (hit) {
+      const hit = env.buildings.raycast(x0, y0, z0, x1 + ux * reach, y1 + uy * reach, z1 + uz * reach, groundMode ? -1 : s.phasing);
+      const sp = Math.hypot(s.vx, s.vy, s.vz);
+      const b = hit && !groundMode && env.wallResist ? breach(sp, env.wallResist(hit.i)) : null;
+      if (hit && b?.through) { // straight through the wall: keep going, slower
+        events.push({ kind: 'breach', id: hit.i, speed: sp, absorbed: b.absorbed, point: [hit.x, hit.y, hit.z], normal: [hit.nx, hit.ny, hit.nz] });
+        const k = b.vAfter / sp; s.vx *= k; s.vy *= k; s.vz *= k;
+        s.phasing = hit.i;
+        x1 = x0 + s.vx * h; y1 = y0 + s.vy * h; z1 = z0 + s.vz * h;
+      } else if (hit) {
         let nx = hit.nx, ny = hit.ny, nz = hit.nz;
         if (groundMode && ny > 0.5) { /* landing on a roof: the floor logic handles it */ } else {
           x1 = hit.x + nx * reach; y1 = hit.y + ny * reach; z1 = hit.z + nz * reach;
@@ -50,6 +59,18 @@ function moveWithCollision(s, h, env, events, groundMode) {
     }
   }
   s.x = x1; s.y = y1; s.z = z1;
+  if (s.phasing >= 0 && env.buildings) {
+    const i = s.phasing;
+    if (!env.buildings.alive[i] || !env.buildings.inside(i, s.x, s.y, s.z)) { // out the other side (or the building fell)
+      if (env.buildings.alive[i]) {
+        const sp = Math.hypot(s.vx, s.vy, s.vz), r = env.wallResist ? env.wallResist(i) : 0;
+        const out = Math.sqrt(Math.max(sp * sp - 2 * r, (sp * 0.35) ** 2)); // the far wall never traps you
+        events.push({ kind: 'breach', exit: true, id: i, speed: sp, absorbed: r, point: [s.x, s.y, s.z], normal: [0, 0, 0] });
+        if (sp > 0) { const k = out / sp; s.vx *= k; s.vy *= k; s.vz *= k; }
+      }
+      s.phasing = -1;
+    } else { const d = Math.exp(-0.6 * h); s.vx *= d; s.vy *= d; s.vz *= d; } // floors and furniture slow you inside
+  }
 }
 
 function floorAt(s, env) {

@@ -8,6 +8,7 @@ export class ChaseCamera {
     this.camera = camera;
     this.off = [0, 3, 10];   // smoothed offset from the hero (world axes): smoothing the offset, not the position, keeps it rigid at Mach speeds
     this.fov = 68; this.ready = false; this.hit = false;
+    this.through = -1; this.throughT = 0;
     this.pull = 1;           // 0..1 share of the wanted distance the camera may use (shrinks when a building is in the way)
   }
   reset() { this.ready = false; this.pull = 1; }
@@ -26,10 +27,11 @@ export class ChaseCamera {
     for (let i = 0; i < 3; i++) this.off[i] += (want[i] - this.off[i]) * k;
     const hx = hero.x, hy = hero.y + 0.4, hz = hero.z;
     // building collision: find how much of the offset is clear, move in quickly, ease back out slowly (no snapping)
+    if ((hero.phasing ?? -1) >= 0) { this.through = hero.phasing; this.throughT = 0.5; } else if ((this.throughT -= dt) <= 0) this.through = -1;
     let clear = 1;
     this.hit = false;
     if (env.buildingsActive && env.buildings) {
-      const hit = env.buildings.raycast(hx, hy, hz, hx + this.off[0] * 1.08, hy + this.off[1] * 1.08, hz + this.off[2] * 1.08);
+      const hit = env.buildings.raycast(hx, hy, hz, hx + this.off[0] * 1.08, hy + this.off[1] * 1.08, hz + this.off[2] * 1.08, this.through); // ignore the building the hero broke into (and for a moment after, so we follow through the hole)
       if (hit) { clear = clamp(hit.t * 1.08 - 0.06, 0.15, 1); this.hit = true; }
     }
     this.pull += (clear - this.pull) * (1 - Math.exp(-(clear < this.pull ? 25 : 2.5) * dt));

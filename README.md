@@ -39,9 +39,11 @@ Leave a fire alone and the building eventually comes down. How people in each di
 | M | World map: quick travel to all 50 states and 919 world cities |
 | T | Radio station |
 | N | Mute |
+| U | Hide or show the HUD |
 | Z | Camera distance |
 | Tab | Menu |
 | H | Help |
+| Tab → Options | Invert vertical look (off by default), look speed, turn speed |
 
 ## What is real and what is not
 
@@ -52,7 +54,7 @@ Leave a fire alone and the building eventually comes down. How people in each di
 | live | Every US state (and the rest of the world) | Online, real buildings, roads, water, parks and place names stream in around you from OpenStreetMap wherever you fly. Many buildings outside big downtowns have no height in OpenStreetMap, so those get an estimate from their footprint. Offline or inside the Claude app, only New York has buildings. |
 | live | Flight and ground movement | Five speed tiers up to 12 km/s, swept collision with buildings, walk/run/jump on the ground. |
 | live | Heat vision, freeze breath, grab and throw | Real damage to buildings, cars and machines; energy and exhaustion. |
-| live | Destruction and collapse | Buildings burn, fall, throw debris; destruction is saved. |
+| live | Destruction and collapse | Energy-based: below about 180 km/h you bounce off; faster, you punch through walls and leave holes you can see into, losing speed on heavier buildings. Damage grows with speed squared against each building’s real height and footprint, so a slow pass cracks a house and Mach 3 drops an office tower. Burning, collapse and rubble; destruction is saved. Floors are not simulated one by one. |
 | live | Traffic and pedestrians | Anywhere with streamed roads. Cars and people follow the real streets near you, panic, can be grabbed. They reset when you move a long way, and their numbers are not yet based on real traffic counts. |
 | live | Reputation, rumors and news | Trust and fear remembered per 1 km area anywhere on Earth, spreading rumors, authored headlines. The AI headline hook exists but nothing is connected to it. |
 | live | Save and load | Autosaves to this browser. A corrupt or old save is replaced with a fresh one and you are told. |
