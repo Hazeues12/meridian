@@ -167,7 +167,7 @@ export class Powers {
 /** The callback DamageModel calls when a building falls: hides it, throws debris, records it in the save. */
 export function makeCollapseHandler({ state, index, city, physics, fx, bus, rng = Math.random, keyOf = null }) {
   return (info) => {
-    index.kill(info.id); city?.hide?.(info.id);
+    index.kill(info.id); if (city?.collapse) city.collapse(info.id); else city?.hide?.(info.id); // the building comes down, then leaves rubble
     const d = state.world.destroyed || (state.world.destroyed = []);
     const key = keyOf ? keyOf(info.id) : info.id; // streamed buildings are saved by location, since slot ids change as tiles load
     if (key != null && d.length < 5000 && !d.includes(key)) d.push(key);

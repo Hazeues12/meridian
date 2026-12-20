@@ -54,10 +54,10 @@ Leave a fire alone and the building eventually comes down. How people in each di
 | live | Every US state (and the rest of the world) | Online, real buildings, roads, water, parks and place names stream in around you from OpenStreetMap wherever you fly. Many buildings outside big downtowns have no height in OpenStreetMap, so those get an estimate from their footprint. Offline or inside the Claude app, only New York has buildings. |
 | live | Flight and ground movement | Five speed tiers up to 12 km/s, swept collision with buildings, walk/run/jump on the ground. |
 | live | Heat vision, freeze breath, grab and throw | Real damage to buildings, cars and machines; energy and exhaustion. |
-| live | Own-brand cars | Six invented makes (Corvane, Ridgeway, Halvorsen, Kestrel, Sunline, Metrolux) plus a Bastion armored truck: sedans, SUVs, pickups, vans, taxis and buses on main roads, in real-world paint frequencies. Low-poly, no interiors. |
+| live | Own-brand cars | Seven invented makes (Corvane, Ridgeway, Halvorsen, Kestrel, Sunline, Haulmark, Metrolux) plus a Bastion armored truck: sedans, SUVs, pickups, vans, taxis, box trucks and buses with shaped bodies, wheel arches, sloped glass, separate tyres and rims, lights and mirrors, glossy paint that reflects the sky, in real-world paint frequencies. No interiors. |
 | live | Hero and pedestrian models | Original hero with heroic proportions, bending elbows and knees, a classic flying pose and a cloth cape. Pedestrians have heads, swinging arms and legs, varied skin tones, clothes and heights, and run when they panic. Low-poly, no faces or hairstyles. |
-| live | Destruction and collapse | Energy-based: below about 180 km/h you bounce off; faster, you punch through walls and leave holes you can see into, losing speed on heavier buildings. Damage grows with speed squared against each building’s real height and footprint, so a slow pass cracks a house and Mach 3 drops an office tower. Burning, collapse and rubble; destruction is saved. Floors are not simulated one by one. |
-| live | Traffic and pedestrians | Anywhere with streamed roads. Cars and people follow the real streets near you, panic, can be grabbed. They reset when you move a long way, and their numbers are not yet based on real traffic counts. |
+| live | Destruction and collapse | Energy-based: below about 180 km/h you bounce off; faster, you punch through walls and leave holes you can see into, losing speed on heavier buildings. Damage grows with speed squared against each building’s real height and footprint, so a slow pass cracks a house and Mach 3 drops an office tower. You can fly back out through a hole you made without making a new one. A destroyed building sinks and leans as it falls, throws dust, and leaves a rubble mound; destruction is saved. Buildings sit on foundations that reach the ground on slopes. Floors are not simulated one by one and buildings do not break into separate pieces. |
+| live | Traffic and pedestrians | Online in the US, each street gets its real daily traffic count from the Federal Highway Administration (HPMS, 2025 for most states), so busy avenues fill up, side streets stay quiet, rush hour is heavy, 3 a.m. is nearly empty, cars drive near the posted speed limit and box trucks appear where trucks are counted. About a quarter to a half of street segments have a count; the rest, mostly small local streets, are estimated by road type. Sidewalk crowds follow the real floor area of nearby buildings and the time of day. Offline and inside the Claude app, numbers follow road type only. Traffic resets when you move a long way. |
 | live | Reputation, rumors and news | Trust and fear remembered per 1 km area anywhere on Earth, spreading rumors, authored headlines. The AI headline hook exists but nothing is connected to it. |
 | live | Save and load | Autosaves to this browser. A corrupt or old save is replaced with a fresh one and you are told. |
 | live | Original hero | Not Superman: the name, shield and Metropolis belong to DC. Edit src/config/hero.js to change the look. |
@@ -83,7 +83,8 @@ The same table is in the game under Tab → Status, generated from `src/config/s
 - Streaming needs the free OpenFreeMap and AWS Terrain Tiles services. If they are slow or down, cities fill in late or not at all; New York still works.
 - Buildings without a height in OpenStreetMap (most houses, and many buildings in smaller cities) get an estimated height from their footprint.
 - Long bridges that cross tile edges can dip at the edge, and tidal flats (Cook Inlet in Alaska, for example) show small false ridges from the elevation data.
-- Traffic and crowds reset when you move more than about 1.4 km, and their density is not yet based on real traffic counts or census data.
+- Traffic and crowds reset when you move more than about 1.4 km. Real traffic counts are US only and need the FHWA map service; crowd numbers are an estimate from building floor area, not census or phone-location data.
+- Graphics has three levels (Tab → Options → Graphics). Shadows and bloom are only on Medium and High; phones start on Low.
 - Elevation data stops at about 85° latitude, so the polar caps are approximate.
 - Water bodies in New York are drawn but not simulated; flood and storm-surge emergencies have no visible water.
 - The save lives in the browser's local storage. Clearing site data erases it (Tab → Options → Reset save does it on purpose).
@@ -92,13 +93,14 @@ The same table is in the game under Tab → Status, generated from `src/config/s
 
 ```
 npm install
-npm test          # 152 unit tests, about 3 seconds (real map tiles from six states are in tests/fixtures)
+npm test          # 156 unit tests, about 3 seconds (real map tiles from six states are in tests/fixtures)
 npm run build:web # dist/web for GitHub Pages
 npm run build     # bundles src/ and inlines data/*.pack into dist/meridian.html
 npm run e2e       # real headless Chrome against dist/meridian.html (needs Chrome; set CHROME=/path if not /usr/bin/google-chrome)
 npm run tour      # menu tabs, teleport and a 10-stop world tour in headless Chrome
 npm run states    # streams real cities in six states through the network (PROXY=… if needed); pass a URL to test a served web build
 node tests/touch-e2e.mjs  # phone layout and multi-touch
+node tests/traffic-data-e2e.mjs  # real FHWA traffic counts in six East Coast cities, noon vs 3 a.m. (needs internet)
 npm run bake      # rebuild data/*.pack (only if you change the data). Needs the raw tiles in cache/, which are not in the source zip: node tools/fetch.mjs downloads them
 ```
 
@@ -113,5 +115,6 @@ and include the logdepth chunks in custom shaders; `game.skipRender = true` make
 
 - Buildings, roads, water, parks and place names: © OpenStreetMap contributors (ODbL), served by OpenFreeMap. Elevation: AWS Terrain Tiles (USGS 3DEP, SRTM, GEBCO and others).
 - World: AWS Terrain Tiles; Natural Earth (public domain) via world-atlas.
+- Traffic counts: U.S. Federal Highway Administration, Highway Performance Monitoring System (public domain), fetched live from geo.dot.gov.
 - Rendering: three.js (MIT). Everything else is original code.
 - Crises are fictional scenarios between real countries. Vehicles and shells are generic. Nothing here predicts or comments on real events.

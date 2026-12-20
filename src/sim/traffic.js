@@ -3,6 +3,7 @@
 const CLASS_SPEED = { 1: 24, 2: 15, 3: 12, 4: 10, 5: 7.5 };
 const CLASS_HALF = { 1: 7, 2: 5.5, 3: 4.5, 4: 3.6, 5: 3 };   // rough half road width, for lane and sidewalk offsets
 const GRID = 128;
+import { hourShare as hourShareOf, walkShare as walkShareOf } from '../data/trafficcounts.js';
 
 export class Traffic {
   /** arrays: nyc pack arrays. opts: { roadY: Float32Array per vertex (optional), rng: ()=>[0,1), maxCars, maxPeds } */
@@ -11,6 +12,9 @@ export class Traffic {
     this.roadY = opts.roadY || null; this.rng = opts.rng || Math.random;
     this.maxCars = opts.maxCars ?? 220; this.maxPeds = opts.maxPeds ?? 360;
     this.cars = []; this.peds = []; this.events = [];
+    // real-world data, when the game has it (see data/trafficcounts.js): veh/day, truck share and speed limit per segment, a walk weight per segment
+    this.flow = null; this.trucks = null; this.speedLimit = null; this.walk = null; this.hour = 12;
+    this.carTarget = this.maxCars; this.pedTarget = this.maxPeds;
     this._build();
     this.cand = { x: 1e9, z: 1e9, t: -1e9, list: [] };
     this.time = 0;
@@ -43,7 +47,28 @@ export class Traffic {
       for (const v of l) { const d = Math.hypot(this.rv[2 * v] - hx, this.rv[2 * v + 1] - hz); if (d > 55 && d < R) list.push(v); }
     }
     Object.assign(c, { x: hx, z: hz, t: this.time, list });
+    this._targets(list);
     return list;
+  }
+
+  /** Cars on a segment per metre, from its real daily traffic at this hour (both directions), or null without data. */
+  carDensity(v) {
+    if (!this.flow) return null;
+    const sp = (this.speedLimit && this.speedLimit[v]) || CLASS_SPEED[this.cls[this.segPoly[v]]] || 8;
+    return (this.flow[v] * hourShareOf(this.hour)) / (sp * 3600);
+  }
+  /** How many cars and people the neighbourhood should hold right now. Without data: the old fixed caps. */
+  _targets(list) {
+    let cars = 0, peds = 0;
+    for (const v of list) {
+      const L = Math.hypot(this.rv[2 * v + 2] - this.rv[2 * v], this.rv[2 * v + 3] - this.rv[2 * v + 1]);
+      if (this.flow) cars += this.carDensity(v) * L;
+      if (this.walk) peds += this.walk[v] * walkShareOf(this.hour) * L;
+    }
+    this.carTarget = this.flow ? Math.min(this.maxCars, Math.round(cars)) : this.maxCars;
+    this.pedTarget = this.walk ? Math.min(this.maxPeds, Math.round(peds)) : this.maxPeds;
+    let dm = 0, wm = 0; for (const v of list) { if (this.flow) dm = Math.max(dm, this.carDensity(v)); if (this.walk) wm = Math.max(wm, this.walk[v]); }
+    this._dMax = dm || 1; this._wMax = wm || 1;
   }
 
   _place(a, v, u, dir) {
@@ -112,8 +137,18 @@ export class Traffic {
     if (cand.length) for (let n = 0; n < 4; n++) {
       // fill the neighbourhood first (no one sees the empty streets pop in at load), then only spawn out of sight
       const okDist = (v, n, max) => n < max * 0.4 || Math.hypot(this.rv[2 * v] - hx, this.rv[2 * v + 1] - hz) > 150;
-      if (this.cars.length < this.maxCars) { const v = cand[Math.floor(this.rng() * cand.length)], c = this.cls[this.segPoly[v]]; if ((c <= 4 || this.rng() < 0.4) && okDist(v, this.cars.length, this.maxCars)) this.cars.push(this.spawn('car', v)); }
-      if (this.peds.length < this.maxPeds) { const v = cand[Math.floor(this.rng() * cand.length)], c = this.cls[this.segPoly[v]]; if (c >= 3 && okDist(v, this.peds.length, this.maxPeds)) this.peds.push(this.spawn('ped', v)); }
+      // where data exists, busier streets get proportionally more cars (and more trucks where trucks are counted); otherwise by road class
+      if (this.cars.length < this.carTarget) {
+        const v = cand[Math.floor(this.rng() * cand.length)], c = this.cls[this.segPoly[v]];
+        const ok = this.flow ? this.rng() < this.carDensity(v) / this._dMax : (c <= 4 || this.rng() < 0.4);
+        if (ok && okDist(v, this.cars.length, this.carTarget)) {
+          const a = this.spawn('car', v);
+          if (this.trucks) a.truck = this.rng() < this.trucks[v];
+          if (this.speedLimit && this.speedLimit[v] > 0) { a.base = this.speedLimit[v] * (0.8 + this.rng() * 0.25); a.speed = a.base * 0.8; a.target = a.base; }
+          this.cars.push(a);
+        }
+      }
+      if (this.peds.length < this.pedTarget) { const v = cand[Math.floor(this.rng() * cand.length)], c = this.cls[this.segPoly[v]]; const ok = this.walk ? this.rng() < this.walk[v] / this._wMax : c >= 3; if (ok && c >= 3 && okDist(v, this.peds.length, this.pedTarget)) this.peds.push(this.spawn('ped', v)); }
     }
     // cars: follow the car ahead
     const cell = 12, grid = new Map();

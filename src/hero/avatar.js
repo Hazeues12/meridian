@@ -63,6 +63,7 @@ export class Avatar {
       piv.userData.knee = knee; return piv;
     };
     this.armL = mkArm(-1); this.armR = mkArm(1); this.legL = mkLeg(-1); this.legR = mkLeg(1);
+    this.root.traverse((o) => { if (o.isMesh && o.material !== this.outlineMat) o.castShadow = true; });
     scene.add(this.root);
     this._fly = 0; this._phase = 0;
     this._initCape(scene);

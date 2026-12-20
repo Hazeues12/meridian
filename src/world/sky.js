@@ -38,7 +38,7 @@ export class Sky {
     this.dome.renderOrder = -1000; this.dome.frustumCulled = false;
     scene.add(this.dome);
     this.sun = new THREE.DirectionalLight(0xfff2dd, 2.2); scene.add(this.sun); scene.add(this.sun.target);
-    this.hemi = new THREE.HemisphereLight(0x9bbce8, 0x4a4438, 0.9); scene.add(this.hemi);
+    this.hemi = new THREE.HemisphereLight(0xc4d6ee, 0x6b6253, 0.9); scene.add(this.hemi); // sky fill: soft and only slightly blue, so shaded walls stay readable
     scene.fog = new THREE.FogExp2(0xa6c8ea, 1 / 30000);
     this.sunDir = new THREE.Vector3(0, 1, 0);
   }
@@ -64,7 +64,7 @@ export class Sky {
     this.sun.intensity = 2.4 * day + 0.25 * (1 - day);
     this.sun.color.setRGB(1, 0.95 - 0.25 * dusk, 0.88 - 0.45 * dusk);
     if (day < 0.15) { this.sun.color.set(0x6f86c8); }
-    this.hemi.intensity = 0.25 + 0.75 * day;
+    this.hemi.intensity = 0.25 + 1.0 * day;
     this.scene.fog.color.copy(hor);
     this.scene.fog.density = 1 / (26000 + Math.max(0, alt) * 14);
   }

@@ -9,9 +9,11 @@ import { Terrain } from './world/terrain.js';
 import { Sky } from './world/sky.js';
 import { City, FAR } from './world/city.js';
 import { ElevationStream } from './world/elevation.js';
+import { Renderer, QUALITY } from './world/quality.js';
 import { WorldStream, mergeRoads } from './world/stream.js';
 import { BakedTiles } from './data/bakedtiles.js';
 import { TileClient } from './data/tileclient.js';
+import { TrafficCounts } from './data/trafficcounts.js';
 import { BuildingIndex } from './sim/buildings.js';
 import { haversine } from './core/geo.js';
 import { InputMap } from './core/input.js';
@@ -87,7 +89,7 @@ export class Game {
     this.state = state; this.notice = notice;
     this.packs = await loadPacks(undefined, onProgress);
     this.hf = new HeightField(this.packs.world, this.packs.nyc);
-    this.elev = new ElevationStream({ onTile: (B) => this.terrain?.invalidate(B) }); // real ground anywhere, when online
+    this.elev = new ElevationStream({ onTile: (B) => { this.terrain?.invalidate(B); this.stream?.reseat(B); } }); // real ground anywhere, when online
     this.hf.stream = this.elev;
     this.clock = new GameClock();
     this.nycOrigin = this.packs.nyc?.header.origin ?? { lat: 40.758, lon: -73.9855 };
@@ -95,10 +97,12 @@ export class Game {
 
     onProgress('Starting renderer…');
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !LOW_POWER, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(LOW_POWER ? 1 : Math.min(devicePixelRatio || 1, 2)); // phones: native 3x is far too slow
+    this.renderer.setPixelRatio(1);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(70, 1, 1, 6e6);
     this.sky = new Sky(this.scene);
+    if (!Number.isInteger(state.flags.quality)) state.flags.quality = LOW_POWER ? 0 : 1; // phones start on Low, computers on Medium
+    this.gfx = new Renderer(this.renderer, this.scene, this.camera, this.sky, state.flags.quality);
     this.terrain = new Terrain(this.scene, this.hf, this.frame);
     onProgress('Preparing the map…');
     const groundAt = (x, z) => this.terrain.groundAt(x, z);
@@ -120,6 +124,7 @@ export class Game {
     this.env = {
       groundAt: (x, z) => this.terrain.groundAt(x, z), buildings: this.buildings, buildingsActive: true,
       wallResist: (i) => wallResistance(this.buildings.top[i] - this.buildings.base[i], footprintArea(this.buildings, i)),
+      holeAt: (x, y, z) => this.city.holeAt(x, y, z), // a hole you already made: fly back through it freely
     };
     this.impacts = []; // hero impact events from this frame
     this.bus = createBus();
@@ -136,8 +141,10 @@ export class Game {
     if (this.packs.nycLater) setTimeout(() => { this.stream.bakedBox = null; }, 8000); // slow connection: don't leave New York empty, stream it meanwhile
     this.powers = new Powers({ state, buildings: this.buildings, damage: this.damage, physics: this.physics, fx: this.fx, beam: this.beam, bus: this.bus, groundAt: this.env.groundAt, env: this.env });
     this._trafficRng = mulberry32((state.seed ^ 0x51ed) >>> 0);
+    this.counts = new TrafficCounts(); this._countsT = 0; this._countsV = -1; // real daily traffic (FHWA HPMS) for the streets around you, when online
     this.traffic = this._newTraffic(mergeRoads([], () => null));
     this.crowd = new CrowdView(this.scene, this.traffic, this.physics, this.bus, this.fx);
+    this.gfx.envTargets.push(this.crowd.carMat); this.gfx.envT = 1e9; // car paint reflects the sky
     this._trafficAt = { x: 1e12, z: 1e12, n: -1, t: -1e9 };
     this.rng = mulberry32((state.seed ^ 0xa17c) >>> 0);
     this.rep = new Reputation(state.rep); this.news = [];
@@ -223,7 +230,7 @@ export class Game {
   _resize() {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.gfx?.resize();
   }
 
   /** Web build: the baked New York pack finished downloading in the background. */
@@ -246,8 +253,18 @@ export class Game {
     if (!(moved || grew) || (busy && !moved) || performance.now() - a.t < 1500) return;
     Object.assign(a, { x: fs.x, z: fs.z, n: near.length, t: performance.now() });
     this.traffic = this._newTraffic(mergeRoads(near, (r) => this.city.recs.get(r.key)?.roadY));
-    this.crowd.traffic = this.traffic;
+    this.crowd.traffic = this.traffic; this._applyData(this.traffic);
   }
+  /** Real data onto a traffic network: daily counts per street (where loaded) and how busy the sidewalks are from real building floor area. */
+  _applyData(T) {
+    if (this.counts.stats.segments > 0) this.counts.apply(T, this.frame);
+    // pedestrians per metre of street, from the floor area of buildings within ~90 m (offices and apartments fill sidewalks; houses barely do)
+    const I = this.buildings, cache = new Map(), nV = T.rv.length / 2, walk = new Float32Array(nV);
+    const floorArea = (x, z) => { const k = `${Math.floor(x / 64)},${Math.floor(z / 64)}`; let a = cache.get(k); if (a !== undefined) return a; a = 0; I.queryRadius(x, z, 90, (i) => { a += footprintArea(I, i) * Math.max(1, (I.top[i] - I.base[i]) / 3.4); }); cache.set(k, a); return a; };
+    for (let v = 0; v + 1 < nV; v++) { const x = (T.rv[2 * v] + T.rv[2 * v + 2]) / 2, z = (T.rv[2 * v + 1] + T.rv[2 * v + 3]) / 2; walk[v] = Math.min(0.25, 0.002 + floorArea(x, z) / 2e6); }
+    T.walk = walk;
+  }
+
   /** Name of the place under (x,z): streamed place names, else the nearest world city. */
   placeName(x, z) {
     const p = this.stream.placeNear(x, z); if (p) return p.name;
@@ -263,13 +280,16 @@ export class Game {
     const dt = Math.min(Math.max(Number.isFinite(dtRaw) ? dtRaw : 0, 0), 0.1);
     const inp = this.input.snapshot(dt);
     if (this.ui) this.ui.update(dt, inp); this.touch?.update(); // menu and map toggles live here; the world stands still while one is open
-    if (this.paused) { if (!this.skipRender) this.renderer.render(this.scene, this.camera); return; }
+    if (this.paused) { if (!this.skipRender) this.gfx.render(this.sky.uniforms.uNight.value); return; }
     this.clock.advance(dt);
     this._drive(dt, inp);
     const fs = this.fs, hero = this.state.hero;
     this.powers.update(dt, fs, this.aim, inp);
     this.physics.step(dt);
-    this._trafficRegion(); this.traffic.update(dt, fs); this.crowd.update(dt, fs);
+    this._trafficRegion();
+    if ((this._countsT -= dt) <= 0) { this._countsT = 2; if (this.net?.ok) this.counts.want(hero.lat, hero.lon); }
+    if (this.counts.version !== this._countsV) { this._countsV = this.counts.version; this._applyData(this.traffic); }
+    this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.update(dt, fs);
     this.director.update(dt, fs, inp); this.rep.tick(dt); this.crises.tick(dt);
     for (const s of this.systems) s.update(dt, this);
     this.chase.update(dt, fs, this.aim, this.env);
@@ -280,13 +300,14 @@ export class Game {
     this.elev.update(hero.lat, hero.lon);
     this.stream.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0));
     this.terrain.update(fs.x, fs.z);
-    this.city.update(fs.x, fs.z, LOW_POWER ? 4 : 6); this.city.tickInteriors(fs.x, fs.y, fs.z);
+    this.city.update(fs.x, fs.z, LOW_POWER ? 4 : 6); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
     const elev = this.clock.sunElevation(hero.lat);
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
     this.markers.update(this.camera.position, performance.now() * 0.001);
     this._weather(dt);
     this.audio.update(dt);
-    if (!this.skipRender) this.renderer.render(this.scene, this.camera); // tests simulate many frames without drawing them
+    this.gfx.update(dt, fs.x, fs.y, fs.z);
+    if (!this.skipRender) this.gfx.render(this.sky.uniforms.uNight.value); // tests simulate many frames without drawing them
   }
 
   _weather(dt) {

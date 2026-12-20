@@ -129,3 +129,12 @@ test('the index grows past its first capacity without losing earlier buildings',
   for (const k of [0, 1500, 2999]) assert.equal(ix.topAt(k * 30 + 5, 5), 10 + (k % 7));
   ix.clear(); assert.equal(ix.topAt(5, 5), -Infinity);
 });
+
+test('on a slope, walls reach down to the lowest ground under the building (no floating downhill side)', () => {
+  const slope = (x) => 100 + x * 0.2; // 20 % grade
+  const ix = new BuildingIndex(); const blk = ix.addBlock(box(0, 0, 60, 20), (x) => slope(x));
+  const i = blk.start;
+  assert.ok(Math.abs(ix.base[i] - slope(30)) < 0.5, 'floors start at the ground under the centre');
+  assert.ok(ix.bot[i] <= slope(0) - 1.9, `bottom ${ix.bot[i].toFixed(1)} reaches below the low corner ${slope(0)}`);
+  ix.reseatBlock(blk, () => 50); assert.ok(Math.abs(ix.base[i] - 50) < 0.01 && Math.abs(ix.top[i] - 70) < 0.01, 're-seated on new ground');
+});

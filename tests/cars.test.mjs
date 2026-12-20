@@ -4,13 +4,13 @@ import { CAR_MODELS, ARMORED, buildCarGeometry, pickCar, carName } from '../src/
 
 test('every car model builds a finite mesh of roughly its real size, standing on its wheels, facing -z', () => {
   for (const m of [...CAR_MODELS, ARMORED]) {
-    const g = buildCarGeometry(m); g.computeBoundingBox(); const b = g.boundingBox;
+    const { body, wheels } = buildCarGeometry(m); const g = body; g.computeBoundingBox(); wheels.computeBoundingBox(); const b = g.boundingBox.clone().union(wheels.boundingBox);
     for (const v of g.attributes.position.array) assert.ok(Number.isFinite(v), m.id);
     assert.ok(Math.abs(b.max.z - b.min.z - m.L) < 0.2, `${m.id} length ${(b.max.z - b.min.z).toFixed(2)}`);
     assert.ok(Math.abs(b.min.y) < 0.02, `${m.id} wheels touch y=0 (min ${b.min.y.toFixed(3)})`);
-    assert.ok(b.max.x - b.min.x < m.w + 0.15, `${m.id} width`); // tyres stick out a few cm, as on real cars
+    assert.ok(b.max.x - b.min.x < m.w + 0.4, `${m.id} width`); // mirrors and tyres stick out, as on real cars
     assert.ok(g.attributes.color && g.attributes.normal, m.id);
-    assert.ok(g.attributes.position.count < 2000, `${m.id} is light enough to draw hundreds`);
+    assert.ok(g.attributes.position.count + wheels.attributes.position.count < 4000, `${m.id} is light enough to draw hundreds`);
   }
 });
 

@@ -50,3 +50,19 @@ test('inside a building the hero is not popped onto the roof', () => {
   for (let k = 0; k < 20; k++) { stepFlight(s, { aimYaw: 0, aimPitch: 0, throttle: 1 }, 1 / 60, env); if (I.inside(0, s.x, s.y, s.z)) insideOnce = true; assert.ok(s.y < 40, `y=${s.y}`); }
   assert.ok(insideOnce);
 });
+
+test('flying back through a hole you made: no new impact, no slowdown', () => {
+  const { I, env } = world();
+  const holes = []; env.holeAt = (x, y, z) => holes.some((h) => Math.hypot(x - h[0], y - h[1], z - h[2]) < h[3] * 0.95);
+  const s = makeFlightState(0, 20, 0, 0); s.tier = 2; s.vz = -400;
+  const ev = []; for (let t = 0; t < 1; t += 1 / 60) ev.push(...stepFlight(s, { aimYaw: 0, aimPitch: 0, throttle: 1 }, 1 / 60, env));
+  const made = ev.filter((e) => e.kind === 'breach'); assert.equal(made.length, 2);
+  for (const e of made) holes.push([...e.point, 3]);
+  assert.ok(Math.abs(made[0].point[2] + 85) < 1.5 && Math.abs(made[1].point[2] + 115) < 1.5, `holes at the walls: ${made.map((e) => e.point[2].toFixed(1))}`);
+  // now come back the other way, slowly, through the same holes
+  s.vz = 30; s.vx = 0; s.vy = 0; s.tier = 0; s.x = 0; s.y = 20; s.z = -140;
+  const back = []; for (let t = 0; t < 3; t += 1 / 60) back.push(...stepFlight(s, { aimYaw: Math.PI, aimPitch: 0, throttle: 1 }, 1 / 60, env));
+  assert.equal(back.filter((e) => e.kind === 'breach' || e.kind === 'building').length, 0, JSON.stringify(back.map((e) => e.kind)));
+  assert.ok(s.z > -80, `came back out at z=${s.z.toFixed(0)}`);
+  void I;
+});

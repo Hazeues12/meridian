@@ -36,8 +36,11 @@ function moveWithCollision(s, h, env, events, groundMode) {
       const reach = groundMode ? 0.5 : R;
       const hit = env.buildings.raycast(x0, y0, z0, x1 + ux * reach, y1 + uy * reach, z1 + uz * reach, groundMode ? -1 : s.phasing);
       const sp = Math.hypot(s.vx, s.vy, s.vz);
-      const b = hit && !groundMode && env.wallResist ? breach(sp, env.wallResist(hit.i)) : null;
-      if (hit && b?.through) { // straight through the wall: keep going, slower
+      const viaHole = hit && !groundMode && env.holeAt?.(hit.x, hit.y, hit.z);
+      const b = hit && !groundMode && !viaHole && env.wallResist ? breach(sp, env.wallResist(hit.i)) : null;
+      if (viaHole) { // back through a hole that is already there: no wall to hit
+        s.phasing = hit.i; s.viaHole = true;
+      } else if (hit && b?.through) { // straight through the wall: keep going, slower
         events.push({ kind: 'breach', id: hit.i, speed: sp, absorbed: b.absorbed, point: [hit.x, hit.y, hit.z], normal: [hit.nx, hit.ny, hit.nz] });
         const k = b.vAfter / sp; s.vx *= k; s.vy *= k; s.vz *= k;
         s.phasing = hit.i;
@@ -62,10 +65,14 @@ function moveWithCollision(s, h, env, events, groundMode) {
   if (s.phasing >= 0 && env.buildings) {
     const i = s.phasing;
     if (!env.buildings.alive[i] || !env.buildings.inside(i, s.x, s.y, s.z)) { // out the other side (or the building fell)
-      if (env.buildings.alive[i]) {
+      // where exactly did we cross the wall? bisect between the last inside point and here
+      let ax = x0, ay = y0, az = z0, bx = s.x, by = s.y, bz = s.z;
+      if (env.buildings.inside(i, ax, ay, az)) for (let k = 0; k < 10; k++) { const mx = (ax + bx) / 2, my = (ay + by) / 2, mz = (az + bz) / 2; if (env.buildings.inside(i, mx, my, mz)) { ax = mx; ay = my; az = mz; } else { bx = mx; by = my; bz = mz; } }
+      const ex = (ax + bx) / 2, ey = (ay + by) / 2, ez = (az + bz) / 2;
+      if (env.buildings.alive[i] && !env.holeAt?.(ex, ey, ez)) { // leaving through solid wall (not an existing hole) breaks a new one
         const sp = Math.hypot(s.vx, s.vy, s.vz), r = env.wallResist ? env.wallResist(i) : 0;
         const out = Math.sqrt(Math.max(sp * sp - 2 * r, (sp * 0.35) ** 2)); // the far wall never traps you
-        events.push({ kind: 'breach', exit: true, id: i, speed: sp, absorbed: r, point: [s.x, s.y, s.z], normal: [0, 0, 0] });
+        events.push({ kind: 'breach', exit: true, id: i, speed: sp, absorbed: r, point: [ex, ey, ez], normal: [0, 0, 0] });
         if (sp > 0) { const k = out / sp; s.vx *= k; s.vy *= k; s.vz *= k; }
       }
       s.phasing = -1;

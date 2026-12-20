@@ -28,6 +28,7 @@ export class BuildingIndex {
       this.vo = g(Uint32Array, this.vo, cap); this.vn = g(Uint16Array, this.vn, cap);
       this.base = g(Float32Array, this.base, cap); this.top = g(Float32Array, this.top, cap); this.bot = g(Float32Array, this.bot, cap);
       this.bb = g(Float32Array, this.bb, cap * 4); this.col = g(Uint32Array, this.col, cap);
+      this.hgt = g(Float32Array, this.hgt, cap); this.minh = g(Float32Array, this.minh, cap);
       this.alive = g(Uint8Array, this.alive, cap); this.valid = g(Uint8Array, this.valid, cap); this.stamp = g(Uint32Array, this.stamp, cap);
       this.cap = cap;
     }
@@ -73,11 +74,8 @@ export class BuildingIndex {
       }
       k += n;
       this.bb[4 * i] = bx0; this.bb[4 * i + 1] = bz0; this.bb[4 * i + 2] = bx1; this.bb[4 * i + 3] = bz1;
-      const base = groundAt((bx0 + bx1) / 2, (bz0 + bz1) / 2);
-      this.base[i] = base;
-      const minh = a.b_minh[j] / 10;
-      this.top[i] = base + a.b_h[j] / 10;
-      this.bot[i] = base + minh - (minh === 0 ? 3 : 0);
+      this.hgt[i] = a.b_h[j] / 10; this.minh[i] = a.b_minh[j] / 10;
+      this._seat(i, groundAt);
       this.col[i] = a.b_col ? a.b_col[j] : 0;
       this.alive[i] = 1; this.valid[i] = 1; this.stamp[i] = 0;
       for (let cz = Math.floor(bz0 / CELL); cz <= Math.floor(bz1 / CELL); cz++) for (let cx = Math.floor(bx0 / CELL); cx <= Math.floor(bx1 / CELL); cx++) {
@@ -87,6 +85,19 @@ export class BuildingIndex {
     this.blocks.add(blk);
     return blk;
   }
+
+  /** Put building i on the ground: floors start at the ground under its centre, walls reach down to the lowest ground under its footprint
+   *  (a foundation), so on a slope nothing floats. Parts that start higher up (upper tiers) keep their height above the base. */
+  _seat(i, groundAt) {
+    const b = 4 * i, o = this.vo[i], n = this.vn[i], step = Math.max(1, Math.floor(n / 8));
+    const base = groundAt((this.bb[b] + this.bb[b + 2]) / 2, (this.bb[b + 1] + this.bb[b + 3]) / 2);
+    let low = base;
+    for (let k = 0; k < n; k += step) low = Math.min(low, groundAt(this.xz[2 * (o + k)], this.xz[2 * (o + k) + 1]));
+    this.base[i] = base; this.top[i] = base + this.hgt[i];
+    this.bot[i] = this.minh[i] > 0 ? base + this.minh[i] : low - 2;
+  }
+  /** Ground changed under a block (finer elevation arrived): seat its buildings again. */
+  reseatBlock(blk, groundAt) { for (let i = blk.start; i < blk.start + blk.n; i++) if (this.valid[i]) this._seat(i, groundAt); }
 
   /** Drop a block added earlier. Its ids become invalid and may be reused. */
   removeBlock(blk) {

@@ -10,6 +10,7 @@ import { DEBT_CAP } from '../sim/life.js';
 import { SAVE_KEY } from '../core/save.js';
 import { TOUCH } from '../core/device.js';
 import { US_STATES } from '../config/states.js';
+import { QUALITY } from '../world/quality.js';
 
 const CSS = `
 #mhud{position:fixed;inset:0;pointer-events:none;font:13px/1.35 system-ui,sans-serif;color:#f2f6ff;text-shadow:0 1px 3px #000c;z-index:50;transition:opacity .3s}
@@ -202,6 +203,8 @@ export class UI {
     const g = this.g, s = g.state;
     b.append(h('p', { class: 'muted' }, 'What is playable now and what is reduced or missing. “Live” works; “partial” is a smaller version; “stub” is not connected.'));
     for (const st of [...STATUS].sort((a, c) => STATUS_ORDER[a.status] - STATUS_ORDER[c.status])) b.append(h('div', { class: 'row' }, h('span', { class: `tag ${st.status}` }, st.status), h('b', {}, st.name), h('span', { class: 'muted' }, st.note)));
+    const di = g.traffic.dataInfo, pct = di ? Math.round((100 * di.matched) / Math.max(1, di.total)) : 0;
+    b.append(h('h3', {}, 'Traffic and crowds here'), h('div', { class: 'muted' }, di ? `Real daily traffic counts (FHWA HPMS ${di.years.join(', ')}, ${di.states.join(', ')}) on ${pct}% of the street segments around you; the rest, mostly small local streets, are estimated by road type. ${g.traffic.carTarget} cars and ${g.traffic.pedTarget} people for this hour. Crowds are estimated from the real floor area of nearby buildings.` : g.net?.ok ? 'Loading real traffic counts for this area…' : 'No traffic data offline: cars and crowds follow road types only.'));
     if (g.news.length) b.append(h('h3', {}, 'Latest news'), ...g.news.slice(0, 6).map((n) => h('div', { class: 'muted' }, n.text)));
     b.append(h('h3', {}, 'Your game so far'), h('div', {}, `Saved ${s.stats.saved} people · ${s.stats.incidentsDone} emergencies handled · ${s.stats.destroyed} buildings lost · ${(s.stats.distance / 1000).toFixed(1)} km flown · game time ${Math.floor(g.clock.hour)}:${String(Math.floor((g.clock.hour % 1) * 60)).padStart(2, '0')}`));
   }
@@ -250,6 +253,7 @@ export class UI {
     b.append(h('h3', {}, 'Controls'),
       row(h('button', { class: F.invertY ? 'on' : '', onclick: () => { F.invertY = !F.invertY; this._again(); } }, F.invertY ? 'Invert vertical look: on' : 'Invert vertical look: off'), h('span', { class: 'muted' }, 'Off: moving the mouse up looks up.')),
       slider('sens', 0.3, 2.5, 0.05, 'Mouse / touch look speed'), slider('turn', 0.4, 2, 0.05, 'Arrow-key turn speed'),
+      h('h3', {}, 'Graphics'), row(...QUALITY.map((q, k) => h('button', { class: g.gfx.level === k ? 'on' : '', onclick: () => { F.quality = k; g.gfx.set(k); this._again(); } }, q.name)), h('span', { class: 'muted' }, 'Low for phones · Medium adds sun shadows and reflections · High adds sharper shadows and glowing windows at night.')),
       h('h3', {}, 'Screen'), row(h('button', { class: this.hudOn ? 'on' : '', onclick: () => { this.setHud(!this.hudOn); this._again(); } }, this.hudOn ? 'HUD: shown' : 'HUD: hidden'), h('span', { class: 'muted' }, 'U toggles it while playing.')));
     b.append(h('h3', {}, 'Sound'), h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, h('button', { onclick: () => { a.unlock(); a.setMuted(!a.muted); this._again(); } }, a.muted ? 'Unmute' : 'Mute'), 'Volume', h('input', { type: 'range', min: 0, max: 100, value: Math.round(a.vol * 100), oninput: (e) => a.setVolume(e.target.value / 100) })),
       h('h3', {}, 'Radio'), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, STATIONS.map((n, i) => (i === 4 && !a.userUrl ? null : h('button', { class: a.station === i ? 'on' : '', onclick: () => { a.unlock(); a.setStation(i); this._again(); } }, n)))),

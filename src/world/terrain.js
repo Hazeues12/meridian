@@ -150,7 +150,7 @@ export class Terrain {
     g.computeBoundingSphere();
     const m = new THREE.Mesh(g, this.material);
     m.position.set(cx, 0, cz);
-    m.frustumCulled = k < 2;
+    m.frustumCulled = k < 2; m.receiveShadow = k === 0;
     m.matrixAutoUpdate = false; m.updateMatrix();
     this.group.add(m);
     const key = `${k}:${ix}:${iz}`, old = this.chunks.get(key);

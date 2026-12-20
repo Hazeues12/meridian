@@ -1,6 +1,7 @@
 // Draws the Traffic sim with instanced meshes, and gives cars near the hero a physics body so they can be grabbed, thrown, burned and frozen.
 import * as THREE from 'three';
 import { CAR_MODELS, ARMORED, buildCarGeometry, pickCar } from './cars.js';
+const TRUCK = CAR_MODELS.find((m) => m.id === 'truck');
 import { buildPersonParts, lookOf } from './people.js';
 
 const BODY_NEAR = 85, BODY_FAR = 115, BODY_CAP = 30;
@@ -10,19 +11,21 @@ export class CrowdView {
     this.traffic = traffic; this.physics = physics; this.bus = bus; this.fx = fx; this.maxCars = maxCars; this.maxPeds = maxPeds;
     const lam = () => new THREE.MeshLambertMaterial({ color: 0xffffff });
     // one instanced mesh per car model (own brands, see cars.js); paint comes from the instance colour
-    const carMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
-    this.carModels = [...CAR_MODELS, ARMORED].map((m) => { const mesh = new THREE.InstancedMesh(buildCarGeometry(m), carMat, m.id === 'bus' || m.id === 'armored' ? 24 : maxCars); return { m, mesh, n: 0 }; });
+    // glossy paint and glass that reflect the sky (the renderer keeps carMat.envMap current); tyres and rims stay matte
+    this.carMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.45, roughness: 0.32, envMapIntensity: 0.9 });
+    const wheelMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
+    this.carModels = [...CAR_MODELS, ARMORED].map((m) => { const g = buildCarGeometry(m), cap = m.id === 'bus' || m.id === 'armored' || m.id === 'truck' ? 24 : maxCars; return { m, mesh: new THREE.InstancedMesh(g.body, this.carMat, cap), wheels: new THREE.InstancedMesh(g.wheels, wheelMat, cap), n: 0 }; });
     this.carById = new Map(this.carModels.map((c) => [c.m.id, c]));
     // people: body, head, two arms and two legs, each instanced so limbs can swing as they walk
     const P = this.person = buildPersonParts(), pm = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
     this.pedParts = { body: new THREE.InstancedMesh(P.body, pm, maxPeds), head: new THREE.InstancedMesh(P.head, pm, maxPeds), armL: new THREE.InstancedMesh(P.arm, pm, maxPeds), armR: new THREE.InstancedMesh(P.arm, pm, maxPeds), legL: new THREE.InstancedMesh(P.leg, pm, maxPeds), legR: new THREE.InstancedMesh(P.leg, pm, maxPeds) };
     this.pedMesh = this.pedParts.body;
-    for (const m of [...this.carModels.map((c) => c.mesh), ...Object.values(this.pedParts)]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; scene.add(m); }
+    for (const m of [...this.carModels.flatMap((c) => [c.mesh, c.wheels]), ...Object.values(this.pedParts)]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.castShadow = true; scene.add(m); }
     const thG = new THREE.BoxGeometry(1, 1, 1); this.threatMesh = new THREE.InstancedMesh(thG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x330808 }), 40);
     this.threatMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.threatMesh.frustumCulled = false; this.threatMesh.count = 0; scene.add(this.threatMesh);
     const dbG = new THREE.DodecahedronGeometry(1, 0); this.debrisMesh = new THREE.InstancedMesh(dbG, new THREE.MeshLambertMaterial({ color: 0xbdb7ac, emissive: 0x2e2b27, flatShading: true }), 160); // concrete chunks
     this.debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.debrisMesh.frustumCulled = false; this.debrisMesh.count = 0; scene.add(this.debrisMesh);
-    this.group = [...this.carModels.map((c) => c.mesh), ...Object.values(this.pedParts), this.threatMesh, this.debrisMesh];
+    this.group = [...this.carModels.flatMap((c) => [c.mesh, c.wheels]), ...Object.values(this.pedParts), this.threatMesh, this.debrisMesh];
     this._j = new THREE.Matrix4(); this._r = new THREE.Matrix4();
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(0, 0, 0, 'YXZ'); this._s = new THREE.Vector3(1, 1, 1); this._p = new THREE.Vector3(); this._c = new THREE.Color();
     this.bodies = new Map(); // agent -> physics body
@@ -65,15 +68,15 @@ export class CrowdView {
     const T = this.traffic, m = this._m, q = this._q, e = this._e, p = this._p, s = this._s, c = this._c;
     for (const cm of this.carModels) cm.n = 0;
     for (const a of T.cars) {
-      if (!a.car) a.car = a.armored ? { model: ARMORED, paint: ARMORED.paint } : pickCar(a.id, T.cls[T.segPoly[a.v]] ?? 5); // model and paint stay with the car
+      if (!a.car) a.car = a.armored ? { model: ARMORED, paint: ARMORED.paint } : a.truck ? { model: TRUCK, paint: [0xf1f0ec, 0xd9d6cf, 0x9b2423, 0x234a86][a.id % 4] } : pickCar(a.id, T.cls[T.segPoly[a.v]] ?? 5); // model and paint stay with the car
       const cm = a.armored ? this.carById.get('armored') : this.carById.get(a.car.model.id);
       if (cm.n >= cm.mesh.instanceMatrix.count) continue;
       e.set(0, -Math.atan2(a.hx, -a.hz), 0); q.setFromEuler(e); p.set(a.x, a.y - 0.75, a.z); m.compose(p, q, s); // y is the car's centre in the sim; models stand on their wheels
-      cm.mesh.setMatrixAt(cm.n, m);
+      cm.mesh.setMatrixAt(cm.n, m); cm.wheels.setMatrixAt(cm.n, m);
       if (a.dead) c.setHex(0x1a1a1a); else if (a.frozenT > 0) c.setHex(0xa9d8f0); else c.setHex(a.car.paint);
       cm.mesh.setColorAt(cm.n, c); cm.n++;
     }
-    for (const cm of this.carModels) { cm.mesh.count = cm.n; cm.mesh.instanceMatrix.needsUpdate = true; if (cm.mesh.instanceColor) cm.mesh.instanceColor.needsUpdate = true; }
+    for (const cm of this.carModels) { cm.mesh.count = cm.wheels.count = cm.n; cm.mesh.instanceMatrix.needsUpdate = cm.wheels.instanceMatrix.needsUpdate = true; if (cm.mesh.instanceColor) cm.mesh.instanceColor.needsUpdate = true; }
     let k = 0; const t = performance.now() * 0.001, PP = this.pedParts, P = this.person, J = this._j, Rm = this._r;
     for (const a of T.peds) {
       if (k >= this.maxPeds) break;

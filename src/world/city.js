@@ -6,6 +6,31 @@ import { buildBuildings, buildRibbons, buildFlatPolys, roadYFor } from './cityge
 import earcut from 'earcut';
 
 const STOREY = 3.4, MAX_INTERIORS = 4;
+const hashI = (n) => { const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return s - Math.floor(s); };
+
+/** A rubble mound on a fallen building's footprint: sloped skirt to the ground, a broken crest, height from the building's size. */
+export function rubbleGeometry(I, i) {
+  const o = I.vo[i], n = I.vn[i], b = 4 * i, cx = (I.bb[b] + I.bb[b + 2]) / 2, cz = (I.bb[b + 1] + I.bb[b + 3]) / 2;
+  const h = I.top[i] - I.base[i], low = Math.min(I.base[i], I.bot[i] + 2), hm = Math.max(1.5, Math.min(18, h * 0.11 + 1));
+  const step = Math.max(1, Math.floor(n / 48)), ring = [];
+  for (let k = 0; k < n; k += step) ring.push([I.xz[2 * (o + k)] - cx, I.xz[2 * (o + k) + 1] - cz]);
+  const pos = [], col = [];
+  const P = (x, y, z, s) => { pos.push(x, y, z); const g = 0.42 + 0.22 * hashI(s), w = 0.05 * hashI(s + 7); col.push(g + w, g, g - w); };
+  const outer = (k) => ring[k].map((v) => v * (1.12 + 0.06 * hashI(i + k)));
+  const mid = (k) => ring[k].map((v) => v * (0.55 + 0.15 * hashI(i * 3 + k)));
+  const midY = (k) => low + hm * (0.55 + 0.35 * hashI(i * 5 + k));
+  for (let k = 0; k < ring.length; k++) {
+    const k2 = (k + 1) % ring.length, a = outer(k), c = outer(k2), m1 = mid(k), m2 = mid(k2);
+    P(a[0], low - 0.3, a[1], i + k); P(m1[0], midY(k), m1[1], i + k + 0.5); P(c[0], low - 0.3, c[1], i + k2);
+    P(c[0], low - 0.3, c[1], i + k2); P(m1[0], midY(k), m1[1], i + k + 0.5); P(m2[0], midY(k2), m2[1], i + k2 + 0.5);
+    P(m1[0], midY(k), m1[1], i + k + 0.5); P(0, low + hm, 0, i + 99); P(m2[0], midY(k2), m2[1], i + k2 + 0.5);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3));
+  g.computeVertexNormals();
+  return { geo: g, cx, cz };
+}
 
 import { LOW_POWER } from '../core/device.js';
 export const NEAR = LOW_POWER ? 1300 : 2200, FAR = LOW_POWER ? 4000 : 7000; // detail-0 radius / outer load radius (meters); phones load far less
@@ -143,6 +168,9 @@ export class City {
     this.hero = { value: new THREE.Vector3(0, -1e6, 0) };
     this.matI = interiorMaterial(this.holes, this.hero);
     this.interiors = new Map(); // building id -> mesh of real floor slabs (buildings the hero broke into)
+    this.falling = [];          // buildings coming down right now
+    this.rubble = new Map();    // building id -> rubble mound mesh
+    this.matR = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     this.recs = new Map();  // tile key -> {key, tile, blk, b:{x0,z0,x1,z1,cx,cz,r}, segs, roadY, cell, task}
     this.active = true;
     this.stats = { cells: 0, tris: 0 };
@@ -159,8 +187,15 @@ export class City {
     this.recs.set(key, rec);
     return rec;
   }
-  removeTile(key) { const r = this.recs.get(key); if (!r) return; this._dropCell(r); r.task = null; this.recs.delete(key); }
-  clear() { for (const i of [...this.interiors.keys()]) this._dropInterior(i); for (const k of [...this.recs.keys()]) this.removeTile(k); for (const v of this.holes.value) v.set(0, 0, 0, 0); this.holeN = 0; }
+  /** Rebuild a tile's cell (its ground changed); the old cell stays on screen until the new one is ready. */
+  markDirty(key) { const r = this.recs.get(key); if (!r) return; r.roadY = roadYFor(r.tile.arrays, this.groundAt); r.dirty = true; }
+  removeTile(key) {
+    const r = this.recs.get(key); if (!r) return;
+    for (const i of [...this.rubble.keys()]) if (i >= r.blk.start && i < r.blk.start + r.blk.n) this._dropRubble(i);
+    this.falling = this.falling.filter((f) => { const own = f.i >= r.blk.start && f.i < r.blk.start + r.blk.n; if (own && f.mesh) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); } return !own; });
+    this._dropCell(r); r.task = null; this.recs.delete(key);
+  }
+  clear() { for (const f of this.falling) if (f.mesh) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); } this.falling = []; for (const i of [...this.rubble.keys()]) this._dropRubble(i); for (const i of [...this.interiors.keys()]) this._dropInterior(i); for (const k of [...this.recs.keys()]) this.removeTile(k); for (const v of this.holes.value) v.set(0, 0, 0, 0); this.holeN = 0; }
   /** Give building i real floors (one slab per 3.4 m storey), so breaking in means flying between storeys, not into an empty shell. */
   showInterior(i) {
     const I = this.index;
@@ -188,7 +223,53 @@ export class City {
     for (const i of [...this.interiors.keys()]) if (!this.index.alive[i] || !this.index.valid[i]) this._dropInterior(i);
   }
 
+  /** Bring building i down: copy its triangles out of the merged cell mesh, hide it there, and let the copy fall. */
+  collapse(i) {
+    const I = this.index, rec = this._recOf(i), c = rec?.cell, k = c?.slot?.get(i);
+    let mesh = null;
+    if (k !== undefined && c.bMesh) {
+      const src = c.bMesh.geometry, idx = src.index.array, s0 = c.ranges[2 * k], n = c.ranges[2 * k + 1];
+      const P = src.attributes.position.array, C = src.attributes.color.array, pos = new Float32Array(n * 3), col = new Uint8Array(n * 3);
+      for (let t = 0; t < n; t++) { const v = idx[s0 + t]; pos.set(P.subarray(3 * v, 3 * v + 3), 3 * t); col.set(C.subarray(3 * v, 3 * v + 3), 3 * t); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
+      mesh = new THREE.Mesh(g, this.matB); mesh.matrixAutoUpdate = false; mesh.frustumCulled = false; mesh.userData.off = c.bMesh.position.clone();
+      this.group.add(mesh);
+    }
+    this.hide(i); this._dropInterior(i);
+    const b = 4 * i, h = I.top[i] - I.base[i], a = hashI(i) * Math.PI * 2;
+    this.falling.push({ i, mesh, t: 0, T: Math.min(7, 2.2 + h / 55), bot: I.bot[i], cx: (I.bb[b] + I.bb[b + 2]) / 2, cz: (I.bb[b + 1] + I.bb[b + 3]) / 2, r: Math.max(I.bb[b + 2] - I.bb[b], I.bb[b + 3] - I.bb[b + 1]) / 2, h, ax: Math.cos(a), az: Math.sin(a) });
+  }
+  /** Advance falling buildings: crush from the top with gravity-like speed-up and a slight lean, dust at the base, then rubble. */
+  tickCollapses(dt, fx) {
+    const M = this._cm || (this._cm = { m: new THREE.Matrix4(), t: new THREE.Matrix4(), r: new THREE.Matrix4(), s: new THREE.Matrix4(), v: new THREE.Vector3() });
+    for (const f of this.falling) {
+      f.t += dt; const u = Math.min(1, f.t / f.T), e = u * u;
+      if (f.mesh) {
+        const o = f.mesh.userData.off;
+        M.v.set(f.az, 0, -f.ax);
+        M.m.makeTranslation(o.x + f.ax * e * f.r * 0.3, f.bot, o.z + f.az * e * f.r * 0.3); // pivot at the base, drifting a little as it goes
+        M.r.makeRotationAxis(M.v, 0.16 * e); M.s.makeScale(1, Math.max(0.02, 1 - 0.98 * e), 1); M.t.makeTranslation(0, -f.bot, 0);
+        f.mesh.matrix.copy(M.m).multiply(M.r).multiply(M.s).multiply(M.t);
+      }
+      if (fx && Math.random() < dt * 30) fx.emit('dust', [f.cx + (Math.random() - 0.5) * f.r * 2, f.bot + 2 + f.h * (1 - e) * Math.random() * 0.3, f.cz + (Math.random() - 0.5) * f.r * 2], 3 + Math.round(f.r / 6), [0, 3 + 4 * e, 0], 4 + f.r * 0.4);
+      if (u >= 1) {
+        f.done = true;
+        if (f.mesh) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); }
+        fx?.emit('dust', [f.cx, f.bot + 3, f.cz], 40 + Math.round(f.r), [0, 6, 0], 10 + f.r); // the final plume
+        this.addRubble(f.i);
+      }
+    }
+    if (this.falling.some((f) => f.done)) this.falling = this.falling.filter((f) => !f.done);
+  }
+  addRubble(i) {
+    if (this.rubble.has(i) || !this.index.valid[i]) return;
+    const { geo, cx, cz } = rubbleGeometry(this.index, i), m = new THREE.Mesh(geo, this.matR);
+    m.position.set(cx, 0, cz); m.matrixAutoUpdate = false; m.updateMatrix(); this.group.add(m); this.rubble.set(i, m);
+  }
+  _dropRubble(i) { const m = this.rubble.get(i); if (!m) return; this.group.remove(m); m.geometry.dispose(); this.rubble.delete(i); }
+
   /** Punch a round hole (radius r) at a point on a wall. The oldest hole closes when there are more than MAX_HOLES. */
+  holeAt(x, y, z) { for (const v of this.holes.value) if (v.w > 0 && (x - v.x) ** 2 + (y - v.y) ** 2 + (z - v.z) ** 2 < (v.w * 0.95) ** 2) return true; return false; }
   addHole(p, r) { this.holes.value[this.holeN++ % MAX_HOLES].set(p[0], p[1], p[2], r); }
 
   *_build(rec, detail) {
@@ -207,6 +288,7 @@ export class City {
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 150, 0), r);
       const m = new THREE.Mesh(g, mat);
       m.position.set(cx, 0, cz); m.matrixAutoUpdate = false; m.updateMatrix();
+      m.receiveShadow = true; m.castShadow = mat === this.matB && detail === 0; // near buildings throw real shadows
       group.add(m);
       return m;
     };
@@ -243,8 +325,8 @@ export class City {
       let detail = d < NEAR ? 0 : 1;
       const cur = rec.cell;
       if (cur) { if (cur.detail === 0 && d < NEAR + 600) detail = 0; if (cur.detail === 1 && d > NEAR - 300) detail = 1; }
-      if (cur && cur.detail === detail) { rec.task = null; continue; }
-      if (!rec.task || rec.task.detail !== detail) rec.task = { gen: this._build(rec, detail), detail };
+      if (cur && cur.detail === detail && !rec.dirty) { rec.task = null; continue; }
+      if (!rec.task || rec.task.detail !== detail || rec.dirty) { rec.task = { gen: this._build(rec, detail), detail }; rec.dirty = false; }
       work.push({ rec, d });
     }
     work.sort((a, b) => a.d - b.d);
@@ -254,7 +336,7 @@ export class City {
         if (r2.done) {
           this._dropCell(rec);
           rec.cell = r2.value; this.group.add(rec.cell.group); rec.task = null;
-          for (const id of rec.cell.slot ? rec.cell.slot.keys() : []) if (!this.index.alive[id]) this._hideIn(rec.cell, id);
+          for (const id of rec.cell.slot ? rec.cell.slot.keys() : []) if (!this.index.alive[id]) { this._hideIn(rec.cell, id); if (!this.falling.some((f) => f.i === id)) this.addRubble(id); } // destroyed earlier: rubble stays
           break;
         }
         if (performance.now() - t0 > budgetMs) return work.length;

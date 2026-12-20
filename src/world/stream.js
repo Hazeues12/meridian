@@ -95,6 +95,15 @@ export class WorldStream {
 
   _inBox(B) { const b = this.bakedBox; return B.east > b.minLon && B.west < b.maxLon && B.north > b.minLat && B.south < b.maxLat; }
 
+  /** Finer elevation arrived for a lat/lon box: re-seat buildings of loaded tiles there and have the city rebuild them. */
+  reseat(B) {
+    for (const r of this.recs.values()) {
+      if (r.state !== 'ready') continue;
+      const L = r.b.ll; if (L.east < B.west || L.west > B.east || L.north < B.south || L.south > B.north) continue;
+      this.index.reseatBlock(r.blk, this.groundAt); this.city?.markDirty?.(r.key);
+    }
+  }
+
   /** Location key of a building slot (for saving destruction), or null. */
   keyOf(i) { for (const r of this.recs.values()) if (r.blk && i >= r.blk.start && i < r.blk.start + r.blk.n) return r.tile.keys[i - r.blk.start] ?? null; return null; }
 
