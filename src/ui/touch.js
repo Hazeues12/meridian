@@ -1,0 +1,108 @@
+// On-screen controls for phones and tablets. They drive the same InputMap the keyboard does (hold/release/tap key codes,
+// mouse button bits for the two beam powers, look deltas, and an analog stick), so the game itself does not know about touch.
+const CSS = `
+#mtouch{position:fixed;inset:0;z-index:60;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#mtouch .look{position:absolute;inset:0}
+#mtouch .stick{position:absolute;left:max(18px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));width:132px;height:132px;border-radius:50%;background:rgba(10,18,34,.35);border:2px solid rgba(170,200,255,.35)}
+#mtouch .knob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:rgba(200,220,255,.55)}
+#mtouch .pad{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,58px);gap:8px}
+#mtouch .side{position:absolute;top:10px;left:max(172px,calc(env(safe-area-inset-left) + 172px));display:flex;gap:6px}
+#mtouch .tiers{position:absolute;left:max(164px,calc(env(safe-area-inset-left) + 150px));bottom:max(22px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
+#mtouch b{display:flex;align-items:center;justify-content:center;text-align:center;width:58px;height:58px;border-radius:50%;background:rgba(10,18,34,.55);border:2px solid rgba(170,200,255,.4);color:#eaf1ff;font:600 11px/1.1 system-ui,sans-serif;text-shadow:0 1px 2px #000}
+#mtouch .side b,#mtouch .tiers b{width:50px;height:38px;border-radius:10px;font-size:11px}
+#mtouch b.on{background:rgba(240,194,75,.75);color:#111;text-shadow:none}
+#mtouch b.heat{border-color:#ff7a5c}#mtouch b.ice{border-color:#8fd3ff}
+@media (orientation:portrait){#mtouch .side{top:150px;left:10px;right:10px;flex-wrap:wrap;justify-content:center}#mtouch .tiers{left:18px;bottom:162px;flex-direction:row}}
+@media (max-width:760px) and (orientation:landscape){#mtouch .side{top:auto;bottom:max(10px,env(safe-area-inset-bottom));left:164px}#mtouch .tiers{bottom:60px}}
+`;
+
+// [label, kind, code, class]. kind: hold = key held while pressed, tap = one press, toggle = latched hold, bit = mouse button bit while pressed
+const PAD = [
+  ['Up', 'hold', 'Space'], ['Heat', 'bit', 1, 'heat'], ['Freeze', 'bit', 4, 'ice'],
+  ['Down', 'hold', 'KeyC'], ['Grab / throw', 'tap', 'KeyQ'], ['Rescue', 'hold', 'KeyE'],
+  ['Boost', 'toggle', 'ShiftLeft'], ['Brake', 'hold', 'KeyB'], ['Fly / walk', 'tap', 'KeyF'],
+];
+const SIDE = [['Menu', 'tap', 'Tab'], ['Map', 'tap', 'KeyM'], ['X-ray', 'tap', 'KeyX'], ['Hear', 'tap', 'KeyV'], ['Camera', 'tap', 'KeyZ'], ['Radio', 'tap', 'KeyT']];
+const TIERS = [['Speed +', 'tap', 'KeyR'], ['Speed −', 'tap', 'KeyG']];
+
+export class TouchControls {
+  constructor(game, { lookScale = 1.6 } = {}) {
+    this.g = game; this.input = game.input; this.lookScale = lookScale;
+    this.input.touch = { throttle: 0, strafe: 0 };
+    const st = document.createElement('style'); st.textContent = CSS; document.head.append(st);
+    const root = this.root = el('div', { id: 'mtouch', 'data-ui': '1' });
+    const look = el('div', { class: 'look' });
+    this.stick = el('div', { class: 'stick' }); this.knob = el('div', { class: 'knob' }); this.stick.append(this.knob);
+    const pad = el('div', { class: 'pad' }), side = el('div', { class: 'side' }), tiers = el('div', { class: 'tiers' });
+    this.buttons = [];
+    for (const [list, box] of [[PAD, pad], [SIDE, side], [TIERS, tiers]]) for (const spec of list) box.append(this._button(spec));
+    root.append(look, this.stick, tiers, side, pad);
+    document.body.append(root);
+    this._look(look); this._stick();
+    // a lost touch (call, notification, app switch) must not leave a key stuck down
+    addEventListener('blur', () => this.releaseAll());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.releaseAll(); });
+  }
+
+  /** Hide while a menu or the map is open (they have their own close buttons) and release everything held. */
+  update() {
+    const show = !this.g.ui?.open;
+    if (show !== this._shown) { this._shown = show; this.root.style.display = show ? 'block' : 'none'; if (!show) this.releaseAll(); }
+  }
+
+  releaseAll() {
+    const inp = this.input;
+    for (const b of this.buttons) { if (b.kind === 'hold' || b.kind === 'toggle') inp.release(b.code); if (b.kind === 'bit') inp.mouse.buttons &= ~b.code; b.el.classList.remove('on'); b.on = false; }
+    inp.touch.throttle = 0; inp.touch.strafe = 0; this.knob.style.transform = ''; this._stickId = null; this._looks = new Map();
+  }
+
+  _button([label, kind, code, cls]) {
+    const b = { kind, code, on: false, el: el('b', cls ? { class: cls } : {}, label) };
+    const inp = this.input;
+    const down = (e) => {
+      e.preventDefault(); try { b.el.setPointerCapture(e.pointerId); } catch { /* optional */ }
+      if (kind === 'tap') { inp.tap(code); b.el.classList.add('on'); setTimeout(() => b.el.classList.remove('on'), 120); return; }
+      if (kind === 'toggle') { b.on = !b.on; b.on ? inp.hold(code) : inp.release(code); b.el.classList.toggle('on', b.on); return; }
+      if (kind === 'hold') inp.hold(code); else inp.mouse.buttons |= code;
+      b.el.classList.add('on');
+    };
+    const up = (e) => {
+      if (kind !== 'hold' && kind !== 'bit') return;
+      e.preventDefault();
+      if (kind === 'hold') inp.release(code); else inp.mouse.buttons &= ~code;
+      b.el.classList.remove('on');
+    };
+    b.el.addEventListener('pointerdown', down);
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.el.addEventListener(t, up);
+    this.buttons.push(b);
+    return b.el;
+  }
+
+  // drag anywhere that is not a control to look around; each finger is tracked on its own
+  _look(zone) {
+    this._looks = new Map();
+    zone.addEventListener('pointerdown', (e) => { e.preventDefault(); try { zone.setPointerCapture(e.pointerId); } catch { /* optional */ } this._looks.set(e.pointerId, [e.clientX, e.clientY]); });
+    zone.addEventListener('pointermove', (e) => {
+      const p = this._looks.get(e.pointerId); if (!p) return;
+      this.input.look((e.clientX - p[0]) * this.lookScale, (e.clientY - p[1]) * this.lookScale); p[0] = e.clientX; p[1] = e.clientY;
+    });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) zone.addEventListener(t, (e) => this._looks.delete(e.pointerId));
+  }
+
+  // analog stick: up = forward, sideways = strafe, with a small dead zone
+  _stick() {
+    const s = this.stick, R = 52, t = this.input.touch;
+    const set = (e) => {
+      const r = s.getBoundingClientRect(); let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      const d = Math.hypot(dx, dy); if (d > R) { dx *= R / d; dy *= R / d; }
+      this.knob.style.transform = `translate(${dx}px,${dy}px)`;
+      const dz = (v) => (Math.abs(v) < 0.12 ? 0 : v);
+      t.strafe = dz(dx / R); t.throttle = dz(-dy / R);
+    };
+    s.addEventListener('pointerdown', (e) => { e.preventDefault(); try { s.setPointerCapture(e.pointerId); } catch { /* optional */ } this._stickId = e.pointerId; set(e); });
+    s.addEventListener('pointermove', (e) => { if (e.pointerId === this._stickId) set(e); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) s.addEventListener(ev, (e) => { if (e.pointerId !== this._stickId) return; this._stickId = null; t.strafe = 0; t.throttle = 0; this.knob.style.transform = ''; });
+  }
+}
+
+function el(tag, attrs = {}, text) { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text != null) e.textContent = text; return e; }

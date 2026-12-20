@@ -1,0 +1,136 @@
+// Hero movement: speed-tiered flight and on-foot mode, with swept collision against real buildings and the analytic terrain.
+// Pure logic (no THREE) so it is unit-tested. Local frame: x east, y up, z south. Yaw 0 faces north (-z).
+
+export const TIERS = [
+  { name: 'Cruise', cap: 45 }, { name: 'Fast', cap: 160 }, { name: 'Supersonic', cap: 420 }, { name: 'Hypersonic', cap: 1500 }, { name: 'Warp', cap: 12000 },
+];
+const R = 1.0;            // collision radius / feet offset (hero center is R above the floor)
+const GRAVITY = 26;       // snappy, not realistic
+const STEP_M = 12;        // max travel per collision sub-step
+const finite = (v, d = 0) => (Number.isFinite(v) ? v : d);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wrap = (a) => ((((a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+
+export function forwardOf(yaw, pitch) { const cp = Math.cos(pitch); return [Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp]; }
+
+export function makeFlightState(x, y, z, yaw = 0) {
+  return { x, y, z, vx: 0, vy: 0, vz: 0, yaw, pitch: 0, roll: 0, tier: 1, mode: 'fly', grounded: false, speed: 0, hSpeed: 0 };
+}
+
+function popOut(s, env) {
+  if (!env.buildingsActive || !env.buildings) return;
+  if (env.buildings.containsAt(s.x, s.y, s.z) >= 0) { // stacked parts: climb to the highest roof over this spot
+    s.y = env.buildings.topAt(s.x, s.z) + R; s.vy = Math.max(s.vy, 0);
+  }
+}
+
+function moveWithCollision(s, h, env, events, groundMode) {
+  const x0 = s.x, y0 = s.y, z0 = s.z;
+  let x1 = x0 + s.vx * h, y1 = y0 + s.vy * h, z1 = z0 + s.vz * h;
+  if (env.buildingsActive && env.buildings) {
+    const len = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+    if (len > 1e-9) {
+      const ux = (x1 - x0) / len, uy = (y1 - y0) / len, uz = (z1 - z0) / len;
+      const reach = groundMode ? 0.5 : R;
+      const hit = env.buildings.raycast(x0, y0, z0, x1 + ux * reach, y1 + uy * reach, z1 + uz * reach);
+      if (hit) {
+        let nx = hit.nx, ny = hit.ny, nz = hit.nz;
+        if (groundMode && ny > 0.5) { /* landing on a roof: the floor logic handles it */ } else {
+          x1 = hit.x + nx * reach; y1 = hit.y + ny * reach; z1 = hit.z + nz * reach;
+          if (groundMode) y1 = y0 + s.vy * h; // keep vertical motion; only block horizontally
+          const vn = s.vx * nx + s.vy * ny + s.vz * nz;
+          if (vn < 0) {
+            events.push({ kind: 'building', id: hit.i, speed: -vn, point: [hit.x, hit.y, hit.z], normal: [nx, ny, nz] });
+            const bounce = !groundMode && s.tier >= 2 ? 0.12 : 0;
+            s.vx -= vn * nx * (1 + bounce); s.vy -= vn * ny * (1 + bounce); s.vz -= vn * nz * (1 + bounce);
+            if (groundMode) s.vy = Math.max(s.vy, vn * 0 + s.vy);
+          }
+        }
+      }
+    }
+  }
+  s.x = x1; s.y = y1; s.z = z1;
+}
+
+function floorAt(s, env) {
+  let f = env.groundAt(s.x, s.z);
+  if (env.buildingsActive && env.buildings) {
+    const top = env.buildings.topAt(s.x, s.z);
+    if (top > -Infinity && top <= s.y - R + 1.2) f = Math.max(f, top);
+  }
+  return f;
+}
+
+/** Advance the hero by dt. inp: {aimYaw, aimPitch, throttle, strafe, lift, brake, boost, run, jump(edge), toggleFly(edge)}. Returns impact events. */
+export function stepFlight(s, inp, dtRaw, env) {
+  const events = [];
+  const dt = clamp(finite(dtRaw, 0), 0, 0.1);
+  if (!(dt > 0)) return events;
+  for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz']) if (!Number.isFinite(s[k])) s[k] = 0;
+  const aimYaw = finite(inp.aimYaw, s.yaw), aimPitch = clamp(finite(inp.aimPitch, s.pitch), -1.5, 1.5);
+  const thr = clamp(finite(inp.throttle, 0), -1, 1), str = clamp(finite(inp.strafe, 0), -1, 1), lift = clamp(finite(inp.lift, 0), -1, 1);
+
+  if (inp.toggleFly) { s.mode = s.mode === 'fly' ? 'ground' : 'fly'; if (s.mode === 'fly') s.vy += 4; }
+
+  if (s.mode === 'fly') {
+    const kf = 1 - Math.exp(-10 * dt);
+    const dy = wrap(aimYaw - s.yaw);
+    s.yaw = wrap(s.yaw + dy * kf);
+    s.pitch += (aimPitch - s.pitch) * kf;
+    s.roll += (clamp(-dy * 1.6, -0.9, 0.9) - s.roll) * kf;
+    const tier = Math.min(TIERS.length - 1, s.tier + (inp.boost ? 1 : 0));
+    const cap = TIERS[tier].cap;
+    const f = forwardOf(aimYaw, aimPitch), rt = [Math.cos(aimYaw), 0, Math.sin(aimYaw)];
+    let tx = f[0] * thr + rt[0] * str * 0.55, ty = f[1] * thr + lift * 0.55, tz = f[2] * thr + rt[2] * str * 0.55;
+    const m = Math.hypot(tx, ty, tz);
+    if (m > 1) { tx /= m; ty /= m; tz /= m; }
+    tx *= cap; ty *= cap; tz *= cap;
+    const idle = thr === 0 && str === 0 && lift === 0;
+    const k = (4.2 / (1 + tier * 0.9)) * (inp.brake ? 3 : 1) * (idle ? 1.6 : 1);
+    const a = 1 - Math.exp(-k * dt);
+    s.vx += (tx - s.vx) * a; s.vy += (ty - s.vy) * a; s.vz += (tz - s.vz) * a;
+    const sp = Math.hypot(s.vx, s.vy, s.vz);
+    if (sp > cap * 1.02) { const c = (cap * 1.02) / sp; s.vx *= c; s.vy *= c; s.vz *= c; }
+    const n = clamp(Math.ceil((Math.hypot(s.vx, s.vy, s.vz) * dt) / STEP_M), 1, 60), h = dt / n;
+    s.grounded = false;
+    for (let i = 0; i < n; i++) {
+      moveWithCollision(s, h, env, events, false);
+      const g = env.groundAt(s.x, s.z);
+      if (s.y < g + R) {
+        if (s.vy < 0) events.push({ kind: 'ground', speed: -s.vy, point: [s.x, g, s.z], normal: [0, 1, 0] });
+        s.y = g + R; s.vy = Math.max(s.vy, 0); s.vx *= 0.96; s.vz *= 0.96;
+        s.grounded = true;
+      }
+      popOut(s, env);
+    }
+    if (s.grounded && idle && Math.hypot(s.vx, s.vy, s.vz) < 8) s.mode = 'ground';
+  } else {
+    const kf = 1 - Math.exp(-12 * dt);
+    const speed = inp.run ? 12 : 6.5;
+    const f = [Math.sin(aimYaw), -Math.cos(aimYaw)], rt = [Math.cos(aimYaw), Math.sin(aimYaw)];
+    let wx = f[0] * thr + rt[0] * str, wz = f[1] * thr + rt[1] * str;
+    const m = Math.hypot(wx, wz); if (m > 1) { wx /= m; wz /= m; }
+    wx *= speed; wz *= speed;
+    const a = 1 - Math.exp(-(s.grounded ? 14 : 3) * dt);
+    s.vx += (wx - s.vx) * a; s.vz += (wz - s.vz) * a;
+    if (wx !== 0 || wz !== 0) s.yaw = wrap(s.yaw + wrap(Math.atan2(wx, -wz) - s.yaw) * kf);
+    s.pitch += (0 - s.pitch) * kf; s.roll += (0 - s.roll) * kf;
+    if (inp.jump) {
+      if (s.grounded) { s.vy = 9.5; s.grounded = false; } else { s.mode = 'fly'; }
+    }
+    s.vy -= GRAVITY * dt;
+    const n = clamp(Math.ceil((Math.hypot(s.vx, s.vy, s.vz) * dt) / 2), 1, 40), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      moveWithCollision(s, h, env, events, true);
+      const fl = floorAt(s, env);
+      if (s.y - R <= fl) {
+        if (s.vy < -18) events.push({ kind: 'ground', speed: -s.vy, point: [s.x, fl, s.z], normal: [0, 1, 0] });
+        s.y = fl + R; if (s.vy < 0) s.vy = 0; s.grounded = true;
+      } else s.grounded = false;
+      popOut(s, env);
+    }
+  }
+  s.speed = Math.hypot(s.vx, s.vy, s.vz);
+  s.hSpeed = Math.hypot(s.vx, s.vz);
+  return events;
+}

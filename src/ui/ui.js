@@ -1,0 +1,277 @@
+// All on-screen UI: HUD, objective + compass arrow, minimap, news feed, menu (status, world crises, firing range, life, fortress, controls, options, about) and the world map.
+import { STATUS, STATUS_ORDER } from '../config/status.js';
+import { STATIONS } from './audio.js';
+import { TIERS } from '../hero/flight.js';
+import { INCIDENT_TYPES } from '../sim/incidents.js';
+import { districtLL } from '../sim/reputation.js';
+import { SHELLS, VEHICLES, makeVehicle, fire, status as vstatus, penetration } from '../sim/military.js';
+import { PARTS } from '../sim/fortress.js';
+import { DEBT_CAP } from '../sim/life.js';
+import { SAVE_KEY } from '../core/save.js';
+import { TOUCH } from '../core/device.js';
+import { US_STATES } from '../config/states.js';
+
+const CSS = `
+#mhud{position:fixed;inset:0;pointer-events:none;font:13px/1.35 system-ui,sans-serif;color:#eaf1ff;text-shadow:0 1px 2px #000b;z-index:50}
+#mhud .box{position:absolute;background:rgba(8,14,26,.55);border:1px solid rgba(160,190,255,.18);border-radius:10px;padding:8px 10px}
+#mhud .bar{height:7px;background:rgba(255,255,255,.12);border-radius:4px;overflow:hidden;margin:3px 0 6px}
+#mhud .bar>i{display:block;height:100%;width:0;transition:width .15s}
+#mhud .tl{top:12px;left:12px;width:236px}#mhud .top{top:12px;left:50%;transform:translateX(-50%);width:min(500px,52vw)}
+#mhud .news{top:12px;right:12px;width:min(310px,26vw)}#mhud .news div{margin:2px 0;opacity:.95}
+#mhud .mm{bottom:12px;left:12px;padding:4px;border-radius:50%}#mhud canvas{display:block;border-radius:50%}
+#mhud .hint{bottom:12px;left:50%;transform:translateX(-50%);max-width:70vw;text-align:center;transition:opacity .6s}
+#mhud .chips{bottom:12px;right:12px;display:flex;gap:6px}#mhud .chip{padding:2px 8px;border-radius:9px;background:#243;font-weight:600}
+#mhud .cross{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border:2px solid rgba(255,255,255,.55);border-radius:50%}
+#mhud .toast{top:96px;left:50%;transform:translateX(-50%);max-width:60vw;text-align:center;font-size:15px;font-weight:600;transition:opacity .5s}
+#mhud .attr{position:absolute;right:6px;bottom:3px;font-size:10px;opacity:.7}#mhud.touch .attr{bottom:auto;top:3px;right:50%;transform:translateX(50%)}
+#mhud .arrow{display:inline-block;width:18px;text-align:center;font-size:16px;color:#ff7a5c}
+.mov{position:fixed;inset:0;background:rgba(5,9,18,.88);z-index:80;display:none;color:#dfe8f8;font:14px/1.45 system-ui,sans-serif;overflow:auto}
+.mov .in{max-width:900px;margin:24px auto;padding:0 18px}.mov h2{margin:4px 0 10px}.mov h3{margin:14px 0 6px;font-size:15px;color:#9fc0ff}
+.mov button,.mov select,.mov input{font:inherit;background:#1a2640;color:#e8f0ff;border:1px solid #38507f;border-radius:7px;padding:5px 10px;cursor:pointer}
+.mov button:hover{background:#243659}.mov button:disabled{opacity:.4;cursor:default}.mov .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.mov .tabs .on{background:#38507f}
+.mov .row{display:flex;gap:10px;align-items:baseline;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.07)}.mov .row b{min-width:240px}
+.mov .tag{font-size:11px;font-weight:700;padding:1px 7px;border-radius:8px;min-width:58px;text-align:center}.tag.live{background:#1f6b46}.tag.partial{background:#8a6a12}.tag.stub{background:#6b2a2a}
+.mov .card{background:#101a2e;border:1px solid #2b3f66;border-radius:9px;padding:10px 12px;margin:8px 0}.mov .muted{color:#8da0c4}
+#mhud.touch .tl{width:150px;font-size:11px;padding:6px 8px}#mhud.touch .top{left:auto;right:10px;transform:none;width:min(230px,46vw);font-size:12px}
+#mhud.touch .news,#mhud.touch .mm,#mhud.touch .chips{display:none}#mhud.touch .toast{top:auto;bottom:170px;max-width:80vw;font-size:13px}#mhud.touch .hint{bottom:auto;top:50%;margin-top:40px;font-size:12px}
+.mov .states{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px}.mov .states button{padding:8px 0}
+.mov canvas{max-width:100%;border:1px solid #38507f;border-radius:8px;cursor:crosshair}.mov pre{white-space:pre-wrap;margin:6px 0}
+`;
+
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) { if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v); }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : String(c));
+  return e;
+}
+const fmtTime = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
+const fmtSpeed = (v) => (v >= 340 ? `Mach ${(v / 340).toFixed(v > 3400 ? 0 : 1)}` : `${Math.round(v * 3.6)} km/h`);
+const CONTROLS = [['W A S D', 'Move / fly (relative to where you look)'], ['Mouse', 'Look (click the game to capture the mouse); arrow keys also look'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car or machine, press again to throw'], ['E (hold)', 'Rescue people / brace a failing building'], ['X', 'X-ray: see-through hole in nearby walls'], ['V', 'Super-hearing: find far-off emergencies'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['Z', 'Camera distance'], ['Tab', 'Menu'], ['H', 'This help']];
+
+export class UI {
+  constructor(game) {
+    this.g = game; this.open = null; this.tab = 'status'; this.t = 0; this.toastT = 0; this.hintT = 30; this.mmT = 0; this.placeT = 0; this.place = ''; this.range = { shell: 'medium', veh: 'medium', zone: 'front', slope: 30, v: null, log: [] }; this.lifeLog = [];
+    document.head.append(h('style', {}, CSS));
+    this._hud(); this._menu(); this._mapUi();
+    const b = game.bus;
+    b.on('incident:end', ({ headline }) => this.toast(headline, 6));
+    b.on('incident:start', ({ incident: i }) => this.toast(`${INCIDENT_TYPES[i.type].label} near ${i.place}`, 4));
+    addEventListener('keydown', (e) => { if (e.code === 'KeyN' && !e.repeat && e.target.tagName !== 'INPUT') game.audio?.setMuted(!game.audio.muted); if (game.audio) game.audio.unlock(); });
+    addEventListener('pointerdown', () => game.audio?.unlock());
+  }
+
+  toast(text, secs = 4) { this.toastEl.textContent = text; this.toastEl.style.opacity = 1; this.toastT = secs; }
+
+  _hud() {
+    const R = this.hud = h('div', { id: 'mhud', class: TOUCH ? 'touch' : '' }); document.body.append(R);
+    const bar = (color) => { const i = h('i', { style: `background:${color}` }); return { wrap: h('div', { class: 'bar' }, i), i }; };
+    this.eBar = bar('#46d6ff'); this.tBar = bar('#5be38b'); this.fBar = bar('#ff8a5c');
+    this.tier = h('div'); this.place1 = h('div', { class: 'muted', style: 'opacity:.8' }); this.rumor = h('div', { style: 'font-size:12px;opacity:.75;margin-top:2px' });
+    R.append(h('div', { class: 'box tl' }, this.place1, this.tier, h('div', { style: 'font-size:11px;opacity:.7;margin-top:4px' }, 'Energy'), this.eBar.wrap, h('div', { style: 'font-size:11px;opacity:.7' }, 'Trust here'), this.tBar.wrap, h('div', { style: 'font-size:11px;opacity:.7' }, 'Fear'), this.fBar.wrap, this.rumor));
+    this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { style: 'opacity:.9;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:3px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
+    R.append(h('div', { class: 'box top' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta));
+    this.newsEl = h('div', { class: 'box news' }); R.append(this.newsEl);
+    this.mm = h('canvas', { width: 168, height: 168 }); this.mmOff = document.createElement('canvas'); this.mmOff.width = this.mmOff.height = 42;
+    R.append(h('div', { class: 'box mm' }, this.mm));
+    this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick: fly · drag anywhere else: look · Up/Down to climb · turn the phone sideways for the best view' : 'WASD fly · mouse look (click to capture) · Space up · Shift boost · LMB heat vision · RMB freeze · hold E to rescue · M map · Tab menu · H help');
+    this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:12px;opacity:0;transition:opacity .4s' });
+    R.append(this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
+    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · OpenFreeMap · AWS Terrain Tiles')); // required credit for the streamed map data
+  }
+
+  _overlay() { const o = h('div', { class: 'mov' }); const inn = h('div', { class: 'in' }); o.append(inn); document.body.append(o); return { o, inn }; }
+
+  _menu() {
+    const { o, inn } = this._overlay(); this.menuO = o; this.menuIn = inn;
+  }
+  _mapUi() {
+    const { o, inn } = this._overlay(); this.mapO = o; this.mapIn = inn;
+  }
+
+  setOpen(which) {
+    if (which === this.open) which = null;
+    this.open = which; this.menuO.style.display = which === 'menu' || which === 'help' ? 'block' : 'none'; this.mapO.style.display = which === 'map' ? 'block' : 'none';
+    if (which) { try { document.exitPointerLock?.(); } catch { /* optional */ } }
+    if (which === 'menu') this.renderMenu(); if (which === 'help') { this.tab = 'controls'; this.renderMenu(); } if (which === 'map') this.renderMap();
+    this.g.paused = !!which;
+  }
+
+  // ---------- per-frame ----------
+  update(dt, inp) {
+    const g = this.g; this.t += dt;
+    if (inp.menu) this.setOpen('menu'); if (inp.map) this.setOpen('map'); if (inp.help) this.setOpen('help');
+    if (inp.radio && g.audio) { g.audio.unlock(); g.audio.cycle(); }
+    if (this.open) return;
+    const fs = g.fs, hero = g.state.hero, p = g.powers, rep = g.rep, dist = districtLL(hero.lat, hero.lon), sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0);
+    this.eBar.i.style.width = `${hero.energy}%`; this.eBar.i.style.opacity = p.exhausted ? 0.45 : 1;
+    const tr = rep.trust(dist), fe = rep.fear(dist); this.tBar.i.style.width = `${(tr + 100) / 2}%`; this.tBar.i.style.background = tr >= 0 ? '#5be38b' : '#d66'; this.fBar.i.style.width = `${(fe + 100) / 2}%`;
+    this.tier.textContent = `${fs.mode === 'fly' ? TIERS[fs.tier].name : 'On foot'} · ${fmtSpeed(sp)} · alt ${Math.round(Math.max(0, fs.y - g.env.groundAt(fs.x, fs.z)))} m`;
+    this.placeT -= dt; if (this.placeT <= 0) { this.placeT = 1; this.place = this._placeName(); this.place1.textContent = this.place; this.rumor.textContent = rep.topRumor(dist) ? `“${rep.topRumor(dist)}”` : ''; }
+    this._objective(); this._news(); this._chips(inp); this._minimap(dt);
+    this.hintT -= dt; this.hintEl.style.opacity = this.hintT > 0 ? 1 : 0;
+    if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.toastEl.style.opacity = 0; }
+    const a = g.audio; if (a && a.stationShown > 0) { a.stationShown -= dt; this.radioEl.textContent = `♪ ${a.stationName}`; this.radioEl.style.opacity = a.stationShown > 0 ? 1 : 0; }
+    this.cross.style.display = p.heat.on || p.freeze.on || p.held || document.pointerLockElement ? 'block' : 'none';
+  }
+
+  _placeName() {
+    const g = this.g, ll = g.state.hero, p = g.stream?.placeNear(g.fs.x, g.fs.z);
+    let city = null, bd = 1e9; for (const c of g.packs.world.header.cities) { const q = (c.lat - ll.lat) ** 2 + ((c.lon - ll.lon) * Math.cos(ll.lat * Math.PI / 180)) ** 2; if (q < bd) { bd = q; city = c; } }
+    const near = city && Math.sqrt(bd) < 0.6 ? city.name : null; // ~60 km
+    if (p) return near && near !== p.name ? `${p.name}, ${near}` : p.name;
+    return city ? `${Math.sqrt(bd) < 0.25 ? '' : 'Near '}${city.name}, ${city.country}` : `${ll.lat.toFixed(2)}, ${ll.lon.toFixed(2)}`;
+  }
+
+  _objective() {
+    const g = this.g, fs = g.fs, hear = g.powers.hearing, reach = hear ? 40000 : 4000; let best = null, bd = 1e12;
+    for (const i of g.director.active()) { if (i.status !== 'open') continue; const s = g.director.siteOf(i.id); if (!s) continue; const d = Math.hypot(s.x - fs.x, s.z - fs.z); if (d < bd && d < reach) { bd = d; best = { i, s, d }; } }
+    if (!best) { this.arrow.style.visibility = 'hidden'; this.objTitle.textContent = 'No emergency in range'; this.objGoal.textContent = hear ? 'Listening… nothing out there right now.' : 'They find you in time. Fly over the city, or turn on super-hearing (V) to listen further out.'; this.objBar.wrap.style.visibility = 'hidden'; this.objMeta.textContent = `Saved ${g.state.stats.saved} · Buildings lost ${g.state.stats.destroyed}`; return; }
+    const { i, s, d } = best, T = INCIDENT_TYPES[i.type], brg = Math.atan2(s.x - fs.x, -(s.z - fs.z));
+    this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${brg - g.aim.yaw}rad)`;
+    this.objTitle.textContent = `${T.label}${T.status === 'partial' ? ' (partial)' : ''} · ${i.place}`; this.objGoal.textContent = T.goal;
+    this.objBar.wrap.style.visibility = 'visible'; this.objBar.i.style.width = `${Math.max(0, i.hazard)}%`;
+    this.objMeta.textContent = `${d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'} away · time left ${fmtTime(i.timer)} · rescued ${i.saved}/${i.civilians}${i.hazard <= 45 && d < 45 ? ' · HOLD E' : ''}`;
+  }
+
+  _news() {
+    const n = this.g.news; if (this._newsLen === n.length && this._newsTop === n[0]?.text) return; this._newsLen = n.length; this._newsTop = n[0]?.text;
+    this.newsEl.replaceChildren(h('div', { style: 'font-size:11px;opacity:.65;font-weight:700' }, 'NEWS'), ...n.slice(0, 4).map((x, k) => h('div', { style: `opacity:${1 - k * 0.2}` }, x.text)));
+    this.newsEl.style.display = n.length ? 'block' : 'none';
+  }
+
+  _chips(inp) {
+    const p = this.g.powers, w = this.g.weather, on = [];
+    if (p.heat.on) on.push('HEAT'); if (p.freeze.on) on.push('FREEZE'); if (p.held) on.push('HOLDING'); if (p.xray) on.push('X-RAY'); if (p.hearing) on.push('HEARING'); if (p.exhausted) on.push('EXHAUSTED');
+    if (w.kind !== 'clear') on.push(w.kind === 'storm' ? 'STORM' : 'RAIN'); if (this.g.audio?.muted) on.push('MUTED');
+    const key = on.join(); if (key === this._chipKey) return; this._chipKey = key; this.chips.replaceChildren(...on.map((t) => h('span', { class: 'chip' }, t))); this.chips.style.display = on.length ? 'flex' : 'none';
+  }
+
+  _minimap(dt) {
+    const g = this.g, fs = g.fs, R = 2500, ctx = this.mm.getContext('2d'), S = 168, C = S / 2;
+    this.mmT -= dt;
+    if (this.mmT <= 0) {
+      this.mmT = 0.7; const oc = this.mmOff.getContext('2d'), im = oc.createImageData(42, 42);
+      for (let iz = 0; iz < 42; iz++) for (let ix = 0; ix < 42; ix++) {
+        const ll = g.frame.toLL(fs.x + ((ix + 0.5) / 42 - 0.5) * 2 * R, fs.z + ((iz + 0.5) / 42 - 0.5) * 2 * R), land = g.hf.isLand(ll.lat, ll.lon), o = 4 * (iz * 42 + ix);
+        im.data[o] = land ? 64 : 22; im.data[o + 1] = land ? 86 : 52; im.data[o + 2] = land ? 70 : 88; im.data[o + 3] = 255;
+      }
+      oc.putImageData(im, 0, 0);
+    }
+    ctx.clearRect(0, 0, S, S); ctx.save(); ctx.beginPath(); ctx.arc(C, C, C, 0, 7); ctx.clip(); ctx.translate(C, C); ctx.rotate(-g.aim.yaw);
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(this.mmOff, -C, -C, S, S);
+    const reach = g.powers.hearing ? 40000 : R;
+    for (const i of g.director.active()) {
+      const s = g.director.siteOf(i.id); if (!s) continue; let x = ((s.x - fs.x) / (2 * R)) * S, y = ((s.z - fs.z) / (2 * R)) * S; const d = Math.hypot(x, y);
+      if (Math.hypot(s.x - fs.x, s.z - fs.z) > reach) continue; if (d > C - 6) { x *= (C - 6) / d; y *= (C - 6) / d; }
+      ctx.fillStyle = i.status === 'open' ? '#ff5a3c' : i.status === 'success' ? '#4cd98a' : '#888'; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7); ctx.fill();
+    }
+    ctx.restore(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(C, C - 7); ctx.lineTo(C + 5, C + 6); ctx.lineTo(C - 5, C + 6); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffd77a'; ctx.font = '700 11px system-ui'; ctx.textAlign = 'center'; ctx.fillText('N', C - Math.sin(g.aim.yaw) * (C - 10), C - Math.cos(g.aim.yaw) * (C - 10) + 4);
+  }
+
+  // ---------- menu ----------
+  renderMenu() {
+    const g = this.g, tabs = [['status', 'Status'], ['world', 'World'], ['range', 'Range'], ['life', 'Life'], ['fortress', 'Fortress'], ['controls', 'Controls'], ['options', 'Options'], ['about', 'About']];
+    const body = h('div'); const draw = { status: () => this._tStatus(body), world: () => this._tWorld(body), range: () => this._tRange(body), life: () => this._tLife(body), fortress: () => this._tFortress(body), controls: () => this._tControls(body), options: () => this._tOptions(body), about: () => this._tAbout(body) };
+    (draw[this.tab] || draw.status)();
+    this.menuIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'Meridian'), h('button', { onclick: () => this.setOpen(null) }, 'Resume (Tab)')),
+      h('div', { class: 'tabs' }, tabs.map(([id, label]) => h('button', { class: id === this.tab ? 'on' : '', onclick: () => { this.tab = id; this.renderMenu(); } }, label))), body);
+  }
+  _again() { this.renderMenu(); }
+
+  _tStatus(b) {
+    const g = this.g, s = g.state;
+    b.append(h('p', { class: 'muted' }, 'What is playable now and what is reduced or missing. “Live” works; “partial” is a smaller version; “stub” is not connected.'));
+    for (const st of [...STATUS].sort((a, c) => STATUS_ORDER[a.status] - STATUS_ORDER[c.status])) b.append(h('div', { class: 'row' }, h('span', { class: `tag ${st.status}` }, st.status), h('b', {}, st.name), h('span', { class: 'muted' }, st.note)));
+    b.append(h('h3', {}, 'Your game so far'), h('div', {}, `Saved ${s.stats.saved} people · ${s.stats.incidentsDone} emergencies handled · ${s.stats.destroyed} buildings lost · ${(s.stats.distance / 1000).toFixed(1)} km flown · game time ${Math.floor(g.clock.hour)}:${String(Math.floor((g.clock.hour % 1) * 60)).padStart(2, '0')}`));
+  }
+
+  _tWorld(b) {
+    const g = this.g, w = g.state.world, c = g.crises;
+    b.append(h('h3', {}, 'World tension'), h('div', { class: 'bar', style: 'height:10px;background:#223;border-radius:5px;overflow:hidden' }, h('i', { style: `display:block;height:100%;width:${w.tension}%;background:linear-gradient(90deg,#4c8,#fc4,#f54)` })),
+      h('div', { class: 'muted' }, `Tension ${Math.round(w.tension)} / 100. Higher tension means emergencies come more often. Wars so far: ${w.flags.wars | 0} · crises defused: ${w.flags.defused | 0}. These are fictional scenarios between real countries, not predictions or comments on real events.`));
+    const act = c.active(); if (!act.length) b.append(h('p', { class: 'muted' }, 'No active crisis right now. They appear every few minutes.'), h('button', { onclick: () => { c.spawn(); this._again(); } }, 'Start one now'));
+    for (const k of act) b.append(h('div', { class: 'card' }, h('b', {}, CRISIS_TITLE(c, k)), h('div', {}, c.text(k)), h('div', { class: 'muted' }, `Tension ${Math.round(k.tension)}. Left alone it keeps rising.`), h('div', { style: 'margin-top:6px;display:flex;gap:6px;flex-wrap:wrap' }, c.options(k).map((o) => h('button', { onclick: () => { c.choose(k.id, o.id); g.news.unshift({ t: g.clock.t, text: `${k.a} / ${k.b}: ${o.label.toLowerCase()}` }); this._again(); } }, o.label)))));
+    const done = w.crises.filter((x) => x.resolved).slice(-5).reverse(); if (done.length) b.append(h('h3', {}, 'Recently closed'), done.map((x) => h('div', { class: 'muted' }, `${x.a} / ${x.b}: ${x.outcome === 'war' ? 'it became a war' : 'defused'}`)));
+  }
+
+  _tRange(b) {
+    const r = this.range; if (!r.v) r.v = makeVehicle(r.veh);
+    const sel = (key, opts, onch) => h('select', { onchange: (e) => { r[key] = e.target.value; if (onch) onch(); this._again(); } }, Object.entries(opts).map(([k, v]) => h('option', { value: k, ...(r[key] === k ? { selected: 'selected' } : {}) }, v.name || v)));
+    const veh = VEHICLES[r.veh], pen = penetration(SHELLS[r.shell].pen, veh.armor[r.zone], r.slope);
+    b.append(h('p', { class: 'muted' }, 'Armor and damage model from the vehicle-warfare design. Generic vehicles and shells: this is the maths, not a battle in the world yet.'),
+      h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;align-items:center' }, 'Shell', sel('shell', SHELLS), 'Target', sel('veh', VEHICLES, () => { r.v = makeVehicle(r.veh); r.log = []; }), 'Hits its', sel('zone', { front: 'front', side: 'side', rear: 'rear', top: 'top' }),
+        'Slope', h('input', { type: 'range', min: 0, max: 85, value: r.slope, oninput: (e) => { r.slope = +e.target.value; }, onchange: () => this._again() }), `${r.slope}°`),
+      h('div', { class: 'card' }, `Plate ${veh.armor[r.zone]} mm at ${r.slope}° acts like ${pen.effective.toFixed(0)} mm. Shell penetration ${SHELLS[r.shell].pen} mm → ${pen.ricochet ? 'will ricochet' : pen.penetrates ? 'will penetrate' : 'will bounce'}.`),
+      h('div', { style: 'display:flex;gap:8px' }, h('button', { onclick: () => { const o = fire(r.v, r.shell, r.zone, r.slope, g_rng(this.g)); r.log.unshift(o.result === 'penetrated' ? `Penetrated: ${o.part} hit for ${o.damage}. Vehicle: ${o.status}.` : `${o.result}.`); this._again(); } }, 'Fire'), h('button', { onclick: () => { r.v = makeVehicle(r.veh); r.log = []; this._again(); } }, 'Repair target')),
+      h('div', { class: 'card' }, `${veh.name}: ${vstatus(r.v)} · hull ${Math.round(r.v.hp.hull)} · engine ${Math.round(r.v.hp.engine)} · turret ${Math.round(r.v.hp.turret)} · crew ${r.v.crew}/${veh.crew}`), h('pre', {}, r.log.slice(0, 8).join('\n')));
+  }
+
+  _tLife(b) {
+    const g = this.g, L = g.state.life, life = g.life;
+    b.append(h('p', { class: 'muted' }, 'The ordinary-person side. Each year costs money; rescues make you noticed, and being noticed too much can cost you a job with fixed hours.'),
+      h('div', { class: 'card' }, `Age ${L.age} · cash $${Math.round(L.cash).toLocaleString()} (debt limit $${DEBT_CAP.toLocaleString()}) · job ${L.job} · identity heat ${Math.round(L.identityHeat)}/100`),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, 'Job', h('select', { onchange: (e) => { life.setJob(e.target.value); this._again(); } }, life.jobs().map((j) => h('option', { value: j.id, ...(L.job === j.id ? { selected: 'selected' } : {}) }, `${j.id} ($${j.pay.toLocaleString()}/yr)`))), h('button', { onclick: () => { this.lifeLog.unshift(...life.year().reverse()); this.lifeLog.length = Math.min(this.lifeLog.length, 12); this._again(); } }, 'Live a year')), h('pre', {}, this.lifeLog.join('\n')));
+  }
+
+  _tFortress(b) {
+    const g = this.g, F = g.state.fortress, f = g.fortress;
+    b.append(h('p', { class: 'muted' }, 'Resources come from rescues. This panel is the whole fortress for now: there is no physical base in the world yet.'), h('div', { class: 'card' }, `Resources ${F.resources} · built: ${F.parts.map((p) => PARTS[p]?.name).join(', ') || 'nothing'}`));
+    for (const [id, p] of Object.entries(PARTS)) { const built = F.parts.includes(id); b.append(h('div', { class: 'row' }, h('b', {}, p.name), h('span', { class: 'muted' }, `${p.cost} resources`), h('button', { ...(built ? { disabled: 'disabled' } : {}), onclick: () => { const r = f.build(id); this.toast(r.ok ? `${p.name} built` : `Can't build: ${r.reason}`, 3); this._again(); } }, built ? 'Built' : 'Build'))); }
+    b.append(h('h3', {}, 'Companion'), h('div', { class: 'card' }, `Bond ${Math.round(F.companion.bond)}/100 · mood ${F.companion.mood}`), h('div', { style: 'display:flex;gap:6px' }, ['talk', 'train', 'gift'].map((k) => h('button', { onclick: () => { if (!f.interact(k)) this.toast('Not enough resources for a gift', 2.5); this._again(); } }, k === 'gift' ? 'Give a gift (5)' : k[0].toUpperCase() + k.slice(1)))));
+  }
+
+  _tControls(b) { b.append(CONTROLS.map(([k, v]) => h('div', { class: 'row' }, h('b', { style: 'min-width:150px' }, k), h('span', {}, v)))); }
+
+  _tOptions(b) {
+    const g = this.g, a = g.audio;
+    b.append(h('h3', {}, 'Sound'), h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, h('button', { onclick: () => { a.unlock(); a.setMuted(!a.muted); this._again(); } }, a.muted ? 'Unmute' : 'Mute'), 'Volume', h('input', { type: 'range', min: 0, max: 100, value: Math.round(a.vol * 100), oninput: (e) => a.setVolume(e.target.value / 100) })),
+      h('h3', {}, 'Radio'), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, STATIONS.map((n, i) => (i === 4 && !a.userUrl ? null : h('button', { class: a.station === i ? 'on' : '', onclick: () => { a.unlock(); a.setStation(i); this._again(); } }, n)))),
+      h('div', { style: 'margin-top:8px' }, 'Play your own music: ', h('input', { type: 'file', accept: 'audio/*', onchange: (e) => { const f = e.target.files[0]; if (f) { a.unlock(); a.loadUserFile(f); this._again(); } } })), h('div', { class: 'muted' }, 'Your file plays from this device only. It is not uploaded or saved.'),
+      h('h3', {}, 'Save'), h('div', { style: 'display:flex;gap:8px;align-items:center' }, h('button', { onclick: () => { this.toast(g.save() ? 'Saved' : 'Could not save in this browser', 2.5); } }, 'Save now'),
+        h('button', { onclick: (e) => { if (!this._armed) { this._armed = true; e.target.textContent = 'Click again to erase everything'; return; } try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } location.reload(); } }, 'Reset save')));
+  }
+
+  _tAbout(b) {
+    const g = this.g;
+    b.append(h('p', {}, 'Meridian is a browser game: an original flying hero over the real Earth, with a faithful New York as the playable city. It combines ideas from your other games as system modules.'),
+      h('h3', {}, 'Data and credits'), h('div', { class: 'muted' }, `World: ${g.packs.world.header.sources}`), h('div', { class: 'muted' }, `New York: ${[].concat(g.packs.nyc?.header.sources || []).join('; ')}`), h('div', { class: 'muted' }, 'Rendering: three.js (MIT). Everything else is original code.'),
+      h('h3', {}, 'Honest notes'), h('div', {}, 'The hero is original. Superman, his symbol and Metropolis belong to DC, so this game does not use them. Edit src/config/hero.js to change the look.'), h('div', {}, 'Crises are fictional scenarios between real countries. Vehicles and shells are generic. Nothing here is a prediction or a statement about real events.'));
+  }
+
+  // ---------- world map ----------
+  renderMap() {
+    const g = this.g, W = 960, H = 480, cv = h('canvas', { width: W, height: H }), c = cv.getContext('2d');
+    if (!this._mapImg) { // bake the land/elevation picture once
+      const im = c.createImageData(W, H), wh = g.packs.world.header, land = g.packs.world.arrays.land, elev = g.packs.world.arrays.elev, lg = wh.land, eg = wh.grid;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const lat = 90 - ((y + 0.5) / H) * 180, lon = -180 + ((x + 0.5) / W) * 360, o = 4 * (y * W + x);
+        const isLand = land[Math.min(lg.h - 1, Math.floor((90 - lat) / lg.d)) * lg.w + Math.min(lg.w - 1, Math.floor((lon + 180) / lg.d))] === 1;
+        const e = elev[Math.min(eg.h - 1, Math.floor((90 - lat) / eg.d)) * eg.w + Math.min(eg.w - 1, Math.floor((lon + 180) / eg.d))];
+        if (isLand) { const k = Math.max(0, Math.min(1, e / 4200)), a = Math.min(1, k * 2), b2 = Math.max(0, k * 2 - 1); im.data[o] = 66 + a * 84 + b2 * 90; im.data[o + 1] = 110 + a * 22 + b2 * 100; im.data[o + 2] = 70 + a * 24 + b2 * 140; } else { const k = Math.max(0, Math.min(1, -e / 5000)); im.data[o] = 28 - k * 14; im.data[o + 1] = 64 - k * 26; im.data[o + 2] = 110 - k * 40; }
+        im.data[o + 3] = 255;
+      }
+      this._mapImg = im;
+    }
+    const cities = g.packs.world.header.cities, draw = () => {
+      c.putImageData(this._mapImg, 0, 0);
+      for (const ct of cities) { const x = ((ct.lon + 180) / 360) * W, y = ((90 - ct.lat) / 180) * H; c.fillStyle = ct.pop > 5e6 ? '#ffd77a' : 'rgba(255,255,255,.6)'; c.fillRect(x - 1, y - 1, ct.pop > 5e6 ? 3 : 2, ct.pop > 5e6 ? 3 : 2); }
+      const hx = ((g.state.hero.lon + 180) / 360) * W, hy = ((90 - g.state.hero.lat) / 180) * H; c.strokeStyle = '#ff5a3c'; c.lineWidth = 2; c.beginPath(); c.arc(hx, hy, 6, 0, 7); c.stroke();
+    }; draw();
+    const go = (lat, lon, name) => { g.teleport(lat, lon, 700); this.toast(`Arrived: ${name}`, 3); this.setOpen(null); };
+    cv.addEventListener('click', (e) => {
+      const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H, lon = (x / W) * 360 - 180, lat = 90 - (y / H) * 180;
+      let best = null, bd = 6 * 6; for (const ct of cities) { const cx = ((ct.lon + 180) / 360) * W, cy = ((90 - ct.lat) / 180) * H, q = (cx - x) ** 2 + (cy - y) ** 2; if (q < bd) { bd = q; best = ct; } }
+      if (best) go(best.lat, best.lon, `${best.name}, ${best.country}`); else go(lat, lon, `${lat.toFixed(1)}, ${lon.toFixed(1)}`);
+    });
+    const list = h('div'), fill = (q) => { const t = q.trim().toLowerCase(), m = (t ? cities.filter((c2) => c2.name.toLowerCase().includes(t) || c2.country.toLowerCase().includes(t)) : cities.filter((c2) => c2.pop > 8e6)).sort((a, b2) => b2.pop - a.pop).slice(0, 12); list.replaceChildren(...m.map((ct) => h('button', { style: 'margin:3px', onclick: () => go(ct.lat, ct.lon, `${ct.name}, ${ct.country}`) }, `${ct.name}, ${ct.country}`))); };
+    fill(''); const inp = h('input', { type: 'search', placeholder: 'Search 919 cities…', oninput: (e) => fill(e.target.value), style: 'width:280px' });
+    this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, 'Close (M)')),
+      h('div', { class: 'muted' }, g.net?.ok && !g.stream.lastNetError ? 'Tap anywhere to fly there. Real buildings, roads and ground load around you as you arrive (internet needed).' : 'Tap anywhere to fly there. Without an internet connection only New York has buildings; elsewhere you get coarse terrain.'),
+      h('h3', {}, 'US states'), h('div', { class: 'states' }, US_STATES.map(([st, name, lat, lon]) => h('button', { title: name, onclick: () => go(lat, lon, `${name}, ${st}`) }, st))),
+      h('h3', {}, 'World'), h('div', { style: 'margin:8px 0' }, inp, h('button', { style: 'margin-left:8px', onclick: () => go(40.758, -73.9855, 'Times Square, New York') }, 'Home: New York')), cv, list);
+  }
+}
+
+const CRISIS_TITLE = (board, k) => (board.constructor.TEMPLATE_TITLES?.[k.template]) || ({ border: 'Border standoff', blockade: 'Shipping blockade', quake: 'Earthquake relief', spy: 'Spy scandal', dam: 'Dam dispute' }[k.template] || 'Crisis');
+const g_rng = (game) => game.rng || Math.random;

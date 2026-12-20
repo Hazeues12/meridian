@@ -1,0 +1,133 @@
+// Turns one OpenMapTiles vector tile (OpenFreeMap, z14) into the game's arrays, already projected into the current local frame.
+// Pure: runs in the tile Web Worker, in Node tests, and is the same layout the New York bake writes, so City / BuildingIndex /
+// Traffic accept either. Features are kept only if their centre (buildings) or segment midpoint (roads) lies inside this tile,
+// so neighbouring tiles never duplicate a building. Water and parks are clipped to the tile later by the city builder.
+import { VectorTile } from '@mapbox/vector-tile';
+import { PbfReader } from 'pbf';
+import { Frame } from '../core/geo.js';
+import { tileBounds } from '../core/tiles.js';
+
+export const ROAD = { motorway: 1, trunk: 1, primary: 2, secondary: 3, tertiary: 4, minor: 5, service: 6, rail: 8, pier: 10 };
+const PLACE_RANK = { city: 1, town: 2, borough: 2, suburb: 3, quarter: 4, village: 4, neighbourhood: 5, hamlet: 6, isolated_dwelling: 7 };
+// Untagged buildings: OpenMapTiles fills render_height with 5 m when a building has no height or levels. Most of those are houses.
+const DEFAULT_H = 5;
+
+class PolySet {
+  constructor() { this.polys = [0]; this.rings = [0]; this.v = []; this.cls = []; }
+  add(cls, rings) {
+    for (const r of rings) { for (const p of r) this.v.push(p.x, p.z); this.rings.push(this.v.length / 2); }
+    this.polys.push(this.rings.length - 1); this.cls.push(cls);
+  }
+  arrays(p) { return { [p + '_poly']: Uint32Array.from(this.polys), [p + '_ring']: Uint32Array.from(this.rings), [p + '_v']: Float32Array.from(this.v), [p + '_cls']: Uint8Array.from(this.cls) }; }
+}
+const area = (pts) => { let s = 0; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) s += pts[j].x * pts[i].z - pts[i].x * pts[j].z; return Math.abs(s) / 2; };
+function simplify(pts) { // drop vertices within 0.25 m of the line through their neighbours
+  if (pts.length < 5) return pts;
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[(i + pts.length - 1) % pts.length], b = pts[i], c = pts[(i + 1) % pts.length];
+    const dx = c.x - a.x, dz = c.z - a.z, L = Math.hypot(dx, dz) || 1;
+    if (Math.abs((b.x - a.x) * dz - (b.z - a.z) * dx) / L > 0.25) out.push(b);
+  }
+  return out.length >= 3 ? out : pts;
+}
+const polysOf = (g) => (g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []);
+const linesOf = (g) => (g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []);
+
+/**
+ * @param buf ArrayBuffer|Uint8Array of the .pbf (may be empty: an ocean or empty-land tile)
+ * @param {number} x @param {number} y @param {number} z tile address
+ * @param {{lat:number, lon:number}} origin the game's current frame origin
+ * @returns tile object: arrays (b_*, r_*, w_*, p_*), places [{name,cls,rank,x,z,lat,lon}], stats
+ */
+export function decodeTile(buf, x, y, z, origin) {
+  const frame = new Frame(origin.lat, origin.lon);
+  const B = tileBounds(x, y, z);
+  const inTile = (lon, lat) => lon >= B.west && lon < B.east && lat <= B.north && lat > B.south;
+  const toLocalRing = (ring) => {
+    const pts = ring.map(([lon, lat]) => frame.toLocal(lat, lon));
+    const a = pts[0], b = pts[pts.length - 1];
+    if (pts.length > 1 && Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.z - b.z) < 1e-6) pts.pop();
+    return pts;
+  };
+  const bld = { anchor: [], h: [], minh: [], col: [], n: [], v: [], key: [] };
+  const road = { cls: [], flag: [], vstart: [0], v: [] };
+  const water = new PolySet(), parks = new PolySet();
+  const places = [];
+  let seen = 0, untagged = 0;
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf || 0);
+  if (bytes.length) {
+    const vt = new VectorTile(new PbfReader(bytes));
+    const L = vt.layers;
+    if (L.building) for (let i = 0; i < L.building.length; i++) {
+      const ft = L.building.feature(i), p = ft.properties;
+      if (p.hide_3d) continue;
+      for (const poly of polysOf(ft.toGeoJSON(x, y, z).geometry)) {
+        const outer = poly[0];
+        let cx = 0, cy = 0; for (const q of outer) { cx += q[0]; cy += q[1]; } cx /= outer.length; cy /= outer.length;
+        if (!inTile(cx, cy)) continue; // the neighbouring tile owns it
+        seen++;
+        let pts = simplify(toLocalRing(outer));
+        if (pts.length < 3 || pts.length > 255) continue;
+        const a = area(pts);
+        if (a < 12) continue; // sheds, kiosks, mapping slivers
+        let h = Number(p.render_height); const tagged = Number.isFinite(h) && h > 0 && h !== DEFAULT_H;
+        if (!tagged) { untagged++; h = a > 2500 ? 9 : a > 600 ? 7 : DEFAULT_H; } // big untagged footprints are warehouses and stores, not houses
+        h = Math.max(2.5, Math.min(800, h));
+        const mh = Math.min(h - 1, Math.max(0, Number(p.render_min_height) || 0));
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (const q of pts) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; if (q.z < minZ) minZ = q.z; if (q.z > maxZ) maxZ = q.z; }
+        if (maxX - minX > 3000 || maxZ - minZ > 3000) continue; // Int16 decimetre deltas; nothing real is this big
+        const ax = (minX + maxX) / 2, az = (minZ + maxZ) / 2;
+        bld.anchor.push(Math.round(ax * 10), Math.round(az * 10)); bld.h.push(Math.round(h * 10)); bld.minh.push(Math.round(mh * 10));
+        bld.col.push(typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? parseInt(p.colour.slice(1), 16) : 0);
+        let px = Math.round(ax * 10) / 10, pz = Math.round(az * 10) / 10;
+        for (const q of pts) { const dx = Math.round((q.x - px) * 10), dz = Math.round((q.z - pz) * 10); bld.v.push(dx, dz); px += dx / 10; pz += dz / 10; }
+        bld.n.push(pts.length);
+        bld.key.push(`${cy.toFixed(5)},${cx.toFixed(5)},${Math.round(h * 10)},${Math.round(mh * 10)}`); // stable across data updates: where it is and its size (stacked parts share a centre), not its order in the tile
+      }
+    }
+    if (L.transportation) for (let i = 0; i < L.transportation.length; i++) {
+      const ft = L.transportation.feature(i), p = ft.properties;
+      const cls = ROAD[p.class]; if (!cls || p.brunnel === 'tunnel') continue;
+      if (cls === 6 && p.service && p.service !== 'alley') continue; // parking aisles and driveways
+      const flag = p.brunnel === 'bridge' ? 1 : 0;
+      for (const line of linesOf(ft.toGeoJSON(x, y, z).geometry)) {
+        let cur = [];
+        const flush = () => { if (cur.length >= 2) { road.cls.push(cls === 6 ? 5 : cls); road.flag.push(flag); for (const q of cur) road.v.push(q.x, q.z); road.vstart.push(road.v.length / 2); } cur = []; };
+        for (let k = 0; k + 1 < line.length; k++) {
+          const mx = (line[k][0] + line[k + 1][0]) / 2, my = (line[k][1] + line[k + 1][1]) / 2;
+          if (!inTile(mx, my)) { flush(); continue; }
+          if (!cur.length) cur.push(frame.toLocal(line[k][1], line[k][0]));
+          cur.push(frame.toLocal(line[k + 1][1], line[k + 1][0]));
+        }
+        flush();
+      }
+    }
+    if (L.water) for (let i = 0; i < L.water.length; i++) for (const poly of polysOf(L.water.feature(i).toGeoJSON(x, y, z).geometry)) water.add(0, poly.map(toLocalRing));
+    if (L.park) for (let i = 0; i < L.park.length; i++) for (const poly of polysOf(L.park.feature(i).toGeoJSON(x, y, z).geometry)) parks.add(0, poly.map(toLocalRing));
+    if (L.landcover) for (let i = 0; i < L.landcover.length; i++) {
+      const ft = L.landcover.feature(i), c = { grass: 1, wood: 2, sand: 3, farmland: 4 }[ft.properties.class];
+      if (!c) continue;
+      for (const poly of polysOf(ft.toGeoJSON(x, y, z).geometry)) { const rings = poly.map(toLocalRing); if (rings[0].length >= 3 && area(rings[0]) >= 1500) parks.add(c, rings); }
+    }
+    if (L.place) for (let i = 0; i < L.place.length; i++) {
+      const ft = L.place.feature(i), p = ft.properties, rank = PLACE_RANK[p.class];
+      if (!p.name || !rank) continue;
+      const [lon, lat] = ft.toGeoJSON(x, y, z).geometry.coordinates;
+      if (!inTile(lon, lat)) continue;
+      const q = frame.toLocal(lat, lon);
+      places.push({ name: String(p['name:en'] || p.name), cls: p.class, rank, x: q.x, z: q.z, lat, lon });
+    }
+  }
+  const arrays = {
+    b_anchor: Int32Array.from(bld.anchor), b_h: Uint16Array.from(bld.h), b_minh: Uint16Array.from(bld.minh), b_col: Uint32Array.from(bld.col),
+    b_n: Uint8Array.from(bld.n), b_v: Int16Array.from(bld.v),
+    r_class: Uint8Array.from(road.cls), r_flag: Uint8Array.from(road.flag), r_vstart: Uint32Array.from(road.vstart), r_v: Float32Array.from(road.v),
+    ...water.arrays('w'), ...parks.arrays('p'),
+  };
+  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays, keys: bld.key, places, stats: { buildings: bld.n.length, seen, untagged, roads: road.cls.length } };
+}
+
+/** Typed arrays to hand to postMessage as transferables. */
+export const transferablesOf = (tile) => Object.values(tile.arrays).map((a) => a.buffer);

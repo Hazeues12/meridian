@@ -1,0 +1,61 @@
+// Height sampling (no meshes). Order: the baked high-res New York grid, then streamed real elevation (ElevationStream), then the baked 0.2-degree world grid.
+import { wrapLon, clampLat } from '../core/geo.js';
+
+const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+const FEATHER_DEG = 0.012; // ~1.3 km blend into the coarse world grid at the NYC edge
+
+export class HeightField {
+  constructor(worldPack, nycPack) {
+    this.wh = worldPack.header; this.we = worldPack.arrays.elev; this.land = worldPack.arrays.land;
+    this.nh = nycPack?.header; this.ne = nycPack?.arrays.elev;
+    this.stream = null; // set to an ElevationStream once the game starts streaming
+  }
+
+  /** Best coarse value outside New York: streamed tiles when loaded, otherwise the baked world grid. */
+  _outside(lat, lon) { const s = this.stream?.sample(lat, lon); return s ?? this._world(lat, lon); }
+
+  _world(lat, lon) {
+    const g = this.wh.grid;
+    lat = clampLat(lat); lon = wrapLon(lon);
+    const fx = (lon - g.lon0) / g.d - 0.5, fy = (g.lat0 - lat) / g.d - 0.5;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+    const X = (x) => ((x % g.w) + g.w) % g.w, Y = (y) => Math.max(0, Math.min(g.h - 1, y));
+    const e = this.we;
+    const a = e[Y(y0) * g.w + X(x0)], b = e[Y(y0) * g.w + X(x0 + 1)], c = e[Y(y0 + 1) * g.w + X(x0)], d = e[Y(y0 + 1) * g.w + X(x0 + 1)];
+    return a * (1 - tx) * (1 - ty) + b * tx * (1 - ty) + c * (1 - tx) * ty + d * tx * ty;
+  }
+
+  _nyc(lat, lon) {
+    const e = this.nh.elev;
+    const fx = (lon - e.lon0) / e.dlon - 0.5, fy = (e.lat0 - lat) / e.dlat - 0.5;
+    const x0 = Math.max(0, Math.min(e.w - 2, Math.floor(fx))), y0 = Math.max(0, Math.min(e.h - 2, Math.floor(fy)));
+    const tx = Math.max(0, Math.min(1, fx - x0)), ty = Math.max(0, Math.min(1, fy - y0));
+    const u = this.ne;
+    const a = u[y0 * e.w + x0], b = u[y0 * e.w + x0 + 1], c = u[(y0 + 1) * e.w + x0], d = u[(y0 + 1) * e.w + x0 + 1];
+    return (a * (1 - tx) * (1 - ty) + b * tx * (1 - ty) + c * (1 - tx) * ty + d * tx * ty) * e.step + e.min;
+  }
+
+  /** 0 outside the NYC bbox, 1 deeper than the feather inside it. */
+  nycBlend(lat, lon) {
+    if (!this.nh) return 0;
+    const b = this.nh.bbox;
+    const d = Math.min(lat - b.minLat, b.maxLat - lat, lon - b.minLon, b.maxLon - lon);
+    return d <= 0 ? 0 : smooth(d / FEATHER_DEG) >= 0.999 ? 1 : smooth(d / FEATHER_DEG);
+  }
+
+  heightAt(lat, lon) {
+    const k = this.nycBlend(lat, lon);
+    if (k === 1) return this._nyc(lat, lon);
+    const w = this._outside(lat, lon);
+    return k === 0 ? w : k === 1 ? this._nyc(lat, lon) : w + (this._nyc(lat, lon) - w) * k;
+  }
+
+  isLand(lat, lon) {
+    if (this.nycBlend(lat, lon) > 0.5) return this._nyc(lat, lon) > 0;
+    const g = this.wh.land;
+    lat = clampLat(lat); lon = wrapLon(lon);
+    const x = Math.min(g.w - 1, Math.max(0, Math.floor((lon - g.lon0) / g.d)));
+    const y = Math.min(g.h - 1, Math.max(0, Math.floor((g.lat0 - lat) / g.d)));
+    return this.land[y * g.w + x] === 1;
+  }
+}

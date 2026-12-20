@@ -1,0 +1,25 @@
+// The honest status table shown in the menu and the README. live = playable now, partial = works but is a reduced version, stub = a placeholder, not wired.
+export const STATUS = [
+  { id: 'earth',      name: 'Real-Earth terrain and world map',   status: 'live',    note: 'Online: real elevation streams in at about 30 m detail near you (USGS in the US), so mountains, valleys and city heights are real. Offline: a coarse worldwide grid. World map with 241 countries, 919 cities and quick travel to all 50 states.' },
+  { id: 'nyc',        name: 'New York City',                      status: 'live',    note: '188,184 real building footprints and heights built into the game, so New York works even offline and inside the Claude app.' },
+  { id: 'elsewhere',  name: 'Every US state (and the rest of the world)', status: 'live', note: 'Online, real buildings, roads, water, parks and place names stream in around you from OpenStreetMap wherever you fly. Many buildings outside big downtowns have no height in OpenStreetMap, so those get an estimate from their footprint. Offline or inside the Claude app, only New York has buildings.' },
+  { id: 'flight',     name: 'Flight and ground movement',         status: 'live',    note: 'Five speed tiers up to 12 km/s, swept collision with buildings, walk/run/jump on the ground.' },
+  { id: 'powers',     name: 'Heat vision, freeze breath, grab and throw', status: 'live', note: 'Real damage to buildings, cars and machines; energy and exhaustion.' },
+  { id: 'xray',       name: 'X-ray vision',                       status: 'partial', note: 'Cuts a see-through hole in nearby building walls. It does not show interiors or people inside.' },
+  { id: 'hearing',    name: 'Super-hearing',                      status: 'partial', note: 'Reveals emergencies far beyond normal range on the minimap and compass. No audio of conversations.' },
+  { id: 'destroy',    name: 'Destruction and collapse',           status: 'live',    note: 'Buildings burn, fall, throw debris; destruction is saved.' },
+  { id: 'life',       name: 'Traffic and pedestrians',            status: 'live',    note: 'Anywhere with streamed roads. Cars and people follow the real streets near you, panic, can be grabbed. They reset when you move a long way, and their numbers are not yet based on real traffic counts.' },
+  { id: 'incidents',  name: 'Emergencies (8 types)',              status: 'partial', note: 'Fire, pileup, collapse, hostage drones, armored truck and rogue machine are playable in any streamed city. Flood and storm surge are rules plus a beacon only (no water is drawn).' },
+  { id: 'rep',        name: 'Reputation, rumors and news',        status: 'live',    note: 'Trust and fear remembered per 1 km area anywhere on Earth, spreading rumors, authored headlines. The AI headline hook exists but nothing is connected to it.' },
+  { id: 'weather',    name: 'Weather',                            status: 'partial', note: 'Clear, rain and thunderstorms with lightning. No snow, and weather is global, not tied to real forecasts.' },
+  { id: 'radio',      name: 'Radio and sound',                    status: 'partial', note: 'Procedural wind, impacts and three synth stations, plus a slot to play your own music file. Your catalog is not bundled.' },
+  { id: 'crises',     name: 'World crises (from Pax Historia)',   status: 'partial', note: 'Fictional crises between real countries with choice cards that move world tension. No map-level war simulation.' },
+  { id: 'military',   name: 'Vehicle combat model (from Forge of War)', status: 'partial', note: 'Armor, slope and component damage math with a firing-range panel. No drivable vehicles or battles in the world yet.' },
+  { id: 'lifesim',    name: 'Civilian life sim (from Neo Soul City)', status: 'partial', note: 'Yearly job, money and debt model with a secret-identity heat meter. Text panel only.' },
+  { id: 'fortress',   name: 'Fortress and companion',             status: 'partial', note: 'Resources and build rules with a simple companion bond. Menu panel only; no physical base in the world.' },
+  { id: 'primordia',  name: 'Primordia evolution sandbox',        status: 'stub',    note: 'Not integrated: there was no honest way to make it a system of this game.' },
+  { id: 'codex',      name: "Seeker's Codex powers",              status: 'stub',    note: 'Not integrated: the lore has no mapping onto this hero.' },
+  { id: 'save',       name: 'Save and load',                      status: 'live',    note: 'Autosaves to this browser. A corrupt or old save is replaced with a fresh one and you are told.' },
+  { id: 'hero',       name: 'Original hero',                      status: 'live',    note: 'Not Superman: the name, shield and Metropolis belong to DC. Edit src/config/hero.js to change the look.' },
+];
+export const STATUS_ORDER = { live: 0, partial: 1, stub: 2 };

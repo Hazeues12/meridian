@@ -1,0 +1,145 @@
+// Ambient life: cars and pedestrians that follow the baked street polylines. Pure simulation (no THREE) — rendering is in world/crowdview.js.
+// Roads: r_class[p], vertices r_vstart[p]..r_vstart[p+1] in r_v (x,z). Classes 1..5 are drivable/walkable; 8 = rail and 10 = pier are skipped.
+const CLASS_SPEED = { 1: 24, 2: 15, 3: 12, 4: 10, 5: 7.5 };
+const CLASS_HALF = { 1: 7, 2: 5.5, 3: 4.5, 4: 3.6, 5: 3 };   // rough half road width, for lane and sidewalk offsets
+const GRID = 128;
+
+export class Traffic {
+  /** arrays: nyc pack arrays. opts: { roadY: Float32Array per vertex (optional), rng: ()=>[0,1), maxCars, maxPeds } */
+  constructor(arrays, opts = {}) {
+    this.cls = arrays.r_class; this.vs = arrays.r_vstart; this.rv = arrays.r_v;
+    this.roadY = opts.roadY || null; this.rng = opts.rng || Math.random;
+    this.maxCars = opts.maxCars ?? 220; this.maxPeds = opts.maxPeds ?? 360;
+    this.cars = []; this.peds = []; this.events = [];
+    this._build();
+    this.cand = { x: 1e9, z: 1e9, t: -1e9, list: [] };
+    this.time = 0;
+  }
+
+  _build() {
+    const { cls, vs, rv } = this, nP = cls.length, nV = rv.length / 2;
+    this.segPoly = new Uint32Array(nV);
+    for (let p = 0; p < nP; p++) for (let v = vs[p]; v < vs[p + 1]; v++) this.segPoly[v] = p;
+    this.grid = new Map(); this.ends = new Map();
+    const key = (x, z) => Math.round(x) + ',' + Math.round(z);
+    for (let p = 0; p < nP; p++) {
+      const c = cls[p]; if (c < 1 || c > 5) continue;
+      const a = vs[p], b = vs[p + 1] - 1; if (b <= a) continue;
+      for (let v = a; v < b; v++) {
+        const gx = Math.floor(((rv[2 * v] + rv[2 * v + 2]) / 2) / GRID), gz = Math.floor(((rv[2 * v + 1] + rv[2 * v + 3]) / 2) / GRID), k = gx * 65537 + gz;
+        let l = this.grid.get(k); if (!l) this.grid.set(k, (l = [])); l.push(v);
+      }
+      for (const [v, atStart] of [[a, true], [b, false]]) { const k = key(rv[2 * v], rv[2 * v + 1]); let l = this.ends.get(k); if (!l) this.ends.set(k, (l = [])); l.push({ p, atStart }); }
+    }
+    this._key = key;
+  }
+
+  _candidates(hx, hz) {
+    const c = this.cand;
+    if (Math.hypot(hx - c.x, hz - c.z) < 80 && this.time - c.t < 4) return c.list;
+    const list = [], R = 620, gx0 = Math.floor((hx - R) / GRID), gx1 = Math.floor((hx + R) / GRID), gz0 = Math.floor((hz - R) / GRID), gz1 = Math.floor((hz + R) / GRID);
+    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+      const l = this.grid.get(gx * 65537 + gz); if (!l) continue;
+      for (const v of l) { const d = Math.hypot(this.rv[2 * v] - hx, this.rv[2 * v + 1] - hz); if (d > 55 && d < R) list.push(v); }
+    }
+    Object.assign(c, { x: hx, z: hz, t: this.time, list });
+    return list;
+  }
+
+  _place(a, v, u, dir) {
+    const { rv } = this, ax = rv[2 * v], az = rv[2 * v + 1], bx = rv[2 * v + 2], bz = rv[2 * v + 3];
+    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1e-6, hx = (dx / len) * dir, hz = (dz / len) * dir;
+    const half = CLASS_HALF[this.cls[this.segPoly[v]]] || 3, off = a.kind === 'car' ? Math.min(half * 0.45, 2.4) : half + 2.2, side = a.kind === 'car' ? 1 : a.side;
+    const rx = -hz * side, rz = hx * side; // right of heading (x east, z south)
+    a.v = v; a.u = u; a.dir = dir; a.len = len; a.hx = hx; a.hz = hz;
+    a.x = ax + dx * u + rx * off; a.z = az + dz * u + rz * off;
+    const y0 = this.roadY ? this.roadY[v] : 0, y1 = this.roadY ? this.roadY[v + 1] : 0;
+    a.y = y0 + (y1 - y0) * u + (a.kind === 'car' ? 0.75 : 0.0);
+  }
+
+  spawn(kind, v) {
+    const rng = this.rng, p = this.segPoly[v], c = this.cls[p];
+    const a = { kind, id: ++this._id || (this._id = 1), speed: 0, target: 0, base: (CLASS_SPEED[c] || 8) * (0.8 + rng() * 0.3), side: rng() < 0.5 ? -1 : 1, panicT: 0, stopT: 0, frozenT: 0, dead: false, deadT: 0, detached: false, occupants: 1 + Math.floor(rng() * 3), color: Math.floor(rng() * 8), phase: rng() * 6.28, body: null };
+    if (kind === 'ped') a.base = 1.2 + rng() * 0.5;
+    a.speed = kind === 'car' ? a.base * 0.8 : a.base; a.target = a.base;
+    this._place(a, v, rng(), rng() < 0.5 ? 1 : -1);
+    return a;
+  }
+
+  _advance(a, dist) {
+    const { vs, rv } = this;
+    let guard = 0;
+    while (dist > 0 && guard++ < 8) {
+      const p = this.segPoly[a.v], first = vs[p], last = vs[p + 1] - 2; // last segment start
+      const remain = a.dir > 0 ? (1 - a.u) * a.len : a.u * a.len;
+      if (dist < remain) { a.u += (dist / a.len) * a.dir; dist = 0; break; }
+      dist -= remain;
+      const next = a.v + a.dir;
+      if (next >= first && next <= last) { this._place(a, next, a.dir > 0 ? 0 : 1, a.dir); continue; }
+      // junction: pick another street starting at this end
+      const endV = a.dir > 0 ? a.v + 1 : a.v, k = this._key(rv[2 * endV], rv[2 * endV + 1]), opts = (this.ends.get(k) || []).filter((o) => o.p !== p);
+      if (opts.length && a.kind === 'car' || opts.length && this.rng() < 0.8) {
+        const o = opts[Math.floor(this.rng() * opts.length)];
+        const v = o.atStart ? vs[o.p] : vs[o.p + 1] - 2; this._place(a, v, o.atStart ? 0 : 1, o.atStart ? 1 : -1);
+      } else this._place(a, a.v, a.dir > 0 ? 1 : 0, -a.dir); // dead end: turn around
+    }
+    this._place(a, a.v, Math.min(1, Math.max(0, a.u)), a.dir);
+  }
+
+  /** Make everyone within r of pos flee (pedestrians run, cars stop). */
+  panic(pos, r) {
+    for (const a of this.peds) {
+      if (a.dead) continue; const dx = a.x - pos[0], dz = a.z - pos[2];
+      if (dx * dx + dz * dz > r * r) continue;
+      a.panicT = 6; if (a.hx * dx + a.hz * dz < 0) this._place(a, a.v, a.u, -a.dir); // face away from the danger
+    }
+    for (const a of this.cars) { if (a.dead || a.detached) continue; const dx = a.x - pos[0], dz = a.z - pos[2]; if (dx * dx + dz * dz < r * r * 0.5) a.stopT = 4; }
+  }
+
+  carsNear(pos, r) { return this.cars.filter((a) => !a.detached && Math.hypot(a.x - pos[0], a.z - pos[2]) < r); }
+  near(pos, r) { let n = 0; for (const a of this.peds) if (Math.hypot(a.x - pos[0], a.z - pos[2]) < r) n++; return n; }
+
+  update(dtRaw, hero) {
+    const dt = Math.min(Math.max(Number.isFinite(dtRaw) ? dtRaw : 0, 0), 0.1); this.time += dt;
+    const hx = hero.x, hz = hero.z;
+    // despawn far / long-dead agents
+    for (const list of [this.cars, this.peds]) for (let i = list.length - 1; i >= 0; i--) {
+      const a = list[i]; if (a.dead) a.deadT += dt;
+      if (!a.incident && (Math.hypot(a.x - hx, a.z - hz) > 760 || a.deadT > 30)) { a.gone = true; list.splice(i, 1); } // incident actors are kept alive by their incident
+    }
+    // spawn toward the targets, a few per frame
+    const cand = this._candidates(hx, hz);
+    if (cand.length) for (let n = 0; n < 4; n++) {
+      // fill the neighbourhood first (no one sees the empty streets pop in at load), then only spawn out of sight
+      const okDist = (v, n, max) => n < max * 0.4 || Math.hypot(this.rv[2 * v] - hx, this.rv[2 * v + 1] - hz) > 150;
+      if (this.cars.length < this.maxCars) { const v = cand[Math.floor(this.rng() * cand.length)], c = this.cls[this.segPoly[v]]; if ((c <= 4 || this.rng() < 0.4) && okDist(v, this.cars.length, this.maxCars)) this.cars.push(this.spawn('car', v)); }
+      if (this.peds.length < this.maxPeds) { const v = cand[Math.floor(this.rng() * cand.length)], c = this.cls[this.segPoly[v]]; if (c >= 3 && okDist(v, this.peds.length, this.maxPeds)) this.peds.push(this.spawn('ped', v)); }
+    }
+    // cars: follow the car ahead
+    const cell = 12, grid = new Map();
+    for (const a of this.cars) { const k = Math.floor(a.x / cell) * 65537 + Math.floor(a.z / cell); let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(a); }
+    for (const a of this.cars) {
+      if (a.detached) continue;
+      if (a.dead || a.frozenT > 0 || a.stopT > 0) { a.target = 0; a.frozenT = Math.max(0, a.frozenT - dt); a.stopT = Math.max(0, a.stopT - dt); }
+      else {
+        a.target = a.base;
+        const gx = Math.floor(a.x / cell), gz = Math.floor(a.z / cell);
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+          const l = grid.get((gx + i) * 65537 + (gz + j)); if (!l) continue;
+          for (const o of l) {
+            if (o === a) continue;
+            const dx = o.x - a.x, dz = o.z - a.z, ahead = dx * a.hx + dz * a.hz, lat = Math.abs(dx * -a.hz + dz * a.hx);
+            if (ahead > 0 && ahead < 13 && lat < 2.6 && o.hx * a.hx + o.hz * a.hz > 0.3) a.target = Math.min(a.target, ahead < 5.5 ? 0 : o.speed * 0.9);
+          }
+        }
+      }
+      a.speed += (a.target - a.speed) * (1 - Math.exp(-(a.target < a.speed ? 4 : 1.5) * dt));
+      if (a.speed > 0.02) this._advance(a, a.speed * dt);
+    }
+    for (const a of this.peds) {
+      if (a.dead) continue; a.panicT = Math.max(0, a.panicT - dt);
+      a.target = a.base * (a.panicT > 0 ? 2.6 : 1); a.speed += (a.target - a.speed) * (1 - Math.exp(-6 * dt));
+      this._advance(a, a.speed * dt);
+    }
+  }
+}

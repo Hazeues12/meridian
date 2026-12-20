@@ -1,0 +1,30 @@
+{
+  "name": "meridian",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "build": "node tools/build.mjs",
+    "bake": "node tools/bake-nyc.mjs && node tools/bake-world.mjs",
+    "e2e": "node tests/e2e.mjs",
+    "tour": "node tests/tour.mjs",
+    "build:web": "node tools/build.mjs --web",
+    "states": "node tests/states-e2e.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@mapbox/vector-tile": "^3.0.0",
+    "earcut": "^3.2.5",
+    "esbuild": "^0.28.2",
+    "pbf": "^5.2.1",
+    "pngjs": "^7.0.0",
+    "puppeteer-core": "^26.3.0",
+    "three": "^0.187.0",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
+  },
+  "type": "module"
+}

@@ -1,0 +1,88 @@
+// Draws the Traffic sim with instanced meshes, and gives cars near the hero a physics body so they can be grabbed, thrown, burned and frozen.
+import * as THREE from 'three';
+
+const CAR_COLORS = [0xb8352c, 0xe8e6df, 0x1f2430, 0x3b6ea8, 0xc9a227, 0x6e7378, 0x2f6b48, 0xd9d9d9];
+const PED_COLORS = [0x7a3b3b, 0x3b5a7a, 0x4f6b3a, 0x8a7a3a, 0x5a3b7a, 0x2f2f33, 0xb8b0a0];
+const BODY_NEAR = 85, BODY_FAR = 115, BODY_CAP = 30;
+
+export class CrowdView {
+  constructor(scene, traffic, physics, bus, fx, maxCars = 320, maxPeds = 420) {
+    this.traffic = traffic; this.physics = physics; this.bus = bus; this.fx = fx; this.maxCars = maxCars; this.maxPeds = maxPeds;
+    const lam = () => new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const bodyG = new THREE.BoxGeometry(1.9, 0.8, 4.4); bodyG.translate(0, 0.1, 0);
+    const cabG = new THREE.BoxGeometry(1.65, 0.6, 2.3); cabG.translate(0, 0.75, 0.25);
+    this.carBody = new THREE.InstancedMesh(bodyG, lam(), maxCars); this.carCab = new THREE.InstancedMesh(cabG, lam(), maxCars);
+    const pedG = new THREE.CapsuleGeometry(0.22, 1.0, 3, 6); pedG.translate(0, 0.75, 0);
+    this.pedMesh = new THREE.InstancedMesh(pedG, lam(), maxPeds);
+    for (const m of [this.carBody, this.carCab, this.pedMesh]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; scene.add(m); }
+    const thG = new THREE.BoxGeometry(1, 1, 1); this.threatMesh = new THREE.InstancedMesh(thG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x330808 }), 40);
+    this.threatMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.threatMesh.frustumCulled = false; this.threatMesh.count = 0; scene.add(this.threatMesh);
+    this.group = [this.carBody, this.carCab, this.pedMesh, this.threatMesh];
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(0, 0, 0, 'YXZ'); this._s = new THREE.Vector3(1, 1, 1); this._p = new THREE.Vector3(); this._c = new THREE.Color();
+    this.bodies = new Map(); // agent -> physics body
+    bus.on('power:grab', ({ body }) => { const a = body.data?.agent; if (a) { a.detached = true; a.speed = 0; } });
+    bus.on('body:hit', ({ body, hp, by }) => { const a = body.data?.agent; if (a && hp <= 0 && !a.dead) this.destroy(a, by); });
+    bus.on('body:frozen', ({ body }) => { const a = body.data?.agent; if (a && !a.detached) a.frozenT = 8; });
+  }
+
+  setVisible(v) { for (const m of this.group) m.visible = v; }
+
+  destroy(a, by = 'hero') {
+    a.dead = true; a.speed = 0; a.deadT = 0;
+    this.fx.emit('boom', [a.x, a.y + 1, a.z], 3, [0, 3, 0], 3); this.fx.emit('fire', [a.x, a.y + 1, a.z], 8, [0, 5, 0], 2); this.fx.emit('smoke', [a.x, a.y + 2, a.z], 6, [0, 6, 0], 2);
+    this.bus.emit('collateral', { kind: 'vehicle', civilians: a.occupants, pos: [a.x, a.y, a.z], by });
+  }
+
+  update(dt, hero) {
+    const T = this.traffic, phys = this.physics;
+    // physics bodies for the nearest cars
+    const near = [];
+    for (const a of T.cars) {
+      if (a.detached) { const b = a.body; if (b) { a.x = b.x; a.y = b.y - 0.75; a.z = b.z; const sp = Math.hypot(b.vx, b.vz); if (sp > 3) { a.hx = b.vx / sp; a.hz = b.vz / sp; } if (b.asleep) a.sleepAge = (a.sleepAge || 0) + dt; else a.sleepAge = 0; if (a.sleepAge > 20 || b.y < -50) { phys.remove(b); a.gone = true; } } continue; }
+      const d = Math.hypot(a.x - hero.x, a.z - hero.z);
+      if (d < BODY_NEAR && !a.dead) near.push([d, a]); else if (d > BODY_FAR && a.body) { phys.remove(a.body); a.body = null; }
+    }
+    near.sort((p, q) => p[0] - q[0]);
+    for (let i = 0; i < near.length; i++) {
+      const a = near[i][1];
+      if (i >= BODY_CAP) { if (a.body) { phys.remove(a.body); a.body = null; } continue; }
+      if (!a.body) { a.body = phys.add({ pos: [a.x, a.y, a.z], radius: 2.1, mass: 40, kind: 'car', hp: a.hp ?? 120, data: { agent: a, incident: a.incident }, bounce: 0.2 }); if (a.body) a.body.pinned = true; }
+      else if (a.body.pinned) { a.body.x = a.x; a.body.y = a.y; a.body.z = a.z; }
+    }
+    // a dead car keeps burning for a while
+    for (const a of T.cars) if (a.dead && a.deadT < 12 && Math.random() < dt * 5) { this.fx.emit('fire', [a.x, a.y + 1, a.z], 1, [0, 4, 0], 1.2); this.fx.emit('smoke', [a.x, a.y + 1.8, a.z], 1, [0, 5, 0], 1.2); }
+    for (let i = T.cars.length - 1; i >= 0; i--) if (T.cars[i].gone) T.cars.splice(i, 1);
+    this._draw();
+  }
+
+  _draw() {
+    const T = this.traffic, m = this._m, q = this._q, e = this._e, p = this._p, s = this._s, c = this._c;
+    let n = 0;
+    for (const a of T.cars) {
+      if (n >= this.maxCars) break;
+      e.set(0, -Math.atan2(a.hx, -a.hz), 0); q.setFromEuler(e); p.set(a.x, a.y, a.z); m.compose(p, q, s);
+      this.carBody.setMatrixAt(n, m); this.carCab.setMatrixAt(n, m);
+      if (a.dead) c.setHex(0x151515); else if (a.frozenT > 0) c.setHex(0xa9d8f0); else c.setHex(CAR_COLORS[a.color]);
+      this.carBody.setColorAt(n, c); this.carCab.setColorAt(n, a.dead ? c : c.clone().multiplyScalar(0.55)); n++;
+    }
+    this.carBody.count = this.carCab.count = n;
+    this.carBody.instanceMatrix.needsUpdate = this.carCab.instanceMatrix.needsUpdate = true;
+    if (this.carBody.instanceColor) this.carBody.instanceColor.needsUpdate = this.carCab.instanceColor.needsUpdate = true;
+    let k = 0; const t = performance.now() * 0.001;
+    for (const a of T.peds) {
+      if (k >= this.maxPeds) break;
+      const bob = Math.abs(Math.sin(t * (a.panicT > 0 ? 14 : 7) + a.phase)) * 0.06;
+      e.set(0, -Math.atan2(a.hx, -a.hz), 0); q.setFromEuler(e); p.set(a.x, a.y + bob, a.z); m.compose(p, q, s);
+      this.pedMesh.setMatrixAt(k, m); c.setHex(PED_COLORS[a.color % PED_COLORS.length]); this.pedMesh.setColorAt(k, c); k++;
+    }
+    let th = 0; // threat machines (drones, rogue mech) come straight from their physics bodies
+    for (const b of this.physics.bodies) {
+      if (b.kind !== 'threat' || b.hp <= 0 || th >= 40) continue;
+      const mech = b.data?.mech, w = mech ? b.r * 1.5 : b.r * 1.6, h = mech ? b.r * 3.2 : b.r * 0.9;
+      e.set(0, mech ? 0 : performance.now() * 0.004 + b.data.phase, 0); q.setFromEuler(e); p.set(b.x, b.y - (mech ? b.r * 0.4 : 0), b.z); s.set(w, h, w); m.compose(p, q, s); s.set(1, 1, 1);
+      this.threatMesh.setMatrixAt(th, m); c.setHex(b.data?.color ?? 0x802020); this.threatMesh.setColorAt(th, c); th++;
+    }
+    this.threatMesh.count = th; this.threatMesh.instanceMatrix.needsUpdate = true; if (this.threatMesh.instanceColor) this.threatMesh.instanceColor.needsUpdate = true;
+    this.pedMesh.count = k; this.pedMesh.instanceMatrix.needsUpdate = true; if (this.pedMesh.instanceColor) this.pedMesh.instanceColor.needsUpdate = true;
+  }
+}

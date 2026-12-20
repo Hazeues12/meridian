@@ -1,0 +1,81 @@
+// Keyboard / mouse / gamepad -> one snapshot per frame. Also drivable synthetically (tests, e2e).
+const BINDS = {
+  throttle: [['KeyW'], ['KeyS']],
+  strafe: [['KeyD'], ['KeyA']],
+  lift: [['Space'], ['KeyC', 'ControlLeft']],
+};
+
+export class InputMap {
+  constructor(target = typeof window !== 'undefined' ? window : null, canvas = null) {
+    this.keys = new Set();
+    this.edges = new Set();
+    this.mouse = { dx: 0, dy: 0, wheel: 0, buttons: 0 };
+    this.locked = false;
+    this.canvas = canvas;
+    this.pad = null;
+    this.enabled = true;
+    this.touch = { throttle: 0, strafe: 0 }; // set by the on-screen stick (src/ui/touch.js)
+    if (!target) return;
+    target.addEventListener('keydown', (e) => {
+      if (!this.enabled) return;
+      if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      if (!this.keys.has(e.code)) this.edges.add(e.code);
+      this.keys.add(e.code);
+    });
+    target.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    target.addEventListener('blur', () => { this.keys.clear(); this.mouse.buttons = 0; });
+    target.addEventListener('mousemove', (e) => {
+      if (!this.enabled) return;
+      // look while pointer-locked, or while the middle button is held (fallback when pointer lock is unavailable)
+      if (this.locked || (this.mouse.buttons & 2)) { this.mouse.dx += e.movementX || 0; this.mouse.dy += e.movementY || 0; }
+    });
+    target.addEventListener('mousedown', (e) => {
+      if (e.target && e.target.closest && e.target.closest('[data-ui]')) return;
+      this.mouse.buttons |= 1 << e.button;
+      if (canvas && !this.locked && canvas.requestPointerLock && e.button === 0) { try { canvas.requestPointerLock(); } catch { /* optional */ } }
+    });
+    target.addEventListener('mouseup', (e) => { this.mouse.buttons &= ~(1 << e.button); });
+    target.addEventListener('wheel', (e) => { this.mouse.wheel += Math.sign(e.deltaY); }, { passive: true });
+    target.addEventListener('contextmenu', (e) => e.preventDefault());
+    if (typeof document !== 'undefined') document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === canvas; });
+  }
+
+  /** Test hook: hold these key codes until released. */
+  hold(...codes) { for (const c of codes) { if (!this.keys.has(c)) this.edges.add(c); this.keys.add(c); } }
+  release(...codes) { for (const c of codes) this.keys.delete(c); }
+  tap(...codes) { for (const c of codes) this.edges.add(c); }
+  look(dx, dy) { this.mouse.dx += dx; this.mouse.dy += dy; }
+
+  _axis(pair) { const [pos, neg] = pair; return (pos.some((k) => this.keys.has(k)) ? 1 : 0) - (neg.some((k) => this.keys.has(k)) ? 1 : 0); }
+
+  snapshot(dt = 1 / 60) {
+    const k = this.keys, e = this.edges;
+    let throttle = this._axis(BINDS.throttle) || this.touch.throttle, strafe = this._axis(BINDS.strafe) || this.touch.strafe, lift = this._axis(BINDS.lift);
+    // arrow keys look around (no pointer lock needed); rate-based so it is frame-rate independent
+    let lookX = this.mouse.dx + ((k.has('ArrowRight') ? 1 : 0) - (k.has('ArrowLeft') ? 1 : 0)) * 520 * dt;
+    let lookY = this.mouse.dy + ((k.has('ArrowDown') ? 1 : 0) - (k.has('ArrowUp') ? 1 : 0)) * 520 * dt;
+    let fire1 = !!(this.mouse.buttons & 1), fire2 = !!(this.mouse.buttons & 4); // DOM button 0 = left, 2 = right
+    const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
+    const gp = pads && [...pads].find((p) => p && p.connected);
+    if (gp) {
+      const dz = (v) => (Math.abs(v) < 0.15 ? 0 : v);
+      throttle = throttle || -dz(gp.axes[1]); strafe = strafe || dz(gp.axes[0]);
+      lookX += dz(gp.axes[2]) * 22; lookY += dz(gp.axes[3]) * 22;
+      fire1 = fire1 || (gp.buttons[7]?.value ?? 0) > 0.3; fire2 = fire2 || (gp.buttons[6]?.value ?? 0) > 0.3;
+      lift = lift || (gp.buttons[0]?.pressed ? 1 : 0) - (gp.buttons[1]?.pressed ? 1 : 0);
+    }
+    const snap = {
+      throttle, strafe, lift,
+      run: k.has('ShiftLeft') || k.has('ShiftRight'), boost: k.has('ShiftLeft') || k.has('ShiftRight'), brake: k.has('KeyB') || k.has('AltLeft'),
+      jump: e.has('Space'), toggleFly: e.has('KeyF'),
+      tierDelta: (e.has('KeyR') ? 1 : 0) - (e.has('KeyG') ? 1 : 0) + Math.sign(-this.mouse.wheel),
+      lookX, lookY, fire1, fire2,
+      grab: e.has('KeyQ'), grabHeld: k.has('KeyQ'), interact: e.has('KeyE'), interactHeld: k.has('KeyE'), xray: e.has('KeyX'), hearing: e.has('KeyV'),
+      map: e.has('KeyM'), menu: e.has('Tab') || e.has('Escape'), radio: e.has('KeyT'), help: e.has('KeyH'), camera: e.has('KeyZ'),
+      tier: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].findIndex((c) => e.has(c)),
+      any: e.size > 0 || this.mouse.buttons !== 0,
+    };
+    this.edges.clear(); this.mouse.dx = 0; this.mouse.dy = 0; this.mouse.wheel = 0;
+    return snap;
+  }
+}

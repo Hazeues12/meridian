@@ -1,0 +1,221 @@
+// Pure spatial index over the baked building footprints (no THREE). Used by flight collision,
+// powers (raycast), incidents (queries) and damage (kill/revive). Coordinates are game-local meters.
+
+const CELL = 256;
+
+export class BuildingIndex {
+  /**
+   * A dynamic index: map tiles stream in and out, so buildings arrive in blocks (addBlock) and leave in blocks (removeBlock).
+   * Ids are slots and stay stable while their block is loaded; freed slots are reused by later blocks.
+   * @param pack optional pack (or tile) to load immediately as block 0, for tests and the offline city.
+   * @param groundAt (x,z)=>ground height in meters (>=0)
+   */
+  constructor(pack = null, groundAt = () => 0) {
+    this.cap = 0; this.vcap = 0;
+    this.count = 0;  // high-water mark of used slots; check valid[i] when iterating
+    this.vUsed = 0;
+    this._grow(1024, 8192);
+    this.grid = new Map(); // cell key -> array of slots
+    this.free = [];        // [{start,n,vstart,vn}] freed ranges for reuse
+    this._stamp = 0;
+    this.blocks = new Set();
+    if (pack) this.addBlock(pack.arrays, groundAt);
+  }
+
+  _grow(cap, vcap) {
+    const g = (A, old, n) => { const a = new A(n); if (old) a.set(old.subarray(0, Math.min(old.length, n))); return a; };
+    if (cap > this.cap) {
+      this.vo = g(Uint32Array, this.vo, cap); this.vn = g(Uint16Array, this.vn, cap);
+      this.base = g(Float32Array, this.base, cap); this.top = g(Float32Array, this.top, cap); this.bot = g(Float32Array, this.bot, cap);
+      this.bb = g(Float32Array, this.bb, cap * 4); this.col = g(Uint32Array, this.col, cap);
+      this.alive = g(Uint8Array, this.alive, cap); this.valid = g(Uint8Array, this.valid, cap); this.stamp = g(Uint32Array, this.stamp, cap);
+      this.cap = cap;
+    }
+    if (vcap > this.vcap) { this.xz = g(Float32Array, this.xz, vcap * 2); this.vcap = vcap; }
+  }
+
+  _alloc(n, vn) {
+    for (let k = 0; k < this.free.length; k++) { // first fit
+      const f = this.free[k];
+      if (f.n >= n && f.vn >= vn) {
+        const r = { start: f.start, n, vstart: f.vstart, vn };
+        if (f.n === n && f.vn === vn) this.free.splice(k, 1);
+        else { f.start += n; f.n -= n; f.vstart += vn; f.vn -= vn; if (!f.n) this.free.splice(k, 1); }
+        return r;
+      }
+    }
+    const r = { start: this.count, n, vstart: this.vUsed, vn };
+    this.count += n; this.vUsed += vn;
+    if (this.count > this.cap || this.vUsed > this.vcap) this._grow(Math.max(this.cap * 2, this.count + 1024), Math.max(this.vcap * 2, this.vUsed + 8192));
+    return r;
+  }
+
+  _key(cx, cz) { return (cz + 0x8000) * 0x10000 + (cx + 0x8000); }
+
+  /**
+   * Add the buildings of one tile/pack. Arrays use the baked layout (b_anchor dm, b_v deltas dm, b_n, b_h dm, b_minh dm, b_col).
+   * Returns a block handle {start, n, ...} whose ids are start..start+n-1 in source order.
+   */
+  addBlock(a, groundAt = () => 0) {
+    const N = a.b_n.length;
+    let V = 0; for (let i = 0; i < N; i++) V += a.b_n[i];
+    const blk = this._alloc(N, V);
+    let k = 0;
+    for (let j = 0; j < N; j++) {
+      const i = blk.start + j, n = a.b_n[j], vo = blk.vstart + k;
+      this.vo[i] = vo; this.vn[i] = n;
+      let px = a.b_anchor[2 * j] / 10, pz = a.b_anchor[2 * j + 1] / 10;
+      let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
+      for (let q = 0; q < n; q++) {
+        px += a.b_v[2 * (k + q)] / 10; pz += a.b_v[2 * (k + q) + 1] / 10;
+        this.xz[2 * (vo + q)] = px; this.xz[2 * (vo + q) + 1] = pz;
+        if (px < bx0) bx0 = px; if (px > bx1) bx1 = px; if (pz < bz0) bz0 = pz; if (pz > bz1) bz1 = pz;
+      }
+      k += n;
+      this.bb[4 * i] = bx0; this.bb[4 * i + 1] = bz0; this.bb[4 * i + 2] = bx1; this.bb[4 * i + 3] = bz1;
+      const base = groundAt((bx0 + bx1) / 2, (bz0 + bz1) / 2);
+      this.base[i] = base;
+      const minh = a.b_minh[j] / 10;
+      this.top[i] = base + a.b_h[j] / 10;
+      this.bot[i] = base + minh - (minh === 0 ? 3 : 0);
+      this.col[i] = a.b_col ? a.b_col[j] : 0;
+      this.alive[i] = 1; this.valid[i] = 1; this.stamp[i] = 0;
+      for (let cz = Math.floor(bz0 / CELL); cz <= Math.floor(bz1 / CELL); cz++) for (let cx = Math.floor(bx0 / CELL); cx <= Math.floor(bx1 / CELL); cx++) {
+        const key = this._key(cx, cz); const l = this.grid.get(key); if (l) l.push(i); else this.grid.set(key, [i]);
+      }
+    }
+    this.blocks.add(blk);
+    return blk;
+  }
+
+  /** Drop a block added earlier. Its ids become invalid and may be reused. */
+  removeBlock(blk) {
+    if (!this.blocks.delete(blk)) return;
+    const touched = new Set();
+    for (let i = blk.start; i < blk.start + blk.n; i++) {
+      this.valid[i] = 0; this.alive[i] = 0;
+      const b = 4 * i;
+      for (let cz = Math.floor(this.bb[b + 1] / CELL); cz <= Math.floor(this.bb[b + 3] / CELL); cz++) for (let cx = Math.floor(this.bb[b] / CELL); cx <= Math.floor(this.bb[b + 2] / CELL); cx++) touched.add(this._key(cx, cz));
+    }
+    for (const key of touched) { const l = this.grid.get(key); if (!l) continue; const f = l.filter((i) => i < blk.start || i >= blk.start + blk.n); if (f.length) this.grid.set(key, f); else this.grid.delete(key); }
+    this.free.push({ start: blk.start, n: blk.n, vstart: blk.vstart, vn: blk.vn });
+  }
+
+  /** Remove everything (frame change). */
+  clear() { this.grid.clear(); this.free = []; this.blocks.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
+
+  kill(i) { this.alive[i] = 0; }
+  revive(i) { this.alive[i] = 1; }
+
+  _pip(i, x, z) {
+    const o = this.vo[i], n = this.vn[i], xz = this.xz;
+    let inside = false;
+    for (let a = 0, b = n - 1; a < n; b = a++) {
+      const ax = xz[2 * (o + a)], az = xz[2 * (o + a) + 1], bx = xz[2 * (o + b)], bz = xz[2 * (o + b) + 1];
+      if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+    }
+    return inside;
+  }
+
+  _cellList(x, z) { return this.grid.get(this._key(Math.floor(x / CELL), Math.floor(z / CELL))); }
+
+  /** Highest alive roof over (x,z), or -Infinity. */
+  topAt(x, z) {
+    const l = this._cellList(x, z);
+    if (!l) return -Infinity;
+    let best = -Infinity;
+    for (const i of l) {
+      if (!this.alive[i] || this.top[i] <= best) continue;
+      const b = 4 * i;
+      if (x < this.bb[b] || x > this.bb[b + 2] || z < this.bb[b + 1] || z > this.bb[b + 3]) continue;
+      if (this._pip(i, x, z)) best = this.top[i];
+    }
+    return best;
+  }
+
+  /** Index of an alive building whose volume contains the point, or -1. */
+  containsAt(x, y, z) {
+    const l = this._cellList(x, z);
+    if (!l) return -1;
+    for (const i of l) {
+      if (!this.alive[i] || y > this.top[i] || y < this.bot[i]) continue;
+      const b = 4 * i;
+      if (x < this.bb[b] || x > this.bb[b + 2] || z < this.bb[b + 1] || z > this.bb[b + 3]) continue;
+      if (this._pip(i, x, z)) return i;
+    }
+    return -1;
+  }
+
+  /** Call cb(i) for every alive building whose bbox overlaps the circle. */
+  queryRadius(x, z, r, cb) {
+    this._stamp++;
+    const x0 = Math.floor((x - r) / CELL), x1 = Math.floor((x + r) / CELL);
+    const z0 = Math.floor((z - r) / CELL), z1 = Math.floor((z + r) / CELL);
+    for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) {
+      const l = this.grid.get(this._key(cx, cz)); if (!l) continue;
+      for (const i of l) {
+        if (this.stamp[i] === this._stamp || !this.alive[i]) continue;
+        this.stamp[i] = this._stamp;
+        const b = 4 * i;
+        const dx = Math.max(this.bb[b] - x, 0, x - this.bb[b + 2]), dz = Math.max(this.bb[b + 1] - z, 0, z - this.bb[b + 3]);
+        if (dx * dx + dz * dz <= r * r) cb(i);
+      }
+    }
+  }
+
+  _hitBuilding(i, ax, ay, az, dx, dy, dz, tMax) {
+    const o = this.vo[i], n = this.vn[i], xz = this.xz;
+    const top = this.top[i], bot = this.bot[i];
+    let bt = tMax, hx = 0, hy = 0, hz = 0, found = false;
+    // walls
+    for (let a = 0, b = n - 1; a < n; b = a++) {
+      const px = xz[2 * (o + b)], pz = xz[2 * (o + b) + 1], qx = xz[2 * (o + a)], qz = xz[2 * (o + a) + 1];
+      const ex = qx - px, ez = qz - pz;
+      const den = dx * ez - dz * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((px - ax) * ez - (pz - az) * ex) / den;
+      const s = ((px - ax) * dz - (pz - az) * dx) / den;
+      if (t < 0 || t >= bt || s < 0 || s > 1) continue;
+      const y = ay + dy * t;
+      if (y < bot || y > top) continue;
+      let nx = ez, nz = -ex; const len = Math.hypot(nx, nz) || 1; nx /= len; nz /= len;
+      if (nx * dx + nz * dz > 0) { nx = -nx; nz = -nz; }
+      bt = t; hx = nx; hy = 0; hz = nz; found = true;
+    }
+    // roof (from above only)
+    if (dy < 0 && ay >= top) {
+      const t = (top - ay) / dy;
+      if (t >= 0 && t < bt && this._pip(i, ax + dx * t, az + dz * t)) { bt = t; hx = 0; hy = 1; hz = 0; found = true; }
+    }
+    return found ? { t: bt, nx: hx, ny: hy, nz: hz } : null;
+  }
+
+  /** First alive building hit by the segment a→b: {i,t,x,y,z,nx,ny,nz} or null. t in [0,1]. */
+  raycast(ax, ay, az, bx, by, bz) {
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    if (!this.grid.size) return null;
+    let cx = Math.floor(ax / CELL), cz = Math.floor(az / CELL);
+    const stepX = dx > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
+    let tMaxX = dx === 0 ? Infinity : (dx > 0 ? (cx + 1) * CELL - ax : ax - cx * CELL) / Math.abs(dx);
+    let tMaxZ = dz === 0 ? Infinity : (dz > 0 ? (cz + 1) * CELL - az : az - cz * CELL) / Math.abs(dz);
+    const tDX = dx === 0 ? Infinity : CELL / Math.abs(dx), tDZ = dz === 0 ? Infinity : CELL / Math.abs(dz);
+    const maxCells = Math.ceil((Math.abs(dx) + Math.abs(dz)) / CELL) + 2;
+    this._stamp++;
+    let best = null, bestT = 2;
+    for (let guard = 0; guard <= maxCells; guard++) {
+      const l = this.grid.get(this._key(cx, cz));
+      if (l) for (const i of l) {
+        if (this.stamp[i] === this._stamp || !this.alive[i]) continue;
+        this.stamp[i] = this._stamp;
+        const h = this._hitBuilding(i, ax, ay, az, dx, dy, dz, Math.min(bestT, 1 + 1e-9));
+        if (h && h.t < bestT) { bestT = h.t; best = { i, ...h }; }
+      }
+      const tNext = Math.min(tMaxX, tMaxZ);
+      if (bestT <= tNext || tNext > 1) break;
+      if (tMaxX < tMaxZ) { cx += stepX; tMaxX += tDX; } else { cz += stepZ; tMaxZ += tDZ; }
+    }
+    if (!best || best.t > 1) return null;
+    best.x = ax + dx * best.t; best.y = ay + dy * best.t; best.z = az + dz * best.t;
+    return best;
+  }
+}

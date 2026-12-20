@@ -1,0 +1,21 @@
+import { execFileSync } from 'node:child_process';
+import { VectorTile } from '@mapbox/vector-tile';
+import { PbfReader as Protobuf } from 'pbf';
+import fs from 'node:fs';
+const V='20261214_190122_pt';
+const z=14, lon=-73.985, lat=40.758;
+const n=2**z, x=Math.floor((lon+180)/360*n);
+const r=lat*Math.PI/180, y=Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n);
+const f=`cache/${z}_${x}_${y}.pbf`;
+execFileSync('curl',['-s','--compressed','-m','60','-o',f,`https://tiles.openfreemap.org/planet/${V}/${z}/${x}/${y}.pbf`]);
+const buf=fs.readFileSync(f); console.log('tile',z,x,y,buf.length,'bytes');
+const t=new VectorTile(new Protobuf(buf));
+for (const k of Object.keys(t.layers)) console.log(k, t.layers[k].length, 'extent', t.layers[k].extent);
+const b=t.layers.building; let hs=[]; 
+for(let i=0;i<Math.min(b.length,2000);i++){const ft=b.feature(i); hs.push(ft.properties.render_height);}
+console.log('building props sample', b.feature(0).properties, 'type', b.feature(0).type);
+console.log('heights: with', hs.filter(h=>h>0).length, 'of', hs.length, 'max', Math.max(...hs.filter(Number.isFinite)));
+const tr=t.layers.transportation; const cls={}; for(let i=0;i<tr.length;i++){const c=tr.feature(i).properties.class;cls[c]=(cls[c]||0)+1;} console.log('roads',cls);
+const w=t.layers.water; console.log('water', w?w.length:0, w&&w.length?w.feature(0).properties:'');
+const lu=t.layers.landuse; const lc={}; if(lu) for(let i=0;i<lu.length;i++){const c=lu.feature(i).properties.class;lc[c]=(lc[c]||0)+1;} console.log('landuse',lc);
+const pk=t.layers.park; console.log('park', pk?pk.length:0);

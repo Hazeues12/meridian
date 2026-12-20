@@ -1,0 +1,111 @@
+# Meridian
+
+A browser game: an original flying hero over the real Earth. Online, real buildings, roads, water and terrain stream in wherever you fly, in every US state and beyond; New York is also built in, so it works offline.
+One world, one save file, one clock. Ideas from the earlier games (Forge of War, Neo Soul City, Pax Historia) plug in as system modules,
+and the table below says honestly which parts are fully playable and which are smaller versions or not connected.
+
+The hero is original. Superman, his symbol, Metropolis and the Daily Planet belong to DC, so none of them are used.
+Edit `src/config/hero.js` to rename the hero or change the look.
+
+## Play
+
+Two builds:
+
+- **Web (`npm run build:web` → `dist/web/`)**: for GitHub Pages or any static host. A 0.8 MB page plus a 2.8 MB world map; New York's 5.8 MB downloads in the background. Streams real map data everywhere, so it needs an internet connection.
+- **Single file (`npm run build` → `dist/meridian.html`)**: about 12 MB, runs from disk and inside the Claude app. Pages opened from disk can still stream when online, but the Claude app blocks outside downloads, so there only New York has buildings.
+
+Both need WebGL; a browser without it shows a message instead of a blank page. On a phone or tablet, on-screen touch controls appear automatically (add `?touch=1` or `?touch=0` to the address to force them on or off).
+
+Fly over Manhattan. Emergencies find you: follow the objective card and the red beacon. Fires are put out with freeze breath (right mouse),
+collapsing buildings are braced by holding E, drones and rogue machines are stopped with heat vision (left mouse), and people are rescued by hovering close and holding E.
+Leave a fire alone and the building eventually comes down. How people in each district feel about you is saved.
+
+| Key | Action |
+|---|---|
+| W A S D | Move / fly (relative to where you look) |
+| Mouse | Look (click the game to capture the mouse); arrow keys also look |
+| Space / C | Up / down (jump on foot) |
+| Shift | Boost one speed tier |
+| R / G or wheel | Speed tier up / down (1-5 sets it) |
+| F | Fly / walk |
+| B | Brake |
+| Left mouse | Heat vision |
+| Right mouse | Freeze breath (puts out fires) |
+| Q | Grab a car or machine, press again to throw |
+| E (hold) | Rescue people / brace a failing building |
+| X | X-ray: see-through hole in nearby walls |
+| V | Super-hearing: find far-off emergencies |
+| M | World map: quick travel to all 50 states and 919 world cities |
+| T | Radio station |
+| N | Mute |
+| Z | Camera distance |
+| Tab | Menu |
+| H | Help |
+
+## What is real and what is not
+
+| Status | System | Notes |
+|---|---|---|
+| live | Real-Earth terrain and world map | Online: real elevation streams in at about 30 m detail near you (USGS in the US), so mountains, valleys and city heights are real. Offline: a coarse worldwide grid. World map with 241 countries, 919 cities and quick travel to all 50 states. |
+| live | New York City | 188,184 real building footprints and heights built into the game, so New York works even offline and inside the Claude app. |
+| live | Every US state (and the rest of the world) | Online, real buildings, roads, water, parks and place names stream in around you from OpenStreetMap wherever you fly. Many buildings outside big downtowns have no height in OpenStreetMap, so those get an estimate from their footprint. Offline or inside the Claude app, only New York has buildings. |
+| live | Flight and ground movement | Five speed tiers up to 12 km/s, swept collision with buildings, walk/run/jump on the ground. |
+| live | Heat vision, freeze breath, grab and throw | Real damage to buildings, cars and machines; energy and exhaustion. |
+| live | Destruction and collapse | Buildings burn, fall, throw debris; destruction is saved. |
+| live | Traffic and pedestrians | Anywhere with streamed roads. Cars and people follow the real streets near you, panic, can be grabbed. They reset when you move a long way, and their numbers are not yet based on real traffic counts. |
+| live | Reputation, rumors and news | Trust and fear remembered per 1 km area anywhere on Earth, spreading rumors, authored headlines. The AI headline hook exists but nothing is connected to it. |
+| live | Save and load | Autosaves to this browser. A corrupt or old save is replaced with a fresh one and you are told. |
+| live | Original hero | Not Superman: the name, shield and Metropolis belong to DC. Edit src/config/hero.js to change the look. |
+| partial | X-ray vision | Cuts a see-through hole in nearby building walls. It does not show interiors or people inside. |
+| partial | Super-hearing | Reveals emergencies far beyond normal range on the minimap and compass. No audio of conversations. |
+| partial | Emergencies (8 types) | Fire, pileup, collapse, hostage drones, armored truck and rogue machine are playable in any streamed city. Flood and storm surge are rules plus a beacon only (no water is drawn). |
+| partial | Weather | Clear, rain and thunderstorms with lightning. No snow, and weather is global, not tied to real forecasts. |
+| partial | Radio and sound | Procedural wind, impacts and three synth stations, plus a slot to play your own music file. Your catalog is not bundled. |
+| partial | World crises (from Pax Historia) | Fictional crises between real countries with choice cards that move world tension. No map-level war simulation. |
+| partial | Vehicle combat model (from Forge of War) | Armor, slope and component damage math with a firing-range panel. No drivable vehicles or battles in the world yet. |
+| partial | Civilian life sim (from Neo Soul City) | Yearly job, money and debt model with a secret-identity heat meter. Text panel only. |
+| partial | Fortress and companion | Resources and build rules with a simple companion bond. Menu panel only; no physical base in the world. |
+| stub | Primordia evolution sandbox | Not integrated: there was no honest way to make it a system of this game. |
+| stub | Seeker's Codex powers | Not integrated: the lore has no mapping onto this hero. |
+
+The same table is in the game under Tab → Status, generated from `src/config/status.js`. Keep that file honest when something changes.
+
+## Known limits
+
+- Performance has only been measured on a software renderer (no GPU), which is far slower than a real graphics card. Frame rate on real hardware is untested.
+- Audio has not been heard by a person: the sound code runs and its controls work, but I could not listen to it.
+- Streaming needs the free OpenFreeMap and AWS Terrain Tiles services. If they are slow or down, cities fill in late or not at all; New York still works.
+- Buildings without a height in OpenStreetMap (most houses, and many buildings in smaller cities) get an estimated height from their footprint.
+- Long bridges that cross tile edges can dip at the edge, and tidal flats (Cook Inlet in Alaska, for example) show small false ridges from the elevation data.
+- Traffic and crowds reset when you move more than about 1.4 km, and their density is not yet based on real traffic counts or census data.
+- Elevation data stops at about 85° latitude, so the polar caps are approximate.
+- Water bodies in New York are drawn but not simulated; flood and storm-surge emergencies have no visible water.
+- The save lives in the browser's local storage. Clearing site data erases it (Tab → Options → Reset save does it on purpose).
+
+## Develop
+
+```
+npm install
+npm test          # 137 unit tests, about 3 seconds (real map tiles from six states are in tests/fixtures)
+npm run build:web # dist/web for GitHub Pages
+npm run build     # bundles src/ and inlines data/*.pack into dist/meridian.html
+npm run e2e       # real headless Chrome against dist/meridian.html (needs Chrome; set CHROME=/path if not /usr/bin/google-chrome)
+npm run tour      # menu tabs, teleport and a 10-stop world tour in headless Chrome
+npm run states    # streams real cities in six states through the network (PROXY=… if needed); pass a URL to test a served web build
+node tests/touch-e2e.mjs  # phone layout and multi-touch
+npm run bake      # rebuild data/*.pack (only if you change the data). Needs the raw tiles in cache/, which are not in the source zip: node tools/fetch.mjs downloads them
+```
+
+Layout: `src/core` (math, save, input, clock, guard), `src/data` (pack format and loader), `src/world` (terrain, city, sky, rain, markers),
+`src/sim` (buildings, damage, physics, traffic, incidents, reputation, weather, crises, life, fortress, military), `src/hero` (flight, powers, avatar, camera),
+`src/ui` (HUD, menu, map, audio), `tools` (bakers, build, screenshots). Design and plan: `docs/superpowers/`.
+
+Conventions worth knowing: local frame is x east, y up, z south, in meters (`src/core/geo.js`); the depth buffer is logarithmic, so use geometric offsets rather than polygonOffset
+and include the logdepth chunks in custom shaders; `game.skipRender = true` makes many-step simulation in tests fast.
+
+## Data and credits
+
+- Buildings, roads, water, parks and place names: © OpenStreetMap contributors (ODbL), served by OpenFreeMap. Elevation: AWS Terrain Tiles (USGS 3DEP, SRTM, GEBCO and others).
+- World: AWS Terrain Tiles; Natural Earth (public domain) via world-atlas.
+- Rendering: three.js (MIT). Everything else is original code.
+- Crises are fictional scenarios between real countries. Vehicles and shells are generic. Nothing here predicts or comments on real events.

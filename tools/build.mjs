@@ -1,0 +1,27 @@
+// Bundles src/ with esbuild and inlines the baked packs: one file, runs from file://.
+import { build } from 'esbuild';
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+
+// npm run build          -> dist/meridian.html (one file, everything inlined, works offline and in the Claude artifact)
+// npm run build -- --web -> dist/web/ (index.html + deflated packs beside it; New York loads in the background) for GitHub Pages
+const WEB = process.argv.includes('--web');
+const out = process.argv.filter((a) => !a.startsWith('--'))[2] || (WEB ? 'dist/web/index.html' : 'dist/meridian.html');
+// the tile worker is bundled on its own and handed to the game as a string, so it can start from a blob: URL inside one file
+const w = await build({ entryPoints: ['src/data/tileworker.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none' });
+const r = await build({ entryPoints: ['src/main.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: { __TILE_WORKER_SRC__: JSON.stringify(w.outputFiles[0].text) } });
+const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
+const pack = (f) => zlib.deflateSync(fs.readFileSync(f), { level: 9 }).toString('base64');
+let data;
+if (WEB) {
+  const dir = out.replace(/[^/]+$/, '');
+  fs.mkdirSync(dir + 'data', { recursive: true });
+  for (const n of ['world', 'nyc']) fs.writeFileSync(`${dir}data/${n}.pack.z`, zlib.deflateSync(fs.readFileSync(`data/${n}.pack`), { level: 9 }));
+  data = `window.__MERIDIAN_DATA__={world:{url:"data/world.pack.z"},nyc:{url:"data/nyc.pack.z",lazy:true}};`;
+} else data = `window.__MERIDIAN_DATA__={world:"${pack('data/world.pack')}",nyc:"${pack('data/nyc.pack')}"};`;
+const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Meridian</title><meta name="description" content="Fly an original superhero over the real Earth: real buildings, roads and terrain streamed from OpenStreetMap.">
+<style>html,body{margin:0;height:100%;background:#0b1220;overflow:hidden;font-family:system-ui,sans-serif}</style></head><body>
+<script>${data}</script><script>${js}</script></body></html>`;
+fs.mkdirSync(out.replace(/[^/]+$/, '') || '.', { recursive: true });
+fs.writeFileSync(out, html);
+console.log(`${out}: ${(html.length / 1e6).toFixed(1)} MB (js ${(js.length / 1e3).toFixed(0)} KB)`);
