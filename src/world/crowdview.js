@@ -105,6 +105,7 @@ export class CrowdView {
     for (const cm of this.carModels) cm.n = 0;
     let lights=0;
     for (const a of T.cars) {
+      if (a.hidden) continue; // the car you drive, seen from the driver's seat
       if (!a.car) a.car = a.armored ? { model: ARMORED, paint: ARMORED.paint } : a.service==='police' ? {model:POLICE,paint:POLICE.paint} : a.service==='relief' ? {model:RELIEF,paint:RELIEF.paint} : a.truck ? { model: TRUCK, paint: [0xf1f0ec, 0xd9d6cf, 0x9b2423, 0x234a86][a.id % 4] } : pickCar(a.id, T.cls[T.segPoly[a.v]] ?? 5); // model and paint stay with the car
       const cm = a.armored ? this.carById.get('armored') : this.carById.get(a.car.model.id);
       if (cm.n >= cm.mesh.instanceMatrix.count) continue;

@@ -26,7 +26,6 @@ const setup = await p.evaluate(async () => {
   for (let i = 0; i < 20; i++) g.step(1 / 30);
   const toward = [cx - cam[0], 0, cz - cam[2]], tl = Math.hypot(...toward);
   g.damage.collapse(best, [cx, I.base[best] + bh * 0.45, cz], [-toward[2] / tl * 45, 0, toward[0] / tl * 45]); // pushed sideways across the view // a hard blow from the south side, partway up
-  if (window.__RED !== false) g.debris.mat.color.set(0xff5050);
   return { i: best, h: Math.round(bh), blocks: g.debris.pieces.length, top: Math.max(...g.debris.pieces.map((q) => q.box.p[1])).toFixed(0) };
 });
 console.log('collapse', JSON.stringify(setup));
@@ -39,11 +38,15 @@ for (const [k, until] of [[0, 0.15], [1, 2.5], [2, 5], [3, 10]].entries()) {
     g.step(1 / 60); g.camera.position.set(g.fs.x, g.fs.y + 30, g.fs.z); g.camera.lookAt(window.__T.cx, window.__T.h * 0.35, window.__T.cz); g.camera.updateMatrixWorld(); g.gfx.render(g.sky.uniforms.uNight.value);
     const cam = g.camera, v = cam.position.clone(), inView = g.debris.pieces.filter((q) => { const P = v.clone().set(...q.box.p).project(cam); return Math.abs(P.x) < 1 && Math.abs(P.y) < 1 && P.z < 1; }).length;
     const occl = g.debris.pieces.filter((q) => { const h = g.buildings.raycast(cam.position.x, cam.position.y, cam.position.z, ...q.box.p); return !!h; }).length;
-    return { inView, occl, cam: [cam.position.x, cam.position.y, cam.position.z].map(Math.round), tgt: [window.__T.cx, window.__T.cz].map(Math.round), hidden: g.city._recOf(window.__T.i)?.cell?.slot?.get(window.__T.i) === undefined ? 'noslot' : 'slot', t: until, blocks: g.debris.pieces.length, awake: g.debris.world.awake(), chain: g.debris.stats.chain, msPerStep: ms.toFixed(1), top: Math.max(...g.debris.pieces.filter((q) => q.bid === window.__T.i).map((q) => q.box.p[1])).toFixed(0), spread: Math.max(...g.debris.pieces.filter((q) => q.bid === window.__T.i).map((q) => Math.hypot(q.box.p[0] - window.__T.cx, q.box.p[2] - window.__T.cz))).toFixed(0) };
+    return { inView, occl, cam: [cam.position.x, cam.position.y, cam.position.z].map(Math.round), tgt: [window.__T.cx, window.__T.cz].map(Math.round), hidden: g.city._recOf(window.__T.i)?.cell?.slot?.get(window.__T.i) === undefined ? 'noslot' : 'slot', t: until, blocks: g.debris.pieces.length, awake: g.debris.world.awake(), chain: g.debris.stats.chain, msPerStep: ms.toFixed(1), shattered: g.debris.stats.shattered || 0, glass: g.debris.shards.length, gravel: g.physics.bodies.filter((q) => q.kind === 'debris').length, baked: g.debris.baked.length, top: Math.max(...g.debris.pieces.filter((q) => q.bid === window.__T.i).map((q) => q.box.p[1])).toFixed(0), spread: Math.max(...g.debris.pieces.filter((q) => q.bid === window.__T.i).map((q) => Math.hypot(q.box.p[0] - window.__T.cx, q.box.p[2] - window.__T.cz))).toFixed(0) };
   }, until[1], t);
   t = until[1];
   console.log(JSON.stringify(r)); await p.screenshot({ path: `${prefix}_${k}.png` });
 }
+// close-up of the debris field
+await p.evaluate(() => { const g = window.__meridian, T = window.__T, P = g.debris.pieces.filter((q) => q.bid === T.i); let cx = 0, cy = 0, cz = 0; for (const q of P) { cx += q.box.p[0]; cy += q.box.p[1]; cz += q.box.p[2]; } cx /= P.length || 1; cy /= P.length || 1; cz /= P.length || 1;
+  const gy = g.terrain.groundAt(cx, cz); g.camera.position.set(cx + 38, Math.max(cy, gy) + 26, cz + 38); g.camera.lookAt(cx, Math.max(gy + 4, cy - 6), cz); g.camera.updateMatrixWorld(); g.gfx.render(0); });
+await p.screenshot({ path: `${prefix}_close.png` });
 // lift a smaller building and throw it
 const lift = await p.evaluate(async () => {
   const g = window.__meridian, I = g.buildings; let best = -1;

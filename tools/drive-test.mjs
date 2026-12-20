@@ -16,12 +16,13 @@ const r = await p.evaluate(async () => {
   for (let i = 0; i < 150; i++) { g.step(1 / 30); if (i % 30 === 29) speeds.push(Math.round(Math.abs(g.driving.veh.v) * 3.6)); }
   out.kmh = speeds; out.moved = Math.round(Math.hypot(g.driving.veh.x - x0, g.driving.veh.z - z0)); out.hp = Math.round(g.driving.veh.hp);
   g.input.hold('ArrowRight'); const y0 = g.driving.veh.yaw; for (let i = 0; i < 30; i++) g.step(1 / 30); out.turnedDeg = Math.round(((g.driving.veh.yaw - y0) * 180) / Math.PI); g.input.release('ArrowRight', 'KeyW');
+  g.input.tap('KeyZ'); g.step(1 / 30); out.cockpit = !!g.cockpit;
   g.skipRender = false; g.step(1 / 30); g.skipRender = true;
   return out;
 });
 console.log('drive', JSON.stringify(r)); await p.screenshot({ path: `${prefix}_0.png` });
 const r2 = await p.evaluate(async () => {
-  const g = window.__meridian; g.input.tap('KeyE'); g.step(1 / 30);
+  const g = window.__meridian; g.input.tap('KeyZ'); g.step(1 / 30); g.input.tap('KeyE'); g.step(1 / 30);
   const out = { outOfCar: !g.driving };
   // stand among people and slam down from the sky
   const peds = g.traffic.peds.filter((q) => !q.rag); const c = peds[0];

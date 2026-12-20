@@ -160,9 +160,10 @@ export class Avatar {
         if (d > mx2) { const f = mx2 / d, nx = p[a] + dx * f, ny = p[a + 1] + dy * f, nz = p[a + 2] + dz * f; q[b] += nx - p[b]; q[b + 1] += ny - p[b + 1]; q[b + 2] += nz - p[b + 2]; p[b] = nx; p[b + 1] = ny; p[b + 2] = nz; }
       }
     }
-    const pos = this.capeMesh.geometry.attributes.position.array;
+    const pos = this.capeMesh.geometry.attributes.position.array, bs = this.buildings;
     for (let k = 0; k < N; k++) {
       const i = k * 3, gy = this.groundAt(p[i], p[i + 2]) + 0.03;
+      if (bs && k >= COLS && bs.containsAt(p[i], p[i + 1], p[i + 2]) >= 0) { p[i] = q[i]; p[i + 1] = q[i + 1]; p[i + 2] = q[i + 2]; } // walls and roofs push the cloth back out
       if (p[i + 1] < gy) { p[i + 1] = gy; q[i] += (p[i] - q[i]) * 0.5; q[i + 1] = gy; q[i + 2] += (p[i + 2] - q[i + 2]) * 0.5; } // drags on the ground with friction
       pos[i] = p[i]; pos[i + 1] = p[i + 1]; pos[i + 2] = p[i + 2];
     }

@@ -122,7 +122,7 @@ export class RigidWorld {
     for (const b of B) { b.age += h; if (b.dynamic && !b.asleep) b.v[1] -= G * h; }
     // broad phase: grid of awake boxes' neighbours
     const C = 24, grid = new Map(), key = (x, z) => Math.floor(x / C) * 73856093 ^ Math.floor(z / C) * 19349663;
-    for (const b of B) { b._c = b.corners(); b._pr = null; b.updateIw(); } // cached per substep
+    for (const b of B) { if ((b.dynamic && !b.asleep) || b.kinematic || !b._c) { b._c = b.corners(); b._pr = null; b.updateIw(); } } // only moving boxes need fresh corners each substep
     let maxR = 0; for (const b of B) { const k = key(b.p[0], b.p[2]); let a = grid.get(k); if (!a) grid.set(k, (a = [])); a.push(b); if (b.r > maxR) maxR = b.r; }
     const list = []; const add = (A, Bx, c, n, depth, e, onHit) => list.push({ A, Bx, c, n, depth, e, onHit });
     for (const b of B) {
@@ -205,6 +205,6 @@ export class RigidWorld {
       const df = [nf[0] - K.facc[0], nf[1] - K.facc[1], nf[2] - K.facc[2]]; K.facc = nf;
       apply(A, ra, df, 1); if (B) apply(B, rb, df, -1);
     }
-    if (first && onHit && vn < -1.5) onHit(0.5 * vn * vn / K.k, rel); // energy of the blow (1/2 m_eff vn^2), for damage
+    if (first && vn < -1.5) { const E = 0.5 * vn * vn / K.k; A.hitE += E; if (Bx) Bx.hitE = (Bx.hitE || 0) + E; if (!A.hitAt || E > A.hitMax) { A.hitAt = c; A.hitMax = E; } if (onHit) onHit(E, rel); } // energy of the blow (1/2 m_eff vn^2): damage and shattering
   }
 }

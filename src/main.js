@@ -13,6 +13,7 @@ import { DrapeClient } from './world/drapeclient.js';
 import { FarCity } from './world/farcity.js';
 import { Debris } from './world/debris.js';
 import { Vehicle } from './sim/vehicle.js';
+import { CarInterior } from './world/carinterior.js';
 import { Sky } from './world/sky.js';
 import { City, FAR } from './world/city.js';
 import { ElevationStream } from './world/elevation.js';
@@ -130,7 +131,7 @@ export class Game {
     this.fs = makeFlightState(p0.x, p0.y, p0.z, h0.yaw || 0);
     this.fs.mode = h0.mode === 'ground' ? 'ground' : 'fly'; this.fs.tier = Math.min(TIERS.length - 1, Math.max(0, h0.tier | 0));
     this.aim = { yaw: this.fs.yaw, pitch: -0.12 };
-    this.avatar = new Avatar(this.scene, (x, z) => this.terrain.groundAt(x, z));
+    this.avatar = new Avatar(this.scene, (x, z) => this.terrain.groundAt(x, z)); this.avatar.buildings = this.buildings;
     this.chase = new ChaseCamera(this.camera);
     this.env = {
       groundAt: (x, z) => this.terrain.groundAt(x, z), buildings: this.buildings, buildingsActive: true,
@@ -184,7 +185,7 @@ export class Game {
     this.counts = new TrafficCounts(); this._countsT = 0; this._countsV = -1; // real daily traffic (FHWA HPMS) for the streets around you, when online
     this.traffic = this._newTraffic(mergeRoads([], () => null));
     this.crowd = new CrowdView(this.scene, this.traffic, this.physics, this.bus, this.fx); this.crowd.env = this.env;
-    this.gfx.envTargets.push(this.crowd.carMat); this.gfx.envT = 1e9; // car paint reflects the sky
+    this.gfx.envTargets.push(this.crowd.carMat, this.debris.glassMat); this.gfx.envT = 1e9; // car paint reflects the sky
     this._trafficAt = { x: 1e12, z: 1e12, n: -1, t: -1e9 };
     this.rng = mulberry32((state.seed ^ 0xa17c) >>> 0);
     this.rep = new Reputation(state.rep); this.news = [];
@@ -341,7 +342,11 @@ export class Game {
     this.wildlife.update(dt, hero); this.aviation.update(dt, hero); this.shipping.update(dt, hero);
     this.director.update(dt, fs, inp); this.rep.tick(dt); this.crises.tick(dt);
     for (const s of this.systems) s.update(dt, this);
+    if (inp.camera) { if (this.driving) { this.cockpit = !this.cockpit; this.ui?.toast(this.cockpit ? "Driver's seat (Z for the chase view)" : 'Chase view', 1.5); } else { this.chase.far = !this.chase.far; this.ui?.toast(this.chase.far ? 'Camera: far' : 'Camera: near', 1.2); } }
     this.chase.update(dt, fs, this.aim, this.env);
+    const inCar = this.driving && this.cockpit; this.carInterior ||= new CarInterior(this.scene); this.carInterior.group.visible = !!inCar; if (this.driving) this.driving.agent.hidden = !!inCar; // from the driver's seat, the interior replaces the car's outside
+    if (inCar) { const v = this.driving.veh, w = this.driving.agent.car?.model?.w || 1.85, e = this.carInterior.eye(v, w); this.carInterior.update(v, w, this.driving.agent.car?.paint); this.camera.position.set(...e.p); this.camera.lookAt(...e.look); if (this.camera.near !== 0.05) { this._near0 ??= this.camera.near; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); } /* the dash is closer than a metre */ if (Math.abs(this.camera.fov - 72) > 0.05) { this.camera.fov = 72; this.camera.updateProjectionMatrix(); } }
+    if (!inCar && this._near0 != null && this.camera.near !== this._near0) { this.camera.near = this._near0; this.camera.updateProjectionMatrix(); }
     fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
     this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.update(dt);
     this.city.xray.value.set(fs.x, fs.y, fs.z, this.powers.xray ? 70 : 0);
@@ -400,7 +405,7 @@ export class Game {
   _toggleCar() {
     const fs = this.fs;
     if (this.driving) {
-      const { agent: a, veh: v } = this.driving; a.speed = 0; this.driving = null; fs.driving = 0;
+      const { agent: a, veh: v } = this.driving; a.speed = 0; a.hidden = false; this.driving = null; fs.driving = 0;
       const [hx, hz] = v.heading; fs.x = v.x + hz * 2.6; fs.z = v.z - hx * 2.6; fs.y = v.y + 1; fs.vx = fs.vy = fs.vz = 0; fs.mode = 'walk';
       this.avatar.root && (this.avatar.root.visible = true); this.ui?.toast('Out of the car', 1.5); return;
     }
