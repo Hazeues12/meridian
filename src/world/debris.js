@@ -233,7 +233,7 @@ export class Debris {
   throwHeld(vel) {
     const p = this.held; if (!p) return null; this.held = null;
     const b = p.box; b.kinematic = false; b.invM = 1 / b.m; const [a, c, d] = b.half; b.invIb = [3 / (b.m * (c * c + d * d)), 3 / (b.m * (a * a + d * d)), 3 / (b.m * (a * a + c * c))];
-    b.v = [...vel]; b.w = [(Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4]; b.wake(); b.thrown = true;
+    b.v = [...vel]; b.w = [(Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4]; b.wake(); b.thrown = true; this.thrownWhole = true;
     return p;
   }
   /** Drop the held piece where it is (out of energy). */
@@ -241,11 +241,12 @@ export class Debris {
 
   update(dt, hero) {
     for (const p of this.pieces) { const b = p.box; if (b.releaseAt !== undefined && b.age >= b.releaseAt) { b.kinematic = false; b.invM = 1 / b.m; const [a, c, d] = b.half; b.invIb = [3 / (b.m * (c * c + d * d)), 3 / (b.m * (a * a + d * d)), 3 / (b.m * (a * a + c * c))]; b.v = [...b.kick]; b.w = [b.kick[2] * 0.05, 0, -b.kick[0] * 0.05]; delete b.releaseAt; b.wake(); } }
+    if (hero) for (const p of this.pieces) { const b = p.box; if (!b.asleep && b.dynamic && b.age > 2 && Math.hypot(b.p[0] - hero.x, b.p[2] - hero.z) > 800 && b.v[0] * b.v[0] + b.v[1] * b.v[1] + b.v[2] * b.v[2] < 9) { b.asleep = true; b.v = [0, 0, 0]; b.w = [0, 0, 0]; } } // far away and slow: settle now
     this.world.step(dt);
     for (const p of [...this.pieces]) {
       this._place(p); const b = p.box, d = b.data || {};
       // a thrown whole building that lands hard breaks into storeys where it lies
-      if (d.whole) { if (b.thrown && b.hitE > 8e7) this._breakWhole(p); else b.hitE = 0; continue; }
+      if (d.whole) { if (b.thrown && b.hitE > 8e7) { this._breakWhole(p); this.thrownWhole = this.pieces.some((q) => q.box.data?.whole && q.box.thrown); } else b.hitE = 0; continue; }
       if (b.hitE > 0 && p !== this.held) {
         const perKg = b.hitE / b.m, tough = (TOUGH[d.mat] || 30) * (d.gen >= 2 ? 4 : 1);
         if (d.gen < 3 && perKg > tough) this.shatter(p, b.hitE); else if (perKg > 6) this._gravel(b, Math.min(6, perKg / 6 | 0));
@@ -360,7 +361,7 @@ export class Debris {
   }
 
   _hitBuilding(i, E, pt, vel) {
-    for (const p of this.pieces) if (p.box.data?.whole && p.box.thrown && Math.hypot(p.box.p[0] - pt[0], p.box.p[2] - pt[2]) < p.box.r + 2) p.box.hitE += E;
+    if (this.thrownWhole) for (const p of this.pieces) if (p.box.data?.whole && p.box.thrown && Math.hypot(p.box.p[0] - pt[0], p.box.p[2] - pt[2]) < p.box.r + 2) p.box.hitE += E;
     if (E < 2e5 || !this.damage) return;
     const l = Math.hypot(...vel) || 1;
     const r = this.damage.damage(i, E / J_PER_HP, pt, { fire: false, push: vel.map((x) => (x / l) * Math.min(60, l)) });

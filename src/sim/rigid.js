@@ -5,7 +5,7 @@
 // Real numbers: g = 9.81 m/s2, building structure about 250 kg per cubic metre of gross volume, concrete friction ~0.6.
 export const G = 9.81;
 export const DENSITY = 250;
-const H = 1 / 90, MU = 0.6, E_GROUND = 0.12, E_BOX = 0.08, SLOP = 0.02, BETA = 0.4;
+const H = 1 / 90, MU = 0.6, E_GROUND = 0.12, E_BOX = 0.08, SLOP = 0.02, BETA = 0.5;
 
 // --- small vector / quaternion helpers on plain arrays ---
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -16,6 +16,9 @@ export function qrot(q, v) { // rotate v by unit quaternion q = [x,y,z,w]
 }
 const qinv = (q) => [-q[0], -q[1], -q[2], q[3]];
 export function qaxis(ax, ang) { const s = Math.sin(ang / 2), l = Math.hypot(...ax) || 1; return [(ax[0] / l) * s, (ax[1] / l) * s, (ax[2] / l) * s, Math.cos(ang / 2)]; }
+const SCR = [0, 0, 0], MV = [0, 0, 0];
+/** 3x3 matrix times vector, into a shared scratch array (copy before the next call). */
+function mulM(M, x, y, z) { MV[0] = M[0] * x + M[1] * y + M[2] * z; MV[1] = M[3] * x + M[4] * y + M[5] * z; MV[2] = M[6] * x + M[7] * y + M[8] * z; return MV; }
 export function qmul(a, b) { return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]]; }
 
 let nextId = 1;
@@ -45,7 +48,6 @@ export class Box {
   probes() {
     const out = [], [a, b, c] = this.half.map((x) => x * 0.97);
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) out.push([sx * a, sy * b, sz * c]);
-    for (const s1 of [-1, 1]) for (const s2 of [-1, 1]) out.push([0, s1 * b, s2 * c], [s1 * a, 0, s2 * c], [s1 * a, s2 * b, 0]);
     return out.map((l) => { const r = qrot(this.q, l); return [this.p[0] + r[0], this.p[1] + r[1], this.p[2] + r[2]]; });
   }
   corners() { const out = [], [a, b, c] = this.half; for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) { const r = qrot(this.q, [sx * a, sy * b, sz * c]); out.push([this.p[0] + r[0], this.p[1] + r[1], this.p[2] + r[2]]); } return out; }
@@ -113,8 +115,10 @@ export class RigidWorld {
 
   step(dt) {
     if (!this.boxes.length) return;
-    this.acc = Math.min(this.acc + Math.max(0, dt), 4 * H); // never more than 4 substeps a frame (slow motion rather than a stall)
-    while (this.acc >= H) { this._sub(H); this.acc -= H; }
+    // busy scenes (a big collapse) trade a little precision for speed: 60 steps a second and 8 passes instead of 90 and 10
+    const busy = this.awake() > 60, h = busy ? 1 / 60 : H; this.iters = busy ? 8 : 10;
+    this.acc = Math.min(this.acc + Math.max(0, dt), 4 * h); // never more than 4 substeps a frame (slow motion rather than a stall)
+    while (this.acc >= h) { this._sub(h); this.acc -= h; }
   }
 
   _sub(h) {
@@ -161,7 +165,7 @@ export class RigidWorld {
     }
     // solve all contacts together: positions once, then velocities over several passes so stacks settle
     for (const k of list) this._position(k);
-    for (let it = 0; it < 8; it++) for (const k of list) this._velocity(k, it === 0);
+    for (let it = 0, n = this.iters || 10; it < n; it++) for (const k of list) this._velocity(k, it === 0);
     const contacts = list.length;
     this.stats.contacts = contacts;
     for (const b of B) {
@@ -176,35 +180,56 @@ export class RigidWorld {
   }
 
   _position({ A, Bx, n, depth }) {
-    const B = Bx && Bx.dynamic ? Bx : null, corr = (Math.min(Math.max(depth - SLOP, 0) * BETA, 0.03)) / (A.invM + (B ? B.invM : 0)); // at most 3 cm per contact per substep: no teleporting
+    const B = Bx && Bx.dynamic ? Bx : null, corr = (Math.min(Math.max(depth - SLOP, 0) * BETA, 0.04)) / (A.invM + (B ? B.invM : 0)); // at most 3 cm per contact per substep: no teleporting
     for (let k = 0; k < 3; k++) { A.p[k] += n[k] * corr * A.invM; if (B) B.p[k] -= n[k] * corr * B.invM; }
   }
   /** Contact at point c on A (and B, or the static world if B is null), normal n pointing out of the obstacle into A.
-   *  Sequential impulses with accumulated, clamped normal and friction impulses (friction up to MU x the total push). */
+   *  Sequential impulses with accumulated, clamped normal and friction impulses (friction up to MU x the total push).
+   *  Written with plain numbers and per-contact precomputation: it runs thousands of times a frame. */
   _velocity(K, first) {
-    const { A, Bx, c, n, e, onHit } = K, B = Bx && Bx.dynamic ? Bx : null;
-    const ra = [c[0] - A.p[0], c[1] - A.p[1], c[2] - A.p[2]], rb = B ? [c[0] - B.p[0], c[1] - B.p[1], c[2] - B.p[2]] : null;
-    const va = A.velAt(c), vb = B ? B.velAt(c) : Bx && Bx.kinematic ? Bx.velAt(c) : [0, 0, 0];
-    const rel = [va[0] - vb[0], va[1] - vb[1], va[2] - vb[2]], vn = dot(rel, n);
+    const A = K.A, Bx = K.Bx, B = Bx && Bx.dynamic ? Bx : null, kin = !B && Bx && Bx.kinematic ? Bx : null, n = K.n, nx = n[0], ny = n[1], nz = n[2];
     if (first) {
-      const kn = (r, X) => { const rn = cross(r, n), t = cross(X.invI(rn), r); return X.invM + dot(n, t); };
-      K.k = kn(ra, A) + (B ? kn(rb, B) : 0); K.acc = 0; K.facc = [0, 0, 0]; K.bounce = vn < -1 ? -e * vn : 0; K.vn0 = vn;
+      const c = K.c;
+      K.rax = c[0] - A.p[0]; K.ray = c[1] - A.p[1]; K.raz = c[2] - A.p[2];
+      const X = B || kin; if (X) { K.rbx = c[0] - X.p[0]; K.rby = c[1] - X.p[1]; K.rbz = c[2] - X.p[2]; } else K.rbx = K.rby = K.rbz = 0;
+      // angular response to a unit impulse along n: invI (r x n), for both bodies
+      const ia = mulM(A._Iw, K.ray * nz - K.raz * ny, K.raz * nx - K.rax * nz, K.rax * ny - K.ray * nx); K.ax = ia[0]; K.ay = ia[1]; K.az = ia[2];
+      let k = A.invM + nx * (K.ay * K.raz - K.az * K.ray) + ny * (K.az * K.rax - K.ax * K.raz) + nz * (K.ax * K.ray - K.ay * K.rax);
+      if (B) { const ib = mulM(B._Iw, K.rby * nz - K.rbz * ny, K.rbz * nx - K.rbx * nz, K.rbx * ny - K.rby * nx); K.bx = ib[0]; K.by = ib[1]; K.bz = ib[2]; k += B.invM + nx * (K.by * K.rbz - K.bz * K.rby) + ny * (K.bz * K.rbx - K.bx * K.rbz) + nz * (K.bx * K.rby - K.by * K.rbx); }
+      K.k = k; K.acc = 0; K.fx = 0; K.fy = 0; K.fz = 0;
     }
+    // relative velocity at the contact
+    const rel = (out) => {
+      let x = A.v[0] + A.w[1] * K.raz - A.w[2] * K.ray, y = A.v[1] + A.w[2] * K.rax - A.w[0] * K.raz, z = A.v[2] + A.w[0] * K.ray - A.w[1] * K.rax;
+      const X = B || kin; if (X) { x -= X.v[0] + X.w[1] * K.rbz - X.w[2] * K.rby; y -= X.v[1] + X.w[2] * K.rbx - X.w[0] * K.rbz; z -= X.v[2] + X.w[0] * K.rby - X.w[1] * K.rbx; }
+      out[0] = x; out[1] = y; out[2] = z; return out;
+    };
+    const r = rel(SCR), vn = r[0] * nx + r[1] * ny + r[2] * nz;
+    if (first) { K.bounce = vn < -1 ? -K.e * vn : 0; K.vn0 = vn; }
+    if (first && vn >= 0) { K.k = 0; return; }
+    if (!K.k) return;
     const hard = first && -vn > 0.8; // only a real knock wakes a sleeping block; resting contact does not
-    const apply = (X, r, imp, s) => { for (let q = 0; q < 3; q++) X.v[q] += s * imp[q] * X.invM; const dw = X.invI(cross(r, imp)); for (let q = 0; q < 3; q++) X.w[q] += s * dw[q]; if (hard) X.wake(); };
     const jn = (K.bounce - vn) / K.k, acc = Math.max(0, K.acc + jn), d = acc - K.acc; K.acc = acc;
-    if (d !== 0) { const J = [n[0] * d, n[1] * d, n[2] * d]; apply(A, ra, J, 1); if (B) apply(B, rb, J, -1); }
-    // friction from the updated velocity, clamped to MU x the accumulated normal impulse
-    const va2 = A.velAt(c), vb2 = B ? B.velAt(c) : Bx && Bx.kinematic ? Bx.velAt(c) : [0, 0, 0];
-    const r2 = [va2[0] - vb2[0], va2[1] - vb2[1], va2[2] - vb2[2]], vn2 = dot(r2, n), vt = [r2[0] - vn2 * n[0], r2[1] - vn2 * n[1], r2[2] - vn2 * n[2]], vtl = Math.hypot(...vt);
-    if (vtl > 1e-5 && K.acc > 0) {
-      const t = vt.map((x) => x / vtl), ktf = (r, X) => { const rt = cross(r, t), q = cross(X.invI(rt), r); return X.invM + dot(t, q); };
-      const jt = vtl / (ktf(ra, A) + (B ? ktf(rb, B) : 0));
-      const nf = [K.facc[0] - t[0] * jt, K.facc[1] - t[1] * jt, K.facc[2] - t[2] * jt], fl = Math.hypot(...nf), max = MU * K.acc;
-      if (fl > max) for (let q = 0; q < 3; q++) nf[q] *= max / fl;
-      const df = [nf[0] - K.facc[0], nf[1] - K.facc[1], nf[2] - K.facc[2]]; K.facc = nf;
-      apply(A, ra, df, 1); if (B) apply(B, rb, df, -1);
+    if (d !== 0) {
+      A.v[0] += nx * d * A.invM; A.v[1] += ny * d * A.invM; A.v[2] += nz * d * A.invM; A.w[0] += K.ax * d; A.w[1] += K.ay * d; A.w[2] += K.az * d;
+      if (B) { B.v[0] -= nx * d * B.invM; B.v[1] -= ny * d * B.invM; B.v[2] -= nz * d * B.invM; B.w[0] -= K.bx * d; B.w[1] -= K.by * d; B.w[2] -= K.bz * d; }
+      if (hard) { A.wake(); if (B) B.wake(); }
     }
-    if (first && vn < -1.5) { const E = 0.5 * vn * vn / K.k; A.hitE += E; if (Bx) Bx.hitE = (Bx.hitE || 0) + E; if (!A.hitAt || E > A.hitMax) { A.hitAt = c; A.hitMax = E; } if (onHit) onHit(E, rel); } // energy of the blow (1/2 m_eff vn^2): damage and shattering
+    // friction, clamped to MU x the accumulated normal impulse
+    const r2 = rel(SCR), vn2 = r2[0] * nx + r2[1] * ny + r2[2] * nz, tx = r2[0] - vn2 * nx, ty = r2[1] - vn2 * ny, tz = r2[2] - vn2 * nz, vtl = Math.sqrt(tx * tx + ty * ty + tz * tz);
+    if (vtl > 1e-5 && K.acc > 0) {
+      const ux = tx / vtl, uy = ty / vtl, uz = tz / vtl;
+      const ta = mulM(A._Iw, K.ray * uz - K.raz * uy, K.raz * ux - K.rax * uz, K.rax * uy - K.ray * ux), tax = ta[0], tay = ta[1], taz = ta[2];
+      let kt = A.invM + ux * (tay * K.raz - taz * K.ray) + uy * (taz * K.rax - tax * K.raz) + uz * (tax * K.ray - tay * K.rax), tbx = 0, tby = 0, tbz = 0;
+      if (B) { const tb = mulM(B._Iw, K.rby * uz - K.rbz * uy, K.rbz * ux - K.rbx * uz, K.rbx * uy - K.rby * ux); tbx = tb[0]; tby = tb[1]; tbz = tb[2]; kt += B.invM + ux * (tby * K.rbz - tbz * K.rby) + uy * (tbz * K.rbx - tbx * K.rbz) + uz * (tbx * K.rby - tby * K.rbx); }
+      const jt = vtl / kt; let nfx = K.fx - ux * jt, nfy = K.fy - uy * jt, nfz = K.fz - uz * jt; const fl = Math.sqrt(nfx * nfx + nfy * nfy + nfz * nfz), max = MU * K.acc;
+      if (fl > max) { const s2 = max / fl; nfx *= s2; nfy *= s2; nfz *= s2; }
+      const dx = nfx - K.fx, dy = nfy - K.fy, dz = nfz - K.fz; K.fx = nfx; K.fy = nfy; K.fz = nfz;
+      // apply the friction impulse (dx,dy,dz): linear, and angular invI (r x df)
+      A.v[0] += dx * A.invM; A.v[1] += dy * A.invM; A.v[2] += dz * A.invM;
+      const wa = mulM(A._Iw, K.ray * dz - K.raz * dy, K.raz * dx - K.rax * dz, K.rax * dy - K.ray * dx); A.w[0] += wa[0]; A.w[1] += wa[1]; A.w[2] += wa[2];
+      if (B) { B.v[0] -= dx * B.invM; B.v[1] -= dy * B.invM; B.v[2] -= dz * B.invM; const wb = mulM(B._Iw, K.rby * dz - K.rbz * dy, K.rbz * dx - K.rbx * dz, K.rbx * dy - K.rby * dx); B.w[0] -= wb[0]; B.w[1] -= wb[1]; B.w[2] -= wb[2]; }
+    }
+    if (first && vn < -1.5) { const E = 0.5 * vn * vn / K.k; A.hitE += E; if (Bx) Bx.hitE = (Bx.hitE || 0) + E; if (!A.hitAt || E > A.hitMax) { A.hitAt = K.c; A.hitMax = E; } if (K.onHit) K.onHit(E, [r[0], r[1], r[2]]); } // energy of the blow (1/2 m_eff vn^2): damage and shattering
   }
 }

@@ -113,7 +113,7 @@ export class Avatar {
       }
       C.ready = true; C.acc = 0; C.prev = null;
     }
-    const H = 1 / 120, RHO = 1.2, CD = 1.2, m = C.mass, A = C.area;
+    const H = 1 / 90, RHO = 1.2, CD = 1.2, m = C.mass, A = C.area;
     // carry the cloth with the body (simulate in the hero's moving frame): shift every particle by the anchors' motion
     const mx = (anchorL[0] + anchorR[0]) / 2, my = (anchorL[1] + anchorR[1]) / 2, mz = (anchorL[2] + anchorR[2]) / 2;
     if (C.prev) { const dx = mx - C.prev[0], dy = my - C.prev[1], dz = mz - C.prev[2]; if (Math.hypot(dx, dy, dz) < 500) for (let i = 0; i < N * 3; i += 3) { p[i] += dx; p[i + 1] += dy; p[i + 2] += dz; q[i] += dx; q[i + 1] += dy; q[i + 2] += dz; } }
@@ -141,7 +141,7 @@ export class Avatar {
         q[i] = p[i]; q[i + 1] = p[i + 1]; q[i + 2] = p[i + 2];
         p[i] += ox + (fx / m) * H * H; p[i + 1] += oy + (fy / m - 9.81) * H * H + fx2 * H * H * 9.81 * 0.5; p[i + 2] += oz + (fz / m) * H * H;
       }
-      for (let it = 0; it < 5; it++) {
+      for (let it = 0; it < 4; it++) {
         for (let c = 0; c < COLS; c++) pin(c);
         for (const [a, b, len, stiff] of C.links) {
           const ia = a * 3, ib = b * 3; let dx = p[ib] - p[ia], dy = p[ib + 1] - p[ia + 1], dz = p[ib + 2] - p[ia + 2];
