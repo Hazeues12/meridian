@@ -21,6 +21,9 @@ export const CAR_MODELS = [
   { id: 'bus', brand: 'Metrolux', model: 'Missed It', w: 2.55, L: 12.2, wheel: 0.5, weight: 3, paint: 0x2f6fb3, mainRoadsOnly: true,
     profile: [[0, 0.45], [0, 2.9], [0.3, 3.05], [12.2, 3.05], [12.2, 0.45]], glass: [0.15, 11.9], bus: true },
 ];
+// Original game services. No real badges, unit markings, or operational data.
+export const POLICE = { ...CAR_MODELS[1], id:'patrol', brand:'Meridian City', model:'Patrol', paint:0xeaf0f9, service:'police' };
+export const RELIEF = { ...CAR_MODELS.find(m=>m.id==='truck'), id:'relief', brand:'Meridian Guard', model:'Relief truck', paint:0x858a66, service:'relief' };
 export const ARMORED = { id: 'armored', brand: 'Bastion', model: 'Vault', w: 2.3, L: 6.2, wheel: 0.45, paint: 0x5b6148,
   profile: [[0, 0.5], [0, 1.3], [0.7, 1.5], [1.2, 2.5], [6.2, 2.55], [6.2, 0.5]], glass: [0.8, 1.15] };
 
@@ -96,6 +99,10 @@ export function buildCarGeometry(m) {
     const hl = new THREE.BoxGeometry(0.36, 0.11, 0.05); hl.translate(sx * (m.w / 2 - 0.32), m.profile[1][1] - 0.14, -m.L / 2 - 0.02); parts.push(colored(hl, [1.7, 1.65, 1.4]));
     const tl = new THREE.BoxGeometry(0.32, 0.13, 0.05); tl.translate(sx * (m.w / 2 - 0.28), m.profile[m.profile.length - 2][1] - 0.22, m.L / 2 + 0.02); parts.push(colored(tl, [1.3, 0.1, 0.08]));
     if (!m.bus) { const mi = new THREE.BoxGeometry(0.18, 0.1, 0.12); mi.translate(sx * (m.w / 2 + 0.08), belt + 0.06, g0 - m.L / 2 + 0.15); parts.push(colored(mi, [1, 1, 1])); }
+  }
+  if(m.service==='police'){
+    const bar=new THREE.BoxGeometry(m.w*.74,.15,.32);
+    bar.translate(0,top+.07,-.15);parts.push(colored(bar,[.16,.23,.32]));
   }
   if (m.roofSign) { const sg = new THREE.BoxGeometry(0.7, 0.18, 0.28); sg.translate(0, top + 0.09, 0.3); parts.push(colored(sg, [1.4, 1.35, 1.2])); }
   const bodyG = mergeGeometries(parts); bodyG.computeVertexNormals();

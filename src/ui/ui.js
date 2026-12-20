@@ -1,3 +1,4 @@
+import { SHIPPING_ROUTES } from '../data/shipping-routes.js';
 import { AIRPORTS } from '../sim/aviation.js';
 import { WILDLIFE_SITES } from '../data/wildlife-sites.js';
 import ruralCorridors from '../data/rural-corridors.json';
@@ -84,7 +85,9 @@ export class UI {
     this.speedB = h('b'); this.speedS = h('div', { class: 'sub' }); this.wxLine = h('div', { class: 'sub' }); this.eBar = bar('#46d6ff'); this.repEl = h('div', { class: 'rep', style: 'opacity:0' });
     this.wildlifeS = h('div', { class: 'sub', style: 'color:#d7ebbe' });
     this.aviationS = h('div', { role:'status', class:'sub', style:'color:#c3eaff' });
-    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.wxLine, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS);
+    this.shipS=h('div',{role:'status',class:'sub',style:'color:#a7e9dc'});
+    this.civicS=h('div',{role:'status',class:'sub',style:'color:#d4d7e8'});
+    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.wxLine, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS, this.shipS, this.civicS);
     // the emergency card only exists while there is an emergency
     this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { style: 'opacity:.85;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:2px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
     this.objEl = h('div', { class: 'box top', style: 'display:none' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta);
@@ -139,6 +142,16 @@ export class UI {
     }
     const airLabel=g.aviation?.nearby??'';
     if(airLabel!==this._airLabel){this._airLabel=airLabel;this.aviationS.textContent=airLabel;}
+    const shipLabel=g.shipping?.nearby??'';
+    if(shipLabel!==this._shipLabel){this._shipLabel=shipLabel;this.shipS.textContent=shipLabel;}
+    if((this._civicTimer=(this._civicTimer??0)-dt)<=0){
+      this._civicTimer=.45;
+      const counts={police:0,relief:0};
+      if(g.fs.y-(g.terrain?.groundAt(g.fs.x,g.fs.z)??0)<170)
+        for(const a of g.traffic?.cars??[])if(a.service&&!a.dead&&!a.detached&&Math.hypot(a.x-g.fs.x,a.z-g.fs.z)<420)counts[a.service]++;
+      const civic=[counts.police?counts.police+' police patrol'+(counts.police===1?'':'s'):'',counts.relief?'Guard relief truck':''].filter(Boolean).join(' · ');
+      if(civic!==this._civicLabel){this._civicLabel=civic;this.civicS.textContent=civic;}
+    }
     this.eBar.i.style.width = `${hero.energy}%`; this.eBar.i.style.background = p.exhausted ? '#7a8799' : '#46d6ff';
     this.eBar.wrap.style.visibility = hero.energy < 99.5 || p.heat.on || p.freeze.on ? 'visible' : 'hidden'; // full energy is not news
     const tr = Math.round(rep.trust(dist)), fe = Math.round(rep.fear(dist)), key = `${dist}|${tr}|${fe}`;
@@ -359,6 +372,23 @@ export class UI {
       ...board.map(p=>h('div',{class:'muted'},p.id+' '+p.from+' → '+p.to+' · '+p.phase+' · '+p.passengers+' aboard')),
       ...AIRPORTS.map(a=>h('div',{style:'margin:7px 0'},h('b',{},a.id+' · '+a.name+' '),
         ...[['boarding','Boarding'],['cabin','Cabin'],['takeoff','Takeoff'],['arrival','Arrival']].map(([mode,label])=>h('button',{style:'margin:2px','aria-label':a.id+' '+label,onclick:()=>airWatch(a,mode)},label)))));
+    const shipWatch=(route,port,phase)=>{
+      const p=g.shipping.sim.preview(route.id,port,phase);
+      if(!p)return;
+      g.teleport(p.lat,p.lon,p.alt); g.fs.yaw=g.aim.yaw=g.state.hero.yaw=p.yaw;g.aim.pitch=-.16;
+      this.toast(port+' · '+route.name,4);this.setOpen(null);
+    };
+    const shipPanel=h('div',{style:'margin:8px 0'},
+      h('p',{class:'muted'},'Real cargo port pairs. Routes, berths, and schedules are simulated, not live ship tracking.'),
+      ...SHIPPING_ROUTES.map(r=>h('div',{style:'margin:7px 0'},
+        h('b',{},r.name+' · '+r.ports.join(' ↔ ')),
+        ...r.ports.map(port=>h('div',{},h('span',{class:'muted'},port+' '),
+          ...[['berth','At berth'],['departure','Departure'],['arrival','Arrival']].map(([phase,label])=>h('button',{
+            style:'margin:2px','aria-label':r.name+' '+port+' '+label,onclick:()=>shipWatch(r,port,phase)},label)))))));
+    const civicWatch=()=>{
+      g.teleport(40.7108,-74.0076,48);g.fs.yaw=g.aim.yaw=g.state.hero.yaw=0;g.aim.pitch=-.45;
+      this.toast('New York · Fictional police and Guard relief vehicles',4);this.setOpen(null);
+    };
     cv.addEventListener('click', (e) => {
       const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H, lon = (x / W) * 360 - 180, lat = 90 - (y / H) * 180;
       let best = null, bd = 6 * 6; for (const ct of cities) { const cx = ((ct.lon + 180) / 360) * W, cy = ((90 - ct.lat) / 180) * H, q = (cx - x) ** 2 + (cy - y) ** 2; if (q < bd) { bd = q; best = ct; } }
@@ -417,6 +447,9 @@ export class UI {
       h('div', {}, ruralCorridors.map(({ name, highway }) => h('button', { style: 'margin:3px', onclick: () => go(...highway, name + ' highway approach') }, name))),
       h('h3', {}, 'US states'), h('div', { class: 'states' }, US_STATES.map(([st, name, lat, lon]) => h('button', { title: name, onclick: () => go(lat, lon, `${name}, ${st}`) }, st))),
       h('h3', {}, 'Airport watch'), airportPanel,
+      h('h3', {}, 'Shipping watch'), shipPanel,
+      h('h3', {}, 'Street patrols'), h('button',{onclick:civicWatch},'New York police and Guard'),
+      h('p',{class:'muted'},'Fictional patrol and relief vehicles use mapped roads. No live police or military tracking.'),
       h('h3', {}, 'Wildlife watch'), h('div', { class: 'muted' }, 'Visit animated animals in five regional habitats.'),
       h('div', {}, WILDLIFE_SITES.map(site => h('button', { style:'margin:3px', title:site.name, onclick:()=>watch(site) }, site.label + ' · ' + site.name))),
       h('h3', {}, 'World'), h('div', { style: 'margin:8px 0' }, inp, h('button', { style: 'margin-left:8px', onclick: () => go(40.758, -73.9855, 'Times Square, New York') }, 'Home: New York')), mapStatus, list, cv);

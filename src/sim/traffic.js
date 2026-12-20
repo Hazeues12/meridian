@@ -10,6 +10,7 @@ export class Traffic {
   constructor(arrays, opts = {}) {
     this.cls = arrays.r_class; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.vs = arrays.r_vstart; this.rv = arrays.r_v;
     this.roadY = opts.roadY || null; this.groundAt = opts.groundAt || null; this.rng = opts.rng || Math.random;
+    this.services = opts.services || {};
     this.maxCars = opts.maxCars ?? 220; this.maxPeds = opts.maxPeds ?? 360;
     this.cars = []; this.peds = []; this.events = [];
     // real-world data, when the game has it (see data/trafficcounts.js): veh/day, truck share and speed limit per segment, a walk weight per segment
@@ -166,6 +167,30 @@ export class Traffic {
   carsNear(pos, r) { return this.cars.filter((a) => !a.detached && Math.hypot(a.x - pos[0], a.z - pos[2]) < r); }
   near(pos, r) { let n = 0; for (const a of this.peds) if (Math.hypot(a.x - pos[0], a.z - pos[2]) < r) n++; return n; }
 
+  // A bounded presence drawn from the same directed road graph, not real agencies or schedules.
+  _services(cand, hero) {
+    if (!this.services.police && !this.services.relief) return;
+    for (const role of ['police', 'relief']) {
+      const cap=this.services[role]||0;
+      if (!cap || this.cars.length>=this.maxCars ||
+          this.cars.filter(a=>a.service===role&&!a.dead&&!a.detached).length>=cap) continue;
+      const preferred=cand.filter(v=>{
+        const c=this.cls[this.segPoly[v]], x=this.rv[2*v],z=this.rv[2*v+1];
+        return c>=(role==='relief'?1:2)&&c<=(role==='relief'?3:5)&&
+          Math.hypot(x-hero.x,z-hero.z)<480&&Math.hypot(this.rv[2*v+2]-x,this.rv[2*v+3]-z)>8;
+      });
+      for(let i=0;i<Math.min(preferred.length,12);i++){
+        const a=this.spawn('car', preferred[Math.floor(this.rng()*preferred.length)]);
+        if(this.cars.some(b=>Math.hypot(a.x-b.x,a.z-b.z)<17))continue;
+        a.service=role; a.occupants=2;
+        const speedLimit=this.speedLimit?.[a.v];
+        a.base=Math.min(a.base*(role==='relief'?.78:1),speedLimit>0?speedLimit:Infinity);
+        a.speed=a.target=a.base;
+        this.cars.push(a); break;
+      }
+    }
+  }
+
   update(dtRaw, hero) {
     const dt = Math.min(Math.max(Number.isFinite(dtRaw) ? dtRaw : 0, 0), 0.1); this.time += dt;
     const hx = hero.x, hz = hero.z;
@@ -176,6 +201,7 @@ export class Traffic {
     }
     // spawn toward the targets, a few per frame
     const cand = this._candidates(hx, hz);
+    if(cand.length && this.time >= (this.nextService ?? 0)){this.nextService=this.time+1; this._services(cand,hero);}
     if (cand.length) for (let n = 0; n < 4; n++) {
       // fill the neighbourhood first (no one sees the empty streets pop in at load), then only spawn out of sight
       const okDist = (v, n, max) => n < max * 0.4 || Math.hypot(this.rv[2 * v] - hx, this.rv[2 * v + 1] - hz) > 150;

@@ -1,3 +1,4 @@
+import { ShippingView } from './world/shipping.js';
 import { Aviation } from './world/aviation.js';
 import { Wildlife } from './world/wildlife.js';
 // Meridian — entry point. Composes the world; every system is a module that plugs into Game.
@@ -142,6 +143,7 @@ export class Game {
       cap: LOW_POWER ? 3 : 5,
     });
     this.aviation = new Aviation(this.scene, this.frame);
+    this.shipping = new ShippingView(this.scene, this.frame);
     this.impacts = []; // hero impact events from this frame
     this.bus = createBus();
     this.fx = new Particles(this.scene); this.beam = new Beam(this.scene);
@@ -242,7 +244,7 @@ export class Game {
   _applyFrame(next) {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
-    this.terrain.setFrame(next); this.wildlife?.reset(next); this.aviation?.reset(next);
+    this.terrain.setFrame(next); this.wildlife?.reset(next); this.aviation?.reset(next); this.shipping?.reset(next);
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
@@ -282,8 +284,13 @@ export class Game {
     this.state.world.destroyed = [...new Set(d)]; for (const k of d) this.destroyed.add(k);
   }
 
+  _nearCivicHub() {
+    const {lat,lon}=this.state.hero;
+    return haversine(lat,lon,40.7108,-74.0076)<18000;
+  }
+
   _newTraffic({ arrays, roadY }) {
-    return new Traffic(arrays, { roadY, groundAt: this.env.groundAt, maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
+    return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearNyc() && this._nearCivicHub() ? 1 : 0}, roadY, groundAt: this.env.groundAt, maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
   }
   /** Cars and people run on the roads of the tiles around the hero; rebuild that network as the hero moves or tiles arrive. */
   _trafficRegion() {
@@ -331,7 +338,7 @@ export class Game {
     if ((this._countsT -= dt) <= 0) { this._countsT = 2; if (this.net?.ok) this.counts.want(hero.lat, hero.lon); }
     if (this.counts.version !== this._countsV) { this._countsV = this.counts.version; this._applyData(this.traffic); }
     this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.update(dt, fs);
-    this.wildlife.update(dt, hero); this.aviation.update(dt, hero);
+    this.wildlife.update(dt, hero); this.aviation.update(dt, hero); this.shipping.update(dt, hero);
     this.director.update(dt, fs, inp); this.rep.tick(dt); this.crises.tick(dt);
     for (const s of this.systems) s.update(dt, this);
     this.chase.update(dt, fs, this.aim, this.env);
