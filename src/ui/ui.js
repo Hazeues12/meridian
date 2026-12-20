@@ -1,3 +1,4 @@
+import { AIRPORTS } from '../sim/aviation.js';
 import { WILDLIFE_SITES } from '../data/wildlife-sites.js';
 import ruralCorridors from '../data/rural-corridors.json';
 import { PLACE_COUNT, findPlaces, parseMapCoordinates } from '../data/place-search.js';
@@ -82,7 +83,8 @@ export class UI {
     // speed, height and energy in one small corner panel; trust and fear only show up when they change
     this.speedB = h('b'); this.speedS = h('div', { class: 'sub' }); this.wxLine = h('div', { class: 'sub' }); this.eBar = bar('#46d6ff'); this.repEl = h('div', { class: 'rep', style: 'opacity:0' });
     this.wildlifeS = h('div', { class: 'sub', style: 'color:#d7ebbe' });
-    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.wxLine, this.eBar.wrap, this.repEl, this.wildlifeS);
+    this.aviationS = h('div', { role:'status', class:'sub', style:'color:#c3eaff' });
+    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.wxLine, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS);
     // the emergency card only exists while there is an emergency
     this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { style: 'opacity:.85;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:2px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
     this.objEl = h('div', { class: 'box top', style: 'display:none' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta);
@@ -135,6 +137,8 @@ export class UI {
       const deg = Math.round((Math.atan2(w.wind.x, -w.wind.z) * 180) / Math.PI + 540) % 360, from = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
       this.wxLine.textContent = `${h12}:${String(lt.minutes).padStart(2, '0')} ${lt.hours < 12 ? 'AM' : 'PM'} ${lt.zone} · ${weatherName(w.kind)} · ${Math.round(w.temp)}°C · wind ${Math.round(w.windSpeed)} m/s from ${from}${w.source === 'simulated' ? ' (simulated)' : ''}`;
     }
+    const airLabel=g.aviation?.nearby??'';
+    if(airLabel!==this._airLabel){this._airLabel=airLabel;this.aviationS.textContent=airLabel;}
     this.eBar.i.style.width = `${hero.energy}%`; this.eBar.i.style.background = p.exhausted ? '#7a8799' : '#46d6ff';
     this.eBar.wrap.style.visibility = hero.energy < 99.5 || p.heat.on || p.freeze.on ? 'visible' : 'hidden'; // full energy is not news
     const tr = Math.round(rep.trust(dist)), fe = Math.round(rep.fear(dist)), key = `${dist}|${tr}|${fe}`;
@@ -344,6 +348,17 @@ export class UI {
       g.aim.pitch = site.species === 'gull' ? -.10 : -.31;
       this.toast('Wildlife watch: ' + site.label, 4); this.setOpen(null);
     };
+    const airWatch=(a,mode)=>{
+      const p=g.aviation.preview(a.id,mode);if(!p)return;
+      g.teleport(p.lat,p.lon,p.alt);
+      g.fs.yaw=g.aim.yaw=g.state.hero.yaw=p.yaw;g.aim.pitch=-.19;
+      this.toast('Airport watch: '+p.label,4);this.setOpen(null);
+    };
+    const board = g.aviation.sim.sample();
+    const airportPanel = h('div', {style:'margin:8px 0'}, h('p', {class:'muted'}, 'Real JFK–BOS airport pair. Aircraft, schedules, and cabin loads are simulated, not live traffic.'),
+      ...board.map(p=>h('div',{class:'muted'},p.id+' '+p.from+' → '+p.to+' · '+p.phase+' · '+p.passengers+' aboard')),
+      ...AIRPORTS.map(a=>h('div',{style:'margin:7px 0'},h('b',{},a.id+' · '+a.name+' '),
+        ...[['boarding','Boarding'],['cabin','Cabin'],['takeoff','Takeoff'],['arrival','Arrival']].map(([mode,label])=>h('button',{style:'margin:2px','aria-label':a.id+' '+label,onclick:()=>airWatch(a,mode)},label)))));
     cv.addEventListener('click', (e) => {
       const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H, lon = (x / W) * 360 - 180, lat = 90 - (y / H) * 180;
       let best = null, bd = 6 * 6; for (const ct of cities) { const cx = ((ct.lon + 180) / 360) * W, cy = ((90 - ct.lat) / 180) * H, q = (cx - x) ** 2 + (cy - y) ** 2; if (q < bd) { bd = q; best = ct; } }
@@ -401,6 +416,7 @@ export class UI {
       h('div', { class: 'muted' }, 'Jump to a mapped highway approach. The bundled road detail covers the approach into town, not the whole region.'),
       h('div', {}, ruralCorridors.map(({ name, highway }) => h('button', { style: 'margin:3px', onclick: () => go(...highway, name + ' highway approach') }, name))),
       h('h3', {}, 'US states'), h('div', { class: 'states' }, US_STATES.map(([st, name, lat, lon]) => h('button', { title: name, onclick: () => go(lat, lon, `${name}, ${st}`) }, st))),
+      h('h3', {}, 'Airport watch'), airportPanel,
       h('h3', {}, 'Wildlife watch'), h('div', { class: 'muted' }, 'Visit animated animals in five regional habitats.'),
       h('div', {}, WILDLIFE_SITES.map(site => h('button', { style:'margin:3px', title:site.name, onclick:()=>watch(site) }, site.label + ' · ' + site.name))),
       h('h3', {}, 'World'), h('div', { style: 'margin:8px 0' }, inp, h('button', { style: 'margin-left:8px', onclick: () => go(40.758, -73.9855, 'Times Square, New York') }, 'Home: New York')), mapStatus, list, cv);
