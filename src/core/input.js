@@ -1,7 +1,9 @@
 // Keyboard / mouse / gamepad -> one snapshot per frame. Also drivable synthetically (tests, e2e).
+// Arrow keys move: Up/Down forward and back, Left/Right turn (so the arrows alone fly the hero). WASD also works, with A/D sliding sideways.
 const BINDS = {
-  throttle: [['KeyW'], ['KeyS']],
+  throttle: [['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']],
   strafe: [['KeyD'], ['KeyA']],
+  turn: [['ArrowRight'], ['ArrowLeft']],
   lift: [['Space'], ['KeyC', 'ControlLeft']],
 };
 
@@ -51,9 +53,9 @@ export class InputMap {
   snapshot(dt = 1 / 60) {
     const k = this.keys, e = this.edges;
     let throttle = this._axis(BINDS.throttle) || this.touch.throttle, strafe = this._axis(BINDS.strafe) || this.touch.strafe, lift = this._axis(BINDS.lift);
-    // arrow keys look around (no pointer lock needed); rate-based so it is frame-rate independent
-    let lookX = this.mouse.dx + ((k.has('ArrowRight') ? 1 : 0) - (k.has('ArrowLeft') ? 1 : 0)) * 520 * dt;
-    let lookY = this.mouse.dy + ((k.has('ArrowDown') ? 1 : 0) - (k.has('ArrowUp') ? 1 : 0)) * 520 * dt;
+    const turn = this._axis(BINDS.turn);
+    let lookX = this.mouse.dx, lookY = this.mouse.dy;
+    const mouseMoved = lookX !== 0 || lookY !== 0;
     let fire1 = !!(this.mouse.buttons & 1), fire2 = !!(this.mouse.buttons & 4); // DOM button 0 = left, 2 = right
     const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
     const gp = pads && [...pads].find((p) => p && p.connected);
@@ -65,7 +67,7 @@ export class InputMap {
       lift = lift || (gp.buttons[0]?.pressed ? 1 : 0) - (gp.buttons[1]?.pressed ? 1 : 0);
     }
     const snap = {
-      throttle, strafe, lift,
+      throttle, strafe, lift, turn, mouseMoved,
       run: k.has('ShiftLeft') || k.has('ShiftRight'), boost: k.has('ShiftLeft') || k.has('ShiftRight'), brake: k.has('KeyB') || k.has('AltLeft'),
       jump: e.has('Space'), toggleFly: e.has('KeyF'),
       tierDelta: (e.has('KeyR') ? 1 : 0) - (e.has('KeyG') ? 1 : 0) + Math.sign(-this.mouse.wheel),

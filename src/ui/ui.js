@@ -46,7 +46,7 @@ function h(tag, props = {}, ...kids) {
 }
 const fmtTime = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
 const fmtSpeed = (v) => (v >= 340 ? `Mach ${(v / 340).toFixed(v > 3400 ? 0 : 1)}` : `${Math.round(v * 3.6)} km/h`);
-const CONTROLS = [['W A S D', 'Move / fly (relative to where you look)'], ['Mouse', 'Look (click the game to capture the mouse); arrow keys also look'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car or machine, press again to throw'], ['E (hold)', 'Rescue people / brace a failing building'], ['X', 'X-ray: see-through hole in nearby walls'], ['V', 'Super-hearing: find far-off emergencies'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['Z', 'Camera distance'], ['Tab', 'Menu'], ['H', 'This help']];
+const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: turn'], ['W A S D', 'Forward, back, and slide sideways'], ['Mouse', 'Look and steer (click the game to capture the mouse). Without the mouse the camera settles behind you'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car or machine, press again to throw'], ['E (hold)', 'Rescue people / brace a failing building'], ['X', 'X-ray: see-through hole in nearby walls'], ['V', 'Super-hearing: find far-off emergencies'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['Z', 'Camera distance'], ['Tab', 'Menu'], ['H', 'This help']];
 
 export class UI {
   constructor(game) {
@@ -73,7 +73,7 @@ export class UI {
     this.newsEl = h('div', { class: 'box news' }); R.append(this.newsEl);
     this.mm = h('canvas', { width: 168, height: 168 }); this.mmOff = document.createElement('canvas'); this.mmOff.width = this.mmOff.height = 42;
     R.append(h('div', { class: 'box mm' }, this.mm));
-    this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick: fly · drag anywhere else: look · Up/Down to climb · turn the phone sideways for the best view' : 'WASD fly · mouse look (click to capture) · Space up · Shift boost · LMB heat vision · RMB freeze · hold E to rescue · M map · Tab menu · H help');
+    this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick: fly · drag anywhere else: look · Up/Down to climb · turn the phone sideways for the best view' : 'Arrows fly and turn · Space up · C down · Shift boost · mouse to look (click to capture) · LMB heat vision · RMB freeze · hold E to rescue · M map · Tab menu');
     this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:12px;opacity:0;transition:opacity .4s' });
     R.append(this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
     R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · OpenFreeMap · AWS Terrain Tiles')); // required credit for the streamed map data

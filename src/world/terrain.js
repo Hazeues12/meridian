@@ -1,5 +1,6 @@
 // Real terrain: nested LOD rings of chunk meshes sampled from the analytic HeightField.
 import * as THREE from 'three';
+import { LOW_POWER } from '../core/device.js';
 
 export const CURV = 1 / (2 * 6371008.8); // Earth curvature: drop = d^2 / 2R, applied in the shader
 
@@ -17,7 +18,7 @@ export function applyCurvature(material) {
 }
 
 const LEVELS = [
-  { size: 2000, n: 160, radius: 3600, drop: 0 },
+  { size: 2000, n: LOW_POWER ? 80 : 160, radius: LOW_POWER ? 3000 : 3600, drop: 0 }, // phones: a quarter of the triangles close in
   { size: 16000, n: 64, radius: 30000, drop: 6 },
   { size: 128000, n: 64, radius: 260000, drop: 50 },
   { size: 1024000, n: 64, radius: 2200000, drop: 400 },

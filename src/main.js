@@ -294,13 +294,20 @@ export class Game {
   /** Turn an input snapshot into hero motion and mirror the result into the save state. */
   _drive(dt, inp) {
     const fs = this.fs, hero = this.state.hero;
-    this.aim.yaw += inp.lookX * 0.0024;
-    this.aim.pitch = Math.max(-1.4, Math.min(1.4, this.aim.pitch + inp.lookY * 0.0024));
+    // keys turn with a little wind-up so taps are precise and holds swing round smoothly
+    const a = this.aim; a.turnV = a.turnV || 0; a.idle = (a.idle || 0) + dt;
+    a.turnV += ((inp.turn || 0) * 2.1 - a.turnV) * (1 - Math.exp(-(inp.turn ? 7 : 12) * dt));
+    a.yaw += inp.lookX * 0.0022 + a.turnV * dt;
+    a.pitch = Math.max(-1.4, Math.min(1.4, a.pitch + inp.lookY * 0.0022));
+    if (inp.mouseMoved || inp.turn) a.idle = 0;
+    // keyboard and touch players never fight the camera: after a moment without mouse input it eases back to a level view
+    if (a.idle > 1.2 && !inp.mouseMoved) a.pitch += (-0.12 - a.pitch) * (1 - Math.exp(-1.5 * dt));
+    const flyPitch = Math.abs(a.pitch) < 0.22 ? 0 : (a.pitch - Math.sign(a.pitch) * 0.22) * 1.25; // a slight camera tilt no longer makes you sink
     if (inp.tier >= 0) fs.tier = inp.tier;
     if (inp.tierDelta) fs.tier = Math.max(0, Math.min(TIERS.length - 1, fs.tier + inp.tierDelta));
     const x0 = fs.x, z0 = fs.z;
     this.impacts = stepFlight(fs, {
-      aimYaw: this.aim.yaw, aimPitch: fs.mode === 'fly' ? this.aim.pitch : 0,
+      aimYaw: this.aim.yaw, aimPitch: fs.mode === 'fly' ? flyPitch : 0,
       throttle: inp.throttle, strafe: inp.strafe, lift: inp.lift, brake: inp.brake, boost: inp.boost, run: inp.run, jump: inp.jump, toggleFly: inp.toggleFly,
     }, dt, this.env);
     for (const e of this.impacts) { // ramming: kinetic damage grows with speed squared, so supersonic flight through a tower is a decision

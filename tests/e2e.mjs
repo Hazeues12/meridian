@@ -49,6 +49,39 @@ async function open(args) {
   const moved = Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z);
   check('holding W + Shift flies the hero', moved > 150, `${Math.round(moved)} m in 3 s`);
 
+  // arrow keys: Up flies forward, Left turns
+  const a0 = await page.evaluate(() => ({ x: window.__meridian.fs.x, z: window.__meridian.fs.z, yaw: window.__meridian.aim.yaw }));
+  await page.keyboard.down('ArrowUp');
+  await page.evaluate(() => { for (let i = 0; i < 45; i++) window.__meridian.step(1 / 30); });
+  await page.keyboard.down('ArrowLeft');
+  await page.evaluate(() => { for (let i = 0; i < 30; i++) window.__meridian.step(1 / 30); });
+  await page.keyboard.up('ArrowLeft'); await page.keyboard.up('ArrowUp');
+  const a1 = await page.evaluate(() => ({ x: window.__meridian.fs.x, z: window.__meridian.fs.z, yaw: window.__meridian.aim.yaw }));
+  check('arrow Up flies forward and arrow Left turns left', Math.hypot(a1.x - a0.x, a1.z - a0.z) > 60 && a1.yaw < a0.yaw - 0.8, `${Math.round(Math.hypot(a1.x - a0.x, a1.z - a0.z))} m, turned ${(a0.yaw - a1.yaw).toFixed(2)} rad`);
+
+  // camera calm: fly low and fast through Midtown with the arrows only; the camera must never sit inside a building or teleport
+  const cam = await page.evaluate(async () => {
+    const g = window.__meridian, I = g.buildings, tick = () => new Promise((r) => setTimeout(r, 0));
+    g.teleport(40.7549, -73.9840, 45); g.aim.yaw = 0; g.aim.pitch = -0.12; g.fs.tier = 1;
+    for (let i = 0; i < 90; i++) { g.step(1 / 30); await tick(); } // tiles load between frames, as in real play
+    let near = 0; I.queryRadius(g.fs.x, g.fs.z, 400, () => near++);
+    g.input.hold('ArrowUp');
+    let inside = 0, maxJump = 0, prev = null, frames = 0;
+    for (let i = 0; i < 240; i++) {
+      if (i === 80) g.input.hold('ArrowRight'); if (i === 140) g.input.release('ArrowRight');
+      g.step(1 / 30); frames++; if (i % 4 === 0) await tick();
+      const p = g.camera.position, h = g.fs;
+      if (I.containsAt(p.x, p.y, p.z) >= 0) inside++;
+      if (prev) { const camMove = Math.hypot(p.x - prev.cx, p.y - prev.cy, p.z - prev.cz), heroMove = Math.hypot(h.x - prev.hx, h.y - prev.hy, h.z - prev.hz); maxJump = Math.max(maxJump, camMove - heroMove); }
+      prev = { cx: p.x, cy: p.y, cz: p.z, hx: h.x, hy: h.y, hz: h.z };
+    }
+    g.input.release('ArrowUp');
+    return { inside, frames, near, maxJump: Math.round(maxJump * 10) / 10, fov: Math.round(g.camera.fov) };
+  });
+  check('Midtown is actually loaded for the camera test', cam.near > 100, `${cam.near} buildings within 400 m`);
+  check('flying low through Midtown, the camera never ends up inside a building', cam.inside === 0, `${cam.inside} of ${cam.frames} frames inside`);
+  check('the camera never jumps more than 4 m beyond the hero\'s own motion in one frame', cam.maxJump < 4, `worst ${cam.maxJump} m, fov ${cam.fov}`);
+
   // menu and map open on their keys, are on screen, and pause the world
   await page.keyboard.press('Tab');
   await page.evaluate(() => window.__meridian.step(1 / 30));

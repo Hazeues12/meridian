@@ -86,7 +86,8 @@ export function stepFlight(s, inp, dtRaw, env) {
     if (m > 1) { tx /= m; ty /= m; tz /= m; }
     tx *= cap; ty *= cap; tz *= cap;
     const idle = thr === 0 && str === 0 && lift === 0;
-    const k = (4.2 / (1 + tier * 0.9)) * (inp.brake ? 3 : 1) * (idle ? 1.6 : 1);
+    // reach cruising speeds in about a third of a second; the top tiers still wind up so warp doesn't feel like a teleport
+    const k = (tier <= 2 ? 3.4 : 4.2 / (1 + tier * 0.9)) * (inp.brake ? 3 : 1) * (idle ? 1.6 : 1);
     const a = 1 - Math.exp(-k * dt);
     s.vx += (tx - s.vx) * a; s.vy += (ty - s.vy) * a; s.vz += (tz - s.vz) * a;
     const sp = Math.hypot(s.vx, s.vy, s.vz);

@@ -22,8 +22,9 @@ Leave a fire alone and the building eventually comes down. How people in each di
 
 | Key | Action |
 |---|---|
-| W A S D | Move / fly (relative to where you look) |
-| Mouse | Look (click the game to capture the mouse); arrow keys also look |
+| Arrow keys | Up / Down: forward and back · Left / Right: turn |
+| W A S D | Forward, back, and slide sideways |
+| Mouse | Look and steer (click the game to capture the mouse); without it the camera settles behind you |
 | Space / C | Up / down (jump on foot) |
 | Shift | Boost one speed tier |
 | R / G or wheel | Speed tier up / down (1-5 sets it) |
