@@ -5,12 +5,12 @@ import { decodeTile } from '../src/data/tiledecode.js';
 import { roadYFor } from '../src/world/citygeo.js';
 import { mergeRoads } from '../src/world/stream.js';
 
-export function auditCorridor(tiles, { origin, highway, town, snap = 220 }) {
+export function auditCorridor(tiles, { origin, highway, town, snap = 220, sampleGround = () => 0 }) {
   const decoded = tiles.map(({ bytes, x, y, z = 14 }) => ({ tile: decodeTile(bytes, x, y, z, origin) }));
-  // Use the game’s bridge profile over flat ground; this is graph QA, not terrain QA.
-  const { arrays, roadY } = mergeRoads(decoded, ({ tile }) => roadYFor(tile.arrays, () => 0));
-  const t = new Traffic(arrays, { roadY });
   const f = new Frame(origin.lat, origin.lon);
+  const groundAt = (x,z) => { const {lat,lon} = f.toLL(x,z); return sampleGround(lat,lon); };
+  const { arrays, roadY } = mergeRoads(decoded, ({ tile }) => roadYFor(tile.arrays, groundAt));
+  const t = new Traffic(arrays, { roadY });
   const [from, to] = [highway, town].map(([lat, lon]) => f.toLocal(lat, lon));
   const { cls, rv, vs, dir, segPoly } = t;
   const vertexTile = [];
@@ -50,7 +50,14 @@ export function auditCorridor(tiles, { origin, highway, town, snap = 220 }) {
       for (let k = id; k !== null; k = prev.get(k)) path.push(k >> 1);
       const usedTiles = [...new Set(path.map(v => vertexTile[v]))];
       const meters = path.reduce((sum, v) => sum + Math.hypot(rv[2*v+2]-rv[2*v], rv[2*v+3]-rv[2*v+1]), 0);
-      return { status: 'connected', meters: Math.round(meters), segments: path.length, tileCount: usedTiles.length, usedTiles, startClass: cls[start.p], endClass: cls[end.p], startOffset: Math.round(start.d), endOffset: Math.round(end.d) };
+      let low=Infinity,high=-Infinity,maxJoinStep=0;
+      for(let k=id;k!==null;){
+        const v=k>>1; low=Math.min(low,roadY[v],roadY[v+1]); high=Math.max(high,roadY[v],roadY[v+1]);
+        const prior=prev.get(k);
+        if(prior!==null) maxJoinStep=Math.max(maxJoinStep,Math.abs(roadY[v+(k%2?0:1)]-roadY[(prior>>1)+(prior%2?1:0)]));
+        k=prior;
+      }
+      return { status: 'connected', roadElevation: [Math.round(low),Math.round(high)], maxJoinStep, meters: Math.round(meters), segments: path.length, tileCount: usedTiles.length, usedTiles, startClass: cls[start.p], endClass: cls[end.p], startOffset: Math.round(start.d), endOffset: Math.round(end.d) };
     }
     const next = v + sign;
     if (next >= vs[p] && next < vs[p + 1] - 1) add(next, sign, id);

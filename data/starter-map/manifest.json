@@ -8,8 +8,19 @@
   "downloaded": "2026-12-20T21:21:24.736Z",
   "entries": [
     "terrain/12/1050/1522",
+    "terrain/12/2007/1344",
+    "terrain/12/2007/1345",
+    "terrain/12/2008/1345",
+    "terrain/12/4008/2572",
+    "terrain/12/4009/2572",
     "terrain/12/702/1635",
+    "terrain/12/840/1578",
+    "terrain/12/840/1579",
+    "terrain/9/105/197",
     "terrain/9/131/190",
+    "terrain/9/250/168",
+    "terrain/9/251/168",
+    "terrain/9/501/321",
     "terrain/9/87/204",
     "vector/10/175/408",
     "vector/10/262/380",
@@ -47,7 +58,7 @@
     "vector/14/8031/5380",
     "vector/14/8032/5380"
   ],
-  "bytes": 6031631,
+  "bytes": 7263483,
   "ruralCorridors": [
     "Saguache, Colorado",
     "Llanidloes, Wales",

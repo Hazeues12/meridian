@@ -249,7 +249,7 @@ export class Game {
   }
 
   _newTraffic({ arrays, roadY }) {
-    return new Traffic(arrays, { roadY, maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
+    return new Traffic(arrays, { roadY, groundAt: this.env.groundAt, maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
   }
   /** Cars and people run on the roads of the tiles around the hero; rebuild that network as the hero moves or tiles arrive. */
   _trafficRegion() {

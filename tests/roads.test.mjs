@@ -73,3 +73,14 @@ test('a mapped junction can be inside 1.35 m but two rounded buckets away',()=>{
  t._advance(car,2);
  assert.equal(car.v,2);
 });
+
+test('traffic stays on a hill crest or on its elevated bridge deck, respectively',()=>{
+ for(const bridge of [0,1]){
+  const t=new Traffic({
+   r_vstart:Uint32Array.of(0,2),r_v:Float32Array.of(0,0,20,0),
+   r_class:Uint8Array.of(3),r_flag:Uint8Array.of(bridge)
+  },{roadY:Float32Array.of(104.22,104.22),groundAt:x=>x===10?109:100,rng:()=>.5});
+  const a=t.spawn('car',0);t._place(a,0,.5,1);
+  assert.ok(Math.abs(a.y-(bridge?104.97:109.97))<0.001);
+ }
+});

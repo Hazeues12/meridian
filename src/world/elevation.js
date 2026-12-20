@@ -7,6 +7,7 @@ import { lon2tx, lat2ty, llToPixel, tileKey, tileBounds, wrapTileX, unwrapNear }
 
 const URL_T = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 const LEVELS = [{ z: 12, radius: 9000 }, { z: 9, radius: 90000 }, { z: 6, radius: 700000 }];
+const mixHeight=(a,b,c,d,x,y)=>(a+(b-a)*x)*(1-y)+(c+(d-c)*x)*y;
 const MAX_INFLIGHT = 6, RETRY_MS = 60000;
 
 /** Decode Terrarium RGBA pixels to metres. Exported for tests. */
@@ -30,10 +31,21 @@ export class ElevationStream {
     const normalLon = unwrapNear(lon,0), x = lon2tx(normalLon,L.z), y = lat2ty(lat, L.z), t = this.tiles.get(tileKey(L.z, x, y));
     if (!t || !t.data) return null;
     const { px, py } = llToPixel(lat, normalLon, L.z);
-    const fx = Math.min(255, Math.max(0, px - x * 256 - 0.5)), fy = Math.min(255, Math.max(0, py - y * 256 - 0.5));
-    const x0 = Math.min(254, Math.floor(fx)), y0 = Math.min(254, Math.floor(fy)), tx = fx - x0, ty = fy - y0, d = t.data;
-    const a = d[y0 * 256 + x0], b = d[y0 * 256 + x0 + 1], c = d[(y0 + 1) * 256 + x0], e = d[(y0 + 1) * 256 + x0 + 1];
-    return a * (1 - tx) * (1 - ty) + b * tx * (1 - ty) + c * (1 - tx) * ty + e * tx * ty;
+    const fx = px - x * 256 - 0.5, fy = py - y * 256 - 0.5;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0, d = t.data;
+    if (x0 >= 0 && x0 < 255 && y0 >= 0 && y0 < 255) {
+      const i = y0 * 256 + x0;
+      return mixHeight(d[i], d[i + 1], d[i + 256], d[i + 257], tx, ty);
+    }
+    // Heights live at pixel centers. The samples straddling a tile edge
+    // belong to two tiles. If the neighbor hasn't loaded, extend this edge.
+    const pixel = (i, j) => {
+      if (i >= 0 && i < 256 && j >= 0 && j < 256) return d[j * 256 + i];
+      const dx = Math.floor(i / 256), dy = Math.floor(j / 256);
+      const next = this.tiles.get(tileKey(L.z, wrapTileX(x + dx, L.z), y + dy))?.data;
+      return next ? next[(j - 256 * dy) * 256 + i - 256 * dx] : d[Math.max(0,Math.min(255,j))*256+Math.max(0,Math.min(255,i))];
+    };
+    return mixHeight(pixel(x0,y0),pixel(x0+1,y0),pixel(x0,y0+1),pixel(x0+1,y0+1),tx,ty);
   }
 
   /** Elevation in metres at (lat, lon) from the finest loaded tile, or null. */
@@ -73,7 +85,9 @@ export class ElevationStream {
     this.tiles.set(key, t); this.inflight++;
     this.loader(z, x, y).then((data) => {
       t.data = data; t.state = 'ready'; this.stats.loaded++; this.offline = false;
-      this.onTile(tileBounds(x, y, z), z);
+      const B = tileBounds(x, y, z), lonPad=(B.east-B.west)/256;
+      const latPad=Math.max(tileBounds(x,y-1,z).north-B.north,B.north-B.south,B.south-tileBounds(x,y+1,z).south)/256;
+      this.onTile({west:B.west-lonPad,east:B.east+lonPad,north:B.north+latPad,south:B.south-latPad}, z);
     }).catch(() => { t.state = 'failed'; t.at = Date.now(); this.stats.failed++; if (!this.stats.loaded) this.offline = true; })
       .finally(() => { this.inflight--; this._wake(); });
   }

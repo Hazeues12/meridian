@@ -48,3 +48,17 @@ test('the finest level is requested first', async () => {
   assert.ok(order.slice(0, 4).every((z) => z === 12), order.join(','));
   void lon2tx; void lat2ty;
 });
+
+test('terrain shares the bilinear height at an east-west seam and across the date line', () => {
+  const e = new ElevationStream();
+  const z = 12, y = lat2ty(12, z);
+  for (const [a,b,lon] of [[2047,2048,0],[4095,0,-180]]) {
+    e.tiles.clear();
+    e.tiles.set(z+'/'+a+'/'+y,{data:flat(100)});
+    const west = lon === -180 ? 179.99999999 : lon - 1e-8;
+    assert.equal(e.sample(12,west),100,'missing neighbor extends edge');
+    e.tiles.set(z+'/'+b+'/'+y,{data:flat(120)});
+    assert.ok(Math.abs(e.sample(12,west)-110)<0.01);
+    assert.ok(Math.abs(e.sample(12,lon+1e-8)-110)<0.01);
+  }
+});

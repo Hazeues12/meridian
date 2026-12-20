@@ -6,12 +6,18 @@ import { readCorridor } from '../tools/check-rural-roads.mjs';
 import { auditCorridor } from '../tools/road-corridor.mjs';
 
 for (const c of corridors) test('bundled highway connects to a local street: ' + c.name, () => {
-  for (const key of c.tiles) assert.ok(manifest.entries.includes('vector/14/' + key));
+  for (const key of c.tiles) {
+    assert.ok(manifest.entries.includes('vector/14/' + key));
+    const [x,y]=key.split('/').map(Number);
+    for(const z of [12,9]) assert.ok(manifest.entries.includes(['terrain',z,x>>(14-z),y>>(14-z)].join('/')));
+  }
   const r = readCorridor(c);
   assert.equal(r.status, 'connected', JSON.stringify(r));
   assert.ok(r.tileCount >= 3);
   assert.ok(r.meters > 3500 && r.meters < 9000);
   assert.ok(r.startOffset < 60 && r.endOffset < 30);
+  assert.ok(r.roadElevation[0] > 100 && r.roadElevation[1] > r.roadElevation[0]);
+  assert.ok(r.maxJoinStep < 0.1, JSON.stringify(r));
   assert.ok(r.startClass <= 3 && r.endClass >= 4);
 });
 

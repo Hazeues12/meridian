@@ -9,7 +9,7 @@ export class Traffic {
   /** arrays: nyc pack arrays. opts: { roadY: Float32Array per vertex (optional), rng: ()=>[0,1), maxCars, maxPeds } */
   constructor(arrays, opts = {}) {
     this.cls = arrays.r_class; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.vs = arrays.r_vstart; this.rv = arrays.r_v;
-    this.roadY = opts.roadY || null; this.rng = opts.rng || Math.random;
+    this.roadY = opts.roadY || null; this.groundAt = opts.groundAt || null; this.rng = opts.rng || Math.random;
     this.maxCars = opts.maxCars ?? 220; this.maxPeds = opts.maxPeds ?? 360;
     this.cars = []; this.peds = []; this.events = [];
     // real-world data, when the game has it (see data/trafficcounts.js): veh/day, truck share and speed limit per segment, a walk weight per segment
@@ -86,7 +86,11 @@ export class Traffic {
     a.v = v; a.u = u; a.dir = dir; a.len = len; a.hx = hx; a.hz = hz;
     a.x = ax + dx * u + rx * off; a.z = az + dz * u + rz * off;
     const y0 = this.roadY ? this.roadY[v] : 0, y1 = this.roadY ? this.roadY[v + 1] : 0;
-    a.y = y0 + (y1 - y0) * u + (a.kind === 'car' ? 0.75 : 0.0);
+    // Ordinary road ribbons sample the ground between source vertices.
+    // Cars need the same surface on hill crests; bridges keep their deck profile.
+    const surface = this.groundAt && this.flags?.[this.segPoly[v]] !== 1
+      ? Math.max(0, this.groundAt(ax + dx * u, az + dz * u)) + 0.22 : y0 + (y1 - y0) * u;
+    a.y = surface + (a.kind === 'car' ? 0.75 : 0.0);
   }
 
   spawn(kind, v) {
