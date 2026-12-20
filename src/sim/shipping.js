@@ -77,16 +77,26 @@ export class Shipping {
     from:r.ports[rev],to:r.ports[1-rev]};
   });
  }
- preview(id,port,phase='berth'){
+ preview(id,port,phase='berth',waterAt=null){
   const i=this.routes.findIndex(r=>r.id===id);
   if(i<0)return null;
   const r=this.routes[i],from=r.ports.indexOf(port);
   if(from<0)return null;
   const reverse=phase==='arrival'?1-from:from, leg=r.legs[reverse], offset=reverse*(HOLD+r.legs[0].time);
   const target=phase==='arrival'?leg.total-Math.min(260,leg.total*.12):0;
-  this.clock[i]=offset+(phase==='arrival'?HOLD+interp(leg.steps,target,'m').t:phase==='departure'?HOLD-3:4);
+  this.clock[i]=offset+(phase==='arrival'?HOLD+interp(leg.steps,target,'m').t:phase==='departure'?HOLD+.5:4);
   const ship=this.sample()[i], f=new Frame(ship.lat,ship.lon);
-  const angle=ship.heading+.88, d=ship.length*1.12+36;
-  return {...f.toLL(-Math.sin(angle)*d,Math.cos(angle)*d),yaw:angle,alt:ship.kind==='container'?48:ship.kind==='ferry'?32:36};
+  const d=ship.length*1.06+37;
+  const camera=(angle,m=d)=>f.toLL(-Math.sin(angle)*m,Math.cos(angle)*m);
+  let yaw=ship.heading+.88,best=-1;
+  if(waterAt)for(const k of [.88,-.88,1.32,-1.32,1.90,-1.90,2.38,-2.38,.06,3.14]){
+    const a=ship.heading+k;
+    let score=0;
+    for(const [m,w] of [[d,4],[d+19,2],[d*.60,2],[d*.30,2],[d*.11,2]]){
+     const p=camera(a,m);if(waterAt(p.lat,p.lon))score+=w;
+    }
+    if(score>best){yaw=a;best=score;}
+  }
+  return {...camera(yaw),yaw,pitch:ship.kind==='ferry'?-.27:-.18,alt:ship.kind==='container'?45:ship.kind==='ferry'?23:34,overWater:best>=10};
  }
 }

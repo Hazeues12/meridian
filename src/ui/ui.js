@@ -22,6 +22,7 @@ import { TOUCH } from '../core/device.js';
 import { haversine } from '../core/geo.js';
 import { US_STATES } from '../config/states.js';
 import { QUALITY } from '../world/quality.js';
+import { mappedHarborWater } from '../world/heightfield.js';
 
 const CSS = `
 #mhud{position:fixed;inset:0;pointer-events:none;font:13px/1.35 system-ui,sans-serif;color:#f2f6ff;text-shadow:0 1px 3px #000c;z-index:50;transition:opacity .3s}
@@ -389,9 +390,9 @@ export class UI {
           ...[['boarding','Boarding'],['cabin','Cabin'],['takeoff','Takeoff'],['arrival','Arrival']].map(([mode,label])=>h('button',{
             style:'margin:2px','aria-label':a.id+' '+label,onclick:()=>airWatch(a,mode)},label)))))));
     const shipWatch=(route,port,phase)=>{
-      const p=g.shipping.sim.preview(route.id,port,phase);
+      const p=g.shipping.sim.preview(route.id,port,phase,mappedHarborWater);
       if(!p)return;
-      g.teleport(p.lat,p.lon,p.alt); g.fs.yaw=g.aim.yaw=g.state.hero.yaw=p.yaw;g.aim.pitch=-.16;
+      g.teleport(p.lat,p.lon,p.alt); g.fs.yaw=g.aim.yaw=g.state.hero.yaw=p.yaw;g.aim.pitch=p.pitch;
       this.toast(port+' · '+route.name,4);this.setOpen(null);
     };
     const shipPanel=h('div',{style:'margin:8px 0'},

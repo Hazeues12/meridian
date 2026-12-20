@@ -75,3 +75,14 @@ test('international ferries can be watched docked or approaching, and distant as
  const p=v.sim.preview('EA420','Central Pier','berth');v.update(.05,p);
  assert.match(v.nearby,/Pearl Harbour Ferry/);assert.equal(v.vessels.filter(Boolean).length,1);
 });
+
+test('ferry departure previews put the viewer over mapped water at both Hong Kong terminals',async()=>{
+ const {mappedHarborWater}=await import('../src/world/heightfield.js');
+ const sim=new Shipping();
+ for(const dock of ['Central Pier','Tsim Sha Tsui']){
+  const p=sim.preview('EA420',dock,'departure',mappedHarborWater);
+  assert.ok(mappedHarborWater(p.lat,p.lon)&&p.overWater,dock);
+  assert.ok(p.pitch<-.20&&p.alt<30);
+  assert.equal(sim.sample().find(s=>s.id==='EA420').phase,'Departing');
+ }
+});
