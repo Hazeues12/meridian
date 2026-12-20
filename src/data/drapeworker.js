@@ -1,5 +1,5 @@
 import { worldTile } from './world-tile-cache.js';
-import { fetchStarterMap } from './starter-map.js';
+import { fetchStarterMap, setInlineStarterMap } from './starter-map.js';
 // Web Worker: fetches OpenFreeMap vector tiles at the zoom that suits a terrain patch and paints the map image for it (data/drape.js).
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
@@ -65,6 +65,7 @@ async function farBuildings({ id, origin, x, y, minH, minArea, cap, base }) {
 }
 
 self.onmessage = async (e) => {
+  if(e.data.inlineStarter){ setInlineStarterMap(e.data.inlineStarter); return; }
   if (e.data.kind === 'buildings') { try { await farBuildings(e.data); } catch (err) { self.postMessage({ id: e.data.id, error: String((err && err.message) || err) }); } return; }
   const { id, origin, x0, z0, S, px, zoom, base } = e.data;
   try {

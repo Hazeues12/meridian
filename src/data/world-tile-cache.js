@@ -1,5 +1,6 @@
 // Device-local cache for worldwide tiles already requested during play.
 // 160 entries per kind, each at most 384 KiB: up to roughly 120 MiB total.
+export const SAVED_MAP_AREAS = 'meridian-saved-areas-v1';
 export const CACHE_PREFIX = 'meridian-world-v1-';
 const KEEP = 160, MAX_BYTES = 384 * 1024;
 let writes = Promise.resolve();
@@ -14,6 +15,8 @@ export async function worldTile(kind,z,x,y,base,network,{storage=globalThis.cach
   const key=worldTileKey(kind,z,x,y,base);
   let cache;
   if (key && storage) try {
+    const pinned=await (await storage.open(SAVED_MAP_AREAS)).match(key);
+    if(pinned) return pinned;
     cache=await storage.open(CACHE_PREFIX+kind);
     const hit=await cache.match(key);
     if(hit) return hit;

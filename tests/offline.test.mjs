@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import {deflateSync} from 'node:zlib';
+import {inlineStarterTile,setInlineStarterMap} from '../src/data/starter-map.js';
+
+test('offline worker saves a complete release, handles reload, and ignores other sites',async()=>{
+ const root='https://example.test/meridian/';
+ const files=['index.html','data/world.pack.z','data/nyc.pack.z','data/starter-map/vector/14/1/2.pbf'];
+ const cacheNames=new Map(),events={};let network=true,failInstall=false;
+ const net=async()=>{assert.ok(network,'unexpected network access');return new Response('live');};
+ const caches={open:async k=>{
+   const store=cacheNames.get(k)??new Map();cacheNames.set(k,store);
+   return {addAll:async list=>{if(failInstall) throw Error('disconnected'); for(const req of list) store.set(req.url,'saved');},match:async key=>store.has(key)?new Response(store.get(key)):undefined};
+ },keys:async()=>[...cacheNames.keys()],delete:async key=>cacheNames.delete(key)};
+ const self={registration:{scope:root},addEventListener:(key,fn)=>{events[key]=fn;},clients:{claim:async()=>{}},skipWaiting:async()=>{}};
+ const text=readFileSync(new URL('../src/offline/sw.template.js',import.meta.url),'utf8').replace('__OFFLINE_RELEASE__','"test"').replace('__OFFLINE_FILES__',JSON.stringify(files));
+ runInNewContext(text,{self,caches,URL,Request,fetch:net});
+ const run=(type,extra={})=>{let output;events[type]({...extra,waitUntil:p=>{output=p;},respondWith:p=>{output=p;}});return output;};
+ failInstall=true;
+ await assert.rejects(run('install'));
+ assert.equal(cacheNames.size,0);
+ failInstall=false;await run('install');
+ await caches.open('meridian-shell-/meridian/:old');
+ await caches.open('meridian-world-v1-vector');
+ await run('activate');
+ assert.deepEqual(await caches.keys(),['meridian-shell-/meridian/:test','meridian-world-v1-vector']);
+ network=false;
+ const req=(u,mode='cors',method='GET')=>({request:{url:u,mode,method,headers:new Headers()}});
+ assert.equal(await (await run('fetch',req(root+'?touch=1','navigate'))).text(),'saved');
+ for(const f of files) assert.equal(await (await run('fetch',req(root+f))).text(),'saved');
+ assert.equal(run('fetch',req('https://another.test/tiles')),undefined);
+ assert.equal(run('fetch',req(root+'data/private.json')),undefined);
+ assert.equal(run('fetch',req(root+'index.html','cors','POST')),undefined);
+ let report;
+ await run('message',{data:'meridian-offline-status',ports:[{postMessage:r=>{report=r;}}]});
+ assert.equal(report.ready,true);
+ assert.equal(report.files,files.length);
+});
+
+test('Claude-compatible inline tile works without fetch or a worker',async()=>{
+ const bytes=Buffer.from([1,8,9,5]);setInlineStarterMap({'vector/14/1/2':deflateSync(bytes).toString('base64')});
+ try {assert.equal(await inlineStarterTile('vector',14,9,9),null);assert.deepEqual(Buffer.from(await (await inlineStarterTile('vector',14,1,2)).arrayBuffer()),bytes);}
+ finally {setInlineStarterMap(null);}
+});
+
+test('save area selects bounded local detail and handles the date line',async()=>{
+ const {areaTiles}=await import('../src/offline/area.js');
+ for(const [lat,lon] of [[35.68,139.76],[-1.29,36.82],[0,179.999],[0,-180]]){
+  const list=areaTiles(lat,lon);
+  const detailed=list.filter(t=>t.kind==='vector'&&t.z===14);
+  assert.equal(detailed.length,9);
+  assert.ok(list.length<=35);
+  assert.ok(list.every(t=>t.x>=0&&t.y>=0&&t.x<2**t.z&&t.y<2**t.z));
+ }
+ assert.throws(()=>areaTiles(90,0));
+});

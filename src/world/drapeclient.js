@@ -1,4 +1,4 @@
-import { starterMapBase } from '../data/starter-map.js';
+import { starterMapBase, getInlineStarterMap } from '../data/starter-map.js';
 // Main-thread side of the map-painting worker (data/drapeworker.js). paint() resolves with { bitmap, drawn } or rejects.
 /* global __DRAPE_WORKER_SRC__ */
 export class DrapeClient {
@@ -11,6 +11,7 @@ export class DrapeClient {
       this.w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
       this.w.onmessage = (e) => { const p = this.pending.get(e.data.id); if (!p) return; this.pending.delete(e.data.id); e.data.error ? p.rej(new Error(e.data.error)) : p.res(e.data); };
       this.w.onerror = () => { for (const p of this.pending.values()) p.rej(new Error('drape worker error')); this.pending.clear(); };
+      const inline=getInlineStarterMap(); if(inline) this.w.postMessage({inlineStarter:inline});
       this.ok = true;
     } catch { this.ok = false; }
   }

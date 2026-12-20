@@ -1,3 +1,12 @@
+let inline = null;
+export function setInlineStarterMap(data) { inline=data; }
+export function getInlineStarterMap() { return inline ?? globalThis.__MERIDIAN_INLINE_MAP__ ?? null; }
+export async function inlineStarterTile(kind,z,x,y) {
+  const raw=getInlineStarterMap()?.[`${kind}/${z}/${x}/${y}`];
+  if(!raw || typeof DecompressionStream==='undefined') return null;
+  const bytes=Uint8Array.from(atob(raw),c=>c.charCodeAt(0));
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate')));
+}
 // Build-time index. Only request files that are shipped with the web build.
 export function starterMapURL(kind, z, x, y, base) {
   if (!base || typeof __STARTER_MAP_KEYS__ === 'undefined') return null;
@@ -9,6 +18,8 @@ export function starterMapBase() {
   return typeof document !== 'undefined' && /^https?:/.test(document.baseURI) ? document.baseURI : null;
 }
 export async function fetchStarterMap(kind,z,x,y,base) {
+  const embedded=await inlineStarterTile(kind,z,x,y).catch(()=>null);
+  if(embedded) return embedded;
   const url = starterMapURL(kind,z,x,y,base);
   if (!url) return null;
   try {
