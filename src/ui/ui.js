@@ -18,6 +18,7 @@ import { PARTS } from '../sim/fortress.js';
 import { DEBT_CAP } from '../sim/life.js';
 import { SAVE_KEY } from '../core/save.js';
 import { TOUCH } from '../core/device.js';
+import { haversine } from '../core/geo.js';
 import { US_STATES } from '../config/states.js';
 import { QUALITY } from '../world/quality.js';
 
@@ -174,6 +175,9 @@ export class UI {
 
   _placeName() {
     const g = this.g, ll = g.state.hero, p = g.stream?.placeNear(g.fs.x, g.fs.z);
+    for(const r of SHIPPING_ROUTES)for(const [i,end] of [r.points[0],r.points.at(-1)].entries()){
+      if(haversine(ll.lat,ll.lon,...end)<3300)return r.ports[i]+', United States of America';
+    }
     let city = null, bd = 1e9; for (const c of g.packs.world.header.cities) { const q = (c.lat - ll.lat) ** 2 + ((c.lon - ll.lon) * Math.cos(ll.lat * Math.PI / 180)) ** 2; if (q < bd) { bd = q; city = c; } }
     const near = city && Math.sqrt(bd) < 0.6 ? city.name : null; // ~60 km
     if (p) return near && near !== p.name ? `${p.name}, ${near}` : p.name;

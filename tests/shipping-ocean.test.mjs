@@ -15,3 +15,17 @@ test('offshore shipping legs avoid Natural Earth land, including the Channel Isl
   for(const {p:[y,x]} of ocean)assert.ok(!land.some(({p,b})=>x>b[0]&&y>b[1]&&x<b[2]&&y<b[3]&&ring(x,y,p[0])&&!p.slice(1).some(k=>ring(x,y,k))),r.id+' at '+y+', '+x);
  }
 });
+
+test('all berths and incoming near-port viewpoints use verified water over coarse elevation',async()=>{
+ const {mappedHarborWater,HeightField}=await import('../src/world/heightfield.js');
+ const model=new HeightField({header:{},arrays:{elev:[],land:[]}},null);
+ model.stream={sample:()=>25};
+ for(const r of new Shipping().routes)
+  for(const [lat,lon] of [r.points[0],r.points.at(-1)]){
+   assert.equal(mappedHarborWater(lat,lon),true,r.id);
+   assert.equal(model.heightAt(lat,lon),-2);
+   assert.equal(model.isLand(lat,lon),false);
+  }
+ assert.equal(mappedHarborWater(40.7,-74),false);
+ assert.equal(mappedHarborWater(20.889,-156.480),false);
+});
