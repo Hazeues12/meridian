@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {clipRoad,roadAccess} from '../src/data/road-rules.js';
+import {decodeTile} from '../src/data/tiledecode.js';
+import {Traffic} from '../src/sim/traffic.js';
+import {tileBounds} from '../src/core/tiles.js';
+import {Frame} from '../src/core/geo.js';
+import {mergeRoads} from '../src/world/stream.js';
+
+test('clipping stitches a mapped road without copying a seam-aligned line twice',()=>{
+ const W={west:0,east:1,south:0,north:1},E={...W,west:1,east:2};
+ assert.deepEqual(clipRoad([.5,.2],[1.5,.8],W),[[.5,.2],[1,.5]]);
+ assert.deepEqual(clipRoad([.5,.2],[1.5,.8],E),[[1,.5],[1.5,.8]]);
+ assert.equal(clipRoad([1,.1],[1,.9],W),null);
+ assert.deepEqual(clipRoad([1,.1],[1,.9],E),[[1,.1],[1,.9]]);
+ assert.equal(clipRoad([-.1,.2],[-.2,.8],W),null);
+});
+test('ramp direction, rural tracks, and private access are taken from geometry tags',()=>{
+ assert.deepEqual(roadAccess({class:'motorway_link',oneway:'yes',brunnel:'bridge'}),{cls:1,bridge:1,dir:1});
+ assert.equal(roadAccess({class:'track'}).cls,7);
+ assert.equal(roadAccess({class:'track',access:'private'}).cls,9);
+ assert.equal(roadAccess({class:'primary_construction'}),null);
+ assert.equal(roadAccess({class:'primary',brunnel:'tunnel'}),null);
+ assert.equal(roadAccess({class:'secondary',oneway:-1}).dir,-1);
+});
+const traffic=(dir,heights)=>new Traffic({
+ r_vstart:Uint32Array.from([0,2,4]),r_v:Float32Array.from([0,0,10,0,10.35,0,20,0]),
+ r_class:Uint8Array.of(1,1),r_dir:Int8Array.from(dir)
+},{roadY:Float32Array.from(heights),rng:()=>.5});
+test('cars continue over a tile seam, but not onto a higher or wrong-way road',()=>{
+ for(const [dir,y,expected] of [[[1,1],[0,0,0,0],2],[[1,1],[0,0,6,6],0],[[1,-1],[0,0,0,0],0]]){
+  const t=traffic(dir,y),a=t.spawn('car',0);t._place(a,0,.9,1);t._advance(a,3);
+  assert.equal(a.v,expected);
+  assert.equal(a.dir,1);
+ }
+});
+test('adjacent real Chicago tiles preserve shared drivable road seams',()=>{
+ const x=4203,y=6089,z=14,origin={lat:41.88,lon:-87.63};
+ const data=x=>fs.readFileSync(new URL(`../data/starter-map/vector/14/${x}/${y}.pbf`,import.meta.url));
+ const west=decodeTile(data(x),x,y,z,origin),east=decodeTile(data(x+1),x+1,y,z,origin);
+ const B=tileBounds(x,y,z), edge=new Frame(origin.lat,origin.lon).toLocal(origin.lat,B.east).x;
+ const endpoints=t=>{
+  const a=t.arrays,r=[];
+  for(let i=0;i<a.r_class.length;i++){
+   if(a.r_class[i]>5 && a.r_class[i]!==7)continue;
+   for(const j of [a.r_vstart[i],a.r_vstart[i+1]-1])if(Math.abs(a.r_v[2*j]-edge)<.1)r.push(a.r_v[2*j+1]);
+  }
+  return r;
+ };
+ const other=endpoints(east), shared=endpoints(west).filter(z=>other.some(e=>Math.abs(e-z)<1.35));
+ assert.ok(shared.length>=5,`${shared.length} mapped connections`);
+ const merged=mergeRoads([west,east].map(tile=>({tile})),()=>null).arrays;
+ assert.equal(merged.r_dir.length,west.arrays.r_dir.length+east.arrays.r_dir.length);
+});
+
+test('date-line map patches only request their two adjacent longitude columns',async()=>{
+ const {wrapTileX,unwrapNear}=await import('../src/core/tiles.js');
+ const {tilesFor}=await import('../src/data/drape.js');
+ assert.equal(wrapTileX(-1,14),16383);
+ assert.equal(wrapTileX(16384,14),0);
+ const west=unwrapNear(179.999,180),east=unwrapNear(-179.999,180);
+ const tiles=tilesFor(14,{west,east,north:-16,south:-16.0001});
+ assert.deepEqual(tiles.map(t=>t.x),[16383,0]);
+});

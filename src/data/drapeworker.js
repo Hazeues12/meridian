@@ -1,3 +1,4 @@
+import {unwrapNear} from '../core/tiles.js';
 import { worldTile } from './world-tile-cache.js';
 import { fetchStarterMap, setInlineStarterMap } from './starter-map.js';
 // Web Worker: fetches OpenFreeMap vector tiles at the zoom that suits a terrain patch and paints the map image for it (data/drape.js).
@@ -71,8 +72,8 @@ self.onmessage = async (e) => {
   try {
     const frame = new Frame(origin.lat, origin.lon);
     const c = [frame.toLL(x0, z0), frame.toLL(x0 + S, z0), frame.toLL(x0, z0 + S), frame.toLL(x0 + S, z0 + S)];
-    const B = { north: Math.max(...c.map((q) => q.lat)), south: Math.min(...c.map((q) => q.lat)), west: Math.min(...c.map((q) => q.lon)), east: Math.max(...c.map((q) => q.lon)) };
-    if (B.east - B.west > 180) { B.west = -180; B.east = 180; } // patch straddles the antimeridian: take the whole band
+    const near=frame.toLL(x0+S/2,z0+S/2).lon, lons=c.map(q=>unwrapNear(q.lon,near));
+    const B={north:Math.max(...c.map(q=>q.lat)),south:Math.min(...c.map(q=>q.lat)),west:Math.min(...lons),east:Math.max(...lons)};
     const want = tilesFor(zoom, B).slice(0, 36);
     const got = await Promise.allSettled(want.map((t) => getTile(zoom, t.x, t.y, base)));
     const tiles = []; let failed = 0;

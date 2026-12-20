@@ -1,14 +1,14 @@
 // Ambient life: cars and pedestrians that follow the baked street polylines. Pure simulation (no THREE) — rendering is in world/crowdview.js.
-// Roads: r_class[p], vertices r_vstart[p]..r_vstart[p+1] in r_v (x,z). Classes 1..5 are drivable/walkable; 8 = rail and 10 = pier are skipped.
-const CLASS_SPEED = { 1: 24, 2: 15, 3: 12, 4: 10, 5: 7.5 };
-const CLASS_HALF = { 1: 7, 2: 5.5, 3: 4.5, 4: 3.6, 5: 3 };   // rough half road width, for lane and sidewalk offsets
+// Roads: r_class[p], vertices r_vstart[p]..r_vstart[p+1] in r_v (x,z). Classes 1..5 and rural tracks (7) carry traffic; rail, paths and piers are skipped.
+const CLASS_SPEED = { 1: 24, 2: 15, 3: 12, 4: 10, 5: 7.5, 7: 5 };
+const CLASS_HALF = { 1: 7, 2: 5.5, 3: 4.5, 4: 3.6, 5: 3, 7: 1.8 };   // rough half road width, for lane and sidewalk offsets
 const GRID = 128;
 import { hourShare as hourShareOf, walkShare as walkShareOf } from '../data/trafficcounts.js';
 
 export class Traffic {
   /** arrays: nyc pack arrays. opts: { roadY: Float32Array per vertex (optional), rng: ()=>[0,1), maxCars, maxPeds } */
   constructor(arrays, opts = {}) {
-    this.cls = arrays.r_class; this.vs = arrays.r_vstart; this.rv = arrays.r_v;
+    this.cls = arrays.r_class; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.vs = arrays.r_vstart; this.rv = arrays.r_v;
     this.roadY = opts.roadY || null; this.rng = opts.rng || Math.random;
     this.maxCars = opts.maxCars ?? 220; this.maxPeds = opts.maxPeds ?? 360;
     this.cars = []; this.peds = []; this.events = [];
@@ -27,13 +27,20 @@ export class Traffic {
     this.grid = new Map(); this.ends = new Map();
     const key = (x, z) => Math.round(x) + ',' + Math.round(z);
     for (let p = 0; p < nP; p++) {
-      const c = cls[p]; if (c < 1 || c > 5) continue;
+      const c = cls[p]; if (c < 1 || (c > 5 && c !== 7)) continue;
       const a = vs[p], b = vs[p + 1] - 1; if (b <= a) continue;
       for (let v = a; v < b; v++) {
         const gx = Math.floor(((rv[2 * v] + rv[2 * v + 2]) / 2) / GRID), gz = Math.floor(((rv[2 * v + 1] + rv[2 * v + 3]) / 2) / GRID), k = gx * 65537 + gz;
         let l = this.grid.get(k); if (!l) this.grid.set(k, (l = [])); l.push(v);
       }
-      for (const [v, atStart] of [[a, true], [b, false]]) { const k = key(rv[2 * v], rv[2 * v + 1]); let l = this.ends.get(k); if (!l) this.ends.set(k, (l = [])); l.push({ p, atStart }); }
+      for(let v=a;v<=b;v++){
+        // The older NYC bake has no direction data, so keep its endpoint graph.
+        if(!this.dir && v!==a && v!==b)continue;
+        const k=key(rv[2*v],rv[2*v+1]); let list=this.ends.get(k);
+        if(!list)this.ends.set(k,(list=[]));
+        if(v<b)list.push({p,v,dir:1,point:v});
+        if(v>a)list.push({p,v:v-1,dir:-1,point:v});
+      }
     }
     this._key = key;
   }
@@ -87,7 +94,7 @@ export class Traffic {
     const a = { kind, id: ++this._id || (this._id = 1), speed: 0, target: 0, base: (CLASS_SPEED[c] || 8) * (0.8 + rng() * 0.3), side: rng() < 0.5 ? -1 : 1, panicT: 0, stopT: 0, frozenT: 0, dead: false, deadT: 0, detached: false, occupants: 1 + Math.floor(rng() * 3), color: Math.floor(rng() * 8), phase: rng() * 6.28, body: null };
     if (kind === 'ped') a.base = 1.2 + rng() * 0.5;
     a.speed = kind === 'car' ? a.base * 0.8 : a.base; a.target = a.base;
-    this._place(a, v, rng(), rng() < 0.5 ? 1 : -1);
+    this._place(a, v, rng(), (kind==='car'&&this.dir?.[p]) || (rng() < 0.5 ? 1 : -1));
     return a;
   }
 
@@ -100,13 +107,35 @@ export class Traffic {
       if (dist < remain) { a.u += (dist / a.len) * a.dir; dist = 0; break; }
       dist -= remain;
       const next = a.v + a.dir;
-      if (next >= first && next <= last) { this._place(a, next, a.dir > 0 ? 0 : 1, a.dir); continue; }
-      // junction: pick another street starting at this end
-      const endV = a.dir > 0 ? a.v + 1 : a.v, k = this._key(rv[2 * endV], rv[2 * endV + 1]), opts = (this.ends.get(k) || []).filter((o) => o.p !== p);
-      if (opts.length && a.kind === 'car' || opts.length && this.rng() < 0.8) {
-        const o = opts[Math.floor(this.rng() * opts.length)];
-        const v = o.atStart ? vs[o.p] : vs[o.p + 1] - 2; this._place(a, v, o.atStart ? 0 : 1, o.atStart ? 1 : -1);
-      } else this._place(a, a.v, a.dir > 0 ? 1 : 0, -a.dir); // dead end: turn around
+      const continuous=next>=first&&next<=last, endV=a.dir>0?a.v+1:a.v;
+      const allowed=o=>{
+        if(o.p===p || (a.kind==='ped'&&this.cls[o.p]<3) || (a.kind==='car'&&this.dir?.[o.p]&&this.dir[o.p]!==o.dir))return false;
+        if(this.roadY && Math.abs(this.roadY[endV]-this.roadY[o.point])>2.25)return false;
+        if(!this.roadY && this.flags && this.flags[p]!==this.flags[o.p])return false;
+        return Math.hypot(rv[2*endV]-rv[2*o.point],rv[2*endV+1]-rv[2*o.point+1])<=1.35;
+      };
+      const x=rv[2*endV], z=rv[2*endV+1];
+      let opts=[];
+      // Through traffic stays on its mapped way; at a tile edge or real junction it can continue onto another way.
+      if(!continuous || (this.dir && this.rng()<0.12)){
+        const keys=this.dir?new Set([0,-0.55,0.55].flatMap(dx=>[0,-0.55,0.55].map(dz=>this._key(x+dx,z+dz)))):[this._key(x,z)];
+        for(const key of keys)for(const o of this.ends.get(key)||[])if(allowed(o))opts.push(o);
+      }
+      if(opts.length&&(a.kind==='car'||this.rng()<0.8)){
+        if(a.kind==='car'&&this.dir&&!continuous){
+          // Prefer following the same heading on a seam instead of taking a sharp exit at random.
+          const score=o=>{
+            const dx=(rv[2*o.v+2]-rv[2*o.v])*o.dir,dz=(rv[2*o.v+3]-rv[2*o.v+1])*o.dir;
+            return (dx*a.hx+dz*a.hz)/(Math.hypot(dx,dz)||1)+(this.cls[o.p]===this.cls[p]?0.2:0);
+          };
+          opts.sort((l,r)=>score(r)-score(l));
+        }
+        const o=a.kind==='car'&&this.dir&&!continuous?opts[0]:opts[Math.floor(this.rng()*opts.length)];
+        this._place(a,o.v,o.dir>0?0:1,o.dir);
+      }else if(continuous)this._place(a,next,a.dir>0?0:1,a.dir);
+      else if(a.kind==='car'&&this.dir?.[p]) {a.u=a.dir>0?1:0;a.speed=0;break;}
+      else this._place(a,a.v,a.dir>0?1:0,-a.dir);
+
     }
     this._place(a, a.v, Math.min(1, Math.max(0, a.u)), a.dir);
   }

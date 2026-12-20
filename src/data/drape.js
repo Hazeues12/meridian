@@ -1,3 +1,4 @@
+import {roadClass} from './road-rules.js';
 // Paints a real map (OpenStreetMap vector tiles from OpenFreeMap) onto one square terrain patch, in the game's local frame,
 // so the ground everywhere shows real roads, highways, towns, land use, forests, farms, rivers, lakes and coastlines.
 // Pure 2D-canvas drawing: runs in the drape Web Worker with an OffscreenCanvas, and in Node tests with a fake context.
@@ -16,11 +17,11 @@ export const STYLE = {
   road: { motorway: ['#e3dccd', 26, 1.8], trunk: ['#ddd6c6', 22, 1.6], primary: ['#d7d0c3', 16, 1.3], secondary: ['#cfc9bc', 13, 1.1], tertiary: ['#c8c3b7', 10, 0.9], minor: ['#beb9ae', 7, 0.7], service: ['#b7b2a8', 4, 0.5], track: ['#a89d84', 3, 0.4], path: ['#a89d84', 1.5, 0.3] },
   rail: ['#6b645e', 4, 0.6],
   waterway: { river: [30, 1], canal: [15, 0.8], stream: [4, 0.4], drain: [2, 0.3], ditch: [2, 0.3] },
-  place: { city: [3200, 0.55], town: [1300, 0.55], suburb: [900, 0.5], village: [450, 0.5], hamlet: [160, 0.4] },
+  place: { city: [3200, 0.55], town: [1300, 0.55], suburb: [900, 0.5], village: [450, 0.5], hamlet: [160, 0.4], isolated_dwelling: [70, 0.35] },
   builtUp: ['#8f8a80', 0.62, 70], // colour, opacity, band width in metres around local streets // estimated built-up area, only where the tiles have no land-use detail
 };
 // what to skip when a pixel covers too many metres to show it
-const ROAD_MAX_MPP = { service: 6, track: 6, path: 3, minor: 24, tertiary: 120, secondary: 400, primary: 1500 };
+const ROAD_MAX_MPP = { service: 6, track: 15, path: 5, minor: 45, tertiary: 220, secondary: 650, primary: 2000 };
 
 export function tileXY2LL(z, tx, ty, px, py) {
   const n = 2 ** z, lon = ((tx + px / EXT) / n) * 360 - 180;
@@ -85,7 +86,7 @@ export function paintPatch(ctx, tiles, p) { // eslint-disable-line no-param-reas
   const order = ['path', 'track', 'service', 'minor', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
   for (const cls of order) {
     const s = STYLE.road[cls]; if ((ROAD_MAX_MPP[cls] ?? Infinity) < mpp) continue;
-    pass('transportation', (t, f) => { const pc = f.properties.class; if (pc !== cls && pc !== cls + '_construction') return false; if (f.properties.brunnel === 'tunnel') return false; return stroke(t, f, s[0], s[1], s[2], pc === cls ? 1 : 0.5); });
+    pass('transportation', (t, f) => { const p=f.properties, pc=p.class; if (roadClass(pc)!==cls) return false; const ramp=p.ramp===1||p.ramp==='1'||p.ramp===true||pc.endsWith('_link'); const dim=p.brunnel==='tunnel'||pc.endsWith('_construction'); return stroke(t,f,s[0],s[1]*(ramp?0.6:1),s[2]*(ramp?0.75:1),dim?0.45:1); });
   }
   if (mpp < 40) pass('transportation', (t, f) => (f.properties.class === 'rail' && f.properties.brunnel !== 'tunnel' ? stroke(t, f, STYLE.rail[0], STYLE.rail[1], STYLE.rail[2], 0.9) : false));
   ctx.globalAlpha = 1;

@@ -3,7 +3,7 @@
 // only taller or bigger buildings, tallest first. No collision, no damage: these are scenery. A far box hides itself as soon as
 // the detailed tile it sits in is loaded, so the two never double up or leave a gap.
 import * as THREE from 'three';
-import { lon2tx, lat2ty, tileBounds, tileKey } from '../core/tiles.js';
+import { lon2tx, lat2ty, tileBounds, tileKey, wrapTileX } from '../core/tiles.js';
 import { CURV } from './terrain.js';
 import { LOW_POWER } from '../core/device.js';
 
@@ -63,7 +63,8 @@ export class FarCity {
     const R = FAR.r, kx = Math.max(0.05, Math.cos((lat * Math.PI) / 180)) * 111320;
     const x0 = lon2tx(lon - R / kx, Z), x1 = lon2tx(lon + R / kx, Z), y0 = lat2ty(lat + R / 111320, Z), y1 = lat2ty(lat - R / 111320, Z);
     const want = [];
-    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+    for (let rawX=x0;rawX<=x1;rawX++) for (let y=y0;y<=y1;y++) {
+      const x=wrapTileX(rawX,Z);
       const key = tileKey(Z, x, y);
       let r = this.recs.get(key);
       if (!r) { r = { key, x, y, state: 'idle', b: this._box(x, y) }; this.recs.set(key, r); }

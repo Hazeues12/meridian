@@ -1,4 +1,4 @@
-// Own-brand cars. Every make and model here is invented, so nothing is anyone's trademark.
+// Own-brand cars. Original in-world names and generic vehicle silhouettes; no real badges or copied identity.
 // Bodies are a side profile extruded across the car's width, plus windows, lights and four wheels, built once per model and
 // drawn instanced. Vertex colours mark which parts take the paint (white) and which stay dark (glass, tyres).
 import * as THREE from 'three';
@@ -6,19 +6,19 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 // profile: [z, y] points from the front bumper to the rear, along the top, in metres (z forward is negative, as in the game: cars face -z)
 export const CAR_MODELS = [
-  { id: 'sedan', brand: 'Corvane', model: 'Aria', w: 1.84, L: 4.75, wheel: 0.34, weight: 34,
+  { id: 'sedan', brand: 'Corvane', model: 'Glovebox GT', w: 1.84, L: 4.75, wheel: 0.34, weight: 34,
     profile: [[0, 0.32], [0, 0.72], [0.95, 0.86], [1.75, 0.92], [2.45, 1.42], [3.45, 1.44], [4.15, 0.98], [4.75, 0.9], [4.75, 0.32]], glass: [1.85, 4.05] },
-  { id: 'suv', brand: 'Ridgeway', model: 'Summit', w: 1.96, L: 4.85, wheel: 0.38, weight: 26,
+  { id: 'suv', brand: 'Ridgeway', model: 'Curb Everest', w: 1.96, L: 4.85, wheel: 0.38, weight: 26,
     profile: [[0, 0.42], [0, 0.95], [0.85, 1.1], [1.45, 1.18], [1.95, 1.74], [4.55, 1.76], [4.85, 1.52], [4.85, 0.42]], glass: [1.6, 4.65] },
-  { id: 'pickup', brand: 'Halvorsen', model: 'Trailhand', w: 2.0, L: 5.6, wheel: 0.4, weight: 14,
+  { id: 'pickup', brand: 'Halvorsen', model: 'Load of It', w: 2.0, L: 5.6, wheel: 0.4, weight: 14,
     profile: [[0, 0.45], [0, 1.0], [1.15, 1.16], [1.75, 1.2], [2.2, 1.86], [3.35, 1.88], [3.5, 1.2], [5.6, 1.2], [5.6, 0.45]], glass: [1.85, 3.4] },
-  { id: 'van', brand: 'Kestrel', model: 'Courier', w: 2.0, L: 5.4, wheel: 0.36, weight: 9,
+  { id: 'van', brand: 'Kestrel', model: 'Van Intended', w: 2.0, L: 5.4, wheel: 0.36, weight: 9,
     profile: [[0, 0.38], [0, 1.0], [0.55, 1.25], [1.15, 2.28], [5.4, 2.32], [5.4, 0.38]], glass: [0.7, 1.7] },
-  { id: 'taxi', brand: 'Sunline', model: 'Cab', w: 1.84, L: 4.75, wheel: 0.34, weight: 9, paint: 0xf2c12e,
+  { id: 'taxi', brand: 'Sunline', model: 'Be There-ish', w: 1.84, L: 4.75, wheel: 0.34, weight: 9, paint: 0xf2c12e,
     profile: [[0, 0.32], [0, 0.72], [0.95, 0.86], [1.75, 0.92], [2.45, 1.42], [3.45, 1.44], [4.15, 0.98], [4.75, 0.9], [4.75, 0.32]], glass: [1.85, 4.05], roofSign: true },
-  { id: 'truck', brand: 'Haulmark', model: 'Box 26', w: 2.45, L: 8.4, wheel: 0.48, weight: 2, paint: 0xf1f0ec, mainRoadsOnly: true,
+  { id: 'truck', brand: 'Haulmark', model: 'Haul of Fame', w: 2.45, L: 8.4, wheel: 0.48, weight: 2, paint: 0xf1f0ec, mainRoadsOnly: true,
     profile: [[0, 0.55], [0, 1.45], [0.55, 1.6], [1.05, 2.55], [2.3, 2.6], [2.45, 2.6], [2.45, 3.6], [8.4, 3.6], [8.4, 0.55]], glass: [0.7, 2.2], truck: true },
-  { id: 'bus', brand: 'Metrolux', model: 'City 40', w: 2.55, L: 12.2, wheel: 0.5, weight: 3, paint: 0x2f6fb3, mainRoadsOnly: true,
+  { id: 'bus', brand: 'Metrolux', model: 'Missed It', w: 2.55, L: 12.2, wheel: 0.5, weight: 3, paint: 0x2f6fb3, mainRoadsOnly: true,
     profile: [[0, 0.45], [0, 2.9], [0.3, 3.05], [12.2, 3.05], [12.2, 0.45]], glass: [0.15, 11.9], bus: true },
 ];
 export const ARMORED = { id: 'armored', brand: 'Bastion', model: 'Vault', w: 2.3, L: 6.2, wheel: 0.45, paint: 0x5b6148,

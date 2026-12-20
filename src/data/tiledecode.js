@@ -1,13 +1,14 @@
 // Turns one OpenMapTiles vector tile (OpenFreeMap, z14) into the game's arrays, already projected into the current local frame.
 // Pure: runs in the tile Web Worker, in Node tests, and is the same layout the New York bake writes, so City / BuildingIndex /
-// Traffic accept either. Features are kept only if their centre (buildings) or segment midpoint (roads) lies inside this tile,
+// Traffic accept either. Features are kept only if their centre (buildings) lies inside this tile (buildings), or clipped to its bounds (roads),
 // so neighbouring tiles never duplicate a building. Water and parks are clipped to the tile later by the city builder.
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { Frame } from '../core/geo.js';
 import { tileBounds } from '../core/tiles.js';
 
-export const ROAD = { motorway: 1, trunk: 1, primary: 2, secondary: 3, tertiary: 4, minor: 5, service: 6, rail: 8, pier: 10 };
+import {roadAccess,clipRoad} from './road-rules.js';
+export {ROAD} from './road-rules.js';
 const PLACE_RANK = { city: 1, town: 2, borough: 2, suburb: 3, quarter: 4, village: 4, neighbourhood: 5, hamlet: 6, isolated_dwelling: 7 };
 // Untagged buildings: OpenMapTiles fills render_height with 5 m when a building has no height or levels. Most of those are houses.
 const DEFAULT_H = 5;
@@ -51,7 +52,7 @@ export function decodeTile(buf, x, y, z, origin) {
     return pts;
   };
   const bld = { anchor: [], h: [], minh: [], col: [], n: [], v: [], key: [] };
-  const road = { cls: [], flag: [], vstart: [0], v: [] };
+  const road = { cls: [], flag: [], dir: [], vstart: [0], v: [] };
   const water = new PolySet(), parks = new PolySet();
   const places = [];
   let seen = 0, untagged = 0;
@@ -89,17 +90,24 @@ export function decodeTile(buf, x, y, z, origin) {
     }
     if (L.transportation) for (let i = 0; i < L.transportation.length; i++) {
       const ft = L.transportation.feature(i), p = ft.properties;
-      const cls = ROAD[p.class]; if (!cls || p.brunnel === 'tunnel') continue;
-      if (cls === 6 && p.service && p.service !== 'alley') continue; // parking aisles and driveways
-      const flag = p.brunnel === 'bridge' ? 1 : 0;
-      for (const line of linesOf(ft.toGeoJSON(x, y, z).geometry)) {
-        let cur = [];
-        const flush = () => { if (cur.length >= 2) { road.cls.push(cls === 6 ? 5 : cls); road.flag.push(flag); for (const q of cur) road.v.push(q.x, q.z); road.vstart.push(road.v.length / 2); } cur = []; };
-        for (let k = 0; k + 1 < line.length; k++) {
-          const mx = (line[k][0] + line[k + 1][0]) / 2, my = (line[k][1] + line[k + 1][1]) / 2;
-          if (!inTile(mx, my)) { flush(); continue; }
-          if (!cur.length) cur.push(frame.toLocal(line[k][1], line[k][0]));
-          cur.push(frame.toLocal(line[k + 1][1], line[k + 1][0]));
+      const info=roadAccess(p); if(!info)continue;
+      for(const line of linesOf(ft.toGeoJSON(x,y,z).geometry)){
+        let cur=[];
+        const flush=()=>{
+          if(cur.length>=2){
+            road.cls.push(info.cls); road.flag.push(info.bridge); road.dir.push(info.dir);
+            for(const q of cur) {const pos=frame.toLocal(q[1],q[0]);road.v.push(pos.x,pos.z);}
+            road.vstart.push(road.v.length/2);
+          }
+          cur=[];
+        };
+        for(let k=0;k+1<line.length;k++){
+          const seg=clipRoad(line[k],line[k+1],B);
+          if(!seg){flush();continue;}
+          const prev=cur.at(-1);
+          if(prev && (Math.abs(prev[0]-seg[0][0])>1e-9||Math.abs(prev[1]-seg[0][1])>1e-9))flush();
+          if(!cur.length)cur.push(seg[0]);
+          cur.push(seg[1]);
         }
         flush();
       }
@@ -123,7 +131,7 @@ export function decodeTile(buf, x, y, z, origin) {
   const arrays = {
     b_anchor: Int32Array.from(bld.anchor), b_h: Uint16Array.from(bld.h), b_minh: Uint16Array.from(bld.minh), b_col: Uint32Array.from(bld.col),
     b_n: Uint8Array.from(bld.n), b_v: Int16Array.from(bld.v),
-    r_class: Uint8Array.from(road.cls), r_flag: Uint8Array.from(road.flag), r_vstart: Uint32Array.from(road.vstart), r_v: Float32Array.from(road.v),
+    r_class: Uint8Array.from(road.cls), r_dir: Int8Array.from(road.dir), r_flag: Uint8Array.from(road.flag), r_vstart: Uint32Array.from(road.vstart), r_v: Float32Array.from(road.v),
     ...water.arrays('w'), ...parks.arrays('p'),
   };
   return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays, keys: bld.key, places, stats: { buildings: bld.n.length, seen, untagged, roads: road.cls.length } };

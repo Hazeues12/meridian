@@ -17,3 +17,6 @@ export function llToPixel(lat, lon, z) {
 export const tileKey = (z, x, y) => `${z}/${x}/${y}`;
 /** Bounds of a tile in degrees. */
 export const tileBounds = (x, y, z) => ({ west: tileLon(x, z), east: tileLon(x + 1, z), north: tileLat(y, z), south: tileLat(y + 1, z) });
+// Keep longitude rings continuous at the date line while addressing canonical tile IDs.
+export function wrapTileX(x,z){const n=2**z;return ((x%n)+n)%n;}
+export function unwrapNear(lon,near){return near+((((lon-near+180)%360)+360)%360)-180;}
