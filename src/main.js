@@ -6,6 +6,7 @@ import { loadFromStorage, saveToStorage } from './core/save.js';
 import { loadPacks } from './data/loader.js';
 import { HeightField } from './world/heightfield.js';
 import { Terrain } from './world/terrain.js';
+import { DrapeClient } from './world/drapeclient.js';
 import { Sky } from './world/sky.js';
 import { City, FAR } from './world/city.js';
 import { ElevationStream } from './world/elevation.js';
@@ -104,6 +105,7 @@ export class Game {
     if (!Number.isInteger(state.flags.quality)) state.flags.quality = LOW_POWER ? 0 : 1; // phones start on Low, computers on Medium
     this.gfx = new Renderer(this.renderer, this.scene, this.camera, this.sky, state.flags.quality);
     this.terrain = new Terrain(this.scene, this.hf, this.frame);
+    this.terrain.drape = new DrapeClient(); // paints the real map (roads, towns, land use, water) onto the ground at every distance
     onProgress('Preparing the map…');
     const groundAt = (x, z) => this.terrain.groundAt(x, z);
     this.buildings = new BuildingIndex();

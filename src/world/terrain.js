@@ -3,19 +3,38 @@ import * as THREE from 'three';
 import { LOW_POWER } from '../core/device.js';
 
 export const CURV = 1 / (2 * 6371008.8); // Earth curvature: drop = d^2 / 2R, applied in the shader
+const CURV_GLSL = `#include <begin_vertex>
+       { vec4 wp_ = modelMatrix * vec4(transformed, 1.0); vec2 d_ = wp_.xz - cameraPosition.xz; transformed.y -= dot(d_, d_) * ${CURV.toExponential(4)}; }`;
 
 /** Adds Earth-curvature drop (relative to the camera) to a static-mesh material. */
 export function applyCurvature(material) {
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-       { vec4 wp_ = modelMatrix * vec4(transformed, 1.0); vec2 d_ = wp_.xz - cameraPosition.xz; transformed.y -= dot(d_, d_) * ${CURV.toExponential(4)}; }`,
-    );
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', CURV_GLSL);
   };
   material.customProgramCacheKey = () => 'curv';
   return material;
 }
+
+/** Terrain material with a painted real-map image over the vertex colours: where the map is transparent the terrain colour shows. */
+export function drapeMaterial(tex) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, map: tex });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', CURV_GLSL);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <map_fragment>', 'vec4 tx_ = texture2D( map, vMapUv ); diffuseColor.rgb = mix( diffuseColor.rgb * vColor.rgb, tx_.rgb, tx_.a );')
+      .replace('#include <color_fragment>', '');
+  };
+  m.customProgramCacheKey = () => 'curv-drape';
+  return m;
+}
+
+// Map image per level: zoom of the vector tiles painted, and image size (smaller on phones). Level 1 shows every street.
+export const DRAPE = [
+  { zoom: 14, px: LOW_POWER ? 256 : 512 },
+  { zoom: 12, px: LOW_POWER ? 512 : 1024 },
+  { zoom: 10, px: LOW_POWER ? 384 : 768 },
+  { zoom: 6, px: LOW_POWER ? 256 : 512 },
+];
 
 const LEVELS = [
   { size: 2000, n: LOW_POWER ? 80 : 160, radius: LOW_POWER ? 3000 : 3600, drop: 0 }, // phones: a quarter of the triangles close in
@@ -36,7 +55,7 @@ export function biomeColor(c, lat, lon, h, ny, nyBlend) {
     return;
   }
   const alat = Math.abs(lat), n = noise(lat * 40, lon * 40);
-  let r = 0.22, g = 0.38, b = 0.18; // temperate green
+  let r = 0.25, g = 0.33, b = 0.2; // temperate countryside (fields, woods and lawns the map does not detail)
   if (alat > 55) { r = 0.36; g = 0.42; b = 0.34; }
   for (const box of DESERTS) if (inBox(lat, lon, box)) { r = 0.70; g = 0.58; b = 0.38; break; }
   if (alat < 12) { r = 0.12; g = 0.34; b = 0.14; }
@@ -61,6 +80,10 @@ export class Terrain {
     this._c = new THREE.Color();
     this.budget = 2;
     this.dirty = new Set(); // chunks whose ground got finer data since they were built
+    this.drape = null;      // DrapeClient (set by the game when map tiles can be fetched)
+    this.drapes = new Map(); // chunk key -> { tex, mat, bitmap } or { failedAt }
+    this.drapeFrame = 0; this.drapeInflight = 0;
+    this.stats = { drapes: 0, drapeFailed: 0 };
   }
 
   /** New elevation arrived for a lat/lon box: rebuild the chunks it touches (the old mesh stays until the new one is ready). */
@@ -77,6 +100,44 @@ export class Terrain {
   clear() {
     for (const m of this.chunks.values()) { this.group.remove(m); m.geometry.dispose(); }
     this.chunks.clear(); this.queue.length = 0; this.dirty.clear();
+    for (const key of [...this.drapes.keys()]) this._dropDrape(key);
+    this.drapeFrame++;
+  }
+  _dropDrape(key) {
+    const d = this.drapes.get(key); if (!d) return;
+    if (d.tex) { d.tex.dispose(); d.mat.dispose(); d.bitmap?.close?.(); }
+    this.drapes.delete(key);
+  }
+  /** Map images ready for a level, for the minimap: [{ bitmap, x0, z0, S }]. */
+  drapeImages(k) {
+    const out = [], S = LEVELS[k].size;
+    for (const [key, d] of this.drapes) { if (!d.bitmap) continue; const [kk, ix, iz] = key.split(':').map(Number); if (kk === k) out.push({ bitmap: d.bitmap, x0: ix * S, z0: iz * S, S }); }
+    return out;
+  }
+  _requestDrapes(want) {
+    if (!this.drape?.ok) return;
+    const todo = [];
+    for (const w of want.values()) {
+      const key = `${w.k}:${w.ix}:${w.iz}`, d = this.drapes.get(key);
+      if (!this.chunks.has(key) || (d && !(d.failedAt && Date.now() - d.failedAt > 30000))) continue;
+      todo.push({ key, ...w });
+    }
+    todo.sort((a, b) => a.k - b.k || a.d - b.d);
+    for (const w of todo) {
+      if (this.drapeInflight >= 3) break;
+      const key = w.key, L = LEVELS[w.k], D = DRAPE[w.k], fid = this.drapeFrame;
+      this.drapes.set(key, { loading: true }); this.drapeInflight++;
+      this.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size, px: D.px, zoom: D.zoom })
+        .then((res) => {
+          if (fid !== this.drapeFrame || !this.chunks.has(key)) { res.bitmap.close?.(); if (fid === this.drapeFrame) this.drapes.delete(key); return; }
+          const tex = new THREE.Texture(res.bitmap);
+          tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
+          const mat = drapeMaterial(tex);
+          this.drapes.set(key, { tex, mat, bitmap: res.bitmap }); this.chunks.get(key).material = mat; this.stats.drapes++;
+        })
+        .catch(() => { if (fid === this.drapeFrame) { this.drapes.set(key, { failedAt: Date.now() }); this.stats.drapeFailed++; } })
+        .finally(() => { this.drapeInflight--; });
+    }
   }
 
   /** Analytic ground height in local coordinates (sea level is the floor). */
@@ -104,7 +165,7 @@ export class Terrain {
 
   update(hx, hz) {
     const want = this._wanted(hx, hz);
-    for (const [key, m] of this.chunks) if (!want.has(key)) { this.group.remove(m); m.geometry.dispose(); this.chunks.delete(key); this.dirty.delete(key); }
+    for (const [key, m] of this.chunks) if (!want.has(key)) { this.group.remove(m); m.geometry.dispose(); this.chunks.delete(key); this.dirty.delete(key); if (!this.drapes.get(key)?.loading) this._dropDrape(key); }
     this.queue = [...want.values()].filter((w) => !this.chunks.has(`${w.k}:${w.ix}:${w.iz}`)).sort((a, b) => a.k - b.k || a.d - b.d);
     let built = 0;
     while (this.queue.length && built < this.budget) { const w = this.queue.shift(); this._build(w.k, w.ix, w.iz); built++; }
@@ -113,6 +174,7 @@ export class Terrain {
       this.dirty.clear(); // anything not rebuilt this frame is re-added below
       for (const w of order) { if (built < this.budget) { this._build(w.k, w.ix, w.iz); built++; } else this.dirty.add(w.key); }
     }
+    this._requestDrapes(want);
     return this.queue.length; // chunks still pending
   }
 
@@ -122,7 +184,7 @@ export class Terrain {
   _build(k, ix, iz) {
     const L = LEVELS[k], n = L.n, S = L.size, N = n + 1;
     const cx = (ix + 0.5) * S, cz = (iz + 0.5) * S;
-    const pos = new Float32Array(N * N * 3), col = new Float32Array(N * N * 3);
+    const pos = new Float32Array(N * N * 3), col = new Float32Array(N * N * 3), uv = new Float32Array(N * N * 2);
     const hs = new Float32Array(N * N), lat = new Float32Array(N * N), lon = new Float32Array(N * N), nyb = new Float32Array(N * N);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const x = cx - S / 2 + (i * S) / n, z = cz - S / 2 + (j * S) / n, q = j * N + i;
@@ -130,6 +192,7 @@ export class Terrain {
       const h = this.hf.heightAt(ll.lat, ll.lon);
       hs[q] = h; lat[q] = ll.lat; lon[q] = ll.lon; nyb[q] = k < 2 ? this.hf.nycBlend(ll.lat, ll.lon) : 0;
       pos[q * 3] = x - cx; pos[q * 3 + 1] = (h > 0 ? h : 0) - L.drop; pos[q * 3 + 2] = z - cz;
+      uv[q * 2] = i / n; uv[q * 2 + 1] = j / n; // map image rows run south (+z), unflipped
     }
     const idx = new Uint32Array(n * n * 6);
     let t = 0;
@@ -139,6 +202,7 @@ export class Terrain {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeVertexNormals();
     const nrm = g.attributes.normal.array;
@@ -148,12 +212,13 @@ export class Terrain {
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, this.material);
+    const key = `${k}:${ix}:${iz}`, dr = this.drapes.get(key);
+    const m = new THREE.Mesh(g, dr?.mat || this.material); // a rebuilt chunk keeps its map image
     m.position.set(cx, 0, cz);
     m.frustumCulled = k < 2; m.receiveShadow = k === 0;
     m.matrixAutoUpdate = false; m.updateMatrix();
     this.group.add(m);
-    const key = `${k}:${ix}:${iz}`, old = this.chunks.get(key);
+    const old = this.chunks.get(key);
     if (old) { this.group.remove(old); old.geometry.dispose(); }
     this.chunks.set(key, m);
   }

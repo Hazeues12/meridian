@@ -50,6 +50,7 @@ Leave a fire alone and the building eventually comes down. How people in each di
 | Status | System | Notes |
 |---|---|---|
 | live | Real-Earth terrain and world map | Online: real elevation streams in at about 30 m detail near you (USGS in the US), so mountains, valleys and city heights are real. Offline: a coarse worldwide grid. World map with 241 countries, 919 cities and quick travel to all 50 states. |
+| live | Real map on the ground everywhere | Online, every patch of ground out to about 2,000 km is painted from real OpenStreetMap data: every street within about 30 km, highways and main roads beyond, interstates, rivers, lakes, coastlines, forests, farmland, parks, airports and building footprints near you. Towns are filled from the density of their real streets, and far away from the positions of real towns, so their outlines there are an estimate. Where the map has no land-cover data the ground is plain countryside colour. Offline and inside the Claude app, the plain colours only. |
 | live | New York City | 188,184 real building footprints and heights built into the game, so New York works even offline and inside the Claude app. |
 | live | Every US state (and the rest of the world) | Online, real buildings, roads, water, parks and place names stream in around you from OpenStreetMap wherever you fly. Many buildings outside big downtowns have no height in OpenStreetMap, so those get an estimate from their footprint. Offline or inside the Claude app, only New York has buildings. |
 | live | Flight and ground movement | Five speed tiers up to 12 km/s, swept collision with buildings, walk/run/jump on the ground. |
@@ -85,6 +86,7 @@ The same table is in the game under Tab → Status, generated from `src/config/s
 - Long bridges that cross tile edges can dip at the edge, and tidal flats (Cook Inlet in Alaska, for example) show small false ridges from the elevation data.
 - Traffic and crowds reset when you move more than about 1.4 km. Real traffic counts are US only and need the FHWA map service; crowd numbers are an estimate from building floor area, not census or phone-location data.
 - Graphics has three levels (Tab → Options → Graphics). Shadows and bloom are only on Medium and High; phones start on Low.
+- The painted ground map uses about 150–250 MB of graphics memory on desktop (a quarter on phones). Very wide views show a visible step where the map changes detail level, and 3D buildings still only appear within about 7.6 km.
 - Elevation data stops at about 85° latitude, so the polar caps are approximate.
 - Water bodies in New York are drawn but not simulated; flood and storm-surge emergencies have no visible water.
 - The save lives in the browser's local storage. Clearing site data erases it (Tab → Options → Reset save does it on purpose).
@@ -93,7 +95,7 @@ The same table is in the game under Tab → Status, generated from `src/config/s
 
 ```
 npm install
-npm test          # 156 unit tests, about 3 seconds (real map tiles from six states are in tests/fixtures)
+npm test          # 158 unit tests, about 3 seconds (real map tiles from six states are in tests/fixtures)
 npm run build:web # dist/web for GitHub Pages
 npm run build     # bundles src/ and inlines data/*.pack into dist/meridian.html
 npm run e2e       # real headless Chrome against dist/meridian.html (needs Chrome; set CHROME=/path if not /usr/bin/google-chrome)

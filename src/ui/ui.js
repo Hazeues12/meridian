@@ -176,9 +176,19 @@ export class UI {
         im.data[o] = land ? 64 : 22; im.data[o + 1] = land ? 86 : 52; im.data[o + 2] = land ? 70 : 88; im.data[o + 3] = 255;
       }
       oc.putImageData(im, 0, 0);
+      // real map: the same painted images the ground uses, coarse level first, then the detailed one on top
+      const mc = (this.mmMap ||= Object.assign(document.createElement('canvas'), { width: 256, height: 256 })).getContext('2d'), sc = 256 / (2 * R);
+      mc.imageSmoothingEnabled = true; mc.drawImage(this.mmOff, 0, 0, 256, 256);
+      let any = false;
+      for (const k of [1, 0]) for (const d of g.terrain.drapeImages?.(k) || []) {
+        const dx = (d.x0 - (fs.x - R)) * sc, dz = (d.z0 - (fs.z - R)) * sc, w = d.S * sc;
+        if (dx > 256 || dz > 256 || dx + w < 0 || dz + w < 0) continue;
+        mc.drawImage(d.bitmap, dx, dz, w, w); any = true;
+      }
+      this.mmReal = any;
     }
     ctx.clearRect(0, 0, S, S); ctx.save(); ctx.beginPath(); ctx.arc(C, C, C, 0, 7); ctx.clip(); ctx.translate(C, C); ctx.rotate(-g.aim.yaw);
-    ctx.imageSmoothingEnabled = true; ctx.drawImage(this.mmOff, -C, -C, S, S);
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(this.mmReal ? this.mmMap : this.mmOff, -C, -C, S, S);
     const reach = g.powers.hearing ? 40000 : R;
     for (const i of g.director.active()) {
       const s = g.director.siteOf(i.id); if (!s) continue; let x = ((s.x - fs.x) / (2 * R)) * S, y = ((s.z - fs.z) / (2 * R)) * S; const d = Math.hypot(x, y);
