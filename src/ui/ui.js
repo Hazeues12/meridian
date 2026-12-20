@@ -1,3 +1,4 @@
+import { PLACE_COUNT, findPlaces, parseMapCoordinates } from '../data/place-search.js';
 import { saveCurrentArea } from '../offline/area.js';
 import { canPrepareOffline, offlineStatus, prepareOffline } from '../offline/install.js';
 import hydro from '../data/world-hydro.json';
@@ -321,8 +322,30 @@ export class UI {
       let best = null, bd = 6 * 6; for (const ct of cities) { const cx = ((ct.lon + 180) / 360) * W, cy = ((90 - ct.lat) / 180) * H, q = (cx - x) ** 2 + (cy - y) ** 2; if (q < bd) { bd = q; best = ct; } }
       if (best) go(best.lat, best.lon, `${best.name}, ${best.country}`); else go(lat, lon, `${lat.toFixed(1)}, ${lon.toFixed(1)}`);
     });
-    const list = h('div'), fill = (q) => { const t = q.trim().toLowerCase(), m = (t ? cities.filter((c2) => c2.name.toLowerCase().includes(t) || c2.country.toLowerCase().includes(t)) : cities.filter((c2) => c2.pop > 8e6)).sort((a, b2) => b2.pop - a.pop).slice(0, 12); list.replaceChildren(...m.map((ct) => h('button', { style: 'margin:3px', onclick: () => go(ct.lat, ct.lon, `${ct.name}, ${ct.country}`) }, `${ct.name}, ${ct.country}`))); };
-    fill(''); const inp = h('input', { type: 'search', placeholder: `Search ${cities.length} cities…`, oninput: (e) => fill(e.target.value), style: 'width:280px' });
+    const list = h('div'), mapStatus = h('div', { class: 'muted', role: 'status' });
+    const fill = (q) => {
+      const raw = q.trim(), coords = parseMapCoordinates(raw);
+      if (coords) {
+        const label = `${coords.lat}, ${coords.lon}`;
+        mapStatus.textContent = 'Coordinate match';
+        list.replaceChildren(h('button', { onclick: () => go(coords.lat, coords.lon, label) }, `Travel to ${label}`));
+        return;
+      }
+      const matches = raw ? findPlaces(raw) : cities.filter(ct => ct.pop > 8e6).sort((a, b) => b.pop - a.pop).slice(0, 12);
+      mapStatus.textContent = raw
+        ? matches.length ? '' : 'No matching place in the offline index. Try a nearby town or enter latitude, longitude.'
+        : `Search ${PLACE_COUNT.toLocaleString()} named places offline, or enter latitude, longitude.`;
+      list.replaceChildren(...matches.map(ct => {
+        const label = [...new Set([ct.name, ct.region, ct.country].filter(Boolean))].join(', ');
+        return h('button', { style: 'margin:3px', onclick: () => go(ct.lat, ct.lon, label) }, label);
+      }));
+    };
+    const inp = h('input', {
+      type: 'search', placeholder: 'Town, region or coordinates', 'aria-label': 'Find a place or coordinates',
+      style: 'width:280px;max-width:100%', oninput: e => fill(e.target.value),
+      onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); list.querySelector('button:only-child')?.click(); } },
+    });
+    fill('');
     const offline=h('div',{class:'muted',role:'status'});
     if(canPrepareOffline()){
       const download=h('button',{onclick:async()=>{
@@ -347,7 +370,7 @@ export class UI {
     this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, 'Close (M)')),
       h('div', { class: 'muted' }, 'Tap anywhere to travel. Detailed buildings, roads and elevation stream where mapped; recently visited tiles may be kept on this device. The global overview is built in.'),
       this._offlineRow, h('h3', {}, 'US states'), h('div', { class: 'states' }, US_STATES.map(([st, name, lat, lon]) => h('button', { title: name, onclick: () => go(lat, lon, `${name}, ${st}`) }, st))),
-      h('h3', {}, 'World'), h('div', { style: 'margin:8px 0' }, inp, h('button', { style: 'margin-left:8px', onclick: () => go(40.758, -73.9855, 'Times Square, New York') }, 'Home: New York')), cv, list);
+      h('h3', {}, 'World'), h('div', { style: 'margin:8px 0' }, inp, h('button', { style: 'margin-left:8px', onclick: () => go(40.758, -73.9855, 'Times Square, New York') }, 'Home: New York')), mapStatus, list, cv);
   }
 }
 
