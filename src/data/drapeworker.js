@@ -1,5 +1,6 @@
+import { drapeCoverage } from './drape-coverage.js';
 import {unwrapNear} from '../core/tiles.js';
-import { worldTile } from './world-tile-cache.js';
+import { readCachedWorldTile, worldTile } from './world-tile-cache.js';
 import { fetchStarterMap, setInlineStarterMap } from './starter-map.js';
 // Web Worker: fetches OpenFreeMap vector tiles at the zoom that suits a terrain patch and paints the map image for it (data/drape.js).
 import { VectorTile } from '@mapbox/vector-tile';
@@ -21,8 +22,8 @@ function getTile(z, x, y, base) {
   let p = cache.get(key);
   if (p) { cache.delete(key); cache.set(key, p); return p; }
   p = (async () => {
-    const r = await fetchStarterMap('vector', z, x, y, base) ?? await worldTile('vector',z,x,y,base,async()=>fetch(await urlFor(z,x,y),{signal:AbortSignal.timeout(12000)}));
-    if (r.status === 404 || r.status === 204) return null;
+    const r = await fetchStarterMap('vector', z, x, y, base) ?? await worldTile('vector',z,x,y,base,async()=>{if(globalThis.navigator?.onLine===false)throw Error('offline');return fetch(await urlFor(z,x,y),{signal:AbortSignal.timeout(12000)});});
+    if (r.status === 204) return null;
     if (!r.ok) throw new Error(`tile ${r.status}`);
     return new VectorTile(new PbfReader(new Uint8Array(await r.arrayBuffer())));
   })();
@@ -30,6 +31,17 @@ function getTile(z, x, y, base) {
   cache.set(key, p);
   while (cache.size > MAX_CACHE) cache.delete(cache.keys().next().value);
   return p;
+}
+
+async function cachedTile(z,x,y,base){
+  const key=z+'/'+x+'/'+y;
+  if(cache.has(key))try {return await cache.get(key);} catch {}
+  const r=await fetchStarterMap('vector',z,x,y,base) ?? await readCachedWorldTile('vector',z,x,y,base);
+  if(!r?.ok)return null;
+  const tile=new VectorTile(new PbfReader(new Uint8Array(await r.arrayBuffer())));
+  cache.set(key,Promise.resolve(tile));
+  while(cache.size>MAX_CACHE)cache.delete(cache.keys().next().value);
+  return tile;
 }
 
 // Far buildings: simple oriented boxes from one z14 tile (the tile's own buildings only, tallest first, capped).
@@ -75,14 +87,12 @@ self.onmessage = async (e) => {
     const near=frame.toLL(x0+S/2,z0+S/2).lon, lons=c.map(q=>unwrapNear(q.lon,near));
     const B={north:Math.max(...c.map(q=>q.lat)),south:Math.min(...c.map(q=>q.lat)),west:Math.min(...lons),east:Math.max(...lons)};
     const want = tilesFor(zoom, B).slice(0, 36);
-    const got = await Promise.allSettled(want.map((t) => getTile(zoom, t.x, t.y, base)));
-    const tiles = []; let failed = 0;
-    got.forEach((g, i) => { if (g.status === 'fulfilled') { if (g.value) tiles.push({ vt: g.value, z: zoom, x: want[i].x, y: want[i].y }); } else failed++; });
-    if (failed && failed === want.length) throw new Error('map tiles unreachable');
+    const {tiles, missing}=await drapeCoverage(zoom,want,(z,x,y)=>getTile(z,x,y,base),(z,x,y)=>cachedTile(z,x,y,base));
+    if(missing && !tiles.length && missing===want.length) throw Error('map tiles unreachable');
     const canvas = new OffscreenCanvas(px, px), ctx = canvas.getContext('2d');
     const drawn = paintPatch(ctx, tiles, { frame, x0, z0, S, px, layer: () => new OffscreenCanvas(px, px) });
     const bitmap = canvas.transferToImageBitmap();
-    self.postMessage({ id, bitmap, drawn, partial: failed > 0 }, [bitmap]);
+    self.postMessage({ id, bitmap, drawn, partial: missing > 0 }, [bitmap]);
   } catch (err) {
     self.postMessage({ id, error: String((err && err.message) || err) });
   }

@@ -11,6 +11,15 @@ export function worldTileKey(kind,z,x,y,base) {
   return new URL(`./__meridian_tiles__/${kind}/${z}/${x}/${y}`,url).href;
 }
 
+export async function readCachedWorldTile(kind,z,x,y,base,storage=globalThis.caches) {
+  const key=worldTileKey(kind,z,x,y,base);
+  if(!key||!storage)return null;
+  for(const name of [SAVED_MAP_AREAS,CACHE_PREFIX+kind]) {
+    try {const hit=await (await storage.open(name)).match(key);if(hit)return hit;} catch {}
+  }
+  return null;
+}
+
 export async function worldTile(kind,z,x,y,base,network,{storage=globalThis.caches,keep=KEEP,maxBytes=MAX_BYTES}={}) {
   const key=worldTileKey(kind,z,x,y,base);
   let cache;

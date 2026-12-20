@@ -20,6 +20,7 @@ for (const c of ruralCorridors) for (const key of c.tiles) {
   wanted.add('vector/14/' + key);
   const [x,y] = key.split('/').map(Number);
   for (const z of [12,9]) wanted.add(['terrain',z,x>>(14-z),y>>(14-z)].join('/'));
+  for (const z of [12,10,6]) wanted.add(['vector',z,x>>(14-z),y>>(14-z)].join('/'));
 }
 const entries = [...wanted].sort();
 let total = 0;

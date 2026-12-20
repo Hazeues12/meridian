@@ -119,23 +119,25 @@ export class Terrain {
     const todo = [];
     for (const w of want.values()) {
       const key = `${w.k}:${w.ix}:${w.iz}`, d = this.drapes.get(key);
-      if (!this.chunks.has(key) || (d && !(d.failedAt && Date.now() - d.failedAt > 30000))) continue;
+      if (!this.chunks.has(key) || d?.loading || (d && (!d.retryAt || Date.now() < d.retryAt))) continue;
       todo.push({ key, ...w });
     }
     todo.sort((a, b) => a.k - b.k || a.d - b.d);
     for (const w of todo) {
       if (this.drapeInflight >= 3) break;
       const key = w.key, L = LEVELS[w.k], D = DRAPE[w.k], fid = this.drapeFrame;
-      this.drapes.set(key, { loading: true }); this.drapeInflight++;
+      const previous=this.drapes.get(key);
+      this.drapes.set(key, { ...previous, loading: true }); this.drapeInflight++;
       this.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size, px: D.px, zoom: D.zoom })
         .then((res) => {
           if (fid !== this.drapeFrame || !this.chunks.has(key)) { res.bitmap.close?.(); if (fid === this.drapeFrame) this.drapes.delete(key); return; }
           const tex = new THREE.Texture(res.bitmap);
           tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
           const mat = drapeMaterial(tex);
-          this.drapes.set(key, { tex, mat, bitmap: res.bitmap }); this.chunks.get(key).material = mat; this.stats.drapes++;
+          this._dropDrape(key);
+          this.drapes.set(key, { tex, mat, bitmap: res.bitmap, retryAt: res.partial ? Date.now()+45000 : 0 }); this.chunks.get(key).material = mat; this.stats.drapes++;
         })
-        .catch(() => { if (fid === this.drapeFrame) { this.drapes.set(key, { failedAt: Date.now() }); this.stats.drapeFailed++; } })
+        .catch(() => { if (fid === this.drapeFrame && this.chunks.has(key)) { this.drapes.set(key, { ...previous, retryAt: Date.now()+45000 }); this.stats.drapeFailed++; } })
         .finally(() => { this.drapeInflight--; });
     }
   }

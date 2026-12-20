@@ -41,7 +41,8 @@ export function paintPatch(ctx, tiles, p) { // eslint-disable-line no-param-reas
   let drawn = 0;
   const proj = (z, tx, ty, g) => { const [lon, lat] = tileXY2LL(z, tx, ty, g.x, g.y); const q = frame.toLocal(lat, lon); return [(q.x - x0) * k, (q.z - z0) * k]; };
   const clipTile = (t) => { // tile edges are constant lon/lat lines, which are straight in the local frame
-    const a = proj(t.z, t.x, t.y, { x: 0, y: 0 }), b = proj(t.z, t.x, t.y, { x: EXT, y: EXT });
+    const edge=t.clip ?? t;
+    const a = proj(edge.z, edge.x, edge.y, { x: 0, y: 0 }), b = proj(edge.z, edge.x, edge.y, { x: EXT, y: EXT });
     ctx.save(); ctx.beginPath(); ctx.rect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); ctx.clip();
   };
   const path = (t, geom, close) => {
@@ -81,12 +82,12 @@ export function paintPatch(ctx, tiles, p) { // eslint-disable-line no-param-reas
   pass('water', (t, f) => (f.properties.brunnel === 'tunnel' ? false : fill(t, f, STYLE.water[0], STYLE.water[1])));
   pass('waterway', (t, f) => { const s = STYLE.waterway[f.properties.class]; if (!s || f.properties.brunnel === 'tunnel' || s[0] / mpp < 0.15) return false; return stroke(t, f, STYLE.water[0], s[0], s[1], 0.9); });
   pass('aeroway', (t, f) => { const c = STYLE.aeroway[f.properties.class]; if (!c) return false; return f.type === 3 ? fill(t, f, c, 0.9) : stroke(t, f, c, 45, 1); });
-  if (mpp < 6) pass('building', (t, f) => fill(t, f, STYLE.building, 0.95));
+  if (mpp < 6) pass('building', (t, f) => !t.clip && fill(t, f, STYLE.building, 0.95));
   // roads, smallest first so highways end up on top
   const order = ['path', 'track', 'service', 'minor', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
   for (const cls of order) {
     const s = STYLE.road[cls]; if ((ROAD_MAX_MPP[cls] ?? Infinity) < mpp) continue;
-    pass('transportation', (t, f) => { const p=f.properties, pc=p.class; if (roadClass(pc)!==cls) return false; const ramp=p.ramp===1||p.ramp==='1'||p.ramp===true||pc.endsWith('_link'); const dim=p.brunnel==='tunnel'||pc.endsWith('_construction'); return stroke(t,f,s[0],s[1]*(ramp?0.6:1),s[2]*(ramp?0.75:1),dim?0.45:1); });
+    pass('transportation', (t, f) => { const p=f.properties, pc=p.class; if (roadClass(pc)!==cls) return false; const ramp=p.ramp===1||p.ramp==='1'||p.ramp===true||pc.endsWith('_link'); const dim=t.clip||p.brunnel==='tunnel'||pc.endsWith('_construction'); return stroke(t,f,s[0],s[1]*(ramp?0.6:1),s[2]*(ramp?0.75:1),dim?0.45:1); });
   }
   if (mpp < 40) pass('transportation', (t, f) => (f.properties.class === 'rail' && f.properties.brunnel !== 'tunnel' ? stroke(t, f, STYLE.rail[0], STYLE.rail[1], STYLE.rail[2], 0.9) : false));
   ctx.globalAlpha = 1;

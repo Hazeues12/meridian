@@ -56,3 +56,21 @@ test('save area selects bounded local detail and handles the date line',async()=
  }
  assert.throws(()=>areaTiles(90,0));
 });
+
+test('area save keeps cached road tiles and fetches elevation during a map provider outage',async()=>{
+ const {saveAreaTiles}=await import('../src/offline/area.js');
+ const {CACHE_PREFIX,SAVED_MAP_AREAS,worldTileKey}=await import('../src/data/world-tile-cache.js');
+ const base='https://example.test/meridian/', stores=new Map();
+ const storage={open:async n=>{
+   const m=stores.get(n)??new Map();stores.set(n,m);
+   return { keys:async()=>[...m.keys()].map(url=>({url})),match:async key=>m.get(key)?.clone(),put:async (k,r)=>m.set(k,r) };
+ }};
+ const cached=worldTileKey('vector',14,1,2,base);
+ await (await storage.open(CACHE_PREFIX+'vector')).put(cached,new Response('recent road'));
+ const list=[{kind:'vector',z:14,x:1,y:2},{kind:'vector',z:14,x:1,y:3},{kind:'terrain',z:12,x:0,y:0}];
+ const result=await saveAreaTiles(list,base,{storage,starter:async()=>null,request:async url=>url.includes('openfreemap')?new Response(null,{status:503}):new Response('elevation')});
+ assert.deepEqual(result,{tiles:3,missing:1});
+ const saved=await storage.open(SAVED_MAP_AREAS);
+ assert.equal(await (await saved.match(cached)).text(),'recent road');
+ assert.equal(await (await saved.match(worldTileKey('terrain',12,0,0,base))).text(),'elevation');
+});
