@@ -27,6 +27,7 @@ import { Particles } from './fx/particles.js';
 import { Beam } from './fx/beams.js';
 import { Traffic } from './sim/traffic.js';
 import { CrowdView } from './world/crowdview.js';
+import { carName } from './world/cars.js';
 import { mulberry32 } from './core/rng.js';
 import { Director } from './sim/incidents.js';
 import { makeIncidentAdapter } from './sim/incident-adapter.js';
@@ -162,6 +163,7 @@ export class Game {
     });
     this.bus.on('hero:impact', (e) => this.traffic.panic(e.point, 100));
     this.bus.on('power:throw', ({ body }) => this.traffic.panic([body.x, 0, body.z], 70));
+    this.bus.on('power:grab', ({ body }) => { const c = body.data?.agent?.car; if (c) this.ui?.toast(`Grabbed a ${carName(c.model)}`, 2.5); });
     this.clock.t = Number.isFinite(state.t) ? state.t : this.clock.t;
     this._saveT = 0;
     addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
@@ -278,7 +280,7 @@ export class Game {
     this.elev.update(hero.lat, hero.lon);
     this.stream.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0));
     this.terrain.update(fs.x, fs.z);
-    this.city.update(fs.x, fs.z, LOW_POWER ? 4 : 6);
+    this.city.update(fs.x, fs.z, LOW_POWER ? 4 : 6); this.city.tickInteriors(fs.x, fs.y, fs.z);
     const elev = this.clock.sunElevation(hero.lat);
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
     this.markers.update(this.camera.position, performance.now() * 0.001);
@@ -320,7 +322,7 @@ export class Game {
       if (e.kind === 'breach') {
         const dmg = impactDamage(e.speed, e.absorbed), s = Math.min(1, e.speed / 400);
         this.damage.damage(e.id, dmg, e.point, { fire: false });
-        this.city.addHole(e.point, 2.4 + s * 3.5);
+        this.city.addHole(e.point, 2.4 + s * 3.5); this.city.showInterior(e.id);
         this.fx.emit('dust', e.point, 18 + s * 40, [0, 2, 0], 4 + s * 10); this.fx.emit('spark', e.point, 8, [0, 4, 0], 3);
         for (let k = 0; k < 2 + Math.round(s * 5); k++) this.physics.add({ pos: [e.point[0], e.point[1], e.point[2]], vel: [(fs.vx * 0.4) + (Math.random() - 0.5) * 12, Math.random() * 5, (fs.vz * 0.4) + (Math.random() - 0.5) * 12], radius: 0.5 + Math.random() * 0.6, mass: 120, kind: 'debris' });
         this.bus.emit('hero:impact', e);
