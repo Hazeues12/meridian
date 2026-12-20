@@ -82,7 +82,7 @@ export class UI {
     this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick to fly · drag to look · Up / Down to climb · turn the phone sideways' : 'Arrows fly and turn · Space up · C down · Shift boost · mouse to look (click first) · U hides the HUD · Tab menu · H all controls');
     this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:16px;opacity:0;transition:opacity .4s' });
     R.append(this.placeEl, this.speedo, this.objEl, h('div', { class: 'box mm' }, this.mm), this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
-    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · OpenFreeMap · AWS Terrain Tiles')); // required credit for the streamed map data
+    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles')); // required credit for the streamed map data
     this.placeShowT = 0; this._repSeen = null; this.repShowT = 0;
     this.setHud(this.g.state.flags.hud !== false);
   }

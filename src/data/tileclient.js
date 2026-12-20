@@ -1,3 +1,4 @@
+import { starterMapBase } from './starter-map.js';
 // Main-thread side of the tile workers. get() returns a Promise of a decoded tile; failures reject (offline, blocked, server error).
 /* global __TILE_WORKER_SRC__ */
 export class TileClient {
@@ -20,6 +21,6 @@ export class TileClient {
   get(x, y, z, origin) {
     if (!this.ok) return Promise.reject(new Error('no tile workers'));
     const id = ++this.seq, w = this.workers[this.next++ % this.workers.length];
-    return new Promise((res, rej) => { this.pending.set(id, { res, rej, w }); w.postMessage({ id, x, y, z, origin }); });
+    return new Promise((res, rej) => { this.pending.set(id, { res, rej, w }); w.postMessage({ id, x, y, z, origin, base: starterMapBase() }); });
   }
 }

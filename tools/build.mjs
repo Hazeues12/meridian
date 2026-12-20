@@ -7,16 +7,20 @@ import zlib from 'node:zlib';
 // npm run build -- --web -> dist/web/ (index.html + deflated packs beside it; New York loads in the background) for GitHub Pages
 const WEB = process.argv.includes('--web');
 const out = process.argv.filter((a) => !a.startsWith('--'))[2] || (WEB ? 'dist/web/index.html' : 'dist/meridian.html');
+const mapSource = 'data/starter-map';
+const mapManifest = JSON.parse(fs.readFileSync(mapSource + '/manifest.json', 'utf8'));
+const mapDefine = { __STARTER_MAP_KEYS__: JSON.stringify(WEB ? Object.fromEntries(mapManifest.entries.map(k => [k, true])) : {}) };
 // the tile worker is bundled on its own and handed to the game as a string, so it can start from a blob: URL inside one file
-const w = await build({ entryPoints: ['src/data/tileworker.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none' });
-const dw = await build({ entryPoints: ['src/data/drapeworker.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none' });
-const r = await build({ entryPoints: ['src/main.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: { __TILE_WORKER_SRC__: JSON.stringify(w.outputFiles[0].text), __DRAPE_WORKER_SRC__: JSON.stringify(dw.outputFiles[0].text) } });
+const w = await build({ entryPoints: ['src/data/tileworker.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: mapDefine });
+const dw = await build({ entryPoints: ['src/data/drapeworker.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: mapDefine });
+const r = await build({ entryPoints: ['src/main.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: { ...mapDefine, __TILE_WORKER_SRC__: JSON.stringify(w.outputFiles[0].text), __DRAPE_WORKER_SRC__: JSON.stringify(dw.outputFiles[0].text) } });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const pack = (f) => zlib.deflateSync(fs.readFileSync(f), { level: 9 }).toString('base64');
 let data;
 if (WEB) {
   const dir = out.replace(/[^/]+$/, '');
   fs.mkdirSync(dir + 'data', { recursive: true });
+  fs.cpSync(mapSource, dir + 'data/starter-map', { recursive: true });
   for (const n of ['world', 'nyc']) fs.writeFileSync(`${dir}data/${n}.pack.z`, zlib.deflateSync(fs.readFileSync(`data/${n}.pack`), { level: 9 }));
   data = `window.__MERIDIAN_DATA__={world:{url:"data/world.pack.z"},nyc:{url:"data/nyc.pack.z",lazy:true}};`;
 } else data = `window.__MERIDIAN_DATA__={world:"${pack('data/world.pack')}",nyc:"${pack('data/nyc.pack')}"};`;

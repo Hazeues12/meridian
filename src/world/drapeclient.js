@@ -1,3 +1,4 @@
+import { starterMapBase } from '../data/starter-map.js';
 // Main-thread side of the map-painting worker (data/drapeworker.js). paint() resolves with { bitmap, drawn } or rejects.
 /* global __DRAPE_WORKER_SRC__ */
 export class DrapeClient {
@@ -16,6 +17,6 @@ export class DrapeClient {
   paint(job) {
     if (!this.ok) return Promise.reject(new Error('no drape worker'));
     const id = ++this.seq;
-    return new Promise((res, rej) => { this.pending.set(id, { res, rej }); this.w.postMessage({ id, ...job }); });
+    return new Promise((res, rej) => { this.pending.set(id, { res, rej }); this.w.postMessage({ id, ...job, base: starterMapBase() }); });
   }
 }

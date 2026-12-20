@@ -1,3 +1,4 @@
+import { fetchStarterMap } from './starter-map.js';
 // Web Worker: fetches OpenFreeMap vector tiles and decodes them off the main thread, so flying never hitches on a big city tile.
 import { decodeTile, transferablesOf } from './tiledecode.js';
 
@@ -12,9 +13,9 @@ async function urlFor(z, x, y) {
 }
 
 self.onmessage = async (e) => {
-  const { id, x, y, z, origin } = e.data;
+  const { id, x, y, z, origin, base } = e.data;
   try {
-    const r = await fetch(await urlFor(z, x, y));
+    const r = await fetchStarterMap('vector', z, x, y, base) ?? await fetch(await urlFor(z, x, y));
     let buf = new Uint8Array(0);
     if (r.ok) buf = new Uint8Array(await r.arrayBuffer());
     else if (r.status !== 404 && r.status !== 204) throw new Error(`tile ${r.status}`);

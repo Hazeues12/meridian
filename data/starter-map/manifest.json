@@ -1,0 +1,38 @@
+{
+  "cities": [
+    "Chicago",
+    "Los Angeles"
+  ],
+  "template": "https://tiles.openfreemap.org/planet/20261214_190122_pt/{z}/{x}/{y}.pbf",
+  "attribution": "<a href=\"https://openfreemap.org\" target=\"_blank\">OpenFreeMap</a> <a href=\"https://www.openmaptiles.org/\" target=\"_blank\">&copy; OpenMapTiles</a> Data from <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">OpenStreetMap</a>",
+  "downloaded": "2026-12-20T21:21:24.736Z",
+  "entries": [
+    "terrain/12/1050/1522",
+    "terrain/12/702/1635",
+    "terrain/9/131/190",
+    "terrain/9/87/204",
+    "vector/10/175/408",
+    "vector/10/262/380",
+    "vector/12/1050/1522",
+    "vector/12/702/1635",
+    "vector/14/2809/6541",
+    "vector/14/2809/6542",
+    "vector/14/2809/6543",
+    "vector/14/2810/6541",
+    "vector/14/2810/6542",
+    "vector/14/2810/6543",
+    "vector/14/2811/6541",
+    "vector/14/2811/6542",
+    "vector/14/2811/6543",
+    "vector/14/4202/6088",
+    "vector/14/4202/6089",
+    "vector/14/4202/6090",
+    "vector/14/4203/6088",
+    "vector/14/4203/6089",
+    "vector/14/4203/6090",
+    "vector/14/4204/6088",
+    "vector/14/4204/6089",
+    "vector/14/4204/6090"
+  ],
+  "bytes": 5903515
+}

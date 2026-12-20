@@ -45,6 +45,12 @@ Leave a fire alone and the building eventually comes down. How people in each di
 | H | Help |
 | Tab → Options | Invert vertical look (off by default), look speed, turn speed |
 
+## Hosted map starter packs
+
+GitHub Pages serves real map snapshots for the **downtown Chicago and Los Angeles** jump points from this repository. Each pack includes a 3×3 detailed vector tile area, overview tiles, and central elevation tiles. Nearby buildings, roads and terrain can load from Meridian's own host without the corresponding provider request. Outside the bundled tiles, the game still streams from its existing providers. This is not a planet download or a fully offline web build; the single-file build retains its existing New York offline coverage.
+
+The [starter manifest](data/starter-map/manifest.json) lists the exact source snapshot, tiles, and size. Vector data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/1-0/), via [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/). Elevation: [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). The underlying bundled tile files are provided alongside the source. Refresh deliberately with `node tools/fetch-starter-maps.mjs`; builds do not fetch tiles automatically.
+
 ## What is real and what is not
 
 | Status | System | Notes |

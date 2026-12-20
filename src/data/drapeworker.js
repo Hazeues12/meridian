@@ -1,3 +1,4 @@
+import { fetchStarterMap } from './starter-map.js';
 // Web Worker: fetches OpenFreeMap vector tiles at the zoom that suits a terrain patch and paints the map image for it (data/drape.js).
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
@@ -13,12 +14,12 @@ async function urlFor(z, x, y) {
   if (!template) { templateP ??= fetch(TILEJSON).then((r) => r.json()).then((j) => (template = j.tiles[0])).catch((e) => { templateP = null; throw e; }); await templateP; }
   return template.replace('{z}', z).replace('{x}', x).replace('{y}', y);
 }
-function getTile(z, x, y) {
+function getTile(z, x, y, base) {
   const key = `${z}/${x}/${y}`;
   let p = cache.get(key);
   if (p) { cache.delete(key); cache.set(key, p); return p; }
   p = (async () => {
-    const r = await fetch(await urlFor(z, x, y));
+    const r = await fetchStarterMap('vector', z, x, y, base) ?? await fetch(await urlFor(z, x, y));
     if (r.status === 404 || r.status === 204) return null;
     if (!r.ok) throw new Error(`tile ${r.status}`);
     return new VectorTile(new PbfReader(new Uint8Array(await r.arrayBuffer())));
@@ -30,8 +31,8 @@ function getTile(z, x, y) {
 }
 
 // Far buildings: simple oriented boxes from one z14 tile (the tile's own buildings only, tallest first, capped).
-async function farBuildings({ id, origin, x, y, minH, minArea, cap }) {
-  const vt = await getTile(14, x, y);
+async function farBuildings({ id, origin, x, y, minH, minArea, cap, base }) {
+  const vt = await getTile(14, x, y, base);
   const frame = new Frame(origin.lat, origin.lon), out = [];
   const L = vt?.layers.building;
   if (L) for (let i = 0; i < L.length; i++) {
@@ -64,14 +65,14 @@ async function farBuildings({ id, origin, x, y, minH, minArea, cap }) {
 
 self.onmessage = async (e) => {
   if (e.data.kind === 'buildings') { try { await farBuildings(e.data); } catch (err) { self.postMessage({ id: e.data.id, error: String((err && err.message) || err) }); } return; }
-  const { id, origin, x0, z0, S, px, zoom } = e.data;
+  const { id, origin, x0, z0, S, px, zoom, base } = e.data;
   try {
     const frame = new Frame(origin.lat, origin.lon);
     const c = [frame.toLL(x0, z0), frame.toLL(x0 + S, z0), frame.toLL(x0, z0 + S), frame.toLL(x0 + S, z0 + S)];
     const B = { north: Math.max(...c.map((q) => q.lat)), south: Math.min(...c.map((q) => q.lat)), west: Math.min(...c.map((q) => q.lon)), east: Math.max(...c.map((q) => q.lon)) };
     if (B.east - B.west > 180) { B.west = -180; B.east = 180; } // patch straddles the antimeridian: take the whole band
     const want = tilesFor(zoom, B).slice(0, 36);
-    const got = await Promise.allSettled(want.map((t) => getTile(zoom, t.x, t.y)));
+    const got = await Promise.allSettled(want.map((t) => getTile(zoom, t.x, t.y, base)));
     const tiles = []; let failed = 0;
     got.forEach((g, i) => { if (g.status === 'fulfilled') { if (g.value) tiles.push({ vt: g.value, z: zoom, x: want[i].x, y: want[i].y }); } else failed++; });
     if (failed && failed === want.length) throw new Error('map tiles unreachable');
