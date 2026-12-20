@@ -29,3 +29,13 @@ test('all makes are invented names', () => {
   const real = /ford|chevy|chevrolet|toyota|honda|tesla|dodge|ram|jeep|nissan|bmw|audi|mercedes|kia|hyundai|subaru|gmc|cadillac|lexus|volkswagen|vw|mazda/i;
   for (const m of [...CAR_MODELS, ARMORED]) assert.ok(!real.test(carName(m)), carName(m));
 });
+
+import { buildPersonParts, lookOf, SKIN } from '../src/world/people.js';
+test('people: parts are light, a person is about 1.7 m tall standing on y=0, and looks vary', () => {
+  const P = buildPersonParts();
+  for (const [k, g] of Object.entries(P)) if (g.attributes) { for (const v of g.attributes.position.array) assert.ok(Number.isFinite(v), k); assert.ok(g.attributes.position.count < 1500, k); }
+  P.head.computeBoundingBox(); assert.ok(P.head.boundingBox.max.y > 1.65 && P.head.boundingBox.max.y < 1.8);
+  P.leg.computeBoundingBox(); assert.ok(Math.abs(P.hip[1] + P.leg.boundingBox.min.y) < 0.03, 'feet reach the ground');
+  const skins = new Set(), tops = new Set(); for (let id = 1; id < 400; id++) { const l = lookOf(id); skins.add(l.skin); tops.add(l.top); assert.ok(l.scale > 0.89 && l.scale < 1.09); }
+  assert.equal(skins.size, SKIN.length, 'every skin tone appears'); assert.ok(tops.size >= 8);
+});

@@ -30,22 +30,37 @@ export class Avatar {
       if (outline) { const o = new THREE.Mesh(geo, this.outlineMat); o.scale.setScalar(outline); m.add(o); }
       return m;
     };
-    const cap = (r, len) => new THREE.CapsuleGeometry(r, len, 4, 10);
-    part(cap(0.24, 0.42), HERO.suit, 0, 0.2, 0);                                   // torso
-    part(new THREE.TorusGeometry(0.245, 0.04, 6, 18), HERO.accent, 0, -0.12, 0).rotation.x = Math.PI / 2; // belt
-    part(new THREE.SphereGeometry(0.165, 14, 10), HERO.skin, 0, 0.7, 0);          // head
-    const hair = part(new THREE.SphereGeometry(0.175, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), HERO.hair, 0, 0.71, 0.01, this.bank, 0); hair.rotation.x = -0.25;
-    const emblem = new THREE.Mesh(star4(0.13, 0.045), new THREE.MeshBasicMaterial({ color: HERO.accent, side: THREE.DoubleSide }));
-    emblem.position.set(0, 0.3, -0.246); emblem.rotation.y = Math.PI; this.bank.add(emblem);
-    const mkArm = (sx) => {
-      const piv = new THREE.Group(); piv.position.set(sx * 0.33, 0.4, 0); this.bank.add(piv);
-      part(cap(0.085, 0.42), HERO.suit, 0, -0.27, 0, piv); part(new THREE.SphereGeometry(0.095, 10, 8), HERO.skin, 0, -0.56, 0, piv);
-      return piv;
+    const cap = (r, len) => new THREE.CapsuleGeometry(r, len, 4, 12);
+    const blob = (r, sx, sy, sz) => { const g = new THREE.SphereGeometry(r, 18, 14); g.scale(sx, sy, sz); return g; };
+    // heroic proportions, about 1.9 m: broad chest and shoulders, narrow waist, real neck, jaw and hair
+    part(blob(1, 0.2, 0.15, 0.15), HERO.suit, 0, -0.05, 0);                          // pelvis
+    part(cap(0.165, 0.18), HERO.suit, 0, 0.14, 0).scale.set(1.05, 1, 0.92);           // waist
+    part(blob(1, 0.31, 0.22, 0.19), HERO.suit, 0, 0.42, 0.01);                        // chest
+    for (const sx of [-1, 1]) part(blob(0.11, 1, 0.9, 1), HERO.suit, sx * 0.31, 0.53, 0.01); // shoulders
+    part(new THREE.TorusGeometry(0.19, 0.035, 6, 20), HERO.accent, 0, 0.0, 0).rotation.x = Math.PI / 2; // belt
+    part(new THREE.CylinderGeometry(0.068, 0.078, 0.14, 12), HERO.skin, 0, 0.66, 0.0, this.bank, 0); // neck
+    part(blob(0.125, 1, 1.15, 1.08), HERO.skin, 0, 0.82, -0.005);                     // head
+    part(blob(0.1, 1, 0.55, 0.95), HERO.skin, 0, 0.735, -0.025, this.bank, 0);        // jaw
+    const hair = part(blob(0.133, 1, 0.9, 1.1), HERO.hair, 0, 0.865, 0.02, this.bank, 0); hair.scale.y = 0.75;
+    part(blob(0.05, 1.4, 0.7, 1), HERO.hair, 0.02, 0.93, -0.09, this.bank, 0);        // front of the hair
+    const emblem = new THREE.Mesh(star4(0.12, 0.042), new THREE.MeshBasicMaterial({ color: HERO.accent, side: THREE.DoubleSide }));
+    emblem.position.set(0, 0.44, -0.2); emblem.rotation.y = Math.PI; this.bank.add(emblem);
+    const mkArm = (sx) => { // shoulder pivot -> upper arm -> elbow pivot -> forearm and glove
+      const piv = new THREE.Group(); piv.position.set(sx * 0.34, 0.53, 0.01); this.bank.add(piv);
+      part(cap(0.078, 0.22), HERO.suit, 0, -0.16, 0, piv);
+      const elbow = new THREE.Group(); elbow.position.set(0, -0.32, 0); piv.add(elbow);
+      part(cap(0.066, 0.2), HERO.suit, 0, -0.14, 0, elbow);
+      part(blob(0.072, 1, 1.15, 0.95), HERO.boots, 0, -0.3, 0, elbow);              // glove
+      piv.userData.elbow = elbow; return piv;
     };
-    const mkLeg = (sx) => {
-      const piv = new THREE.Group(); piv.position.set(sx * 0.12, -0.15, 0); this.bank.add(piv);
-      part(cap(0.115, 0.5), HERO.suit, 0, -0.4, 0, piv); part(new THREE.CylinderGeometry(0.125, 0.14, 0.26, 10), HERO.boots, 0, -0.78, -0.02, piv);
-      return piv;
+    const mkLeg = (sx) => { // hip pivot -> thigh -> knee pivot -> shin and boot
+      const piv = new THREE.Group(); piv.position.set(sx * 0.11, -0.08, 0); this.bank.add(piv);
+      part(cap(0.1, 0.28), HERO.suit, 0, -0.2, 0, piv);
+      const knee = new THREE.Group(); knee.position.set(0, -0.42, 0); piv.add(knee);
+      part(cap(0.078, 0.24), HERO.suit, 0, -0.16, 0, knee);
+      part(new THREE.CylinderGeometry(0.088, 0.1, 0.24, 12), HERO.boots, 0, -0.33, 0, knee);
+      const foot = part(blob(0.08, 1, 0.55, 1.7), HERO.boots, 0, -0.46, -0.06, knee); foot.rotation.x = 0.05;
+      piv.userData.knee = knee; return piv;
     };
     this.armL = mkArm(-1); this.armR = mkArm(1); this.legL = mkLeg(-1); this.legR = mkLeg(1);
     scene.add(this.root);
@@ -129,13 +144,18 @@ export class Avatar {
     this.root.rotation.y = -s.yaw;
     this.root.rotation.x = -(Math.PI / 2 - s.pitch) * f; // lie along the flight direction
     this.bank.rotation.y = -s.roll * f * 0.9;
-    // pose: flying = both arms stretched forward (up in model space), legs together; walking = counter-swing
+    // pose. Flying fast: both arms out ahead. Flying slowly: one fist forward, the other arm along the body. Walking: counter-swing with bent elbows and knees.
     const swing = Math.sin(this._phase * 3.2) * Math.min(1, s.hSpeed / 8) * (1 - f);
-    this.armL.rotation.x = Math.PI * 0.97 * f + swing * 0.9; this.armR.rotation.x = Math.PI * 0.97 * f - swing * 0.9;
-    this.armL.rotation.z = 0.06 * (1 - f) + 0.1 * f; this.armR.rotation.z = -0.06 * (1 - f) - 0.1 * f;
-    this.legL.rotation.x = -swing * 0.8 + 0.16 * f; this.legR.rotation.x = swing * 0.8 + 0.1 * f;
+    const both = Math.min(1, Math.max(0, (Math.hypot(s.vx, s.vy, s.vz) - 40) / 60)); // 0 at 40 m/s, 1 at 100 m/s
+    const rx = Math.PI * 0.97 * f, lx = Math.PI * 0.97 * f * both + 0.25 * f * (1 - both);
+    this.armR.rotation.x = rx - swing * 0.9; this.armL.rotation.x = lx + swing * 0.9;
+    this.armL.rotation.z = 0.08 * (1 - f) + 0.08 * f; this.armR.rotation.z = -0.08 * (1 - f) - 0.08 * f;
+    this.armL.userData.elbow.rotation.x = 0.35 * (1 - f) + Math.max(0, swing) * 0.5 + 0.3 * f * (1 - both);
+    this.armR.userData.elbow.rotation.x = 0.35 * (1 - f) + Math.max(0, -swing) * 0.5;
+    this.legL.rotation.x = -swing * 0.8 + 0.18 * f; this.legR.rotation.x = swing * 0.8 + 0.06 * f;
+    this.legL.userData.knee.rotation.x = -(Math.max(0, swing) * 0.9 + 0.25 * f); this.legR.userData.knee.rotation.x = -(Math.max(0, -swing) * 0.9 + 0.1 * f);
     this.root.updateMatrixWorld(true);
-    const a = new THREE.Vector3(-0.3 * 0.9, 0.46, 0.2), b = new THREE.Vector3(0.3 * 0.9, 0.46, 0.2);
+    const a = new THREE.Vector3(-0.28, 0.55, 0.19), b = new THREE.Vector3(0.28, 0.55, 0.19); // cape pins just behind the shoulders
     this.bank.localToWorld(a); this.bank.localToWorld(b);
     this._stepCape(dt, s, [a.x, a.y, a.z], [b.x, b.y, b.z]);
   }

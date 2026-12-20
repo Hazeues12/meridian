@@ -176,7 +176,7 @@ const elevU8 = new Uint8Array(EW * EH);
 let wcells = 0;
 for (let k = 0; k < elev.length; k++) {
   let h = elev[k];
-  if (wmask[k]) { h = Math.min(h, -2); wcells++; }
+  if (wmask[k] && h < 6) { h = Math.min(h, -2); wcells++; } // tidal water only: lakes and reservoirs keep their real surface height
   elevU8[k] = Math.max(0, Math.min(255, Math.round((h - EMIN) / ESTEP)));
 }
 console.log(`elevation grid ${EW}x${EH}, water cells ${wcells}`);

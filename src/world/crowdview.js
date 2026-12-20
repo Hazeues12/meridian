@@ -1,8 +1,8 @@
 // Draws the Traffic sim with instanced meshes, and gives cars near the hero a physics body so they can be grabbed, thrown, burned and frozen.
 import * as THREE from 'three';
 import { CAR_MODELS, ARMORED, buildCarGeometry, pickCar } from './cars.js';
+import { buildPersonParts, lookOf } from './people.js';
 
-const PED_COLORS = [0x7a3b3b, 0x3b5a7a, 0x4f6b3a, 0x8a7a3a, 0x5a3b7a, 0x2f2f33, 0xb8b0a0];
 const BODY_NEAR = 85, BODY_FAR = 115, BODY_CAP = 30;
 
 export class CrowdView {
@@ -13,14 +13,17 @@ export class CrowdView {
     const carMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
     this.carModels = [...CAR_MODELS, ARMORED].map((m) => { const mesh = new THREE.InstancedMesh(buildCarGeometry(m), carMat, m.id === 'bus' || m.id === 'armored' ? 24 : maxCars); return { m, mesh, n: 0 }; });
     this.carById = new Map(this.carModels.map((c) => [c.m.id, c]));
-    const pedG = new THREE.CapsuleGeometry(0.22, 1.0, 3, 6); pedG.translate(0, 0.75, 0);
-    this.pedMesh = new THREE.InstancedMesh(pedG, lam(), maxPeds);
-    for (const m of [...this.carModels.map((c) => c.mesh), this.pedMesh]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; scene.add(m); }
+    // people: body, head, two arms and two legs, each instanced so limbs can swing as they walk
+    const P = this.person = buildPersonParts(), pm = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
+    this.pedParts = { body: new THREE.InstancedMesh(P.body, pm, maxPeds), head: new THREE.InstancedMesh(P.head, pm, maxPeds), armL: new THREE.InstancedMesh(P.arm, pm, maxPeds), armR: new THREE.InstancedMesh(P.arm, pm, maxPeds), legL: new THREE.InstancedMesh(P.leg, pm, maxPeds), legR: new THREE.InstancedMesh(P.leg, pm, maxPeds) };
+    this.pedMesh = this.pedParts.body;
+    for (const m of [...this.carModels.map((c) => c.mesh), ...Object.values(this.pedParts)]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; scene.add(m); }
     const thG = new THREE.BoxGeometry(1, 1, 1); this.threatMesh = new THREE.InstancedMesh(thG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x330808 }), 40);
     this.threatMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.threatMesh.frustumCulled = false; this.threatMesh.count = 0; scene.add(this.threatMesh);
     const dbG = new THREE.DodecahedronGeometry(1, 0); this.debrisMesh = new THREE.InstancedMesh(dbG, new THREE.MeshLambertMaterial({ color: 0xbdb7ac, emissive: 0x2e2b27, flatShading: true }), 160); // concrete chunks
     this.debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.debrisMesh.frustumCulled = false; this.debrisMesh.count = 0; scene.add(this.debrisMesh);
-    this.group = [...this.carModels.map((c) => c.mesh), this.pedMesh, this.threatMesh, this.debrisMesh];
+    this.group = [...this.carModels.map((c) => c.mesh), ...Object.values(this.pedParts), this.threatMesh, this.debrisMesh];
+    this._j = new THREE.Matrix4(); this._r = new THREE.Matrix4();
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(0, 0, 0, 'YXZ'); this._s = new THREE.Vector3(1, 1, 1); this._p = new THREE.Vector3(); this._c = new THREE.Color();
     this.bodies = new Map(); // agent -> physics body
     bus.on('power:grab', ({ body }) => { const a = body.data?.agent; if (a) { a.detached = true; a.speed = 0; } });
@@ -71,13 +74,23 @@ export class CrowdView {
       cm.mesh.setColorAt(cm.n, c); cm.n++;
     }
     for (const cm of this.carModels) { cm.mesh.count = cm.n; cm.mesh.instanceMatrix.needsUpdate = true; if (cm.mesh.instanceColor) cm.mesh.instanceColor.needsUpdate = true; }
-    let k = 0; const t = performance.now() * 0.001;
+    let k = 0; const t = performance.now() * 0.001, PP = this.pedParts, P = this.person, J = this._j, Rm = this._r;
     for (const a of T.peds) {
       if (k >= this.maxPeds) break;
-      const bob = Math.abs(Math.sin(t * (a.panicT > 0 ? 14 : 7) + a.phase)) * 0.06;
-      e.set(0, -Math.atan2(a.hx, -a.hz), 0); q.setFromEuler(e); p.set(a.x, a.y + bob, a.z); m.compose(p, q, s);
-      this.pedMesh.setMatrixAt(k, m); c.setHex(PED_COLORS[a.color % PED_COLORS.length]); this.pedMesh.setColorAt(k, c); k++;
+      const look = a.look || (a.look = lookOf(a.id)), run = a.panicT > 0, moving = a.speed > 0.2 && !a.dead && !(a.frozenT > 0);
+      const ph = t * (run ? 9 : 5.2) + a.phase, sw = moving ? Math.sin(ph) * (run ? 0.85 : 0.5) : 0, bob = moving ? Math.abs(Math.cos(ph)) * (run ? 0.06 : 0.03) : 0;
+      e.set(0, -Math.atan2(a.hx, -a.hz), 0); q.setFromEuler(e); p.set(a.x, a.y + bob, a.z); s.setScalar(look.scale); m.compose(p, q, s); s.set(1, 1, 1);
+      const frozen = a.frozenT > 0;
+      PP.body.setMatrixAt(k, m); PP.head.setMatrixAt(k, m);
+      c.setHex(frozen ? 0xa9d8f0 : look.top); PP.body.setColorAt(k, c); PP.armL.setColorAt(k, c); PP.armR.setColorAt(k, c);
+      c.setHex(frozen ? 0xa9d8f0 : look.skin); PP.head.setColorAt(k, c);
+      c.setHex(frozen ? 0xa9d8f0 : look.bottom); PP.legL.setColorAt(k, c); PP.legR.setColorAt(k, c);
+      const limb = (mesh, x, y, ang) => { J.makeTranslation(x, y, 0); Rm.makeRotationX(ang); J.multiply(Rm); J.premultiply(m); mesh.setMatrixAt(k, J); };
+      limb(PP.armL, -P.shoulder[0], P.shoulder[1], -sw); limb(PP.armR, P.shoulder[0], P.shoulder[1], sw);
+      limb(PP.legL, -P.hip[0], P.hip[1], sw * 0.9); limb(PP.legR, P.hip[0], P.hip[1], -sw * 0.9);
+      k++;
     }
+    for (const mesh of Object.values(PP)) { mesh.count = k; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; }
     let th = 0; // threat machines (drones, rogue mech) come straight from their physics bodies
     for (const b of this.physics.bodies) {
       if (b.kind !== 'threat' || b.hp <= 0 || th >= 40) continue;
@@ -97,6 +110,5 @@ export class CrowdView {
     for (let i = this.physics.bodies.length - 1; i >= 0; i--) if (this.physics.bodies[i].dead && this.physics.bodies[i].kind === 'debris') this.physics.remove(this.physics.bodies[i]);
     this.debrisMesh.count = db; this.debrisMesh.instanceMatrix.needsUpdate = true;
     this.threatMesh.count = th; this.threatMesh.instanceMatrix.needsUpdate = true; if (this.threatMesh.instanceColor) this.threatMesh.instanceColor.needsUpdate = true;
-    this.pedMesh.count = k; this.pedMesh.instanceMatrix.needsUpdate = true; if (this.pedMesh.instanceColor) this.pedMesh.instanceColor.needsUpdate = true;
   }
 }

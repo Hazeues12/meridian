@@ -55,6 +55,7 @@ Leave a fire alone and the building eventually comes down. How people in each di
 | live | Flight and ground movement | Five speed tiers up to 12 km/s, swept collision with buildings, walk/run/jump on the ground. |
 | live | Heat vision, freeze breath, grab and throw | Real damage to buildings, cars and machines; energy and exhaustion. |
 | live | Own-brand cars | Six invented makes (Corvane, Ridgeway, Halvorsen, Kestrel, Sunline, Metrolux) plus a Bastion armored truck: sedans, SUVs, pickups, vans, taxis and buses on main roads, in real-world paint frequencies. Low-poly, no interiors. |
+| live | Hero and pedestrian models | Original hero with heroic proportions, bending elbows and knees, a classic flying pose and a cloth cape. Pedestrians have heads, swinging arms and legs, varied skin tones, clothes and heights, and run when they panic. Low-poly, no faces or hairstyles. |
 | live | Destruction and collapse | Energy-based: below about 180 km/h you bounce off; faster, you punch through walls and leave holes you can see into, losing speed on heavier buildings. Damage grows with speed squared against each building’s real height and footprint, so a slow pass cracks a house and Mach 3 drops an office tower. Burning, collapse and rubble; destruction is saved. Floors are not simulated one by one. |
 | live | Traffic and pedestrians | Anywhere with streamed roads. Cars and people follow the real streets near you, panic, can be grabbed. They reset when you move a long way, and their numbers are not yet based on real traffic counts. |
 | live | Reputation, rumors and news | Trust and fear remembered per 1 km area anywhere on Earth, spreading rumors, authored headlines. The AI headline hook exists but nothing is connected to it. |
@@ -91,7 +92,7 @@ The same table is in the game under Tab → Status, generated from `src/config/s
 
 ```
 npm install
-npm test          # 151 unit tests, about 3 seconds (real map tiles from six states are in tests/fixtures)
+npm test          # 152 unit tests, about 3 seconds (real map tiles from six states are in tests/fixtures)
 npm run build:web # dist/web for GitHub Pages
 npm run build     # bundles src/ and inlines data/*.pack into dist/meridian.html
 npm run e2e       # real headless Chrome against dist/meridian.html (needs Chrome; set CHROME=/path if not /usr/bin/google-chrome)
