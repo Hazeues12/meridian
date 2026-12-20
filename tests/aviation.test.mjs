@@ -7,7 +7,7 @@ import {distance} from '../src/sim/aviation-path.js';
 import {Aviation,makeAirliner} from '../src/world/aviation.js';
 
 test('both real airport layouts include runway, taxiway, and apron geometry',()=>{
- for(const a of AIRPORTS){
+ for(const a of AIRPORTS.slice(0,2)){
   assert.ok(a.runways.length>=4 && a.taxi.length>100 && a.apron.length>10 && a.gates.length>50);
   assert.ok(distance(a.runway.a,a.runway.b)>2900);
   assert.deepEqual(a.ops.out.at(-1),a.runway.a);

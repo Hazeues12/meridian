@@ -19,10 +19,11 @@ export function makeLeg(route, direction){
  const points=smooth(direction?[...route.points].reverse():route.points);
  const steps=[{p:points[0],m:0,t:0}];
  const total=points.slice(1).reduce((n,p,i)=>n+dist(points[i],p),0);
+ const harborZone=Math.min(6500,total*.33),blendZone=Math.min(5000,total*.13);
  const speed=m=>{
   const end=Math.min(m,total-m);
   // Low-speed port handling with gentle acceleration/deceleration. Actual speeds in metres/second.
-  return Math.min(route.harbor+(route.cruise-route.harbor)*ease(clamp((end-6500)/5000,0,1)),
+  return Math.min(route.harbor+(route.cruise-route.harbor)*ease(clamp((end-harborZone)/blendZone,0,1)),
     Math.sqrt(0.24*Math.max(0,end)+.25));
  };
  for(let i=1;i<points.length;i++){
@@ -72,7 +73,7 @@ export class Shipping {
    // The opposite leg starts while docked. Ease the heading, rather than snapping during the turnaround.
    const rot=t<0?Math.PI*(1-ease(clamp((t+HOLD-4)/(HOLD-6),0,1))):0;
    return {id:r.id,name:r.name,kind:r.kind,lat:p[0],lon:p[1],length:r.length,beam:r.beam,heading:heading+rot,
-    speed:t<0?0:leg.speed(m),phase:t<0?'Berthed':m<1400?'Departing':remain<1700?'Approaching berth':Math.min(m,remain)<10000?'Harbor transit':'At sea',
+    speed:t<0?0:leg.speed(m),phase:t<0?'Berthed':m<Math.min(1400,leg.total*.21)?'Departing':remain<Math.min(1700,leg.total*.23)?'Approaching berth':Math.min(m,remain)<Math.min(10000,leg.total*.45)?'Harbor transit':'At sea',
     from:r.ports[rev],to:r.ports[1-rev]};
   });
  }
@@ -82,10 +83,10 @@ export class Shipping {
   const r=this.routes[i],from=r.ports.indexOf(port);
   if(from<0)return null;
   const reverse=phase==='arrival'?1-from:from, leg=r.legs[reverse], offset=reverse*(HOLD+r.legs[0].time);
-  const target=phase==='arrival'?leg.total-260:0;
+  const target=phase==='arrival'?leg.total-Math.min(260,leg.total*.12):0;
   this.clock[i]=offset+(phase==='arrival'?HOLD+interp(leg.steps,target,'m').t:phase==='departure'?HOLD-3:4);
   const ship=this.sample()[i], f=new Frame(ship.lat,ship.lon);
   const angle=ship.heading+.88, d=ship.length*1.12+36;
-  return {...f.toLL(-Math.sin(angle)*d,Math.cos(angle)*d),yaw:angle,alt:ship.kind==='container'?48:36};
+  return {...f.toLL(-Math.sin(angle)*d,Math.cos(angle)*d),yaw:angle,alt:ship.kind==='container'?48:ship.kind==='ferry'?32:36};
  }
 }

@@ -3,9 +3,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { haversine } from '../core/geo.js';
 import { Shipping } from '../sim/shipping.js';
 
-function vessel(kind){
- const parts=[], barge=kind==='barge';
- const L=barge?107:164,W=barge?19:25;
+function vessel(route){
+ const {kind,length:L,beam:W}=route,parts=[],barge=kind==='barge',ferry=kind==='ferry';
  const paint=(raw,color,x,y,z)=>{
   const g=raw.index?raw.toNonIndexed():raw;
   if(g!==raw)raw.dispose();
@@ -38,6 +37,21 @@ function vessel(kind){
   hull(0,-40,8.5,27,3,0x5a2531); bridge(0,-39,7,3);
   hull(0,16,19,75,4.8,0x634949);
   const line=new THREE.CylinderGeometry(.12,.12,12,5);line.rotateX(Math.PI/2);paint(line,0xc5b9a1,0,2.6,-22);
+ }else if(ferry){
+  const c=({EU310:0x345c83,EA420:0x2e7157,AF550:0x305c76,OC630:0xdaaa51,LA740:0x8f6e4b})[route.id]??0x305677;
+  hull(0,0,W,L,3.5,c);
+  const w=W*.88,len=L*.76;
+  box(0,5.0,.2,w,3.15,len,0xf3efe4);
+  box(0,7.1,.80,w*.88,1.04,len*.72,0xe5e5df);
+  box(0,8.6,-L*.22,w*.65,2.1,L*.19,0xf4f0e9);
+  box(0,8.75,-L*.32,w*.59,.9,.22,0x324a55);
+  box(0,10.4,L*.04,.55,2.3,.56,0x565960);
+  for(const side of [-1,1]){
+    box(side*w*.5,5.75,.30,.13,1.07,len*.94,0x284855);
+    for(let i=0;i<9;i++)box(side*w*.51,5.75,len*(i/10-.40),.14,1.19,.24,0xe0dad2);
+    box(side*w*.47,7.64,L*.07,.12,.13,L*.51,0xc7c7bd);
+    box(side*W*.50,7,-L*.14,.37,.42,.66,side<0?0xba423e:0x55a772);
+  }
  }else{
   hull(0,0,W,L,7.8,0x24334a);
   hull(0,0,W*.985,L*.992,.45,0x8a3437);
@@ -46,7 +60,7 @@ function vessel(kind){
  }
  const cols=[0xa14a3f,0x294b60,0x838b52,0xbaa480,0x95643b,0x506f7d,0x785d66];
  const rows=barge?5:9, stack=barge?2:3, across=barge?5:8;
- for(let iz=0;iz<rows;iz++)for(let j=0;j<across;j++){
+ if(!ferry)for(let iz=0;iz<rows;iz++)for(let j=0;j<across;j++){
   const x=(j-(across-1)/2)*2.63,z=(iz-(rows-1)/2)*12.6+(barge?15:-6),h=(j*5+iz*7)%stack+1;
   for(let k=0;k<h;k++){
    const y=(barge?4.8:7.85)+1.27+2.59*k;
@@ -54,8 +68,8 @@ function vessel(kind){
    box(x,y+.12,z+6.15,2.15,.20,.12,0x2f3033);
   }
  }
- box(-W*.49,barge?6:9,barge?-44:-35,.46,.42,1.3,0xb93c42);
- box(W*.49,barge?6:9,barge?-44:-35,.46,.42,1.3,0x3da76c);
+ if(!ferry){box(-W*.49,barge?6:9,barge?-44:-35,.46,.42,1.3,0xb93c42);
+ box(W*.49,barge?6:9,barge?-44:-35,.46,.42,1.3,0x3da76c);}
  const hullMesh=new THREE.Mesh(mergeGeometries(parts),new THREE.MeshStandardMaterial({vertexColors:true,roughness:.77,metalness:.17}));
  parts.forEach(g=>g.dispose());
  const wake=new THREE.Group();
@@ -74,14 +88,17 @@ function vessel(kind){
 export class ShippingView {
  constructor(scene,frame){
   this.frame=frame;this.sim=new Shipping();this.t=0;this.nearby='';
-  this.vessels=this.sim.routes.map(route=>{const v=vessel(route.kind);scene.add(v.group);v.group.visible=false;return v;});
+  this.scene=scene;this.vessels=this.sim.routes.map(()=>null);
  }
- reset(frame){this.frame=frame;this.nearby='';for(const v of this.vessels)v.group.visible=false;}
+ reset(frame){this.frame=frame;this.nearby='';for(const v of this.vessels)if(v)v.group.visible=false;}
  update(dt,hero){
   this.t+=dt;this.sim.tick(dt);
   let nearest=3200;this.nearby='';
   for(const [i,s] of this.sim.sample().entries()){
-   const v=this.vessels[i],d=haversine(hero.lat,hero.lon,s.lat,s.lon);
+   const d=haversine(hero.lat,hero.lon,s.lat,s.lon);
+   let v=this.vessels[i];
+   if(!v&&d<25000){v=this.vessels[i]=vessel(this.sim.routes[i]);this.scene.add(v.group);}
+   if(!v)continue;
    v.group.visible=d<25000;
    if(!v.group.visible)continue;
    const {x,z}=this.frame.toLocal(s.lat,s.lon);

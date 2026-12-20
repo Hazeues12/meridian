@@ -1,7 +1,7 @@
 // Draws the Traffic sim with instanced meshes, and gives cars near the hero a physics body so they can be grabbed, thrown, burned and frozen.
 import * as THREE from 'three';
 import { Ragdoll, J as RJ } from '../sim/ragdoll.js';
-import { CAR_MODELS, ARMORED, POLICE, RELIEF, buildCarGeometry, pickCar } from './cars.js';
+import { CAR_MODELS, ARMORED, POLICE, RELIEF, SERVICE_PAINT, buildCarGeometry, pickCar } from './cars.js';
 const TRUCK = CAR_MODELS.find((m) => m.id === 'truck');
 import { buildPersonParts, lookOf } from './people.js';
 
@@ -106,7 +106,7 @@ export class CrowdView {
     let lights=0;
     for (const a of T.cars) {
       if (a.hidden) continue; // the car you drive, seen from the driver's seat
-      if (!a.car) a.car = a.armored ? { model: ARMORED, paint: ARMORED.paint } : a.service==='police' ? {model:POLICE,paint:POLICE.paint} : a.service==='relief' ? {model:RELIEF,paint:RELIEF.paint} : a.truck ? { model: TRUCK, paint: [0xf1f0ec, 0xd9d6cf, 0x9b2423, 0x234a86][a.id % 4] } : pickCar(a.id, T.cls[T.segPoly[a.v]] ?? 5); // model and paint stay with the car
+      if (!a.car) a.car = a.armored ? { model: ARMORED, paint: ARMORED.paint } : a.service==='police' ? {model:POLICE,paint:SERVICE_PAINT[a.profile?.style]?.[0]??POLICE.paint} : a.service==='relief' ? {model:RELIEF,paint:SERVICE_PAINT[a.profile?.style]?.[1]??RELIEF.paint} : a.truck ? { model: TRUCK, paint: [0xf1f0ec, 0xd9d6cf, 0x9b2423, 0x234a86][a.id % 4] } : pickCar(a.id, T.cls[T.segPoly[a.v]] ?? 5,a.profile?.style); // model and paint stay with the car
       const cm = a.armored ? this.carById.get('armored') : this.carById.get(a.car.model.id);
       if (cm.n >= cm.mesh.instanceMatrix.count) continue;
       e.set(0, -Math.atan2(a.hx, -a.hz), 0); q.setFromEuler(e); p.set(a.x, a.y - 0.75, a.z); m.compose(p, q, s); // y is the car's centre in the sim; models stand on their wheels

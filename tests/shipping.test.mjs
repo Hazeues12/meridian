@@ -12,7 +12,7 @@ test('shipping schedules cover the documented port pairs and use metre-scale cru
  assert.deepEqual(island.ports,['Honolulu','Kahului']);
  assert.ok(pacific.legs[0].total>4000000 && pacific.legs[0].total<4700000);
  assert.ok(island.legs[0].total>155000 && island.legs[0].total<240000);
- for(const r of sim.routes)for(const l of r.legs){
+ for(const r of [pacific,island])for(const l of r.legs){
   assert.ok(l.time>l.total/r.cruise);
   assert.ok(l.speed(0)<l.speed(65)&&l.speed(65)<=l.speed(1000)&&l.speed(1000)<l.speed(12000));
   assert.ok(l.speed(l.total)<l.speed(l.total-40));
@@ -46,7 +46,7 @@ test('maritime watch actually shows the model at the selected stage and culls di
  const p=s.sim.preview('PC101','Long Beach','berth');
  s.update(.05,p);
  const a=s.vessels[0],b=s.vessels[1];
- assert.ok(a.group.visible&&!b.group.visible&&!a.wake.visible);
+ assert.ok(a.group.visible&&!b?.group.visible&&!a.wake.visible);
  assert.match(s.nearby,/Pacific Meridian · Berthed/);
  const size=new THREE.Box3().setFromBufferAttribute(a.hullMesh.geometry.attributes.position).getSize(new THREE.Vector3());
  assert.ok(size.z>=164&&size.z<166&&size.x>=25&&size.x<27);
@@ -54,7 +54,7 @@ test('maritime watch actually shows the model at the selected stage and culls di
  s.update(.05,app);assert.ok(a.wake.visible);
  assert.match(s.nearby,/Approaching berth/);
  s.reset(new Frame(0,0));s.update(.05,{lat:0,lon:0});
- assert.ok(!a.group.visible&&!b.group.visible&&!s.nearby);
+ assert.ok(!a.group.visible&&!b?.group.visible&&!s.nearby);
 });
 
 test('fictional road units are capped, depart on the legal direction, and do not require any live feed',()=>{

@@ -11,8 +11,8 @@ export class CarInterior {
     // car frame: x right, y up, z backward (forward is -z); the driver sits on the left
     this.dash = box(1.5, 0.22, 0.5, dark, 0, 0.95, -0.95, -0.25);
     box(1.52, 0.06, 0.25, trim, 0, 1.07, -1.15);                       // top of the dash under the windscreen
-    box(0.42, 0.14, 0.04, mat(0x0b0c0e, 0.4), -0.37, 1.02, -0.74, -0.35); // instrument cluster
-    for (const x of [-0.47, -0.27]) { const g = new THREE.Mesh(new THREE.RingGeometry(0.035, 0.05, 20), glow); g.position.set(x, 1.03, -0.715); g.rotation.x = -0.35; this.group.add(g); } // speedo and rev counter rings
+    this.gauges=[box(0.42, 0.14, 0.04, mat(0x0b0c0e, 0.4), -0.37, 1.02, -0.74, -0.35)]; // instrument cluster
+    for (const x of [-0.47, -0.27]) { const g = new THREE.Mesh(new THREE.RingGeometry(0.035, 0.05, 20), glow); g.position.set(x, 1.03, -0.715); g.rotation.x = -0.35; this.group.add(g); this.gauges.push(g); } // speedo and rev counter rings
     box(0.22, 0.3, 0.6, trim, 0, 0.62, -0.35);                         // centre console
     box(0.18, 0.12, 0.02, mat(0x101418, 0.3), 0, 0.95, -0.72, -0.4);     // infotainment screen
     this.wheel = new THREE.Group(); this.wheel.position.set(-0.37, 0.98, -0.6); this.wheel.rotation.x = -0.45; this.group.add(this.wheel);
@@ -37,15 +37,17 @@ export class CarInterior {
   }
 
   /** Place it on the car (x, ground y, z, yaw, steer), scaled to the model's width (m). */
-  update(v, width = 1.85, paint = null) {
+  update(v, width = 1.85, paint = null, side = -1) {
     if (paint != null) this.paint.color.setHex(paint);
     const g = this.group, s = width / 1.85;
     g.position.set(v.x, v.y, v.z); g.rotation.set(0, -v.yaw, 0); g.scale.setScalar(s);
+    this.wheel.position.x=.37*side;
+    for(let i=0;i<this.gauges.length;i++)this.gauges[i].position.x=(i===0?.37:i===1?.47:.27)*side;
     this.wheel.rotation.z = -v.steer * 7; // a steering ratio of about 14:1 with the wheel's own lock
   }
   /** Where the driver's eyes are, and where they look. */
-  eye(v, width = 1.85) {
+  eye(v, width = 1.85, side = -1) {
     const s = width / 1.85, hx = Math.sin(v.yaw), hz = -Math.cos(v.yaw), rx = Math.cos(v.yaw), rz = Math.sin(v.yaw);
-    return { p: [v.x - rx * 0.37 * s - hx * 0.08, v.y + 1.2 * s, v.z - rz * 0.37 * s - hz * 0.08], look: [v.x + hx * 20, v.y + 0.9, v.z + hz * 20] };
+    return { p: [v.x + rx * 0.37 * s * side - hx * 0.08, v.y + 1.2 * s, v.z + rz * 0.37 * s * side - hz * 0.08], look: [v.x + hx * 20, v.y + 0.9, v.z + hz * 20] };
   }
 }

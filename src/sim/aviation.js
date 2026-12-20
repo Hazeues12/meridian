@@ -1,10 +1,12 @@
 import {Frame} from '../core/geo.js';
 import airportData from '../data/airports.json' with {type:'json'};
+import international from '../data/intl-airports.json' with {type:'json'};
+import {AIR_CIRCUITS} from '../data/air-circuits.js';
 import opsData from '../data/airport-ops.json' with {type:'json'};
 import {atDist,clamp,distance,lerp,polyline,rounded} from './aviation-path.js';
 
 export const JET={length:37.6,wingspan:35.8,mass:64000,gravity:9.81,thrust:180000,rollLoss:31500,rotate:74,landing:70,cruise:218,taxi:9,passengers:18};
-export const AIRPORTS=airportData.map(a=>({...a,ops:opsData[a.id],frame:new Frame(a.lat,a.lon),runway:a.runways[a.active],fieldHeight:a.id==='JFK'?3.9624:6.096}));
+export const AIRPORTS=[...airportData,...international].map(a=>({...a,ops:a.ops??opsData[a.id],frame:new Frame(a.lat,a.lon),runway:a.runways[a.active],fieldHeight:a.fieldHeight??(a.id==='JFK'?3.9624:6.096)}));
 const smooth=u=>{u=clamp(u);return u*u*(3-2*u);};
 const norm=(p,q)=>{const d=distance(p,q)||1;return [(q[0]-p[0])/d,(q[1]-p[1])/d];};
 const extend=(p,u,d)=>[p[0]+u[0]*d,p[1]+u[1]*d];
@@ -97,22 +99,32 @@ function leg(from,to,index){
  }
  return {from,to,t,pose,airKm:air.length/1000};
 }
-export const LEGS=[leg(AIRPORTS[0],AIRPORTS[1],0),leg(AIRPORTS[1],AIRPORTS[0],1)];
-export const LEG_SLOT=Math.max(...LEGS.map(l=>l.t.park))+44;
+export const CIRCUITS=AIR_CIRCUITS.map(c=>{
+ const [a,b]=c.ports.map(id=>AIRPORTS.find(p=>p.id===id));
+ if(!a?.ops||!b?.ops)throw Error('Missing baked operations for '+c.ports.join('–'));
+ const legs=[leg(a,b,0),leg(b,a,1)];
+ return {...c,airports:[a,b],legs,slot:Math.max(...legs.map(l=>l.t.park))+44};
+});
+export const LEGS=CIRCUITS[0].legs;
+export const LEG_SLOT=CIRCUITS[0].slot;
 export class AirTraffic{
- constructor(){this.time=0;}
+ constructor(){this.time=0;this.offsets=CIRCUITS.map((_,i)=>i*510);}
  update(dt){this.time+=Math.max(0,Math.min(.1,dt));}
  sample(){
-   const slot=Math.floor(this.time/LEG_SLOT), t=this.time%LEG_SLOT;
-   return [0,1].map(i=>({id:'ML'+(101+i),...LEGS[(slot+i)%2].pose(t)}));
+   return CIRCUITS.flatMap((c,k)=>{
+    const now=this.time+this.offsets[k],slot=Math.floor(now/c.slot),t=now-slot*c.slot;
+    return [0,1].map(i=>({id:c.code+(101+i),colors:c.colors,...c.legs[(slot+i+2)%2].pose(t)}));
+   });
  }
  preview(id,mode){
-   const from=LEGS.find(l=>l.from.id===id),to=LEGS.find(l=>l.to.id===id);
-   if(!from||!to)return null;
-   if(mode==='arrival')this.time=to.t.land-17;
-   else if(mode==='takeoff')this.time=from.t.takeoff+17;
-   else if(mode==='cabin')this.time=from.t.push+1;
-   else this.time=1;
+   const idx=CIRCUITS.findIndex(c=>c.ports.includes(id));
+   if(idx<0)return null;
+   const c=CIRCUITS[idx],from=c.legs.find(l=>l.from.id===id),to=c.legs.find(l=>l.to.id===id);
+   let t=1;
+   if(mode==='arrival')t=to.t.land-17;
+   else if(mode==='takeoff')t=from.t.takeoff+17;
+   else if(mode==='cabin')t=from.t.push+1;
+   this.offsets[idx]=t-this.time;
    const a=from.from,r=a.runway;
    const atGate=mode==='boarding'||mode==='cabin';
    const point=atGate?a.ops.stand:mode==='takeoff'?lerp(r.a,r.b,.32):lerp(r.a,r.b,.17);

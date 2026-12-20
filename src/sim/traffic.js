@@ -11,6 +11,7 @@ export class Traffic {
     this.cls = arrays.r_class; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.vs = arrays.r_vstart; this.rv = arrays.r_v;
     this.roadY = opts.roadY || null; this.groundAt = opts.groundAt || null; this.rng = opts.rng || Math.random;
     this.services = opts.services || {};
+    this.locateProfile=opts.locateProfile||null;this.roadProfiles=new Map();
     this.maxCars = opts.maxCars ?? 220; this.maxPeds = opts.maxPeds ?? 360;
     this.cars = []; this.peds = []; this.events = [];
     // real-world data, when the game has it (see data/trafficcounts.js): veh/day, truck share and speed limit per segment, a walk weight per segment
@@ -79,10 +80,17 @@ export class Traffic {
     this._dMax = dm || 1; this._wMax = wm || 1;
   }
 
+  profileOf(v) {
+    if(!this.locateProfile)return null;
+    let region=this.roadProfiles.get(v);
+    if(!region){const rv=this.rv;region=this.locateProfile((rv[2*v]+rv[2*v+2])*.5,(rv[2*v+1]+rv[2*v+3])*.5);this.roadProfiles.set(v,region);}
+    return region;
+  }
+
   _place(a, v, u, dir) {
     const { rv } = this, ax = rv[2 * v], az = rv[2 * v + 1], bx = rv[2 * v + 2], bz = rv[2 * v + 3];
     const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1e-6, hx = (dx / len) * dir, hz = (dz / len) * dir;
-    const half = CLASS_HALF[this.cls[this.segPoly[v]]] || 3, off = a.kind === 'car' ? Math.min(half * 0.45, 2.4) : half + 2.2, side = a.kind === 'car' ? 1 : a.side;
+    const half = CLASS_HALF[this.cls[this.segPoly[v]]] || 3, off = a.kind === 'car' ? Math.min(half * 0.45, 2.4) : half + 2.2, side = a.kind === 'car' ? (this.profileOf(v)?.side??1) : a.side;
     const rx = -hz * side, rz = hx * side; // right of heading (x east, z south)
     a.v = v; a.u = u; a.dir = dir; a.len = len; a.hx = hx; a.hz = hz;
     a.x = ax + dx * u + rx * off; a.z = az + dz * u + rz * off;
@@ -97,6 +105,8 @@ export class Traffic {
   spawn(kind, v) {
     const rng = this.rng, p = this.segPoly[v], c = this.cls[p];
     const a = { kind, id: ++this._id || (this._id = 1), speed: 0, target: 0, base: (CLASS_SPEED[c] || 8) * (0.8 + rng() * 0.3), side: rng() < 0.5 ? -1 : 1, panicT: 0, stopT: 0, frozenT: 0, dead: false, deadT: 0, detached: false, occupants: 1 + Math.floor(rng() * 3), color: Math.floor(rng() * 8), phase: rng() * 6.28, body: null };
+    a.profile=this.profileOf(v);
+    a.driverSide=a.profile?.side===-1?1:-1;
     if (kind === 'ped') a.base = 1.2 + rng() * 0.5;
     a.speed = kind === 'car' ? a.base * 0.8 : a.base; a.target = a.base;
     this._place(a, v, rng(), (kind==='car'&&this.dir?.[p]) || (rng() < 0.5 ? 1 : -1));

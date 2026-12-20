@@ -33,10 +33,24 @@ const pickW = (list, r, wOf) => { let t = 0; for (const x of list) t += wOf(x); 
 const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
 /** Deterministic model and paint for a traffic agent (id), given the class of road it is on. */
-export function pickCar(id, roadClass = 5) {
+const FLEETS={
+  north:{pickup:2.1,suv:1.4,sedan:1.05,van:.85},
+  latin:{pickup:1.10,sedan:1.37,bus:2.0,taxi:1.65},
+  europe:{van:1.65,sedan:1.3,pickup:.22,taxi:1.10,bus:1.55},
+  africa:{van:2.1,pickup:1.6,bus:1.7,sedan:.93},
+  asia:{van:1.60,taxi:1.7,bus:1.9,pickup:.45,sedan:1.3},
+  pacific:{pickup:1.35,suv:1.5,sedan:.85},
+};
+const TAXI_PAINT={north:0xf2c12e,latin:0xe0bd55,europe:0x282d37,asia:0x556a91,africa:0xe2d9cb,pacific:0xe5d6bf};
+// Fictional paint and fleet mixes, selected by gameplay region, not vehicle registration statistics.
+export const SERVICE_PAINT={
+ north:[0xeaf0f9,0x858a66],latin:[0x83a9b5,0x818363],europe:[0xbad0e6,0x849277],
+ africa:[0xe0d9c4,0xa3976a],asia:[0x8c9aaa,0x79826b],pacific:[0xd6c985,0x868365],
+};
+export function pickCar(id, roadClass = 5, style = 'global') {
   const ok = CAR_MODELS.filter((m) => !m.mainRoadsOnly || roadClass <= 2);
-  const m = pickW(ok, hash(id), (x) => x.weight);
-  return { model: m, paint: m.paint ?? pickW(PAINT, hash(id + 0.5), (x) => x[1])[0] };
+  const m = pickW(ok, hash(id), x=>x.weight*(FLEETS[style]?.[x.id]??1));
+  return { model: m, paint: (m.id==='taxi'?TAXI_PAINT[style]:undefined) ?? m.paint ?? pickW(PAINT, hash(id + 0.5), (x) => x[1])[0] };
 }
 export const carName = (m) => `${m.brand} ${m.model}`;
 

@@ -5,8 +5,8 @@ import { Frame } from '../src/core/geo.js';
 import { WILDLIFE_SITES } from '../src/data/wildlife-sites.js';
 import { Wildlife, habitatNear, wildlifeAssets, createWildlifeRig, poseWildlife } from '../src/world/wildlife.js';
 
-test('five sites select distinct regional animals, with no defaults that spawn everywhere',()=>{
- assert.equal(new Set(WILDLIFE_SITES.map(s=>s.species)).size,5);
+test('seven sites select distinct regional animals, with no defaults that spawn everywhere',()=>{
+ assert.equal(new Set(WILDLIFE_SITES.map(s=>s.species)).size,7);
  for(const s of WILDLIFE_SITES)assert.equal(habitatNear(s.lat,s.lon),s);
  assert.equal(habitatNear(0,0),null);
 });

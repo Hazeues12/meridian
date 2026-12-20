@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {AIRPORTS,AirTraffic,JET} from '../sim/aviation.js';
+import {AIRPORTS,CIRCUITS,AirTraffic,JET} from '../sim/aviation.js';
 import {clamp,distance,lerp} from '../sim/aviation-path.js';
 import {haversine} from '../core/geo.js';
 
@@ -31,22 +31,24 @@ function tube(){
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.setIndex(i);g.computeVertexNormals();return g;
 }
 const tubeGeometry=tube();
-export function makeAirliner(){
+export function makeAirliner(colors){
+ const blue=colors?material(colors[0]):materials.blue, accent=colors?material(colors[1]):materials.accent;
+ blue.side=accent.side=THREE.DoubleSide;
  const root=new THREE.Group(), body=new THREE.Group();root.add(body);
  // Neutral, fictional Meridian Air livery; one world unit is one metre.
  const fuselage=part(body,tubeGeometry,materials.white,[1,1,1],[0,0,0]);
- section(body,[[0,4.5,-12.7],[0,10,-15.4],[0,10,-17.2],[0,4.3,-18]],materials.blue);
+ section(body,[[0,4.5,-12.7],[0,10,-15.4],[0,10,-17.2],[0,4.3,-18]],blue);
  for(const side of [-1,1]){
    section(body,[[side*1.45,3.5,5.4],[side*JET.wingspan/2,4.5,-5.6],[side*JET.wingspan/2,4.5,-7.1],[side*2,3.55,-4.5]],materials.white);
-   section(body,[[side*17.85,4.5,-5.7],[side*17.90,5.55,-6.3],[side*17.9,5.55,-7.4],[side*17.85,4.50,-7.1]],materials.blue);
-   section(body,[[side*.5,4.7,-12.5],[side*5.8,5.0,-16.4],[side*5.8,5.0,-17.5],[side*.6,4.6,-16.8]],materials.accent);
-   const engine=part(body,cone,materials.blue,[1.15,3.35,1.15],[side*5.65,2.37,2.1]);engine.rotation.x=Math.PI/2;
+   section(body,[[side*17.85,4.5,-5.7],[side*17.90,5.55,-6.3],[side*17.9,5.55,-7.4],[side*17.85,4.50,-7.1]],blue);
+   section(body,[[side*.5,4.7,-12.5],[side*5.8,5.0,-16.4],[side*5.8,5.0,-17.5],[side*.6,4.6,-16.8]],accent);
+   const engine=part(body,cone,blue,[1.15,3.35,1.15],[side*5.65,2.37,2.1]);engine.rotation.x=Math.PI/2;
    const inlet=part(body,cone,materials.dark,[.9,.09,.9],[side*5.65,2.37,3.8]);inlet.rotation.x=Math.PI/2;
    part(body,ball,side<0?materials.red:materials.green,[.20,.14,.29],[side*17.9,4.65,-6]);
    const deck=part(body,cube,materials.glass,[.14,.63,2.3],[side*.99,4.63,15.15]);deck.rotation.y=side*.30;
    for(let j=0;j<26;j++){
      const z=11.9-j*.92;
-     part(body,cube,materials.blue,[.055,.18,.34],[side*1.945,3.95,z]);
+     part(body,cube,blue,[.055,.18,.34],[side*1.945,3.95,z]);
      part(body,cube,materials.glass,[.059,.40,.37],[side*1.93,4.23,z]);
    }
  }
@@ -57,14 +59,14 @@ export function makeAirliner(){
      const w=part(gear,cone,materials.dark,[.44,.22,.44],[x+dx,.44,z]);w.rotation.z=Math.PI/2;wheels.push(w);
    }
  }
- const gateDoor=part(body,cube,materials.blue,[.09,1.16,.70],[-1.93,3.90,11.8]);
+ const gateDoor=part(body,cube,blue,[.09,1.16,.70],[-1.93,3.90,11.8]);
  const stairs=pivot(body);
  for(let i=0;i<10;i++)part(stairs,cube,materials.metal,[.43,.18,1.10],[-2.2-i*.41,3.35-i*.34,11.8]);
  const queue=[],seats=[];
  for(let i=0;i<JET.passengers;i++){
    const person=pivot(body);
    part(person,ball,materials.skin,[.114,.126,.106],[0,1.54,0]);
-   part(person,cube,i%3?materials.clothes:materials.accent,[.41,.60,.25],[0,1.06,0]);
+   part(person,cube,i%3?materials.clothes:accent,[.41,.60,.25],[0,1.06,0]);
    const legs=[-.11,.11].map(x=>{const p=pivot(person);p.position.set(x,.74,0);part(p,cube,materials.dark,[.133,.69,.16],[0,-.34,0]);return p;});
    queue.push({person,legs});
    // Actual cabin NPC silhouettes (a small sample load, not the airliner's maximum capacity).
@@ -135,8 +137,7 @@ function airportScene(a){
 export class Aviation{
  constructor(scene,frame){
    this.root=new THREE.Group();this.root.name='Meridian civil aviation';scene.add(this.root);
-   this.frame=frame;this.sim=new AirTraffic();this.jets=[makeAirliner(),makeAirliner()];
-   for(const j of this.jets)this.root.add(j.root);
+   this.frame=frame;this.sim=new AirTraffic();this.jets=Array(CIRCUITS.length*2).fill(null);
    this.scenery=AIRPORTS.map(a=>({a,view:null}));
    this.now=[];this.nearby='';this.cullT=0;this.previewMode=null;
  }
@@ -147,8 +148,12 @@ export class Aviation{
    const local=this.now.find(p=>haversine(player.lat,player.lon,p.lat,p.lon)<4700);
    if(local)this.nearby=local.id+' '+local.from+' → '+local.to+' · '+local.phase+' · '+local.passengers+' aboard';
    for(let i=0;i<this.jets.length;i++){
-     const j=this.jets[i],p=this.now[i];j.root.visible=haversine(player.lat,player.lon,p.lat,p.lon)<45000;
-     if(j.root.visible)jetPose(j,p,this.frame,this.sim.time,this.previewMode==='cabin'&&p.airport===this.previewAirport&&p.phase==='Pushback');
+     const p=this.now[i],near=haversine(player.lat,player.lon,p.lat,p.lon)<45000;
+     let j=this.jets[i];
+     if(!j&&near){j=this.jets[i]=makeAirliner(p.colors);this.root.add(j.root);}
+     if(!j)continue;
+     j.root.visible=near;
+     if(near)jetPose(j,p,this.frame,this.sim.time,this.previewMode==='cabin'&&p.airport===this.previewAirport&&p.phase==='Pushback');
    }
    if((this.cullT-=dt)>0)return;
    this.cullT=.7;

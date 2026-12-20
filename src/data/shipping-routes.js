@@ -13,5 +13,22 @@ export const SHIPPING_ROUTES=[
   ports:['Honolulu','Kahului'], source:'https://htbyb.com/sailing-schedules/',
   points:[[21.3170,-157.8823],[21.3157,-157.8816],[21.3149,-157.8795],...honoluluMouth.toReversed(),
    [21.157,-157.713],[21.225,-157.48],[21.310,-157.00],[21.300,-156.73],[21.230,-156.55],[21.030,-156.463],
-   [20.952,-156.451],[20.916,-156.463],[20.9030,-156.4710],[20.8981,-156.4721],[20.8945,-156.4721]]}
+   [20.952,-156.451],[20.916,-156.463],[20.9030,-156.4710],[20.8981,-156.4721],[20.8945,-156.4721]]},
+ {id:'EU310',name:'Channel Voyager',kind:'ferry',length:96,beam:17,cruise:9.0,harbor:4.1,region:'Europe',
+  ports:['Dover','Calais'],source:'https://www.dfds.com/en/passenger-ferries/ferry-crossings/ferries-to-france/dover-calais',
+  points:[[51.12343,1.3316],[51.1190,1.332],[51.107,1.353],[51.066,1.53],[51.010,1.748],[50.9765,1.832],[50.9697,1.8435],[50.9683,1.8520],[50.9692,1.8589]]},
+ {id:'EA420',name:'Pearl Harbour Ferry',kind:'ferry',length:38,beam:9,cruise:5.1,harbor:3.4,region:'East Asia',
+  ports:['Central Pier','Tsim Sha Tsui'],source:'https://www.starferry.com.hk/en/service',
+  points:[[22.28713,114.16069],[22.28793,114.16110],[22.29025,114.16548],[22.29263,114.16869],[22.29308,114.16882]]},
+ {id:'AF550',name:'Table Bay Runner',kind:'ferry',length:44,beam:10,cruise:7.8,harbor:3.5,region:'Southern Africa',
+  ports:['Cape Town Waterfront','Robben Island'],source:'https://www.robben-island.org.za/tour-types/',
+  points:[[-33.9026,18.4299],[-33.9000,18.4314],[-33.8986,18.4341],[-33.8977,18.4352],[-33.8968,18.4352],[-33.891,18.430],[-33.883,18.4235],[-33.836,18.407],[-33.8068,18.3880],[-33.8045,18.3825],[-33.8053,18.3802]]},
+ {id:'OC630',name:'Harbour Southern Cross',kind:'ferry',length:64,beam:13,cruise:6.7,harbor:3.8,region:'Oceania',
+  ports:['Circular Quay','Manly'],source:'https://transportnsw.info/routes/details/sydney-ferries/f1/090F1',
+  points:[[-33.86040,151.21091],[-33.85625,151.21114],[-33.85365,151.2185],[-33.8529,151.2368],[-33.8546,151.2480],
+   [-33.8469,151.2635],[-33.837,151.2754],[-33.831,151.2757],[-33.8156,151.2825],[-33.8013,151.2809],[-33.79995,151.2832]]}
+,
+ {id:'LA740',name:'Chiloé Crossing',kind:'ferry',length:51,beam:12,cruise:6.5,harbor:3.5,region:'South America',
+  ports:['Pargua','Chacao'],source:'https://www.transmarchilay.cl/nuestra-ruta/',
+  points:[[-41.79345,-73.4594],[-41.800,-73.4605],[-41.818,-73.486],[-41.8287,-73.5108],[-41.83075,-73.51190]]}
 ];

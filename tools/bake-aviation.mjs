@@ -6,8 +6,10 @@ import { PbfReader } from 'pbf';
 import { clipRoad } from '../src/data/road-rules.js';
 import { tileBounds } from '../src/core/tiles.js';
 import { Frame } from '../src/core/geo.js';
+import intlSpecs from './intl-airport-specs.json' with {type:'json'};
+import { buildInternationalOps } from './intl-taxi.mjs';
 const directory=process.argv[2];
-if(!directory)throw Error('Pass folder of JFK-x-y.pbf and BOS-x-y.pbf tiles');
+if(!directory)throw Error('Pass a directory of airport-x-y.pbf tiles');
 const specs=[
  {id:'JFK',name:'John F. Kennedy International',lat:40.639447,lon:-73.779317,gateRef:'B55',
   runways:[['04L/22R',61,40.622002,-73.785599,40.650509,-73.763322],['04R/22L',61,40.62540054,-73.77030182,40.64519882,-73.75489807],['13L/31R',61,40.657799,-73.790199,40.6437,-73.7593],['13R/31L',61,40.648399,-73.816704,40.627899,-73.771599]], active:0},
@@ -52,4 +54,7 @@ function build(spec){
  const data={...spec,runways,taxi,apron,gates,terminal};
  return data;
 }
-fs.writeFileSync(new URL('../src/data/airports.json',import.meta.url), JSON.stringify(specs.map(build))+'\n');
+if(process.argv.includes('--international')){
+ const intl=intlSpecs.map(build).map(a=>buildInternationalOps(a)).filter(Boolean);
+ fs.writeFileSync(new URL('../src/data/intl-airports.json',import.meta.url),JSON.stringify(intl)+'\n');
+}else fs.writeFileSync(new URL('../src/data/airports.json',import.meta.url), JSON.stringify(specs.map(build))+'\n');

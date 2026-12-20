@@ -1,3 +1,4 @@
+import {regionAt,WORLD_HUBS} from './data/world-regions.js';
 import { ShippingView } from './world/shipping.js';
 import { Aviation } from './world/aviation.js';
 import { Wildlife } from './world/wildlife.js';
@@ -287,11 +288,12 @@ export class Game {
 
   _nearCivicHub() {
     const {lat,lon}=this.state.hero;
-    return haversine(lat,lon,40.7108,-74.0076)<18000;
+    return WORLD_HUBS.some(h=>haversine(lat,lon,h.lat,h.lon)<16000);
   }
 
   _newTraffic({ arrays, roadY }) {
-    return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearNyc() && this._nearCivicHub() ? 1 : 0}, roadY, groundAt: this.env.groundAt, maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
+    return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
+      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, groundAt: this.env.groundAt, maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
   }
   /** Cars and people run on the roads of the tiles around the hero; rebuild that network as the hero moves or tiles arrive. */
   _trafficRegion() {
@@ -345,7 +347,7 @@ export class Game {
     if (inp.camera) { if (this.driving) { this.cockpit = !this.cockpit; this.ui?.toast(this.cockpit ? "Driver's seat (Z for the chase view)" : 'Chase view', 1.5); } else { this.chase.far = !this.chase.far; this.ui?.toast(this.chase.far ? 'Camera: far' : 'Camera: near', 1.2); } }
     this.chase.update(dt, fs, this.aim, this.env);
     const inCar = this.driving && this.cockpit; this.carInterior ||= new CarInterior(this.scene); this.carInterior.group.visible = !!inCar; if (this.driving) this.driving.agent.hidden = !!inCar; // from the driver's seat, the interior replaces the car's outside
-    if (inCar) { const v = this.driving.veh, w = this.driving.agent.car?.model?.w || 1.85, e = this.carInterior.eye(v, w); this.carInterior.update(v, w, this.driving.agent.car?.paint); this.camera.position.set(...e.p); this.camera.lookAt(...e.look); if (this.camera.near !== 0.05) { this._near0 ??= this.camera.near; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); } /* the dash is closer than a metre */ if (Math.abs(this.camera.fov - 72) > 0.05) { this.camera.fov = 72; this.camera.updateProjectionMatrix(); } }
+    if (inCar) { const v = this.driving.veh, w = this.driving.agent.car?.model?.w || 1.85, side=this.driving.agent.driverSide??-1, e = this.carInterior.eye(v, w, side); this.carInterior.update(v, w, this.driving.agent.car?.paint,side); this.camera.position.set(...e.p); this.camera.lookAt(...e.look); if (this.camera.near !== 0.05) { this._near0 ??= this.camera.near; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); } /* the dash is closer than a metre */ if (Math.abs(this.camera.fov - 72) > 0.05) { this.camera.fov = 72; this.camera.updateProjectionMatrix(); } }
     if (!inCar && this._near0 != null && this.camera.near !== this._near0) { this.camera.near = this._near0; this.camera.updateProjectionMatrix(); }
     fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
     this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.update(dt);
@@ -406,7 +408,7 @@ export class Game {
     const fs = this.fs;
     if (this.driving) {
       const { agent: a, veh: v } = this.driving; a.speed = 0; a.hidden = false; this.driving = null; fs.driving = 0;
-      const [hx, hz] = v.heading; fs.x = v.x + hz * 2.6; fs.z = v.z - hx * 2.6; fs.y = v.y + 1; fs.vx = fs.vy = fs.vz = 0; fs.mode = 'walk';
+      const [hx, hz] = v.heading; const side=a.driverSide??-1; fs.x = v.x - hz * 2.6 * side; fs.z = v.z + hx * 2.6 * side; fs.y = v.y + 1; fs.vx = fs.vy = fs.vz = 0; fs.mode = 'walk';
       this.avatar.root && (this.avatar.root.visible = true); this.ui?.toast('Out of the car', 1.5); return;
     }
     for (const i of this.director.active()) { const st = this.director.siteOf(i.id); if (st && i.status === 'open' && Math.hypot(st.x - fs.x, st.z - fs.z) < 60) return; } // at an emergency, E is for rescuing

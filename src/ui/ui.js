@@ -1,5 +1,6 @@
 import { SHIPPING_ROUTES } from '../data/shipping-routes.js';
-import { AIRPORTS } from '../sim/aviation.js';
+import { CIRCUITS } from '../sim/aviation.js';
+import { WORLD_HUBS,regionAt } from '../data/world-regions.js';
 import { WILDLIFE_SITES } from '../data/wildlife-sites.js';
 import ruralCorridors from '../data/rural-corridors.json';
 import { PLACE_COUNT, findPlaces, parseMapCoordinates } from '../data/place-search.js';
@@ -88,7 +89,8 @@ export class UI {
     this.aviationS = h('div', { role:'status', class:'sub', style:'color:#c3eaff' });
     this.shipS=h('div',{role:'status',class:'sub',style:'color:#a7e9dc'});
     this.civicS=h('div',{role:'status',class:'sub',style:'color:#d4d7e8'});
-    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.wxLine, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS, this.shipS, this.civicS);
+    this.regionS=h('div',{class:'sub',style:'color:#d6e3ff'});
+    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.wxLine, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS, this.shipS, this.civicS, this.regionS);
     // the emergency card only exists while there is an emergency
     this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { style: 'opacity:.85;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:2px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
     this.objEl = h('div', { class: 'box top', style: 'display:none' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta);
@@ -161,7 +163,12 @@ export class UI {
     this.repEl.textContent = `Trust ${tr > 0 ? '+' : ''}${tr} · Fear ${fe}`; this.repEl.style.opacity = this.repShowT > 0 ? 1 : 0;
     this.placeT -= dt;
     if (this.placeT <= 0) {
-      this.placeT = 1; const name = this._placeName();
+      this.placeT = 1;
+      const profile=regionAt(hero.lat,hero.lon);
+      const name=this._placeName(profile);
+      const nearGround=fs.y-g.env.groundAt(fs.x,fs.z)<300;
+      const line=profile.side&&profile.style!=='polar'&&nearGround?profile.region+' · '+(profile.side===-1?'Left-hand traffic':'Right-hand traffic'):'';
+      if(line!==this.regionS.textContent)this.regionS.textContent=line;
       if (name !== this.place) { this.place = name; const [a, ...b] = name.split(', '); this.placeB.textContent = a; this.placeS.textContent = b.join(', '); this.placeShowT = 4.5; }
     }
     this.placeShowT -= dt; this.placeEl.style.opacity = this.placeShowT > 0 ? 1 : 0;
@@ -173,15 +180,16 @@ export class UI {
   }
 
 
-  _placeName() {
+  _placeName(profile) {
     const g = this.g, ll = g.state.hero, p = g.stream?.placeNear(g.fs.x, g.fs.z);
     for(const r of SHIPPING_ROUTES)for(const [i,end] of [r.points[0],r.points.at(-1)].entries()){
-      if(haversine(ll.lat,ll.lon,...end)<3300)return r.ports[i]+', United States of America';
+      if(haversine(ll.lat,ll.lon,...end)<3300)return r.ports[i]+(profile.id?', '+profile.country:'');
     }
     let city = null, bd = 1e9; for (const c of g.packs.world.header.cities) { const q = (c.lat - ll.lat) ** 2 + ((c.lon - ll.lon) * Math.cos(ll.lat * Math.PI / 180)) ** 2; if (q < bd) { bd = q; city = c; } }
+    if(profile.id&&city&&city.country!==profile.country&&Math.sqrt(bd)>.20)city=null;
     const near = city && Math.sqrt(bd) < 0.6 ? city.name : null; // ~60 km
     if (p) return near && near !== p.name ? `${p.name}, ${near}` : p.name;
-    return city ? `${Math.sqrt(bd) < 0.25 ? '' : 'Near '}${city.name}, ${city.country}` : `${ll.lat.toFixed(2)}, ${ll.lon.toFixed(2)}`;
+    return city ? `${Math.sqrt(bd) < 0.25 ? '' : 'Near '}${city.name}, ${city.country}` : `${ll.lat.toFixed(2)}, ${ll.lon.toFixed(2)}${profile.id?', '+profile.country:''}`;
   }
 
   _objective() {
@@ -372,10 +380,14 @@ export class UI {
       this.toast('Airport watch: '+p.label,4);this.setOpen(null);
     };
     const board = g.aviation.sim.sample();
-    const airportPanel = h('div', {style:'margin:8px 0'}, h('p', {class:'muted'}, 'Real JFK–BOS airport pair. Aircraft, schedules, and cabin loads are simulated, not live traffic.'),
-      ...board.map(p=>h('div',{class:'muted'},p.id+' '+p.from+' → '+p.to+' · '+p.phase+' · '+p.passengers+' aboard')),
-      ...AIRPORTS.map(a=>h('div',{style:'margin:7px 0'},h('b',{},a.id+' · '+a.name+' '),
-        ...[['boarding','Boarding'],['cabin','Cabin'],['takeoff','Takeoff'],['arrival','Arrival']].map(([mode,label])=>h('button',{style:'margin:2px','aria-label':a.id+' '+label,onclick:()=>airWatch(a,mode)},label)))));
+    const airportPanel = h('div',{style:'margin:8px 0'},
+      h('p',{class:'muted'},'Real airport pairs, with simulated jets, boarding, taxi and flight. Not live traffic.'),
+      ...CIRCUITS.map(c=>h('details',{style:'margin:7px 0',...(c.region==='United States'?{open:''}:{})},
+        h('summary',{},c.region+' · '+c.ports.join(' ↔ ')),
+        ...board.filter(p=>c.ports.includes(p.from)).map(p=>h('div',{class:'muted'},p.id+' '+p.from+' → '+p.to+' · '+p.phase+' · '+p.passengers+' aboard')),
+        ...c.airports.map(a=>h('div',{style:'margin:7px 0'},h('b',{},a.id+' · '+a.name+' '),
+          ...[['boarding','Boarding'],['cabin','Cabin'],['takeoff','Takeoff'],['arrival','Arrival']].map(([mode,label])=>h('button',{
+            style:'margin:2px','aria-label':a.id+' '+label,onclick:()=>airWatch(a,mode)},label)))))));
     const shipWatch=(route,port,phase)=>{
       const p=g.shipping.sim.preview(route.id,port,phase);
       if(!p)return;
@@ -383,16 +395,20 @@ export class UI {
       this.toast(port+' · '+route.name,4);this.setOpen(null);
     };
     const shipPanel=h('div',{style:'margin:8px 0'},
-      h('p',{class:'muted'},'Real cargo port pairs. Routes, berths, and schedules are simulated, not live ship tracking.'),
-      ...SHIPPING_ROUTES.map(r=>h('div',{style:'margin:7px 0'},
-        h('b',{},r.name+' · '+r.ports.join(' ↔ ')),
+      h('p',{class:'muted'},'Real cargo and passenger port pairs. Routes, berths, and schedules are simulated, not live ship tracking.'),
+      ...SHIPPING_ROUTES.map(r=>h('details',{style:'margin:7px 0',...(!r.region?{open:''}:{})},
+        h('summary',{},r.name+' · '+r.ports.join(' ↔ ')),
         ...r.ports.map(port=>h('div',{},h('span',{class:'muted'},port+' '),
           ...[['berth','At berth'],['departure','Departure'],['arrival','Arrival']].map(([phase,label])=>h('button',{
             style:'margin:2px','aria-label':r.name+' '+port+' '+label,onclick:()=>shipWatch(r,port,phase)},label)))))));
-    const civicWatch=()=>{
-      g.teleport(40.7108,-74.0076,48);g.fs.yaw=g.aim.yaw=g.state.hero.yaw=0;g.aim.pitch=-.45;
-      this.toast('New York · Fictional police and Guard relief vehicles',4);this.setOpen(null);
+    const civicWatch=h=>{
+      g.teleport(h.lat,h.lon,48);g.fs.yaw=g.aim.yaw=g.state.hero.yaw=0;g.aim.pitch=-.45;
+      this.toast(h.name+' · Fictional patrol and relief vehicles',4);this.setOpen(null);
     };
+    const areas=[...new Set(WORLD_HUBS.map(h=>h.area))];
+    const regionalPanel=h('div',{},h('p',{class:'muted'},'Visit a region at street level. Traffic uses local driving sides, fictional fleets and mapped streets. These hubs also spawn unarmed relief trucks.'),
+      ...areas.map(area=>h('details',{style:'margin:6px 0'},h('summary',{},area),
+        ...WORLD_HUBS.filter(h=>h.area===area).map(hub=>h('button',{style:'margin:2px',onclick:()=>civicWatch(hub)},hub.name)))));
     cv.addEventListener('click', (e) => {
       const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H, lon = (x / W) * 360 - 180, lat = 90 - (y / H) * 180;
       let best = null, bd = 6 * 6; for (const ct of cities) { const cx = ((ct.lon + 180) / 360) * W, cy = ((90 - ct.lat) / 180) * H, q = (cx - x) ** 2 + (cy - y) ** 2; if (q < bd) { bd = q; best = ct; } }
@@ -446,17 +462,16 @@ export class UI {
     this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, 'Close (M)')),
       h('div', { class: 'muted' }, 'Tap anywhere to travel. Detailed buildings, roads and elevation stream where mapped; recently visited tiles may be kept on this device. The global overview is built in.'),
       this._offlineRow,
+      h('h3', {}, 'Find a place'), h('div', {style:'margin:8px 0'},inp,h('button',{style:'margin-left:8px',onclick:()=>go(40.758,-73.9855,'Times Square, New York')},'Home: New York')),mapStatus,list,cv,
+      h('h3', {}, 'Explore regions'), regionalPanel,
       h('h3', {}, 'Rural routes'),
       h('div', { class: 'muted' }, 'Jump to a mapped highway approach. The bundled road detail covers the approach into town, not the whole region.'),
       h('div', {}, ruralCorridors.map(({ name, highway }) => h('button', { style: 'margin:3px', onclick: () => go(...highway, name + ' highway approach') }, name))),
-      h('h3', {}, 'US states'), h('div', { class: 'states' }, US_STATES.map(([st, name, lat, lon]) => h('button', { title: name, onclick: () => go(lat, lon, `${name}, ${st}`) }, st))),
+      h('details',{style:'margin:8px 0'},h('summary',{},'U.S. state shortcuts'),h('div', { class: 'states' }, US_STATES.map(([st, name, lat, lon]) => h('button', { title: name, onclick: () => go(lat, lon, `${name}, ${st}`) }, st)))),
       h('h3', {}, 'Airport watch'), airportPanel,
       h('h3', {}, 'Shipping watch'), shipPanel,
-      h('h3', {}, 'Street patrols'), h('button',{onclick:civicWatch},'New York police and Guard'),
-      h('p',{class:'muted'},'Fictional patrol and relief vehicles use mapped roads. No live police or military tracking.'),
-      h('h3', {}, 'Wildlife watch'), h('div', { class: 'muted' }, 'Visit animated animals in five regional habitats.'),
-      h('div', {}, WILDLIFE_SITES.map(site => h('button', { style:'margin:3px', title:site.name, onclick:()=>watch(site) }, site.label + ' · ' + site.name))),
-      h('h3', {}, 'World'), h('div', { style: 'margin:8px 0' }, inp, h('button', { style: 'margin-left:8px', onclick: () => go(40.758, -73.9855, 'Times Square, New York') }, 'Home: New York')), mapStatus, list, cv);
+      h('h3', {}, 'Wildlife watch'), h('div', { class: 'muted' }, 'Visit animated animals in seven regional habitats.'),
+      h('div', {}, WILDLIFE_SITES.map(site => h('button', { style:'margin:3px', title:site.name, onclick:()=>watch(site) }, site.label + ' · ' + site.name))));
   }
 }
 

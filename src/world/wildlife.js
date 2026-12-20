@@ -5,6 +5,8 @@ import { WILDLIFE_SITES } from '../data/wildlife-sites.js';
 
 const palette={
  deer:{coat:0x946a4e, trim:0xcaa688,dark:0x43322b},
+ sika:{coat:0xa57858, trim:0xe1b997,dark:0x48312c},
+ guanaco:{coat:0xaf7950, trim:0xe9d9bd,dark:0x6d6258},
  sheep:{coat:0xe7e2d2, trim:0x696058,dark:0x38322d},
  zebra:{coat:0xf3eee1, trim:0xd2ccc0,dark:0x262626},
  kangaroo:{coat:0x83756b, trim:0xb1a195,dark:0x51433d},
@@ -65,20 +67,24 @@ export function createWildlifeRig(kind,assets){
      ell(torso,c.coat,.05,.20,.07,side*.17,.79,.19).rotation.x=-.6;
    }
  }else{
-   const heavy=kind==='sheep', zebra=kind==='zebra';
-   const H=heavy?.63:zebra?1.05:.92, body=heavy?.56:zebra?.83:.62,w=heavy?.37:zebra?.35:.24;
+   const heavy=kind==='sheep', zebra=kind==='zebra',guanaco=kind==='guanaco',sika=kind==='sika';
+   const H=heavy?.63:zebra?1.05:guanaco?1.04:sika?.80:.92, body=heavy?.56:zebra?.83:guanaco?.68:.62,w=heavy?.37:zebra?.35:.24;
    const color=c.coat, y=H+.13;
    ell(torso,color,w,heavy?.36:.32,body,0,y,0);
+   if(guanaco)ell(torso,c.trim,w*.90,.22,body*.90,0,y-.12,0);
+   if(sika)for(const sign of [-1,1])for(let i=0;i<6;i++){
+     const z=(i-2.5)*.135;ell(torso,0xe6ceaa,.019,.025,.038,sign*w*.86,y+.159+Math.sin(i)*.046,z);
+   }
    if(zebra)unit(torso,stripes,mat(c.dark),w,.32,body,0,y,0);
    if(heavy)for(const dx of [-.25,0,.25])for(const z of [-.32,0,.3])ell(torso,color,.18,.20,.24,dx,y+.17,z);
-   ell(torso,heavy?c.trim:color,w*.64,H*.36,.21,0,y+.22,body*.68).rotation.x=.52;
+   ell(torso,heavy?c.trim:color,w*.64,(guanaco?.51:H*.36),guanaco?.14:.21,0,y+(guanaco?.49:.22),body*.68).rotation.x=guanaco?.17:.52;
    if(zebra)ell(torso,c.dark,.073,.32,.16,0,y+.32,body*.50).rotation.x=.35;
-   face=pivot(torso,0,y+.38,body*.77);
-   ell(face,heavy?c.dark:color,w*.61,.16,.22,0,0,.15);
+   face=pivot(torso,0,y+(guanaco?.88:.38),body*.77);
+   ell(face,heavy||guanaco?c.dark:color,w*.61,.16,.22,0,0,.15);
    ell(face,c.trim,w*.50,.092,.16,0,-.064,.30);
    ell(face,c.dark,w*.44,.046,.060,0,-.053,.402);
    for(const side of [-1,1]){
-     ell(face,heavy?c.dark:color,.055,.13,.045,side*.13,.12,.058).rotation.z=-side*(heavy?.95:.46);
+     ell(face,heavy?c.dark:color,.055,guanaco?.19:.13,.045,side*.13,.12,.058).rotation.z=-side*(heavy?.95:.46);
      ell(face,c.dark,.023,.022,.02,side*w*.54,.045,.21);
    }
    tail=ell(torso,heavy?color:c.dark,.052,heavy?.078:.16,.06,0,y-.12,-body*.92).rotateX(zebra?-.25:-.7);
@@ -89,9 +95,9 @@ export function createWildlifeRig(kind,assets){
      ell(l,heavy?c.dark:c.trim,.049,H*.30,.052,0,-H*.68,0);
      ell(l,c.dark,.062,.064,.091,0,-H+.06,.02);
    }
-   if(kind==='deer'){
+   if(kind==='deer'||sika){
      for(const side of [-1,1]){
-       tip(face,0xd1b99a,.035,.22,.034,side*.077,.30,.052).rotation.z=-side*.36;
+       tip(face,0xd1b99a,.035,.22,.034,side*.077,.30,.052).rotation.z=-side*(sika?.24:.36);
        tip(face,0xd1b99a,.025,.13,.026,side*.14,.30,.11).rotation.x=.72;
      }
    }
