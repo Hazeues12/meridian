@@ -9,6 +9,8 @@ import { HeightField } from './world/heightfield.js';
 import { Terrain } from './world/terrain.js';
 import { DrapeClient } from './world/drapeclient.js';
 import { FarCity } from './world/farcity.js';
+import { Debris } from './world/debris.js';
+import { Vehicle } from './sim/vehicle.js';
 import { Sky } from './world/sky.js';
 import { City, FAR } from './world/city.js';
 import { ElevationStream } from './world/elevation.js';
@@ -39,7 +41,10 @@ import { makeIncidentAdapter } from './sim/incident-adapter.js';
 import { Reputation, districtLL } from './sim/reputation.js';
 import { IncidentMarkers } from './world/markers.js';
 import { Weather } from './sim/weather.js';
-import { RainView } from './world/rain.js';
+import { RainView, SnowView } from './world/rain.js';
+import { Clouds } from './world/clouds.js';
+import { LiveWeather } from './sim/liveweather.js';
+import { SEASON } from './world/season.js';
 import { CrisisBoard } from './sim/crises.js';
 import { LifeSim } from './sim/life.js';
 import { Fortress } from './sim/fortress.js';
@@ -140,7 +145,25 @@ export class Game {
     this.fx = new Particles(this.scene); this.beam = new Beam(this.scene);
     this.physics = new Physics(this.env, (e) => this.powers.onImpact(e));
     const keyOf = (i) => { const k = this.stream.keyOf(i); if (k) this.destroyed.add(k); return k; };
-    this.damage = new DamageModel(this.buildings, makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf }));
+    this.damage = new DamageModel(this.buildings, makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf, debris: () => this.debris, onUnsupported: (j, info) => this.damage.collapse(j, [info.x, this.buildings.bot[j], info.z], info.push) }));
+    this.debris = new Debris({ scene: this.scene, index: this.buildings, groundAt, damage: this.damage, physics: this.physics, fx: this.fx, bus: this.bus, peds: () => this.traffic?.peds || [] });
+    this._liftHooks = { // the grab power reaches for a building when no car or person is in reach
+      lift: (eye, dir) => {
+        const hit = this.buildings.raycast(eye[0], eye[1], eye[2], eye[0] + dir[0] * 160, eye[1] + dir[1] * 160, eye[2] + dir[2] * 160, this.fs.phasing);
+        if (!hit) return null;
+        const i = hit.i, h = this.buildings.top[i] - this.buildings.bot[i], mass = footprintArea(this.buildings, i) * h * 250, limit = Debris.liftLimit(this.state.hero.energy);
+        const t = (kg) => (kg >= 1e6 ? `${Math.round(kg / 1e6).toLocaleString()},000 tonnes` : `${Math.round(kg / 1000).toLocaleString()} tonnes`);
+        if (mass > limit) { this.ui?.toast(`Too heavy: about ${t(mass)}. You can lift ${t(limit)} right now.`, 3); return null; }
+        const piece = this.debris.lift(i);
+        this.buildings.kill(i); this.city.hide(i); this.city._dropInterior(i);
+        const key = this.stream.keyOf(i), d = this.state.world.destroyed || (this.state.world.destroyed = []); if (key != null && !d.includes(key)) d.push(key);
+        this.fx.emit('dust', [piece.box.p[0], this.buildings.bot[i] + 2, piece.box.p[2]], 50, [0, 4, 0], Math.max(10, piece.box.r * 0.6));
+        this.ui?.toast(`Lifted a ${t(mass)} building. Q to throw it.`, 3);
+        this.bus.emit('collateral', { by: 'hero', pos: piece.box.p, weight: Math.min(6, 1 + mass / 5e7) });
+        return piece;
+      },
+      carry: (target, dt) => this.debris.carry(target, dt), throw: (vel) => this.debris.throwHeld(vel), drop: () => this.debris.drop(),
+    };
     this.stream = new WorldStream({
       frame: this.frame, index: this.buildings, city: this.city, groundAt, elev: this.elev, baked: this.baked, net: this.net, destroyed: this.destroyed, radius: FAR + 600,
       onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); this.farCity?.nearChanged(); },
@@ -152,10 +175,11 @@ export class Game {
     if (this.packs.nycLater) this.packs.nycLater.then((nyc) => this._nycArrived(nyc)).catch(() => { this.stream.bakedBox = null; }); // no pack: stream New York like anywhere else
     if (this.packs.nycLater) setTimeout(() => { this.stream.bakedBox = null; }, 8000); // slow connection: don't leave New York empty, stream it meanwhile
     this.powers = new Powers({ state, buildings: this.buildings, damage: this.damage, physics: this.physics, fx: this.fx, beam: this.beam, bus: this.bus, groundAt: this.env.groundAt, env: this.env });
+    this.powers.hooks = this._liftHooks;
     this._trafficRng = mulberry32((state.seed ^ 0x51ed) >>> 0);
     this.counts = new TrafficCounts(); this._countsT = 0; this._countsV = -1; // real daily traffic (FHWA HPMS) for the streets around you, when online
     this.traffic = this._newTraffic(mergeRoads([], () => null));
-    this.crowd = new CrowdView(this.scene, this.traffic, this.physics, this.bus, this.fx);
+    this.crowd = new CrowdView(this.scene, this.traffic, this.physics, this.bus, this.fx); this.crowd.env = this.env;
     this.gfx.envTargets.push(this.crowd.carMat); this.gfx.envT = 1e9; // car paint reflects the sky
     this._trafficAt = { x: 1e12, z: 1e12, n: -1, t: -1e9 };
     this.rng = mulberry32((state.seed ^ 0xa17c) >>> 0);
@@ -164,6 +188,8 @@ export class Game {
     this.director.nextSpawn = 25; // let the player look around before the first emergency
     this.markers = new IncidentMarkers(this.scene, this.director);
     this.weather = new Weather(this.rng); this.rain = new RainView(this.scene); this._grey = new THREE.Color();
+    this.snowView = new SnowView(this.scene); this.clouds = new Clouds(this.scene, this.rng);
+    this.liveWeather = new LiveWeather(); this.weather.useLive = !state.flags?.simWeather; this._snowAcc = 0; this._white = new THREE.Color(0.86, 0.88, 0.9);
     this.crises = new CrisisBoard(state.world, this.rng, this.packs.world.header.countries, this.rep);
     this.life = new LifeSim(state.life, this.rng); this.fortress = new Fortress(state.fortress);
     this.bus.on('incident:start', ({ incident: i }) => { if (i.type === 'storm') this.weather.force('storm', 200); }); // a storm surge brings the storm
@@ -183,7 +209,7 @@ export class Game {
     this.bus.on('hero:impact', (e) => this.traffic.panic(e.point, 100));
     this.bus.on('power:throw', ({ body }) => this.traffic.panic([body.x, 0, body.z], 70));
     this.bus.on('power:grab', ({ body }) => { const c = body.data?.agent?.car; if (c) this.ui?.toast(`Grabbed a ${carName(c.model)}`, 2.5); });
-    this.clock.t = Number.isFinite(state.t) ? state.t : this.clock.t;
+    this.clock.scale = state.flags?.fastDay ? 30 : 1; // the clock always starts at the real current time; the save keeps only the speed choice
     this._saveT = 0;
     addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
     addEventListener('pagehide', () => this.save());
@@ -215,7 +241,7 @@ export class Game {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.terrain.setFrame(next); this.wildlife?.reset(next);
-    this.stream.reset(next); this.farCity.reset(next); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
+    this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
     this.director.reset(); // incident actors live in the old frame's coordinates, so they end here
@@ -265,7 +291,7 @@ export class Game {
     if (!(moved || grew) || (busy && !moved) || performance.now() - a.t < 1500) return;
     Object.assign(a, { x: fs.x, z: fs.z, n: near.length, t: performance.now() });
     this.traffic = this._newTraffic(mergeRoads(near, (r) => this.city.recs.get(r.key)?.roadY));
-    this.crowd.traffic = this.traffic; this._applyData(this.traffic);
+    this.crowd.traffic = this.traffic; this.crowd.env = this.env; this._applyData(this.traffic);
   }
   /** Real data onto a traffic network: daily counts per street (where loaded) and how busy the sidewalks are from real building floor area. */
   _applyData(T) {
@@ -293,8 +319,9 @@ export class Game {
     const inp = this.input.snapshot(dt);
     if (this.ui) this.ui.update(dt, inp); this.touch?.update(); // menu and map toggles live here; the world stands still while one is open
     if (this.paused) { if (!this.skipRender) this.gfx.render(this.sky.uniforms.uNight.value); return; }
-    this.clock.advance(dt);
-    this._drive(dt, inp);
+    this.clock.lon = this.state.hero.lon; this.clock.advance(dt);
+    if (inp.interact) this._toggleCar();
+    if (this.driving) this._driveCar(dt, inp); else this._drive(dt, inp);
     const fs = this.fs, hero = this.state.hero;
     this.powers.update(dt, fs, this.aim, inp);
     this.physics.step(dt);
@@ -306,13 +333,15 @@ export class Game {
     this.director.update(dt, fs, inp); this.rep.tick(dt); this.crises.tick(dt);
     for (const s of this.systems) s.update(dt, this);
     this.chase.update(dt, fs, this.aim, this.env);
-    this.avatar.update(dt, fs);
+    fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
     this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.update(dt);
     this.city.xray.value.set(fs.x, fs.y, fs.z, this.powers.xray ? 70 : 0);
     this._saveT += dt; if (this._saveT > 20) { this._saveT = 0; this.save(); }
     this.elev.update(hero.lat, hero.lon);
     this.stream.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0));
     this.terrain.update(fs.x, fs.z);
+    this.debris.update(dt, fs);
+    { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0); if (sp > 90 && !this.driving) this._flyby(fs, sp); }
     this.farCity.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), this.sky.uniforms.uNight.value);
     this.city.update(fs.x, fs.z, LOW_POWER ? 4 : 6); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
     const elev = this.clock.sunElevation(hero.lat);
@@ -325,14 +354,79 @@ export class Game {
   }
 
   _weather(dt) {
-    const w = this.weather; w.update(dt); const wet = w.wet; this.rain.update(dt, this.camera.position, wet);
-    if (wet < 0.001 && w.flash <= 0) return;
-    const day = 1 - this.sky.uniforms.uNight.value, k = Math.min(0.75, wet * 0.8), v = 0.15 + 0.85 * day, grey = this._grey.setRGB(0.42 * v, 0.45 * v, 0.5 * v);
-    this.sky.uniforms.uZenith.value.lerp(grey, k); this.sky.uniforms.uHorizon.value.lerp(grey, k); this.scene.fog.color.lerp(grey, k);
-    this.scene.fog.density *= 1 + 2.5 * wet; this.sky.sun.intensity = this.sky.sun.intensity * (1 - 0.6 * wet) + w.flash * 4; this.sky.hemi.intensity = this.sky.hemi.intensity * (1 - 0.2 * wet) + w.flash * 2.2;
+    const w = this.weather, hero = this.state.hero, fs = this.fs;
+    if (this.net?.ok && w.useLive) this.liveWeather.want(hero.lat, hero.lon);
+    w.live = this.liveWeather.reading; w.coldSim = this.clock.winter(hero.lat);
+    w.update(dt); const wet = w.wet;
+    const cam = this.camera.position;
+    this.rain.update(dt, cam, wet, w.wind); this.snowView.update(dt, cam, w.snow, w.wind);
+    this.clouds.update(dt, { x: fs.x, y: cam.y, z: fs.z, vx: fs.vx, vy: fs.vy, vz: fs.vz }, w, this.sky, this.scene);
+    // season on every surface: browning by date and latitude, snow from the weather (falling snow builds up, melts above freezing)
+    this._snowAcc = Math.max(0, Math.min(1, this._snowAcc + (w.snow > 0.05 ? w.snow * dt / 900 : 0) - (w.temp > 2 ? dt / 1800 : 0)));
+    SEASON.uWinter.value = this.clock.winter(hero.lat); SEASON.uSnow.value = Math.max(w.cover, this._snowAcc);
+    // overcast skies dim the sun; rain, snow and storms grey the sky; fog and being inside a cloud close the view in
+    const day = 1 - this.sky.uniforms.uNight.value, v = 0.15 + 0.85 * day;
+    const k = Math.min(0.8, Math.max(wet * 0.8, w.snow * 0.7, (w.cloud - 0.5) * 1.1, 0)), grey = this._grey.setRGB(0.5 * v, 0.53 * v, 0.58 * v);
+    if (k > 0) { this.sky.uniforms.uZenith.value.lerp(grey, k); this.sky.uniforms.uHorizon.value.lerp(grey, k); this.scene.fog.color.lerp(grey, k); }
+    this.scene.fog.density *= 1 + 2.5 * wet + 3 * w.snow + 40 * w.fog * Math.max(0, 1 - cam.y / 600);
+    const ins = this.clouds.inside;
+    if (ins > 0.01) { this.scene.fog.color.lerp(this._white.setRGB(0.86 * v + 0.05, 0.88 * v + 0.05, 0.9 * v + 0.06), ins); this.scene.fog.density = this.scene.fog.density * (1 - ins) + ins / 120; }
+    this.sky.sun.intensity = this.sky.sun.intensity * (1 - 0.6 * Math.max(wet, w.snow * 0.8, Math.max(0, w.cloud - 0.4) * 1.1)) + w.flash * 4;
+    this.sky.hemi.intensity = this.sky.hemi.intensity * (1 - 0.2 * wet) + w.flash * 2.2;
   }
 
   /** Turn an input snapshot into hero motion and mirror the result into the save state. */
+  /** Flying past fast and low: the wake knocks people over (a jet at that speed would). */
+  _flyby(fs, sp) {
+    const r = Math.min(25, 4 + sp / 40);
+    for (const p of this.traffic.peds) { if (p.rag) continue; const dx = p.x - fs.x, dz = p.z - fs.z, dy = (p.y || 0) - fs.y; if (dx * dx + dz * dz + dy * dy > r * r) continue; const d = Math.hypot(dx, dz) || 1, f = Math.min(18, sp / 25); this.bus.emit('ped:struck', { agent: p, vel: [(dx / d) * f + fs.vx * 0.05, f * 0.4, (dz / d) * f + fs.vz * 0.05] }); }
+  }
+
+  /** People within r metres are thrown outward, harder the closer they are. */
+  _shockwave(pt, r, strength) {
+    for (const p of this.traffic.peds) { const dx = p.x - pt[0], dz = p.z - pt[2], d = Math.hypot(dx, dz); if (d > r || p.rag) continue; const f = strength * (1 - d / r); this.bus.emit('ped:struck', { agent: p, vel: [(dx / (d || 1)) * f, f * 0.5, (dz / (d || 1)) * f] }); }
+  }
+
+  /** E: get into the nearest car (any car: traffic, parked, the one you just threw), or get out of the one you are driving. */
+  _toggleCar() {
+    const fs = this.fs;
+    if (this.driving) {
+      const { agent: a, veh: v } = this.driving; a.speed = 0; this.driving = null; fs.driving = 0;
+      const [hx, hz] = v.heading; fs.x = v.x + hz * 2.6; fs.z = v.z - hx * 2.6; fs.y = v.y + 1; fs.vx = fs.vy = fs.vz = 0; fs.mode = 'walk';
+      this.avatar.root && (this.avatar.root.visible = true); this.ui?.toast('Out of the car', 1.5); return;
+    }
+    for (const i of this.director.active()) { const st = this.director.siteOf(i.id); if (st && i.status === 'open' && Math.hypot(st.x - fs.x, st.z - fs.z) < 60) return; } // at an emergency, E is for rescuing
+    let best = null, bd = 9;
+    for (const a of this.traffic.cars) { if (a.dead || a.gone) continue; const d = Math.hypot(a.x - fs.x, a.z - fs.z, (a.y || 0) - fs.y); if (d < bd) { bd = d; best = a; } }
+    if (!best) { this.ui?.toast('No car close enough. Stand next to one and press E.', 2); return; }
+    const a = best; a.detached = true; a.speed = 0; if (a.body) { this.physics.remove(a.body); a.body = null; }
+    const model = a.armored ? 'armored' : a.car?.model?.id || 'sedan', yaw = Math.atan2(a.hx || 0, -(a.hz ?? -1));
+    this.driving = { agent: a, veh: new Vehicle(model, a.x, this.terrain.groundAt(a.x, a.z), a.z, yaw) };
+    this.aim.yaw = yaw; this.avatar.root && (this.avatar.root.visible = false);
+    this.traffic.panic([a.x, 0, a.z], 25);
+    this.ui?.toast(`Driving a ${a.car ? carName(a.car.model) : 'car'}. W/S or arrows to drive, A/D or arrows to steer, B brakes, E to get out.`, 4);
+  }
+
+  _driveCar(dt, inp) {
+    const fs = this.fs, { agent: a, veh: v } = this.driving;
+    const evs = v.update(dt, { throttle: inp.throttle, steer: inp.strafe || inp.turn, brake: inp.brake, boost: inp.boost }, this.env);
+    for (const e of evs) { // crashes: the building takes the car's real crash energy
+      this.damage.damage(e.id, e.energy / 1.5e5, e.point, { fire: false, push: [v.heading[0] * e.speed, 0, v.heading[1] * e.speed] });
+      if (e.speed > 6) { this.fx.emit('spark', e.point, 10, [0, 3, 0], 2); this.fx.emit('dust', e.point, 6, [0, 2, 0], 3); this.ui?.toast(e.speed > 25 ? 'Crash!' : 'Bump', 1); }
+      this.bus.emit('collateral', { by: 'hero', pos: e.point, weight: Math.min(3, e.speed / 15) });
+    }
+    if (v.hp <= 0 && !a.dead) { this.crowd.destroy?.(a, 'crash'); }
+    // people in the way are thrown (they go limp; see ragdolls)
+    const [hx, hz] = v.heading;
+    if (Math.abs(v.v) > 4) for (const p of this.traffic.peds) { if (p.dead) continue; const dx = p.x - v.x, dz = p.z - v.z; if (dx * dx + dz * dz < 6) this.bus.emit('ped:struck', { agent: p, vel: [hx * v.v * 0.9, Math.abs(v.v) * 0.35, hz * v.v * 0.9] }); }
+    a.x = v.x; a.y = v.y + 0.75; a.z = v.z; a.hx = hx; a.hz = hz;
+    // the hero rides inside: the camera follows the car
+    fs.x = v.x; fs.z = v.z; fs.y = v.y + 1.2; fs.driving = Math.max(4.5, a.car?.model?.L || 4.6) / 2.3; fs.vx = hx * v.v; fs.vz = hz * v.v; fs.vy = 0; fs.mode = 'walk'; fs.grounded = true;
+    const k = 1 - Math.exp(-4 * dt); this.aim.yaw += Math.atan2(Math.sin(v.yaw - this.aim.yaw), Math.cos(v.yaw - this.aim.yaw)) * k; fs.yaw = this.aim.yaw;
+    this.aim.pitch += (-0.18 - this.aim.pitch) * k;
+    this.impacts = [];
+  }
+
   _drive(dt, inp) {
     const fs = this.fs, hero = this.state.hero;
     // keys turn with a little wind-up so taps are precise and holds swing round smoothly
@@ -356,17 +450,18 @@ export class Game {
     for (const e of this.impacts) { // impacts: energy-based (sim/impact.js). Breaking through leaves a hole; only big hits bring a building down
       if (e.kind === 'breach') {
         const dmg = impactDamage(e.speed, e.absorbed), s = Math.min(1, e.speed / 400);
-        this.damage.damage(e.id, dmg, e.point, { fire: false });
+        this.damage.damage(e.id, dmg, e.point, { fire: false, push: [fs.vx, fs.vy, fs.vz] });
         this.city.addHole(e.point, 2.4 + s * 3.5); this.city.showInterior(e.id);
         this.fx.emit('dust', e.point, 18 + s * 40, [0, 2, 0], 4 + s * 10); this.fx.emit('spark', e.point, 8, [0, 4, 0], 3);
         for (let k = 0; k < 2 + Math.round(s * 5); k++) this.physics.add({ pos: [e.point[0], e.point[1], e.point[2]], vel: [(fs.vx * 0.4) + (Math.random() - 0.5) * 12, Math.random() * 5, (fs.vz * 0.4) + (Math.random() - 0.5) * 12], radius: 0.5 + Math.random() * 0.6, mass: 120, kind: 'debris' });
         this.bus.emit('hero:impact', e);
       } else if (e.kind === 'building' && e.speed > SCRAPE_SPEED) {
-        this.damage.damage(e.id, impactDamage(e.speed, 0), e.point, { fire: false });
+        this.damage.damage(e.id, impactDamage(e.speed, 0), e.point, { fire: false, push: [fs.vx, fs.vy, fs.vz] });
         this.fx.emit('dust', e.point, 10, [0, 3, 0], 3); this.fx.emit('spark', e.point, 6, [0, 5, 0], 2);
         this.bus.emit('hero:impact', e);
       } else if (e.kind === 'ground' && e.speed > 150) {
         this.fx.emit('boom', e.point, 4, [0, 4, 0], 6); this.fx.emit('dust', e.point, 40, [0, 8, 0], 14);
+        this._shockwave(e.point, Math.min(60, e.speed / 8), Math.min(25, e.speed / 20)); // the landing knocks people off their feet
         this.bus.emit('hero:impact', e);
       }
     }

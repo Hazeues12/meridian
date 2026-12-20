@@ -17,10 +17,11 @@ export class ChaseCamera {
   update(dt, hero, aim, env) {
     const sp = Math.hypot(hero.vx, hero.vy, hero.vz);
     const fly = hero.mode === 'fly';
-    const wantDist = (fly ? 9 : 5.5) + clamp(sp, 0, 300) * 0.01;
+    const car = hero.driving || 0; // a car (or bus) gets a camera behind and above it, scaled to its length
+    const wantDist = car ? 7 + car * 1.4 + clamp(sp, 0, 60) * 0.05 : (fly ? 9 : 5.5) + clamp(sp, 0, 300) * 0.01;
     const f = forwardOf(aim.yaw, clamp(aim.pitch, -1.35, 1.35));
     const rx = Math.cos(aim.yaw), rz = Math.sin(aim.yaw);
-    const shoulder = fly ? 0.6 : 0.5, lift = fly ? 1.8 : 1.9;
+    const shoulder = car ? 0 : fly ? 0.6 : 0.5, lift = car ? 2.2 + car * 0.35 : fly ? 1.8 : 1.9;
     const want = [-f[0] * wantDist + rx * shoulder, -f[1] * wantDist + lift, -f[2] * wantDist + rz * shoulder];
     if (!this.ready) { this.off = want.slice(); this.ready = true; this.pull = 1; }
     const k = 1 - Math.exp(-9 * dt); // a touch softer than before: steady, but no lag at speed because we smooth the offset

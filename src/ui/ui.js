@@ -5,6 +5,7 @@ import { saveCurrentArea } from '../offline/area.js';
 import { canPrepareOffline, offlineStatus, prepareOffline } from '../offline/install.js';
 import hydro from '../data/world-hydro.json';
 // All on-screen UI: HUD, objective + compass arrow, minimap, news feed, menu (status, world crises, firing range, life, fortress, controls, options, about) and the world map.
+import { weatherName } from '../sim/liveweather.js';
 import { STATUS, STATUS_ORDER } from '../config/status.js';
 import { STATIONS } from './audio.js';
 import { TIERS } from '../hero/flight.js';
@@ -57,7 +58,7 @@ function h(tag, props = {}, ...kids) {
 }
 const fmtTime = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
 const fmtSpeed = (v) => (v >= 340 ? `Mach ${(v / 340).toFixed(v > 3400 ? 0 : 1)}` : `${Math.round(v * 3.6)} km/h`);
-const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: turn'], ['W A S D', 'Forward, back, and slide sideways'], ['Mouse', 'Look and steer (click the game to capture the mouse). Without the mouse the camera settles behind you'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car or machine, press again to throw'], ['E (hold)', 'Rescue people / brace a failing building'], ['X', 'X-ray: see-through hole in nearby walls'], ['V', 'Super-hearing: find far-off emergencies'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['U', 'Hide or show the HUD'], ['Z', 'Camera distance'], ['Tab', 'Menu'], ['H', 'This help'], ['Tab → Options', 'Invert look, look speed, turn speed']];
+const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: turn'], ['W A S D', 'Forward, back, and slide sideways'], ['Mouse', 'Look and steer (click the game to capture the mouse). Without the mouse the camera settles behind you'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car, machine or a whole building (if you are strong enough), press again to throw'], ['E', 'Get into the nearest car and drive it (W/S, A/D or arrows, B brakes); E again to get out'], ['E (hold)', 'At an emergency: rescue people / brace a failing building'], ['X', 'X-ray: see-through hole in nearby walls'], ['V', 'Super-hearing: find far-off emergencies'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['U', 'Hide or show the HUD'], ['Z', 'Camera distance'], ['Tab', 'Menu'], ['H', 'This help'], ['Tab → Options', 'Invert look, look speed, turn speed']];
 
 export class UI {
   constructor(game) {
@@ -79,9 +80,9 @@ export class UI {
     // place name: appears when you arrive somewhere new, then fades (the world is the show, not the HUD)
     this.placeB = h('b'); this.placeS = h('span'); this.placeEl = h('div', { class: 'place', style: 'opacity:0' }, this.placeB, this.placeS);
     // speed, height and energy in one small corner panel; trust and fear only show up when they change
-    this.speedB = h('b'); this.speedS = h('div', { class: 'sub' }); this.eBar = bar('#46d6ff'); this.repEl = h('div', { class: 'rep', style: 'opacity:0' });
+    this.speedB = h('b'); this.speedS = h('div', { class: 'sub' }); this.wxLine = h('div', { class: 'sub' }); this.eBar = bar('#46d6ff'); this.repEl = h('div', { class: 'rep', style: 'opacity:0' });
     this.wildlifeS = h('div', { class: 'sub', style: 'color:#d7ebbe' });
-    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.eBar.wrap, this.repEl, this.wildlifeS);
+    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.wxLine, this.eBar.wrap, this.repEl, this.wildlifeS);
     // the emergency card only exists while there is an emergency
     this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { style: 'opacity:.85;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:2px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
     this.objEl = h('div', { class: 'box top', style: 'display:none' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta);
@@ -89,7 +90,7 @@ export class UI {
     this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick to fly · drag to look · Up / Down to climb · turn the phone sideways' : 'Arrows fly and turn · Space up · C down · Shift boost · mouse to look (click first) · U hides the HUD · Tab menu · H all controls');
     this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:16px;opacity:0;transition:opacity .4s' });
     R.append(this.placeEl, this.speedo, this.objEl, h('div', { class: 'box mm' }, this.mm), this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
-    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles')); // required credit for the streamed map data
+    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
     this.placeShowT = 0; this._repSeen = null; this.repShowT = 0;
     this.setHud(this.g.state.flags.hud !== false);
   }
@@ -123,11 +124,16 @@ export class UI {
     if (this.open) return;
     const fs = g.fs, hero = g.state.hero, p = g.powers, rep = g.rep, dist = districtLL(hero.lat, hero.lon), sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0);
     this.speedB.textContent = fmtSpeed(sp);
-    this.speedS.textContent = `${fs.mode === 'fly' ? TIERS[fs.tier].name : 'On foot'} · ${Math.round(Math.max(0, fs.y - g.env.groundAt(fs.x, fs.z)))} m up`;
+    this.speedS.textContent = `${g.driving ? `Driving · ${g.driving.agent.car ? `${g.driving.agent.car.model.brand} ${g.driving.agent.car.model.model}` : 'car'}${g.driving.veh.skid > 0.3 ? ' · skidding' : ''}` : fs.mode === 'fly' ? TIERS[fs.tier].name : 'On foot'} · ${Math.round(Math.max(0, fs.y - g.env.groundAt(fs.x, fs.z)))} m up`;
     const animalLabel = g.wildlife?.nearby ?? '';
     if (animalLabel !== this._animalLabel) {
       this._animalLabel = animalLabel;
       this.wildlifeS.textContent = animalLabel ? 'Wildlife nearby: ' + animalLabel : '';
+    }
+    if ((this._wxT = (this._wxT || 0) - dt) <= 0) { // local time and weather where you are
+      this._wxT = 1; const lt = g.clock.local(hero.lat, hero.lon), w = g.weather, h12 = lt.hours % 12 || 12;
+      const deg = Math.round((Math.atan2(w.wind.x, -w.wind.z) * 180) / Math.PI + 540) % 360, from = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
+      this.wxLine.textContent = `${h12}:${String(lt.minutes).padStart(2, '0')} ${lt.hours < 12 ? 'AM' : 'PM'} ${lt.zone} · ${weatherName(w.kind)} · ${Math.round(w.temp)}°C · wind ${Math.round(w.windSpeed)} m/s from ${from}${w.source === 'simulated' ? ' (simulated)' : ''}`;
     }
     this.eBar.i.style.width = `${hero.energy}%`; this.eBar.i.style.background = p.exhausted ? '#7a8799' : '#46d6ff';
     this.eBar.wrap.style.visibility = hero.energy < 99.5 || p.heat.on || p.freeze.on ? 'visible' : 'hidden'; // full energy is not news
@@ -174,7 +180,7 @@ export class UI {
   _chips(inp) {
     const p = this.g.powers, w = this.g.weather, on = [];
     if (p.heat.on) on.push('HEAT'); if (p.freeze.on) on.push('FREEZE'); if (p.held) on.push('HOLDING'); if (p.xray) on.push('X-RAY'); if (p.hearing) on.push('HEARING'); if (p.exhausted) on.push('EXHAUSTED');
-    if (w.kind !== 'clear') on.push(w.kind === 'storm' ? 'STORM' : 'RAIN'); if (this.g.audio?.muted) on.push('MUTED');
+    if (w.wet > 0.15 || w.snow > 0.15 || w.kind === 'fog') on.push(w.kind === 'storm' ? 'STORM' : w.snow > w.wet ? 'SNOW' : w.kind === 'fog' ? 'FOG' : 'RAIN'); if (this.g.audio?.muted) on.push('MUTED');
     const key = on.join(); if (key === this._chipKey) return; this._chipKey = key; this.chips.replaceChildren(...on.map((t) => h('span', { class: 'chip' }, t))); this.chips.style.display = on.length ? 'flex' : 'none';
   }
 
@@ -276,6 +282,12 @@ export class UI {
       row(h('button', { class: F.invertY ? 'on' : '', onclick: () => { F.invertY = !F.invertY; this._again(); } }, F.invertY ? 'Invert vertical look: on' : 'Invert vertical look: off'), h('span', { class: 'muted' }, 'Off: moving the mouse up looks up.')),
       slider('sens', 0.3, 2.5, 0.05, 'Mouse / touch look speed'), slider('turn', 0.4, 2, 0.05, 'Arrow-key turn speed'),
       h('h3', {}, 'Graphics'), row(...QUALITY.map((q, k) => h('button', { class: g.gfx.level === k ? 'on' : '', onclick: () => { F.quality = k; g.gfx.set(k); this._again(); } }, q.name)), h('span', { class: 'muted' }, 'Low for phones · Medium adds sun shadows and reflections · High adds sharper shadows and glowing windows at night.')),
+      h('h3', {}, 'Time and weather'),
+      row(h('button', { class: g.clock.scale === 1 ? 'on' : '', onclick: () => { F.fastDay = false; g.clock.scale = 1; g.clock.syncNow(); this._again(); } }, 'Real time'),
+        h('button', { class: g.clock.scale !== 1 ? 'on' : '', onclick: () => { F.fastDay = true; g.clock.scale = 30; this._again(); } }, 'Fast day (30×)'), h('span', { class: 'muted' }, 'Real time follows the actual date and local time wherever you are, so the sun and seasons match the real place.')),
+      row(h('button', { class: g.weather.useLive ? 'on' : '', onclick: () => { F.simWeather = false; g.weather.useLive = true; this._again(); } }, 'Live weather'),
+        h('button', { class: !g.weather.useLive ? 'on' : '', onclick: () => { F.simWeather = true; g.weather.useLive = false; this._again(); } }, 'Simulated weather'),
+        h('span', { class: 'muted' }, g.weather.live ? `Live now: ${weatherName(g.weather.live.kind)}, ${Math.round(g.weather.live.temp)}°C, from ${g.weather.live.source}.` : 'Live weather needs the internet; until it loads the weather is simulated.')),
       h('h3', {}, 'Screen'), row(h('button', { class: this.hudOn ? 'on' : '', onclick: () => { this.setHud(!this.hudOn); this._again(); } }, this.hudOn ? 'HUD: shown' : 'HUD: hidden'), h('span', { class: 'muted' }, 'U toggles it while playing.')));
     b.append(h('h3', {}, 'Sound'), h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, h('button', { onclick: () => { a.unlock(); a.setMuted(!a.muted); this._again(); } }, a.muted ? 'Unmute' : 'Mute'), 'Volume', h('input', { type: 'range', min: 0, max: 100, value: Math.round(a.vol * 100), oninput: (e) => a.setVolume(e.target.value / 100) })),
       h('h3', {}, 'Radio'), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, STATIONS.map((n, i) => (i === 4 && !a.userUrl ? null : h('button', { class: a.station === i ? 'on' : '', onclick: () => { a.unlock(); a.setStation(i); this._again(); } }, n)))),

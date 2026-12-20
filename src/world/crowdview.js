@@ -1,5 +1,6 @@
 // Draws the Traffic sim with instanced meshes, and gives cars near the hero a physics body so they can be grabbed, thrown, burned and frozen.
 import * as THREE from 'three';
+import { Ragdoll, J as RJ } from '../sim/ragdoll.js';
 import { CAR_MODELS, ARMORED, buildCarGeometry, pickCar } from './cars.js';
 const TRUCK = CAR_MODELS.find((m) => m.id === 'truck');
 import { buildPersonParts, lookOf } from './people.js';
@@ -30,6 +31,8 @@ export class CrowdView {
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(0, 0, 0, 'YXZ'); this._s = new THREE.Vector3(1, 1, 1); this._p = new THREE.Vector3(); this._c = new THREE.Color();
     this.bodies = new Map(); // agent -> physics body
     bus.on('power:grab', ({ body }) => { const a = body.data?.agent; if (a) { a.detached = true; a.speed = 0; } });
+    // a struck person goes limp: hit by a car, a falling block, a shockwave or a thrown object
+    bus.on('ped:struck', ({ agent: a, vel }) => this.ragdoll(a, vel));
     bus.on('body:hit', ({ body, hp, by }) => { const a = body.data?.agent; if (a && hp <= 0 && !a.dead) this.destroy(a, by); });
     bus.on('body:frozen', ({ body }) => { const a = body.data?.agent; if (a && !a.detached) a.frozenT = 8; });
   }
@@ -42,8 +45,21 @@ export class CrowdView {
     this.bus.emit('collateral', { kind: 'vehicle', civilians: a.occupants, pos: [a.x, a.y, a.z], by });
   }
 
+  ragdoll(a, vel) {
+    if (a.rag || this.traffic.peds.reduce((n, q) => n + (q.rag ? 1 : 0), 0) >= 60) return;
+    const look = a.look || (a.look = lookOf(a.id)), sp = Math.hypot(...vel);
+    a.rag = new Ragdoll(a.x, this.env ? this.env.groundAt(a.x, a.z) : a.y, a.z, a.hx || 0, a.hz || -1, look.scale, vel);
+    a.detached = true; a.speed = 0; a.ragT = 0;
+    if (sp > 11 && !a.dead) { a.dead = true; this.bus.emit('collateral', { kind: 'person', civilians: 1, pos: [a.x, a.y, a.z], by: 'hero' }); } // a blow that hard is usually fatal
+  }
+
   update(dt, hero) {
     const T = this.traffic, phys = this.physics;
+    for (const b of phys.bodies) { // a thrown or tumbling car (or anything heavy) bowls people over
+      if (b.kind === 'debris' || b.asleep || b.pinned) continue; const sp = Math.hypot(b.vx, b.vy, b.vz); if (sp < 7) continue;
+      for (const a of T.peds) { if (a.rag) continue; const dx = a.x - b.x, dz = a.z - b.z, dy = (a.y || 0) + 1 - b.y; if (dx * dx + dz * dz + dy * dy < (b.r + 0.8) ** 2) this.ragdoll(a, [b.vx * 0.8, Math.abs(sp) * 0.3, b.vz * 0.8]); }
+    }
+    for (const a of T.peds) if (a.rag) { a.rag.step(dt, this.env || { groundAt: () => 0 }); const c = a.rag.centre(); a.x = c[0]; a.z = c[2]; a.ragT += dt; if (a.rag.asleep && a.ragT > 40 && !a.dead) { a.rag = null; a.detached = false; } }
     // physics bodies for the nearest cars
     const near = [];
     for (const a of T.cars) {
@@ -64,6 +80,24 @@ export class CrowdView {
     this._draw();
   }
 
+  /** Body parts placed between ragdoll joints. */
+  _drawRag(a, k, look) {
+    const R = a.rag, PP = this.pedParts, P = this.person, sc = look.scale, M = this._rm || (this._rm = { m: new THREE.Matrix4(), x: new THREE.Vector3(), y: new THREE.Vector3(), z: new THREE.Vector3(), o: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3() });
+    const v = (i, out) => out.set(R.p[3 * i], R.p[3 * i + 1], R.p[3 * i + 2]);
+    const place = (mesh, origin, yAxis, xHint, jointY) => { // part's local y along yAxis, joint at local height jointY sits on origin
+      M.y.copy(yAxis).normalize(); M.x.copy(xHint).addScaledVector(M.y, -xHint.dot(M.y)); if (M.x.lengthSq() < 1e-6) M.x.set(1, 0, 0); M.x.normalize(); M.z.crossVectors(M.x, M.y);
+      M.o.copy(origin).addScaledVector(M.y, -jointY * sc);
+      M.m.makeBasis(M.x.multiplyScalar(sc), M.y.clone().multiplyScalar(sc), M.z.multiplyScalar(sc)); M.m.setPosition(M.o); mesh.setMatrixAt(k, M.m);
+    };
+    const pel = v(RJ.pelvis, new THREE.Vector3()), neck = v(RJ.neck, new THREE.Vector3()), shL = v(RJ.shL, new THREE.Vector3()), shR = v(RJ.shR, new THREE.Vector3()), right = shR.clone().sub(shL);
+    place(PP.body, pel, neck.clone().sub(pel), right, 0.93);
+    place(PP.head, neck, v(RJ.head, M.a).clone().sub(neck), right, 1.48);
+    const limb = (mesh, from, to) => { const f = v(from, new THREE.Vector3()); place(mesh, f, f.clone().sub(v(to, M.b)), right, 0); };
+    limb(PP.armL, RJ.shL, RJ.handL); limb(PP.armR, RJ.shR, RJ.handR); limb(PP.legL, RJ.hipL, RJ.footL); limb(PP.legR, RJ.hipR, RJ.footR);
+    const c = this._c; c.setHex(look.top); PP.body.setColorAt(k, c); PP.armL.setColorAt(k, c); PP.armR.setColorAt(k, c);
+    c.setHex(look.skin); PP.head.setColorAt(k, c); c.setHex(look.bottom); PP.legL.setColorAt(k, c); PP.legR.setColorAt(k, c);
+  }
+
   _draw() {
     const T = this.traffic, m = this._m, q = this._q, e = this._e, p = this._p, s = this._s, c = this._c;
     for (const cm of this.carModels) cm.n = 0;
@@ -81,6 +115,7 @@ export class CrowdView {
     for (const a of T.peds) {
       if (k >= this.maxPeds) break;
       const look = a.look || (a.look = lookOf(a.id)), run = a.panicT > 0, moving = a.speed > 0.2 && !a.dead && !(a.frozenT > 0);
+      if (a.rag) { this._drawRag(a, k, look); k++; continue; }
       const ph = t * (run ? 9 : 5.2) + a.phase, sw = moving ? Math.sin(ph) * (run ? 0.85 : 0.5) : 0, bob = moving ? Math.abs(Math.cos(ph)) * (run ? 0.06 : 0.03) : 0;
       e.set(0, -Math.atan2(a.hx, -a.hz), 0); q.setFromEuler(e); p.set(a.x, a.y + bob, a.z); s.setScalar(look.scale); m.compose(p, q, s); s.set(1, 1, 1);
       const frozen = a.frozenT > 0;

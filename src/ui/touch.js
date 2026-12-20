@@ -19,7 +19,7 @@ const CSS = `
 // [label, kind, code, class]. kind: hold = key held while pressed, tap = one press, toggle = latched hold, bit = mouse button bit while pressed
 const PAD = [
   ['Up', 'hold', 'Space'], ['Heat', 'bit', 1, 'heat'], ['Freeze', 'bit', 4, 'ice'],
-  ['Down', 'hold', 'KeyC'], ['Grab / throw', 'tap', 'KeyQ'], ['Rescue', 'hold', 'KeyE'],
+  ['Down', 'hold', 'KeyC'], ['Grab / throw', 'tap', 'KeyQ'], ['Rescue', 'hold', 'KeyE'], ['Car', 'tap', 'KeyE'],
   ['Boost', 'toggle', 'ShiftLeft'], ['Brake', 'hold', 'KeyB'], ['Fly / walk', 'tap', 'KeyF'],
 ];
 const SIDE = [['Menu', 'tap', 'Tab'], ['Map', 'tap', 'KeyM'], ['X-ray', 'tap', 'KeyX'], ['Hear', 'tap', 'KeyV'], ['Camera', 'tap', 'KeyZ'], ['Radio', 'tap', 'KeyT']];

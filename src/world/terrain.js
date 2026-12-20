@@ -1,6 +1,7 @@
 // Real terrain: nested LOD rings of chunk meshes sampled from the analytic HeightField.
 import * as THREE from 'three';
 import { LOW_POWER } from '../core/device.js';
+import { applySeason } from './season.js';
 
 export const CURV = 1 / (2 * 6371008.8); // Earth curvature: drop = d^2 / 2R, applied in the shader
 const CURV_GLSL = `#include <begin_vertex>
@@ -9,6 +10,7 @@ const CURV_GLSL = `#include <begin_vertex>
 /** Adds Earth-curvature drop (relative to the camera) to a static-mesh material. */
 export function applyCurvature(material) {
   material.onBeforeCompile = (shader) => {
+    applySeason(shader);
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', CURV_GLSL);
   };
   material.customProgramCacheKey = () => 'curv';
@@ -19,6 +21,7 @@ export function applyCurvature(material) {
 export function drapeMaterial(tex) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, map: tex });
   m.onBeforeCompile = (sh) => {
+    applySeason(sh);
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', CURV_GLSL);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <map_fragment>', 'vec4 tx_ = texture2D( map, vMapUv ); diffuseColor.rgb = mix( diffuseColor.rgb * vColor.rgb, tx_.rgb, tx_.a );')

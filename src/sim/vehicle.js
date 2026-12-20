@@ -1,0 +1,66 @@
+// Driving: a bicycle-model car on the real ground. Real-world numbers per model (mass, 0-100 km/h, top speed, wheelbase),
+// grip-limited steering that understeers at speed and skids when you ask too much, rolling resistance and air drag,
+// brakes and reverse. Crashing into a building stops the car and hands the impact energy to the damage model.
+// Pure (no THREE). Units: metres, seconds, kilograms.
+const G = 9.81;
+
+// mass kg, time to 100 km/h s, top m/s, wheelbase m, grip (lateral g)
+export const SPECS = {
+  sedan: { mass: 1500, t100: 8.5, top: 58, wb: 2.8, grip: 0.9 },
+  suv: { mass: 2100, t100: 8, top: 55, wb: 2.9, grip: 0.82 },
+  pickup: { mass: 2300, t100: 8.5, top: 50, wb: 3.6, grip: 0.8 },
+  van: { mass: 2400, t100: 12, top: 44, wb: 3.3, grip: 0.75 },
+  taxi: { mass: 1700, t100: 9, top: 52, wb: 2.9, grip: 0.85 },
+  truck: { mass: 9000, t100: 22, top: 33, wb: 5.2, grip: 0.65 },
+  bus: { mass: 13000, t100: 25, top: 28, wb: 6.2, grip: 0.6 },
+  armored: { mass: 7500, t100: 18, top: 36, wb: 4, grip: 0.7 },
+};
+
+export class Vehicle {
+  constructor(modelId, x, y, z, yaw) {
+    const s = SPECS[modelId] || SPECS.sedan;
+    this.spec = s; this.model = modelId;
+    this.x = x; this.y = y; this.z = z; this.yaw = yaw; // yaw 0 faces north (-z), increasing turns right (same as the hero)
+    this.v = 0; this.vLat = 0; this.steer = 0; this.hp = 100; this.skid = 0;
+    this.accel = 27.8 / s.t100; // average from 0-100 km/h
+  }
+  get heading() { return [Math.sin(this.yaw), -Math.cos(this.yaw)]; }
+  get speed() { return Math.hypot(this.v, this.vLat); }
+
+  /** ctrl: { throttle -1..1, steer -1..1 (right +), brake bool, boost bool }; env: { groundAt, buildings }. Returns impact events. */
+  update(dt, ctrl, env) {
+    dt = Math.min(dt, 0.05);
+    const s = this.spec, out = [];
+    // steering: fast wheel, less lock at speed
+    const lock = 0.6 / (1 + Math.abs(this.v) / 14);
+    this.steer += ((ctrl.steer || 0) * lock - this.steer) * Math.min(1, dt * 8);
+    // engine and brakes
+    const th = ctrl.throttle || 0, top = s.top * (ctrl.boost ? 1.25 : 1);
+    if (ctrl.brake) this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), 9 * dt);
+    else if (th > 0) this.v += (this.v < 0 ? 9 : this.accel * (ctrl.boost ? 1.6 : 1) * Math.max(0, 1 - this.v / top)) * th * dt;
+    else if (th < 0) this.v += (this.v > 0.5 ? -9 : -this.accel * 0.6 * (this.v > -8 ? 1 : 0)) * -th * dt;
+    // rolling resistance and air drag (Cd*A ~ 0.75 m2 cars, ~6 m2 trucks and buses)
+    const cda = s.mass > 5000 ? 6 : 0.75, drag = 0.015 * G + (0.5 * 1.2 * cda * this.v * this.v) / s.mass;
+    this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), drag * dt);
+    // turning: bicycle model, limited by tyre grip (lateral acceleration v^2/R <= grip*g); past that the car slides
+    const wantRate = (this.v / s.wb) * Math.tan(this.steer), latA = Math.abs(wantRate * this.v), maxA = s.grip * G;
+    const rate = latA > maxA ? (wantRate * maxA) / latA : wantRate;
+    this.skid = latA > maxA ? Math.min(1, (latA - maxA) / maxA) : Math.max(0, this.skid - dt * 2);
+    this.vLat += (latA > maxA ? Math.sign(wantRate) * (latA - maxA) * 0.25 : 0) * dt;
+    this.vLat *= Math.exp(-dt * 6);
+    this.yaw += rate * dt;
+    // move, then check buildings along the way
+    const [hx, hz] = this.heading, dx = (hx * this.v - hz * this.vLat) * dt, dz = (hz * this.v + hx * this.vLat) * dt;
+    const bs = env.buildings, y0 = this.y + 0.8;
+    const hit = bs && (dx || dz) ? bs.raycast(this.x, y0, this.z, this.x + dx + Math.sign(dx) * 2.2 * Math.abs(hx), y0, this.z + dz + Math.sign(dz) * 2.2 * Math.abs(hz)) : null;
+    if (hit) {
+      const sp = this.speed, E = 0.5 * s.mass * sp * sp;
+      out.push({ kind: 'building', id: hit.i, energy: E, speed: sp, point: [hit.x, hit.y, hit.z], normal: [hit.nx, hit.ny, hit.nz] });
+      this.hp -= Math.min(100, sp * sp * 0.08);
+      this.v = -this.v * 0.15; this.vLat *= 0.3; // crumple and bounce back a little
+    } else { this.x += dx; this.z += dz; }
+    const g = env.groundAt(this.x, this.z);
+    this.y += (g - this.y) * Math.min(1, dt * 20);
+    return out;
+  }
+}

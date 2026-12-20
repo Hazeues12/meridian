@@ -84,7 +84,12 @@ export class Powers {
     }
 
     // grab / throw (Q toggles)
-    if (inp.grab) { if (this.held) this.throwHeld(dir, fs); else this.grab(eye, dir); }
+    if (inp.grab) { if (this.heldBuilding) this._throwBuilding(dir, fs); else if (this.held) this.throwHeld(dir, fs); else if (!this.grab(eye, dir) && this.hooks?.lift) this.heldBuilding = this.hooks.lift(eye, dir); }
+    if (this.heldBuilding) { // holding a whole building: costs energy by its weight; out of energy, it drops
+      using = true; const m = this.heldBuilding.box.m;
+      if (!this._spend(COST.hold * (1 + m / 2e7) * dt)) { this.hooks.drop(); this.heldBuilding = null; this.bus.emit('power:drop', {}); }
+      else this.hooks.carry([eye[0] + dir[0] * (this.heldBuilding.box.r + 18), eye[1] + dir[1] * (this.heldBuilding.box.r + 18), eye[2] + dir[2] * (this.heldBuilding.box.r + 18)], dt);
+    }
     if (this.held) {
       using = true; if (!this._spend(COST.hold * dt)) this.throwHeld(dir, fs, 0.2);
       const b = this.held;
@@ -141,6 +146,12 @@ export class Powers {
     this.held = best; best.pinned = true; best.asleep = false; best.frozen = 0; this.bus.emit('power:grab', { body: best });
     return best;
   }
+  _throwBuilding(dir, fs) {
+    const m = this.heldBuilding.box.m, sp = 25 + 140 / (1 + m / 4e7); // heavier goes slower: a house flies, a tower lumbers
+    this.hooks.throw([dir[0] * sp + (fs.vx || 0), dir[1] * sp + (fs.vy || 0), dir[2] * sp + (fs.vz || 0)]);
+    this.bus.emit('power:throw', { body: { x: this.heldBuilding.box.p[0], z: this.heldBuilding.box.p[2] }, speed: sp, building: true });
+    this.heldBuilding = null;
+  }
   throwHeld(dir, fs, scale = 1) {
     const b = this.held; if (!b) return;
     this.held = null; b.pinned = false; b.asleep = false;
@@ -165,18 +176,30 @@ export class Powers {
 }
 
 /** The callback DamageModel calls when a building falls: hides it, throws debris, records it in the save. */
-export function makeCollapseHandler({ state, index, city, physics, fx, bus, rng = Math.random, keyOf = null }) {
+export function makeCollapseHandler({ state, index, city, physics, fx, bus, rng = Math.random, keyOf = null, debris = null, onUnsupported = null }) {
   return (info) => {
-    index.kill(info.id); if (city?.collapse) city.collapse(info.id); else city?.hide?.(info.id); // the building comes down, then leaves rubble
+    let unsupported = null;
+    // the building breaks into storey blocks with real physics (world/debris.js); if it cannot be cut, the old crumple animation
+    const blocks = debris ? debris().fracture(info.id, { point: info.point, push: info.push }) : 0;
+    index.kill(info.id);
+    if (blocks) { city?.hide?.(info.id); city?._dropInterior?.(info.id); } else if (city?.collapse) city.collapse(info.id); else city?.hide?.(info.id);
     const d = state.world.destroyed || (state.world.destroyed = []);
     const key = keyOf ? keyOf(info.id) : info.id; // streamed buildings are saved by location, since slot ids change as tiles load
     if (key != null && d.length < 5000 && !d.includes(key)) d.push(key);
     state.stats.destroyed++;
-    const n = Math.min(26, Math.max(6, Math.round(info.h / 6)));
+    const n = blocks ? 6 : Math.min(26, Math.max(6, Math.round(info.h / 6)));
     for (let k = 0; k < n; k++) physics?.add({ pos: [info.x + (rng() - 0.5) * 10, info.top - rng() * Math.min(info.h, 40), info.z + (rng() - 0.5) * 10], vel: [(rng() - 0.5) * 24, rng() * 8, (rng() - 0.5) * 24], radius: 0.8 + rng() * 1.4, mass: 4, kind: 'debris', bounce: 0.25 });
     const c = [info.x, info.base + Math.min(info.h * 0.5, 30), info.z];
     fx.emit('boom', c, 8, [0, 4, 0], 12); fx.emit('dust', [info.x, info.base + 6, info.z], 60, [0, 6, 0], Math.max(12, Math.sqrt(info.area)));
     fx.emit('smoke', [info.x, info.base + 15, info.z], 30, [0, 10, 0], 16);
     bus.emit('building:collapsed', info);
+    // parts stacked on this one (setbacks, towers on podiums) lose their support and come down too
+    const bb = index.bb || [], x0 = bb[4 * info.id], z0 = bb[4 * info.id + 1], x1 = bb[4 * info.id + 2], z1 = bb[4 * info.id + 3];
+    if (index.bb) index.queryRadius?.(info.x, info.z, Math.hypot(x1 - x0, z1 - z0) / 2 + 5, (j) => {
+      if (j === info.id || !index.alive[j] || Math.abs(index.bot[j] - info.top) > 2.5) return;
+      const cx = (bb[4 * j] + bb[4 * j + 2]) / 2, cz = (bb[4 * j + 1] + bb[4 * j + 3]) / 2;
+      if (cx > x0 && cx < x1 && cz > z0 && cz < z1) (unsupported || (unsupported = [])).push(j);
+    });
+    if (unsupported) setTimeout(() => { for (const j of unsupported) if (index.alive[j]) onUnsupported?.(j, info); }, 0);
   };
 }

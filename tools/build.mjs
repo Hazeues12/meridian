@@ -26,7 +26,8 @@ if (WEB) {
   for (const n of ['world', 'nyc']) fs.writeFileSync(`${dir}data/${n}.pack.z`, zlib.deflateSync(fs.readFileSync(`data/${n}.pack`), { level: 9 }));
   data = `window.__MERIDIAN_HOSTED__=true;window.__MERIDIAN_DATA__={world:{url:"data/world.pack.z"},nyc:{url:"data/nyc.pack.z",lazy:true}};`;
 } else {
-  const inline=Object.fromEntries(mapManifest.entries.map(k=>[k,pack(mapSource+'/'+tileFile(k))]));
+  // --artifact: the Claude app caps a page at 16 MB, so its copy leaves out the bundled starter tiles (New York and the world map stay)
+  const inline=process.argv.includes('--artifact')?{}:Object.fromEntries(mapManifest.entries.map(k=>[k,pack(mapSource+'/'+tileFile(k))]));
   data = `window.__MERIDIAN_DATA__={world:"${pack('data/world.pack')}",nyc:"${pack('data/nyc.pack')}"};window.__MERIDIAN_INLINE_MAP__=${JSON.stringify(inline)};`;
 }
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Meridian</title><meta name="description" content="Fly an original superhero over the real Earth: real buildings, roads and terrain streamed from OpenStreetMap.">

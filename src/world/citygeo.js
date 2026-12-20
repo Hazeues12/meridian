@@ -57,7 +57,7 @@ export function tessellate(tris, maxEdge) {
 }
 
 // ---------- buildings ----------
-function paletteColor(i, h, col) {
+export function paletteColor(i, h, col) {
   if (col) {
     let r = (col >> 16) & 255, g = (col >> 8) & 255, b = col & 255;
     const l = (r + g + b) / 3; // tame extremes: pure white/black OSM tags look wrong under flat shading
@@ -81,7 +81,7 @@ export function buildBuildings(index, ids, { cx, cz }) {
     if (!index.alive[i] || n < 3) continue;
     maxV += 2 * n; maxI += 6 * n + 3 * (n - 2);
   }
-  const pos = new Float32Array(maxV * 3), col = new Uint8Array(maxV * 3), idx = new Uint32Array(maxI);
+  const pos = new Float32Array(maxV * 3), col = new Uint8Array(maxV * 3), idx = new Uint32Array(maxI), bh = new Float32Array(maxV * 2); // bh: building base y and height, for facade styles
   const ranges = new Uint32Array(ids.length * 2);
   let nv = 0, ni = 0;
   const ring = [];
@@ -104,6 +104,7 @@ export function buildBuildings(index, ids, { cx, cz }) {
       pos[3 * vt] = x; pos[3 * vt + 1] = top; pos[3 * vt + 2] = z;
       col[3 * vb] = r * 0.72; col[3 * vb + 1] = g * 0.72; col[3 * vb + 2] = b * 0.72;
       col[3 * vt] = r; col[3 * vt + 1] = g; col[3 * vt + 2] = b;
+      bh[2 * vb] = bh[2 * vt] = bot; bh[2 * vb + 1] = bh[2 * vt + 1] = top - bot;
     }
     for (let j = 0; j < n; j++) {
       const j2 = (j + 1) % n;
@@ -122,7 +123,7 @@ export function buildBuildings(index, ids, { cx, cz }) {
     ranges[2 * k] = start; ranges[2 * k + 1] = ni - start;
     nv += 2 * n;
   }
-  return { pos: pos.slice(0, nv * 3), col: col.slice(0, nv * 3), idx: idx.slice(0, ni), ranges };
+  return { pos: pos.slice(0, nv * 3), col: col.slice(0, nv * 3), idx: idx.slice(0, ni), ranges, bh: bh.slice(0, nv * 2) };
 }
 
 // ---------- roads, bridges, bucketing ----------

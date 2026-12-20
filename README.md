@@ -33,6 +33,7 @@ Leave a fire alone and the building eventually comes down. How people in each di
 | Left mouse | Heat vision |
 | Right mouse | Freeze breath (puts out fires) |
 | Q | Grab a car or machine, press again to throw |
+| E | Get into the nearest car / get out. At an emergency, hold E to rescue. |
 | E (hold) | Rescue people / brace a failing building |
 | X | X-ray: see-through hole in nearby walls |
 | V | Super-hearing: find far-off emergencies |
@@ -58,13 +59,20 @@ The [starter manifest](data/starter-map/manifest.json) lists the exact source sn
 | live | Real-Earth terrain and world map | Online: real elevation streams in at about 30 m detail near you (USGS in the US), so mountains, valleys and city heights are real. Offline: a coarse worldwide grid. World map with 241 countries, 919 cities and quick travel to all 50 states. |
 | live | Real map on the ground everywhere | Online, every patch of ground out to about 2,000 km is painted from real OpenStreetMap data: every street within about 30 km, highways and main roads beyond, interstates, rivers, lakes, coastlines, forests, farmland, parks, airports and building footprints near you. Towns are filled from the density of their real streets, and far away from the positions of real towns, so their outlines there are an estimate. Where the map has no land-cover data the ground is plain countryside colour. Offline and inside the Claude app, the plain colours only. |
 | partial | Far skyline | Online, past the detailed city out to about 14 km (10 km on phones), real buildings taller than about 10 m or with a big footprint stand up as simple boxes with their real heights and orientation, lit at night, so cities show their skylines from the air and on the horizon. They are scenery: no collision, damage or interiors, and smaller houses out there are not drawn. |
+| live | Lift and throw buildings | Grab (Q) lifts cars, machines and whole buildings up to about 250,000 tonnes at full energy (mass from the building's real volume). Thrown buildings smash into others and break into storeys when they land. |
+| live | Drive any car | E gets into the nearest car: real per-model mass, acceleration, top speed and grip, understeer and skids, crashes that damage buildings by crash energy. No car interiors. |
+| live | Ragdoll people | People hit by cars, falling blocks, thrown objects, landing shockwaves or a fast fly-past tumble with physics. Hard blows are fatal. |
+| live | Cloth cape | ~1.4 kg cloth pushed by air from your motion plus the real wind; folds, flaps, slides over the body. No collision with buildings. |
+| live | Real time, seasons and time zones | Real date and time, sun at your exact longitude, local time zone in the HUD, winter colours by latitude and hemisphere; fast-day option. |
+| live | Live weather and clouds | Current weather where you are (Open-Meteo, or the US National Weather Service): rain, snow, fog, storms, real wind, cloud cover, snow on the ground. Clouds drift with the wind and part when you fly through. Simulated inside the Claude app or offline. |
+| live | Building exteriors | Facade style from each building's real height: glass curtain walls on towers, ledges and cornices on offices, shopfronts on the ground floor, grime, gravel roofs. Not each building's own architecture. |
 | live | New York City | 188,184 real building footprints and heights built into the game, so New York works even offline and inside the Claude app. |
 | live | Every US state (and the rest of the world) | Online, real buildings, roads, water, parks and place names stream in around you from OpenStreetMap wherever you fly. Many buildings outside big downtowns have no height in OpenStreetMap, so those get an estimate from their footprint. Offline or inside the Claude app, the bundled New York and downtown Chicago/Los Angeles tiles are available; other areas lack detailed buildings. |
 | live | Flight and ground movement | Five speed tiers up to 12 km/s, swept collision with buildings, walk/run/jump on the ground. |
 | live | Heat vision, freeze breath, grab and throw | Real damage to buildings, cars and machines; energy and exhaustion. |
 | live | Own-brand cars | Seven invented makes (Corvane, Ridgeway, Halvorsen, Kestrel, Sunline, Haulmark, Metrolux) plus a Bastion armored truck: sedans, SUVs, pickups, vans, taxis, box trucks and buses with shaped bodies, wheel arches, sloped glass, separate tyres and rims, lights and mirrors, glossy paint that reflects the sky, in real-world paint frequencies. No interiors. |
 | live | Hero and pedestrian models | Original hero with heroic proportions, bending elbows and knees, a classic flying pose and a cloth cape. Pedestrians have heads, swinging arms and legs, varied skin tones, clothes and heights, and run when they panic. Low-poly, no faces or hairstyles. |
-| live | Destruction and collapse | Energy-based: below about 180 km/h you bounce off; faster, you punch through walls and leave holes you can see into, losing speed on heavier buildings. Damage grows with speed squared against each building’s real height and footprint, so a slow pass cracks a house and Mach 3 drops an office tower. You can fly back out through a hole you made without making a new one. A destroyed building sinks and leans as it falls, throws dust, and leaves a rubble mound; destruction is saved. Buildings sit on foundations that reach the ground on slopes. Floors are not simulated one by one and buildings do not break into separate pieces. |
+| live | Destruction and collapse | Energy-based impacts. A building that comes down breaks into storey blocks (walls and floor slabs, its real footprint) with real rigid-body physics: mass from its volume, gravity, momentum, spin, friction. The top topples the way it was hit, lower storeys give way one after another, and blocks that crash into neighbours damage them by the energy of the blow, so collapses can chain; parts stacked on a collapsed base lose their support and fall too. Blocks crush cars and throw people. Settled blocks stay as the debris field (up to ~500 at once). Walls do not crack into small fragments and there is no glass or dust simulation beyond particles. |
 | live | Traffic and pedestrians | Online in the US, each street gets its real daily traffic count from the Federal Highway Administration (HPMS, 2025 for most states), so busy avenues fill up, side streets stay quiet, rush hour is heavy, 3 a.m. is nearly empty, cars drive near the posted speed limit and box trucks appear where trucks are counted. About a quarter to a half of street segments have a count; the rest, mostly small local streets, are estimated by road type. Sidewalk crowds follow the real floor area of nearby buildings and the time of day. Offline and inside the Claude app, numbers follow road type only. Traffic resets when you move a long way. |
 | live | Reputation, rumors and news | Trust and fear remembered per 1 km area anywhere on Earth, spreading rumors, authored headlines. The AI headline hook exists but nothing is connected to it. |
 | live | Save and load | Autosaves to this browser. A corrupt or old save is replaced with a fresh one and you are told. |
@@ -73,7 +81,6 @@ The [starter manifest](data/starter-map/manifest.json) lists the exact source sn
 | partial | X-ray vision | Cuts a see-through hole in nearby building walls. It does not show interiors or people inside. |
 | partial | Super-hearing | Reveals emergencies far beyond normal range on the minimap and compass. No audio of conversations. |
 | partial | Emergencies (8 types) | Fire, pileup, collapse, hostage drones, armored truck and rogue machine are playable in any streamed city. Flood and storm surge are rules plus a beacon only (no water is drawn). |
-| partial | Weather | Clear, rain and thunderstorms with lightning. No snow, and weather is global, not tied to real forecasts. |
 | partial | Radio and sound | Procedural wind, impacts and three synth stations, plus a slot to play your own music file. Your catalog is not bundled. |
 | partial | World crises (from Pax Historia) | Fictional crises between real countries with choice cards that move world tension. No map-level war simulation. |
 | partial | Vehicle combat model (from Forge of War) | Armor, slope and component damage math with a firing-range panel. No drivable vehicles or battles in the world yet. |
@@ -86,6 +93,8 @@ The same table is in the game under Tab → Status, generated from `src/config/s
 
 ## Known limits
 
+- Physics cost: a collapse with ~100 moving blocks costs about 6 ms per frame on this test machine's CPU; several big collapses at once will slow the game down.
+- Live weather uses free public services; Open-Meteo allows a daily number of requests per player's internet address.
 - Performance has only been measured on a software renderer (no GPU), which is far slower than a real graphics card. Frame rate on real hardware is untested.
 - Audio has not been heard by a person: the sound code runs and its controls work, but I could not listen to it.
 - Streaming needs the free OpenFreeMap and AWS Terrain Tiles services. If they are slow or down, cities fill in late or not at all; New York still works.
@@ -102,7 +111,7 @@ The same table is in the game under Tab → Status, generated from `src/config/s
 
 ```
 npm install
-npm test          # 158 unit tests, about 3 seconds (real map tiles from six states are in tests/fixtures)
+npm test          # 167 unit tests, about 3 seconds (real map tiles from six states are in tests/fixtures)
 npm run build:web # dist/web for GitHub Pages
 npm run build     # bundles src/ and inlines data/*.pack into dist/meridian.html
 npm run e2e       # real headless Chrome against dist/meridian.html (needs Chrome; set CHROME=/path if not /usr/bin/google-chrome)
@@ -124,6 +133,7 @@ and include the logdepth chunks in custom shaders; `game.skipRender = true` make
 
 - Buildings, roads, water, parks and place names: © OpenStreetMap contributors (ODbL), served by OpenFreeMap. Elevation: AWS Terrain Tiles (USGS 3DEP, SRTM, GEBCO and others).
 - World: AWS Terrain Tiles; Natural Earth (public domain) via world-atlas.
+- Weather: Open-Meteo (CC BY 4.0) and the U.S. National Weather Service (public domain).
 - Traffic counts: U.S. Federal Highway Administration, Highway Performance Monitoring System (public domain), fetched live from geo.dot.gov.
 - Rendering: three.js (MIT). Everything else is original code.
 - Crises are fictional scenarios between real countries. Vehicles and shells are generic. Nothing here predicts or comments on real events.

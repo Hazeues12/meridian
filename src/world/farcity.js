@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { lon2tx, lat2ty, tileBounds, tileKey, wrapTileX } from '../core/tiles.js';
 import { CURV } from './terrain.js';
 import { LOW_POWER } from '../core/device.js';
+import { applySeason } from './season.js';
 
 const Z = 14;
 export const FAR = LOW_POWER ? { r: 10000, cap: 900, inflight: 2 } : { r: 14000, cap: 2500, inflight: 3 };
@@ -14,6 +15,7 @@ const PALETTE = [0xc9c3b8, 0xb8b2a8, 0xa9a49d, 0xd3cdc2, 0xa88f7c, 0x9aa3ad, 0xb
 function farMaterial() {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
   m.onBeforeCompile = (sh) => {
+    applySeason(sh);
     sh.uniforms.uNight = m.userData.uNight;
     sh.vertexShader = 'varying vec3 vWP_; varying float vSide_;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       { vec4 wp_ = modelMatrix * instanceMatrix * vec4(transformed, 1.0); vWP_ = wp_.xyz; vSide_ = 1.0 - abs(objectNormal.y);

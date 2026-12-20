@@ -45,15 +45,15 @@ export class DamageModel {
     if (!this.index.alive[i] || this.collapsed.has(i)) return 'gone';
     const max = this.maxHp(i), hp = applyDamage(this.hpOf(i), amount, 0);
     this.hp.set(i, hp);
-    if (hp <= max * thresholds.collapsed) { this.collapse(i, point); return 'collapsed'; }
+    if (hp <= max * thresholds.collapsed) { this.collapse(i, point, opts?.push); return 'collapsed'; }
     if (hp <= max * thresholds.burning && opts?.fire !== false) { this.burning.add(i); return 'burning'; }
     return 'ok';
   }
-  collapse(i, point = null) {
+  collapse(i, point = null, push = null) {
     if (this.collapsed.has(i) || !this.index.alive[i]) return false;
     this.collapsed.add(i); this.burning.delete(i); this.hp.set(i, 0);
     const bb = this.index.bb, cx = (bb[4 * i] + bb[4 * i + 2]) / 2, cz = (bb[4 * i + 1] + bb[4 * i + 3]) / 2;
-    const info = { id: i, x: cx, z: cz, base: this.index.base[i], top: this.index.top[i], h: this.index.top[i] - this.index.base[i], area: footprintArea(this.index, i), point };
+    const info = { id: i, x: cx, z: cz, base: this.index.base[i], top: this.index.top[i], h: this.index.top[i] - this.index.base[i], area: footprintArea(this.index, i), point, push };
     this.onCollapse(info); // the callback hides the mesh and kills the index entry
     return true;
   }

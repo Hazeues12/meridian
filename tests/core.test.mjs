@@ -57,13 +57,27 @@ test('rng deterministic', () => {
 });
 
 test('GameClock hour/day/sun', () => {
-  const c = new GameClock(8 * 3600);
+  const day = Date.UTC(2026, 5, 21); // June solstice
+  const c = new GameClock(8 * 3600, day);
   assert.equal(Math.round(c.hour), 8);
-  c.advance(60); // 60 real s = 30 game min * ... (30x) = 1800 s
+  c.scale = 30; c.advance(60); // fast day: 60 real s = 30 game min
   assert.ok(Math.abs(c.hour - 8.5) < 0.01);
-  const noon = new GameClock(12 * 3600), midnight = new GameClock(0);
+  const noon = new GameClock(12 * 3600, day), midnight = new GameClock(0, day);
   assert.ok(noon.sunElevation(40.7) > 0.2);
   assert.ok(midnight.sunElevation(40.7) < 0);
+});
+
+test('GameClock follows the hero: solar time by longitude, seasons by date and hemisphere, local time zones', () => {
+  const c = new GameClock(18 * 3600, Date.UTC(2026, 11, 20)); // 18:00 UTC, December
+  c.lon = -87.63; // Chicago: solar noon around 17:50 UTC
+  assert.ok(Math.abs(c.hour - 12.16) < 0.05);
+  assert.ok(c.sunElevation(41.88) > 0.3 && c.sunElevation(41.88) < 0.5); // low December sun
+  assert.equal(c.local(41.88, -87.63).hours, 12); assert.equal(c.local(41.88, -87.63).zone, 'CST');
+  assert.ok(c.winter(41.88) > 0.9 && c.winter(-33.9) < 0.1 && c.winter(1.3) === 0);
+  const july = new GameClock(16 * 3600, Date.UTC(2026, 6, 4));
+  assert.equal(july.local(40.71, -74.0).zone, 'EDT'); assert.equal(july.local(40.71, -74.0).hours, 12);
+  assert.equal(july.local(33.45, -112.07).hours, 9); // Phoenix keeps standard time
+  c.setLocalHour(21); assert.ok(Math.abs(c.hour - 21) < 1e-6);
 });
 
 test('pack round-trips typed arrays', async () => {

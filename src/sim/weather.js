@@ -1,26 +1,55 @@
-// Weather state machine: clear / rain / storm. Pure; the rain streaks are drawn by world/rain.js.
+// Weather state: what the sky and ground are doing right now. Driven by a live reading (sim/liveweather.js) when there is one,
+// otherwise by a simple state machine (clear / cloudy / rain / storm, and snow when it is freezing). Every value eases toward
+// its target so changes roll in rather than snap. Pure; drawn by world/rain.js, world/clouds.js and the sky.
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const TARGET = { clear: 0, rain: 0.6, storm: 1 };
-const NEXT = { clear: [['clear', 0.62], ['rain', 0.38]], rain: [['clear', 0.5], ['rain', 0.2], ['storm', 0.3]], storm: [['rain', 0.7], ['clear', 0.3]] };
+const SIM = { clear: { cloud: 0.15, rain: 0 }, cloudy: { cloud: 0.55, rain: 0 }, rain: { cloud: 0.9, rain: 0.6 }, storm: { cloud: 1, rain: 1 } };
+const NEXT = { clear: [['clear', 0.5], ['cloudy', 0.5]], cloudy: [['clear', 0.4], ['cloudy', 0.2], ['rain', 0.4]], rain: [['cloudy', 0.5], ['rain', 0.2], ['storm', 0.3]], storm: [['rain', 0.7], ['cloudy', 0.3]] };
 
 export class Weather {
   constructor(rng = Math.random, kind = 'clear') {
-    this.rng = rng; this.kind = kind; this.wet = TARGET[kind]; this.flash = 0; this.forced = 0; this.thunder = []; this.fired = [];
+    this.rng = rng; this.simKind = kind; this.kind = kind; this.flash = 0; this.forced = 0; this.thunder = []; this.fired = [];
     this.hold = 150 + rng() * 250;
+    this.wet = SIM[kind]?.rain ?? 0; this.snow = 0; this.cloud = SIM[kind]?.cloud ?? 0.15; this.fog = 0; this.cover = 0;
+    this.wind = { x: 2, z: 0 }; this.windSpeed = 2; this.temp = 15;
+    this.live = null;        // latest live reading, or null
+    this.useLive = true;     // the player can switch to simulated weather
+    this.coldSim = 0;        // seasonal cold (0..1) for simulated weather: rain turns to snow
   }
   /** Force a kind for a while (a storm-surge emergency calls this). */
-  force(kind, seconds) { if (!(kind in TARGET)) return; this.kind = kind; this.forced = Math.max(0, seconds); this.hold = Math.max(this.hold, seconds); }
+  force(kind, seconds) { if (!(kind in SIM)) return; this.simKind = kind; this.forced = Math.max(0, seconds); this.hold = Math.max(this.hold, seconds); }
+  get source() { return this.live && this.useLive && this.forced <= 0 ? this.live.source : 'simulated'; }
+
   update(dtRaw) {
     const dt = clamp(Number.isFinite(dtRaw) ? dtRaw : 0, 0, 1);
     this.fired.length = 0;
     this.forced = Math.max(0, this.forced - dt); this.hold -= dt;
     if (this.hold <= 0 && this.forced <= 0) {
-      let r = this.rng(); for (const [k, p] of NEXT[this.kind]) { r -= p; if (r <= 0) { this.kind = k; break; } }
+      let r = this.rng(); for (const [k, p] of NEXT[this.simKind]) { r -= p; if (r <= 0) { this.simKind = k; break; } }
       this.hold = 150 + this.rng() * 270;
     }
-    this.wet = clamp(this.wet + (TARGET[this.kind] - this.wet) * (1 - Math.exp(-dt / 20)), 0, 1);
+    let T;
+    const L = this.useLive && this.forced <= 0 ? this.live : null;
+    if (L) {
+      const v = L.windSpeed, b = (((L.windFrom ?? 0) + 180) * Math.PI) / 180; // blowing toward (meteorological "from" + 180)
+      T = { kind: L.kind, rain: L.rain, snow: L.snow, cloud: L.cloud, fog: L.fog, wx: Math.sin(b) * v, wz: -Math.cos(b) * v, temp: L.temp ?? this.temp,
+        cover: Math.min(1, (L.snowDepth || 0) / 0.08) };
+    } else {
+      const s = SIM[this.simKind], cold = this.coldSim > 0.75; // freezing season: precipitation falls as snow
+      const ang = (this._windAng ??= this.rng() * Math.PI * 2), v = this.simKind === 'storm' ? 14 : this.simKind === 'rain' ? 7 : 3.5;
+      T = { kind: cold && s.rain ? 'snow' : this.simKind, rain: cold ? 0 : s.rain, snow: cold ? s.rain : 0, cloud: s.cloud, fog: 0, wx: Math.cos(ang) * v, wz: Math.sin(ang) * v,
+        temp: cold ? -3 : 15, cover: cold ? clamp((this.coldSim - 0.75) * 4, 0, 1) * 0.7 : 0 };
+    }
+    this.kind = T.kind;
+    const k = 1 - Math.exp(-dt / 20), kf = 1 - Math.exp(-dt / 6);
+    this.wet = clamp(this.wet + (T.rain - this.wet) * k, 0, 1);
+    this.snow = clamp(this.snow + (T.snow - this.snow) * k, 0, 1);
+    this.cloud = clamp(this.cloud + (T.cloud - this.cloud) * k, 0, 1);
+    this.fog = clamp(this.fog + (T.fog - this.fog) * k, 0, 1);
+    this.cover = clamp(this.cover + (T.cover - this.cover) * (1 - Math.exp(-dt / 60)), 0, 1);
+    this.wind.x += (T.wx - this.wind.x) * kf; this.wind.z += (T.wz - this.wind.z) * kf; this.windSpeed = Math.hypot(this.wind.x, this.wind.z);
+    this.temp = T.temp;
     this.flash = Math.max(0, this.flash - dt * 4);
-    if (this.kind === 'storm' && this.wet > 0.5 && this.rng() < dt * 0.2) { this.flash = 1; this.thunder.push(0.4 + this.rng() * 3); }
+    if (this.kind === 'storm' && this.cloud > 0.6 && this.rng() < dt * 0.2) { this.flash = 1; this.thunder.push(0.4 + this.rng() * 3); }
     for (let i = this.thunder.length - 1; i >= 0; i--) { this.thunder[i] -= dt; if (this.thunder[i] <= 0) { this.thunder.splice(i, 1); this.fired.push({ kind: 'thunder' }); } }
   }
 }
