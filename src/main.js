@@ -1,3 +1,4 @@
+import { Wildlife } from './world/wildlife.js';
 // Meridian — entry point. Composes the world; every system is a module that plugs into Game.
 import * as THREE from 'three';
 import { Frame } from './core/geo.js';
@@ -129,6 +130,11 @@ export class Game {
       wallResist: (i) => wallResistance(this.buildings.top[i] - this.buildings.base[i], footprintArea(this.buildings, i)),
       holeAt: (x, y, z) => this.city.holeAt(x, y, z), // a hole you already made: fly back through it freely
     };
+    this.wildlife = new Wildlife(this.scene, this.frame, {
+      groundAt, isLand: (lat,lon) => this.hf.isLand(lat,lon),
+      clear: (x,y,z) => this.buildings.containsAt(x,y,z) < 0,
+      cap: LOW_POWER ? 3 : 5,
+    });
     this.impacts = []; // hero impact events from this frame
     this.bus = createBus();
     this.fx = new Particles(this.scene); this.beam = new Beam(this.scene);
@@ -208,7 +214,7 @@ export class Game {
   _applyFrame(next) {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
-    this.terrain.setFrame(next);
+    this.terrain.setFrame(next); this.wildlife?.reset(next);
     this.stream.reset(next); this.farCity.reset(next); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
@@ -296,6 +302,7 @@ export class Game {
     if ((this._countsT -= dt) <= 0) { this._countsT = 2; if (this.net?.ok) this.counts.want(hero.lat, hero.lon); }
     if (this.counts.version !== this._countsV) { this._countsV = this.counts.version; this._applyData(this.traffic); }
     this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.update(dt, fs);
+    this.wildlife.update(dt, hero);
     this.director.update(dt, fs, inp); this.rep.tick(dt); this.crises.tick(dt);
     for (const s of this.systems) s.update(dt, this);
     this.chase.update(dt, fs, this.aim, this.env);

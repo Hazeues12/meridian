@@ -1,3 +1,4 @@
+import { WILDLIFE_SITES } from '../data/wildlife-sites.js';
 import ruralCorridors from '../data/rural-corridors.json';
 import { PLACE_COUNT, findPlaces, parseMapCoordinates } from '../data/place-search.js';
 import { saveCurrentArea } from '../offline/area.js';
@@ -79,7 +80,8 @@ export class UI {
     this.placeB = h('b'); this.placeS = h('span'); this.placeEl = h('div', { class: 'place', style: 'opacity:0' }, this.placeB, this.placeS);
     // speed, height and energy in one small corner panel; trust and fear only show up when they change
     this.speedB = h('b'); this.speedS = h('div', { class: 'sub' }); this.eBar = bar('#46d6ff'); this.repEl = h('div', { class: 'rep', style: 'opacity:0' });
-    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.eBar.wrap, this.repEl);
+    this.wildlifeS = h('div', { class: 'sub', style: 'color:#d7ebbe' });
+    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.eBar.wrap, this.repEl, this.wildlifeS);
     // the emergency card only exists while there is an emergency
     this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { style: 'opacity:.85;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:2px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
     this.objEl = h('div', { class: 'box top', style: 'display:none' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta);
@@ -122,6 +124,11 @@ export class UI {
     const fs = g.fs, hero = g.state.hero, p = g.powers, rep = g.rep, dist = districtLL(hero.lat, hero.lon), sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0);
     this.speedB.textContent = fmtSpeed(sp);
     this.speedS.textContent = `${fs.mode === 'fly' ? TIERS[fs.tier].name : 'On foot'} · ${Math.round(Math.max(0, fs.y - g.env.groundAt(fs.x, fs.z)))} m up`;
+    const animalLabel = g.wildlife?.nearby ?? '';
+    if (animalLabel !== this._animalLabel) {
+      this._animalLabel = animalLabel;
+      this.wildlifeS.textContent = animalLabel ? 'Wildlife nearby: ' + animalLabel : '';
+    }
     this.eBar.i.style.width = `${hero.energy}%`; this.eBar.i.style.background = p.exhausted ? '#7a8799' : '#46d6ff';
     this.eBar.wrap.style.visibility = hero.energy < 99.5 || p.heat.on || p.freeze.on ? 'visible' : 'hidden'; // full energy is not news
     const tr = Math.round(rep.trust(dist)), fe = Math.round(rep.fear(dist)), key = `${dist}|${tr}|${fe}`;
@@ -318,6 +325,13 @@ export class UI {
       const hx = ((g.state.hero.lon + 180) / 360) * W, hy = ((90 - g.state.hero.lat) / 180) * H; c.strokeStyle = '#ff5a3c'; c.lineWidth = 2; c.beginPath(); c.arc(hx, hy, 6, 0, 7); c.stroke();
     }; draw();
     const go = (lat, lon, name) => { g.teleport(lat, lon, 700); this.toast(`Arrived: ${name}`, 3); this.setOpen(null); };
+    const watch = (site) => {
+      // Set the arrival just south of the sighting, facing the habitat.
+      g.teleport(site.lat - .00036, site.lon, site.species === 'gull' ? 27 : 16);
+      g.fs.yaw = g.aim.yaw = g.state.hero.yaw = 0;
+      g.aim.pitch = site.species === 'gull' ? -.10 : -.31;
+      this.toast('Wildlife watch: ' + site.label, 4); this.setOpen(null);
+    };
     cv.addEventListener('click', (e) => {
       const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H, lon = (x / W) * 360 - 180, lat = 90 - (y / H) * 180;
       let best = null, bd = 6 * 6; for (const ct of cities) { const cx = ((ct.lon + 180) / 360) * W, cy = ((90 - ct.lat) / 180) * H, q = (cx - x) ** 2 + (cy - y) ** 2; if (q < bd) { bd = q; best = ct; } }
@@ -375,6 +389,8 @@ export class UI {
       h('div', { class: 'muted' }, 'Jump to a mapped highway approach. The bundled road detail covers the approach into town, not the whole region.'),
       h('div', {}, ruralCorridors.map(({ name, highway }) => h('button', { style: 'margin:3px', onclick: () => go(...highway, name + ' highway approach') }, name))),
       h('h3', {}, 'US states'), h('div', { class: 'states' }, US_STATES.map(([st, name, lat, lon]) => h('button', { title: name, onclick: () => go(lat, lon, `${name}, ${st}`) }, st))),
+      h('h3', {}, 'Wildlife watch'), h('div', { class: 'muted' }, 'Visit animated animals in five regional habitats.'),
+      h('div', {}, WILDLIFE_SITES.map(site => h('button', { style:'margin:3px', title:site.name, onclick:()=>watch(site) }, site.label + ' · ' + site.name))),
       h('h3', {}, 'World'), h('div', { style: 'margin:8px 0' }, inp, h('button', { style: 'margin-left:8px', onclick: () => go(40.758, -73.9855, 'Times Square, New York') }, 'Home: New York')), mapStatus, list, cv);
   }
 }
