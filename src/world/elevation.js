@@ -1,3 +1,4 @@
+import { worldTile } from '../data/world-tile-cache.js';
 import { fetchStarterMap, starterMapBase } from '../data/starter-map.js';
 // Real elevation anywhere, streamed from AWS Terrain Tiles (Terrarium PNGs: USGS 3DEP in the US, SRTM / GEBCO elsewhere).
 // Three zooms: z12 (~30 m pixels) close to the hero, z9 (~240 m) out to the horizon rings, z6 (~2 km) for the far ring.
@@ -90,7 +91,8 @@ export class ElevationStream {
 
 let _canvas = null;
 async function defaultLoader(z, x, y) {
-  const r = await fetchStarterMap('terrain', z, x, y, starterMapBase()) ?? await fetch(URL_T(z, x, y), { mode: 'cors' });
+  const base=starterMapBase();
+  const r = await fetchStarterMap('terrain',z,x,y,base) ?? await worldTile('terrain',z,x,y,base,()=>fetch(URL_T(z,x,y),{mode:'cors',signal:AbortSignal.timeout(12000)}));
   if (!r.ok) throw new Error(`elevation ${r.status}`);
   const bmp = await createImageBitmap(await r.blob());
   if (!_canvas) _canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(256, 256) : Object.assign(document.createElement('canvas'), { width: 256, height: 256 });

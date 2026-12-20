@@ -127,3 +127,9 @@ and include the logdepth chunks in custom shaders; `game.skipRender = true` make
 - Traffic counts: U.S. Federal Highway Administration, Highway Performance Monitoring System (public domain), fetched live from geo.dot.gov.
 - Rendering: three.js (MIT). Everything else is original code.
 - Crises are fictional scenarios between real countries. Vehicles and shells are generic. Nothing here predicts or comments on real events.
+
+### Worldwide map data
+
+The world map includes a bundled [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) 1:110m layer for major lakes and rivers in addition to the existing global land and elevation grid. Source layers: `ne_110m_lakes` and `ne_110m_rivers_lake_centerlines`; coordinates rounded to three decimals for the in-game overview. This layer is generalized and is not a street-level dataset.
+
+The hosted game continues to stream worldwide detail wherever the providers have coverage. It keeps a rolling device-local cache of recently fetched vector and elevation tiles when browser storage is available. Cached tiles can still load if the provider or its tile catalog goes offline. The cache does not download unvisited areas, and the browser may clear it. An uncached area needs internet for detailed roads/buildings. This does not make the site itself installable or available after a fully offline reload.

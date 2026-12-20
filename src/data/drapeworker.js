@@ -1,3 +1,4 @@
+import { worldTile } from './world-tile-cache.js';
 import { fetchStarterMap } from './starter-map.js';
 // Web Worker: fetches OpenFreeMap vector tiles at the zoom that suits a terrain patch and paints the map image for it (data/drape.js).
 import { VectorTile } from '@mapbox/vector-tile';
@@ -11,7 +12,7 @@ const cache = new Map(); // "z/x/y" -> Promise<VectorTile|null>, oldest first
 const MAX_CACHE = 260;
 
 async function urlFor(z, x, y) {
-  if (!template) { templateP ??= fetch(TILEJSON).then((r) => r.json()).then((j) => (template = j.tiles[0])).catch((e) => { templateP = null; throw e; }); await templateP; }
+  if (!template) { templateP ??= fetch(TILEJSON,{signal:AbortSignal.timeout(6000)}).then((r) => r.json()).then((j) => (template = j.tiles[0])).catch((e) => { templateP = null; throw e; }); await templateP; }
   return template.replace('{z}', z).replace('{x}', x).replace('{y}', y);
 }
 function getTile(z, x, y, base) {
@@ -19,7 +20,7 @@ function getTile(z, x, y, base) {
   let p = cache.get(key);
   if (p) { cache.delete(key); cache.set(key, p); return p; }
   p = (async () => {
-    const r = await fetchStarterMap('vector', z, x, y, base) ?? await fetch(await urlFor(z, x, y));
+    const r = await fetchStarterMap('vector', z, x, y, base) ?? await worldTile('vector',z,x,y,base,async()=>fetch(await urlFor(z,x,y),{signal:AbortSignal.timeout(12000)}));
     if (r.status === 404 || r.status === 204) return null;
     if (!r.ok) throw new Error(`tile ${r.status}`);
     return new VectorTile(new PbfReader(new Uint8Array(await r.arrayBuffer())));

@@ -1,0 +1,34 @@
+// Device-local cache for worldwide tiles already requested during play.
+// 160 entries per kind, each at most 384 KiB: up to roughly 120 MiB total.
+export const CACHE_PREFIX = 'meridian-world-v1-';
+const KEEP = 160, MAX_BYTES = 384 * 1024;
+let writes = Promise.resolve();
+export function worldTileKey(kind,z,x,y,base) {
+  if (!base || !['vector','terrain'].includes(kind)) return null;
+  const url = new URL(base);
+  if (!/^https?:$/.test(url.protocol)) return null;
+  return new URL(`./__meridian_tiles__/${kind}/${z}/${x}/${y}`,url).href;
+}
+
+export async function worldTile(kind,z,x,y,base,network,{storage=globalThis.caches,keep=KEEP,maxBytes=MAX_BYTES}={}) {
+  const key=worldTileKey(kind,z,x,y,base);
+  let cache;
+  if (key && storage) try {
+    cache=await storage.open(CACHE_PREFIX+kind);
+    const hit=await cache.match(key);
+    if(hit) return hit;
+  } catch {}
+  const reply=await network();
+  if (!cache || !reply.ok || reply.type==='opaque') return reply;
+  const copy=reply.clone();
+  writes=writes.catch(()=>{}).then(async()=>{
+    const bytes=await copy.arrayBuffer();
+    if(!bytes.byteLength || bytes.byteLength>maxBytes) return;
+    await cache.put(key,new Response(bytes,{headers:{"content-type":reply.headers.get("content-type") || "application/octet-stream"}}));
+    const keys=await cache.keys();
+    await Promise.all(keys.slice(0,Math.max(0,keys.length-keep)).map(k=>cache.delete(k)));
+  });
+  // Save this quietly without putting storage on the rendering path.
+  void writes.catch(()=>{});
+  return reply;
+}

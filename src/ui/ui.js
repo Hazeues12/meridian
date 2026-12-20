@@ -1,3 +1,4 @@
+import hydro from '../data/world-hydro.json';
 // All on-screen UI: HUD, objective + compass arrow, minimap, news feed, menu (status, world crises, firing range, life, fortress, controls, options, about) and the world map.
 import { STATUS, STATUS_ORDER } from '../config/status.js';
 import { STATIONS } from './audio.js';
@@ -275,7 +276,7 @@ export class UI {
   _tAbout(b) {
     const g = this.g;
     b.append(h('p', {}, 'Meridian is a browser game: an original flying hero over the real Earth, with a faithful New York as the playable city. It combines ideas from your other games as system modules.'),
-      h('h3', {}, 'Data and credits'), h('div', { class: 'muted' }, `World: ${g.packs.world.header.sources}`), h('div', { class: 'muted' }, `New York: ${[].concat(g.packs.nyc?.header.sources || []).join('; ')}`), h('div', { class: 'muted' }, 'Rendering: three.js (MIT). Everything else is original code.'),
+      h('h3', {}, 'Data and credits'), h('div', { class: 'muted' }, `World: ${g.packs.world.header.sources}`), h('div', { class: 'muted' }, `New York: ${[].concat(g.packs.nyc?.header.sources || []).join('; ')}`), h('div', { class: 'muted' }, 'Global rivers and lakes: Natural Earth (public domain).'), h('div', { class: 'muted' }, 'Rendering: three.js (MIT). Everything else is original code.'),
       h('h3', {}, 'Honest notes'), h('div', {}, 'The hero is original. Superman, his symbol and Metropolis belong to DC, so this game does not use them. Edit src/config/hero.js to change the look.'), h('div', {}, 'Crises are fictional scenarios between real countries. Vehicles and shells are generic. Nothing here is a prediction or a statement about real events.'));
   }
 
@@ -291,7 +292,21 @@ export class UI {
         if (isLand) { const k = Math.max(0, Math.min(1, e / 4200)), a = Math.min(1, k * 2), b2 = Math.max(0, k * 2 - 1); im.data[o] = 66 + a * 84 + b2 * 90; im.data[o + 1] = 110 + a * 22 + b2 * 100; im.data[o + 2] = 70 + a * 24 + b2 * 140; } else { const k = Math.max(0, Math.min(1, -e / 5000)); im.data[o] = 28 - k * 14; im.data[o + 1] = 64 - k * 26; im.data[o + 2] = 110 - k * 40; }
         im.data[o + 3] = 255;
       }
-      this._mapImg = im;
+      c.putImageData(im,0,0);
+      const trace=(line)=>{
+        c.beginPath();
+        let last;
+        for(const [lon,lat] of line){
+          const x=(lon+180)/360*W,y=(90-lat)/180*H;
+          if(last===undefined || Math.abs(x-last)>W/2) c.moveTo(x,y); else c.lineTo(x,y);
+          last=x;
+        }
+      };
+      c.strokeStyle='#4b92b7'; c.lineWidth=.75;
+      for(const line of hydro.rivers) { trace(line); c.stroke(); }
+      c.fillStyle='#376e92';
+      for(const ring of hydro.lakes) { trace(ring); c.fill(); }
+      this._mapImg = c.getImageData(0,0,W,H);
     }
     const cities = g.packs.world.header.cities, draw = () => {
       c.putImageData(this._mapImg, 0, 0);
@@ -305,9 +320,9 @@ export class UI {
       if (best) go(best.lat, best.lon, `${best.name}, ${best.country}`); else go(lat, lon, `${lat.toFixed(1)}, ${lon.toFixed(1)}`);
     });
     const list = h('div'), fill = (q) => { const t = q.trim().toLowerCase(), m = (t ? cities.filter((c2) => c2.name.toLowerCase().includes(t) || c2.country.toLowerCase().includes(t)) : cities.filter((c2) => c2.pop > 8e6)).sort((a, b2) => b2.pop - a.pop).slice(0, 12); list.replaceChildren(...m.map((ct) => h('button', { style: 'margin:3px', onclick: () => go(ct.lat, ct.lon, `${ct.name}, ${ct.country}`) }, `${ct.name}, ${ct.country}`))); };
-    fill(''); const inp = h('input', { type: 'search', placeholder: 'Search 919 cities…', oninput: (e) => fill(e.target.value), style: 'width:280px' });
+    fill(''); const inp = h('input', { type: 'search', placeholder: `Search ${cities.length} cities…`, oninput: (e) => fill(e.target.value), style: 'width:280px' });
     this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, 'Close (M)')),
-      h('div', { class: 'muted' }, g.net?.ok && !g.stream.lastNetError ? 'Tap anywhere to fly there. Real buildings, roads and ground load around you as you arrive (internet needed).' : 'Tap anywhere to fly there. Without an internet connection only New York has buildings; elsewhere you get coarse terrain.'),
+      h('div', { class: 'muted' }, 'Tap anywhere to travel. Detailed buildings, roads and elevation stream where mapped; recently visited tiles may be kept on this device. The global overview is built in.'),
       h('h3', {}, 'US states'), h('div', { class: 'states' }, US_STATES.map(([st, name, lat, lon]) => h('button', { title: name, onclick: () => go(lat, lon, `${name}, ${st}`) }, st))),
       h('h3', {}, 'World'), h('div', { style: 'margin:8px 0' }, inp, h('button', { style: 'margin-left:8px', onclick: () => go(40.758, -73.9855, 'Times Square, New York') }, 'Home: New York')), cv, list);
   }
