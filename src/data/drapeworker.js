@@ -2,7 +2,7 @@
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { Frame } from '../core/geo.js';
-import { paintPatch, tilesFor } from './drape.js';
+import { paintPatch, tilesFor, tileXY2LL } from './drape.js';
 
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
 let template = null, templateP = null;
@@ -29,7 +29,41 @@ function getTile(z, x, y) {
   return p;
 }
 
+// Far buildings: simple oriented boxes from one z14 tile (the tile's own buildings only, tallest first, capped).
+async function farBuildings({ id, origin, x, y, minH, minArea, cap }) {
+  const vt = await getTile(14, x, y);
+  const frame = new Frame(origin.lat, origin.lon), out = [];
+  const L = vt?.layers.building;
+  if (L) for (let i = 0; i < L.length; i++) {
+    const f = L.feature(i), p = f.properties; if (p.hide_3d || f.type !== 3) continue;
+    for (const ring of f.loadGeometry()) {
+      let a2 = 0; for (let k = 0, j = ring.length - 1; k < ring.length; j = k++) a2 += ring[j].x * ring[k].y - ring[k].x * ring[j].y;
+      if (a2 <= 0 || ring.length < 3) continue; // holes and slivers
+      let gx = 0, gy = 0; for (const q of ring) { gx += q.x; gy += q.y; } gx /= ring.length; gy /= ring.length;
+      if (gx < 0 || gx >= 4096 || gy < 0 || gy >= 4096) continue; // the neighbouring tile owns it
+      const pts = ring.map((q) => { const [lon, lat] = tileXY2LL(14, x, y, q.x, q.y); return frame.toLocal(lat, lon); });
+      let cx = 0, cz = 0; for (const q of pts) { cx += q.x; cz += q.z; } cx /= pts.length; cz /= pts.length;
+      let sxx = 0, szz = 0, sxz = 0; for (const q of pts) { const dx = q.x - cx, dz = q.z - cz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
+      const ang = 0.5 * Math.atan2(2 * sxz, sxx - szz), ux = Math.cos(ang), uz = Math.sin(ang);
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const q of pts) { const dx = q.x - cx, dz = q.z - cz, u = dx * ux + dz * uz, v = -dx * uz + dz * ux; if (u < a0) a0 = u; if (u > a1) a1 = u; if (v < b0) b0 = v; if (v > b1) b1 = v; }
+      const w = a1 - a0, d = b1 - b0, area = w * d * 0.8; if (w < 3 || d < 3 || w > 1500 || d > 1500) continue;
+      let h = Number(p.render_height); if (!(h > 0) || h === 5) h = area > 2500 ? 9 : area > 600 ? 7 : 5;
+      const mh = Math.min(h - 1, Math.max(0, Number(p.render_min_height) || 0));
+      if (h < minH && area < minArea) continue;
+      const mx = cx + ux * (a0 + a1) / 2 - uz * (b0 + b1) / 2, mz = cz + uz * (a0 + a1) / 2 + ux * (b0 + b1) / 2;
+      const col = typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? parseInt(p.colour.slice(1), 16) : 0;
+      out.push([mx, mz, w, d, ang, h, mh, col, (h - mh) * area]);
+    }
+  }
+  out.sort((a, b) => b[8] - a[8]); if (out.length > cap) out.length = cap;
+  const box = new Float32Array(out.length * 7), col = new Uint32Array(out.length);
+  out.forEach((b, i) => { box.set(b.slice(0, 7), i * 7); col[i] = b[7]; });
+  self.postMessage({ id, box, col }, [box.buffer, col.buffer]);
+}
+
 self.onmessage = async (e) => {
+  if (e.data.kind === 'buildings') { try { await farBuildings(e.data); } catch (err) { self.postMessage({ id: e.data.id, error: String((err && err.message) || err) }); } return; }
   const { id, origin, x0, z0, S, px, zoom } = e.data;
   try {
     const frame = new Frame(origin.lat, origin.lon);

@@ -71,7 +71,9 @@ const WINDOWS_FRAG_BODY = `
     vec3 glass = mix(vec3(0.10, 0.15, 0.21), vec3(0.24, 0.33, 0.42), seed);
     float camD = length(vWPos - cameraPosition), near = 1.0 - smoothstep(500.0, 2600.0, camD);
     vec3 lightCol = mix(vec3(1.0, 0.82, 0.5), vec3(0.75, 0.88, 1.0), fract(seed * 7.0));
-    float isLit = step(0.52, seed);
+    float blockLit = 0.08 + 0.3 * h21(floor(vWPos.xz * 0.02) + 7.0); // far away: a dim glow that varies block by block, not static
+    float isLit = mix(blockLit, step(0.52, seed), aa);
+    lightCol = mix(vec3(0.85, 0.68, 0.45), lightCol, aa);
     vec3 pane = glass, glow = lightCol;
     if (camD < 450.0 && win > 0.5) {
       // interior mapping: trace the view ray into a box-shaped room behind this window (3.6 m wide, 3.4 m tall, 4.5 m deep)

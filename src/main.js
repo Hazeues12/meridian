@@ -7,6 +7,7 @@ import { loadPacks } from './data/loader.js';
 import { HeightField } from './world/heightfield.js';
 import { Terrain } from './world/terrain.js';
 import { DrapeClient } from './world/drapeclient.js';
+import { FarCity } from './world/farcity.js';
 import { Sky } from './world/sky.js';
 import { City, FAR } from './world/city.js';
 import { ElevationStream } from './world/elevation.js';
@@ -90,7 +91,7 @@ export class Game {
     this.state = state; this.notice = notice;
     this.packs = await loadPacks(undefined, onProgress);
     this.hf = new HeightField(this.packs.world, this.packs.nyc);
-    this.elev = new ElevationStream({ onTile: (B) => { this.terrain?.invalidate(B); this.stream?.reseat(B); } }); // real ground anywhere, when online
+    this.elev = new ElevationStream({ onTile: (B) => { this.terrain?.invalidate(B); this.stream?.reseat(B); this.farCity?.reground(); } }); // real ground anywhere, when online
     this.hf.stream = this.elev;
     this.clock = new GameClock();
     this.nycOrigin = this.packs.nyc?.header.origin ?? { lat: 40.758, lon: -73.9855 };
@@ -136,9 +137,12 @@ export class Game {
     this.damage = new DamageModel(this.buildings, makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf }));
     this.stream = new WorldStream({
       frame: this.frame, index: this.buildings, city: this.city, groundAt, elev: this.elev, baked: this.baked, net: this.net, destroyed: this.destroyed, radius: FAR + 600,
-      onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); },
+      onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); this.farCity?.nearChanged(); },
+      onLoaded: () => this.farCity?.nearChanged(),
       bakedBox: this.packs.nycLater ? { minLat: 40.65, maxLat: 40.88, minLon: -74.05, maxLon: -73.88 } : null, // hold New York tiles until its pack arrives, so keys stay consistent
     });
+    // low-detail skyline beyond the detailed city (scenery only), hidden tile by tile as the detailed city arrives
+    this.farCity = new FarCity({ scene: this.scene, client: this.terrain.drape, frame: this.frame, groundAt, nearReady: (key) => this.stream.recs.get(key)?.state === 'ready' });
     if (this.packs.nycLater) this.packs.nycLater.then((nyc) => this._nycArrived(nyc)).catch(() => { this.stream.bakedBox = null; }); // no pack: stream New York like anywhere else
     if (this.packs.nycLater) setTimeout(() => { this.stream.bakedBox = null; }, 8000); // slow connection: don't leave New York empty, stream it meanwhile
     this.powers = new Powers({ state, buildings: this.buildings, damage: this.damage, physics: this.physics, fx: this.fx, beam: this.beam, bus: this.bus, groundAt: this.env.groundAt, env: this.env });
@@ -205,7 +209,7 @@ export class Game {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.terrain.setFrame(next);
-    this.stream.reset(next); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
+    this.stream.reset(next); this.farCity.reset(next); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
     this.director.reset(); // incident actors live in the old frame's coordinates, so they end here
@@ -302,6 +306,7 @@ export class Game {
     this.elev.update(hero.lat, hero.lon);
     this.stream.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0));
     this.terrain.update(fs.x, fs.z);
+    this.farCity.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), this.sky.uniforms.uNight.value);
     this.city.update(fs.x, fs.z, LOW_POWER ? 4 : 6); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
     const elev = this.clock.sunElevation(hero.lat);
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
