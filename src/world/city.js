@@ -35,9 +35,9 @@ export function rubbleGeometry(I, i) {
 import { LOW_POWER } from '../core/device.js';
 export const NEAR = LOW_POWER ? 1300 : 2200, FAR = LOW_POWER ? 4000 : 7000; // detail-0 radius / outer load radius (meters); phones load far less
 
-const WINDOWS_VERT_DECL = 'varying vec3 vWPos; attribute vec2 aBH; varying vec2 vBH;';
+const WINDOWS_VERT_DECL = 'varying vec3 vWPos; attribute vec3 aBH; varying vec3 vBH;';
 export const MAX_HOLES = 24;
-const WINDOWS_FRAG_DECL = `varying vec3 vWPos; varying vec2 vBH; uniform float uNight; uniform vec4 uXray; uniform vec4 uHoles[${MAX_HOLES}];
+const WINDOWS_FRAG_DECL = `varying vec3 vWPos; varying vec3 vBH; uniform float uNight; uniform vec4 uXray; uniform vec4 uHoles[${MAX_HOLES}];
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }`;
 const WINDOWS_FRAG_BODY = `
 {
@@ -60,14 +60,16 @@ const WINDOWS_FRAG_BODY = `
   }
   vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));
   float wall = gl_FrontFacing ? 1.0 - smoothstep(0.35, 0.6, abs(wn.y)) : 0.0; // windows and rooms only on the outside
-  if (gl_FrontFacing && wn.y > 0.6) { // roofs: gravel, with darker plant rooms and water tanks here and there
+  if (gl_FrontFacing && wn.y > 0.6 && wn.y < 0.97) { // pitched roofs: courses of shingles or tiles running along the slope
+    float course = fract(vWPos.y * 4.2 + 0.0); diffuseColor.rgb *= 0.88 + 0.12 * step(0.3, course) + 0.05 * h21(floor(vWPos.xz * 1.5));
+  } else if (gl_FrontFacing && wn.y >= 0.97) { // flat roofs: gravel, with darker plant rooms and water tanks here and there
     vec2 rc = floor(vWPos.xz / 6.0); float unit = step(0.82, h21(rc + 3.7)) * step(0.15, fract(vWPos.x / 6.0)) * step(fract(vWPos.x / 6.0), 0.75) * step(0.2, fract(vWPos.z / 6.0)) * step(fract(vWPos.z / 6.0), 0.7);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.43, 0.42, 0.4) * (0.92 + 0.16 * h21(floor(vWPos.xz * 0.8))), 0.65) * (1.0 - 0.35 * unit);
   }
   if (wall > 0.0) {
     vec3 tng = normalize(vec3(-wn.z, 0.0, wn.x));
     // facade style from the building's real height: glass curtain walls on towers, punched windows on offices and flats, small windows on houses
-    float H = vBH.y, yb = vWPos.y - vBH.x, glassT = step(55.0, H), house = step(H, 10.5) * (1.0 - glassT);
+    float H = vBH.y, yb = vWPos.y - vBH.x, glassT = step(55.0, H), house = step(1.5, vBH.z), shed = step(0.5, vBH.z) * (1.0 - house); // style: inferred from size (house, warehouse/factory, other)
     vec2 csz = glassT > 0.5 ? vec2(1.8, 3.8) : house > 0.5 ? vec2(3.0, 3.0) : vec2(3.6, 3.4);
     vec2 cell = vec2(dot(vWPos, tng) / csz.x, (H > 0.0 ? yb : vWPos.y) / csz.y);
     vec2 f = fract(cell), id = floor(cell);
@@ -77,6 +79,13 @@ const WINDOWS_FRAG_BODY = `
     float shop = H > 0.0 ? (1.0 - house) * step(yb, 4.6) : 0.0;     // shops and lobbies on the ground floor
     win *= 1.0 - top;
     if (shop > 0.5) { float sx = fract(dot(vWPos, tng) / 2.4); win = step(0.06, sx) * step(sx, 0.94) * step(0.35, yb) * step(yb, 3.7); }
+    float door = 0.0;
+    if (shed > 0.5) { // warehouses and factories: a strip of high windows, roller doors at ground level, no office windows
+      float u = dot(vWPos, tng), su = fract(u / 6.0);
+      win = step(H - 2.4, yb) * step(yb, H - 1.4) * step(0.08, su) * step(su, 0.92);
+      door = step(0.55, h21(vec2(floor(u / 14.0), vBH.x))) * step(0.3, fract(u / 14.0)) * step(fract(u / 14.0), 0.62) * step(yb, 4.6);
+      shop = 0.0;
+    }
     { // the wall itself: floor-slab ledges, a lighter cornice, shop sign bands, grime at street level, weathering
       vec3 base = diffuseColor.rgb;
       base *= 1.0 + 0.12 * (1.0 - glassT) * (1.0 - house) * (1.0 - step(0.07, f.y));
@@ -85,6 +94,8 @@ const WINDOWS_FRAG_BODY = `
       base *= 0.84 + 0.16 * smoothstep(0.0, 2.5, max(yb, 0.0));
       base *= 0.96 + 0.08 * h21(floor(vWPos.xz * 0.25) + floor(vWPos.y * 0.25));
       if (glassT > 0.5) base = mix(base, vec3(0.34, 0.38, 0.43), 0.6); // curtain-wall mullions read as metal
+      if (shed > 0.5) { base = mix(base, vec3(0.66, 0.68, 0.7), 0.45) * (0.93 + 0.07 * step(0.5, fract(dot(vWPos, tng) / 0.35))); // ribbed metal cladding
+        base = mix(base, vec3(0.42, 0.44, 0.46) * (0.9 + 0.1 * step(0.5, fract(yb * 3.0))), door); }                          // roller doors
       diffuseColor.rgb = base;
     }
     float aa = 1.0 - smoothstep(0.12, 0.42, max(fwidth(cell.x), fwidth(cell.y)));
@@ -174,10 +185,10 @@ function flatMaterial() {
 function concat(parts) {
   let nv = 0, ni = 0, nr = 0;
   for (const p of parts) { nv += p.pos.length; ni += p.idx ? p.idx.length : 0; nr += p.ranges ? p.ranges.length : 0; }
-  const pos = new Float32Array(nv), col = new Uint8Array(nv), idx = new Uint32Array(ni), ranges = new Uint32Array(nr), hasBH = parts.every((p) => p.bh), bh = hasBH ? new Float32Array((nv / 3) * 2) : null;
+  const pos = new Float32Array(nv), col = new Uint8Array(nv), idx = new Uint32Array(ni), ranges = new Uint32Array(nr), hasBH = parts.every((p) => p.bh), bh = hasBH ? new Float32Array(nv) : null;
   let vo = 0, io = 0, ro = 0;
   for (const p of parts) {
-    pos.set(p.pos, vo); col.set(p.col, vo); if (bh) bh.set(p.bh, (vo / 3) * 2);
+    pos.set(p.pos, vo); col.set(p.col, vo); if (bh) bh.set(p.bh, vo);
     if (p.idx) { for (let k = 0; k < p.idx.length; k++) idx[io + k] = p.idx[k] + vo / 3; }
     if (p.ranges) { for (let k = 0; k < p.ranges.length; k += 2) { ranges[ro + k] = p.ranges[k] + io; ranges[ro + k + 1] = p.ranges[k + 1]; } ro += p.ranges.length; }
     vo += p.pos.length; io += p.idx ? p.idx.length : 0;
@@ -305,14 +316,14 @@ export class City {
     const all = []; for (let i = rec.blk.start; i < rec.blk.start + rec.blk.n; i++) if (I.valid[i]) all.push(i);
     const ids = detail === 0 ? all : all.filter((i) => { const b = 4 * i; return I.top[i] - I.bot[i] >= 36 || (I.bb[b + 2] - I.bb[b]) * (I.bb[b + 3] - I.bb[b + 1]) >= 1500; });
     const parts = [];
-    for (let s = 0; s < ids.length; s += 350) { parts.push(buildBuildings(I, ids.slice(s, s + 350), { cx, cz })); yield; }
+    for (let s = 0; s < ids.length; s += 350) { parts.push(buildBuildings(I, ids.slice(s, s + 350), { cx, cz, lat: this.lat ?? 40 })); yield; }
     const bgeo = parts.length ? concat(parts) : null;
     const group = new THREE.Group();
     const mk = (geo, mat, indexed) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(geo.pos, 3));
       g.setAttribute('color', new THREE.BufferAttribute(geo.col, 3, true));
-      if (geo.bh) g.setAttribute('aBH', new THREE.BufferAttribute(geo.bh, 2));
+      if (geo.bh) g.setAttribute('aBH', new THREE.BufferAttribute(geo.bh, 3));
       if (indexed) g.setIndex(new THREE.BufferAttribute(geo.idx, 1));
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 150, 0), r);
       const m = new THREE.Mesh(g, mat);

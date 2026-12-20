@@ -119,7 +119,7 @@ export class Game {
     onProgress('Preparing the map…');
     const groundAt = (x, z) => this.terrain.groundAt(x, z);
     this.buildings = new BuildingIndex();
-    this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight);
+    this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight); this.city.lat = this.frame.lat0; // roof materials depend on the region
     this.baked = this.packs.nyc ? new BakedTiles(this.packs.nyc) : null; // New York works offline and inside the Claude artifact
     this.net = new TileClient(LOW_POWER ? 1 : 2);    // every other place streams from OpenFreeMap when online
     // destruction is saved by location; old saves stored baked New York ids, which map across
@@ -245,7 +245,7 @@ export class Game {
   _applyFrame(next) {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
-    this.terrain.setFrame(next); this.wildlife?.reset(next); this.aviation?.reset(next); this.shipping?.reset(next);
+    this.terrain.setFrame(next); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next);
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();

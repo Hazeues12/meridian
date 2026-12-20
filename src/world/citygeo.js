@@ -74,14 +74,20 @@ export function paletteColor(i, h, col) {
 }
 
 /** Extruded footprints for the given building ids. Output is indexed, shared top/bottom rings (flat shading uses derivatives). */
-export function buildBuildings(index, ids, { cx, cz }) {
+// Roof colours: asphalt shingles across most of the US; clay and concrete tile in the hot south (Florida, the Gulf, the Southwest)
+const SHINGLE = [[74, 74, 76], [58, 60, 64], [90, 70, 54], [107, 102, 96], [77, 85, 96], [62, 52, 46]], TILE = [[166, 90, 60], [184, 111, 74], [196, 160, 120], [150, 76, 54]];
+const hashB = (i) => { const s = Math.sin(i * 12.9898) * 43758.5453; return s - Math.floor(s); };
+/** Style of a building from what is known about it (inferred: the map has no architecture data). 0 general, 1 warehouse or factory, 2 house. */
+export function styleOf(h, area) { return area > 2500 && h < 16 ? 1 : h <= 12 && area >= 35 && area <= 420 ? 2 : 0; }
+
+export function buildBuildings(index, ids, { cx, cz, lat = 40 }) {
   let maxV = 0, maxI = 0;
   for (const i of ids) {
     const n = index.vn[i];
     if (!index.alive[i] || n < 3) continue;
-    maxV += 2 * n; maxI += 6 * n + 3 * (n - 2);
+    maxV += 2 * n + 12; maxI += 6 * n + 3 * (n - 2) + 24; // room for a pitched roof
   }
-  const pos = new Float32Array(maxV * 3), col = new Uint8Array(maxV * 3), idx = new Uint32Array(maxI), bh = new Float32Array(maxV * 2); // bh: building base y and height, for facade styles
+  const pos = new Float32Array(maxV * 3), col = new Uint8Array(maxV * 3), idx = new Uint32Array(maxI), bh = new Float32Array(maxV * 3); // bh: building base y, height and style, for facades and roofs
   const ranges = new Uint32Array(ids.length * 2);
   let nv = 0, ni = 0;
   const ring = [];
@@ -91,6 +97,24 @@ export function buildBuildings(index, ids, { cx, cz }) {
     if (!index.alive[i] || n < 3) continue;
     const start = ni;
     const top = index.top[i], bot = index.bot[i];
+    // footprint box, to decide on a pitched roof: houses whose footprint is close to a rectangle get a gable along their long side
+    let area0 = 0; for (let j = 0; j < n; j++) { const a = 2 * (o + j), b = 2 * (o + ((j + 1) % n)); area0 += index.xz[a] * index.xz[b + 1] - index.xz[b] * index.xz[a + 1]; } area0 = Math.abs(area0) / 2;
+    const style = styleOf(top - bot, area0);
+    let gable = null;
+    if (style === 2) {
+      let mx = 0, mz = 0; for (let j = 0; j < n; j++) { mx += index.xz[2 * (o + j)]; mz += index.xz[2 * (o + j) + 1]; } mx /= n; mz /= n;
+      let sxx = 0, szz = 0, sxz = 0; for (let j = 0; j < n; j++) { const dx = index.xz[2 * (o + j)] - mx, dz = index.xz[2 * (o + j) + 1] - mz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
+      const ang = 0.5 * Math.atan2(2 * sxz, sxx - szz), ux = Math.cos(ang), uz = Math.sin(ang);
+      let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+      for (let j = 0; j < n; j++) { const dx = index.xz[2 * (o + j)] - mx, dz = index.xz[2 * (o + j) + 1] - mz, u = dx * ux + dz * uz, v = -dx * uz + dz * ux; a0 = Math.min(a0, u); a1 = Math.max(a1, u); b0 = Math.min(b0, v); b1 = Math.max(b1, v); }
+      const fill = area0 / ((a1 - a0) * (b1 - b0));
+      if (fill > 0.82) {
+        const halfShort = (b1 - b0) / 2, rh = Math.min(Math.tan(0.55) * halfShort, (top - bot) * 0.45); // a pitch of about 30 degrees
+        const c = (u, v) => [mx + ux * u - uz * v - cx, mz + uz * u + ux * v - cz];
+        gable = { rh, corners: [c(a0, b0), c(a1, b0), c(a1, b1), c(a0, b1)], ridge: [c(a0, (b0 + b1) / 2), c(a1, (b0 + b1) / 2)], col: (lat < 31.5 && hashB(i) < 0.6 ? TILE : SHINGLE)[Math.floor(hashB(i + 7) * 6) % (lat < 31.5 ? 4 : 6)] };
+      }
+    }
+    const wallTop = gable ? top - gable.rh : top;
     const [r, g, b] = paletteColor(i, top - bot, index.col[i]);
     ring.length = 0;
     let S = 0;
@@ -101,16 +125,29 @@ export function buildBuildings(index, ids, { cx, cz }) {
       S += x * z2 - x2 * z;
       const vb = nv + j, vt = nv + n + j;
       pos[3 * vb] = x; pos[3 * vb + 1] = bot; pos[3 * vb + 2] = z;
-      pos[3 * vt] = x; pos[3 * vt + 1] = top; pos[3 * vt + 2] = z;
+      pos[3 * vt] = x; pos[3 * vt + 1] = wallTop; pos[3 * vt + 2] = z;
       col[3 * vb] = r * 0.72; col[3 * vb + 1] = g * 0.72; col[3 * vb + 2] = b * 0.72;
       col[3 * vt] = r; col[3 * vt + 1] = g; col[3 * vt + 2] = b;
-      bh[2 * vb] = bh[2 * vt] = bot; bh[2 * vb + 1] = bh[2 * vt + 1] = top - bot;
+      bh[3 * vb] = bh[3 * vt] = bot; bh[3 * vb + 1] = bh[3 * vt + 1] = top - bot; bh[3 * vb + 2] = bh[3 * vt + 2] = style;
     }
     for (let j = 0; j < n; j++) {
       const j2 = (j + 1) % n;
       const b0 = nv + j, b1 = nv + j2, t0 = nv + n + j, t1 = nv + n + j2;
       if (S < 0) { idx[ni++] = b0; idx[ni++] = b1; idx[ni++] = t1; idx[ni++] = b0; idx[ni++] = t1; idx[ni++] = t0; }
       else { idx[ni++] = b0; idx[ni++] = t1; idx[ni++] = b1; idx[ni++] = b0; idx[ni++] = t0; idx[ni++] = t1; }
+    }
+    if (gable) { // the roof: two slopes up to the ridge, and a gable triangle at each end in the wall colour
+      const e = wallTop, t = top, [p0, p1, p2, p3] = gable.corners, [r0, r1] = gable.ridge, rc = gable.col;
+      const V = (p, y, c) => { const k = nv + 2 * n + (V.k = (V.k || 0) + 1) - 1; pos[3 * k] = p[0]; pos[3 * k + 1] = y; pos[3 * k + 2] = p[1]; col[3 * k] = c[0]; col[3 * k + 1] = c[1]; col[3 * k + 2] = c[2]; bh[3 * k] = bot; bh[3 * k + 1] = top - bot; bh[3 * k + 2] = 2; return k; };
+      const q0 = V(p0, e, rc), q1 = V(p1, e, rc), q2 = V(p2, e, rc), q3 = V(p3, e, rc), s0 = V(r0, t, rc), s1 = V(r1, t, rc);
+      const w = [r, g, b], g0 = V(p0, e, w), g3 = V(p3, e, w), gs0 = V(r0, t, w), g1 = V(p1, e, w), g2 = V(p2, e, w), gs1 = V(r1, t, w);
+      const quad = (a, b2, c2, d2) => { idx[ni++] = a; idx[ni++] = b2; idx[ni++] = c2; idx[ni++] = a; idx[ni++] = c2; idx[ni++] = d2; idx[ni++] = a; idx[ni++] = c2; idx[ni++] = b2; idx[ni++] = a; idx[ni++] = d2; idx[ni++] = c2; }; // both windings: no gaps whichever way the footprint runs
+      quad(q0, q1, s1, s0); quad(q3, q2, s1, s0);
+      idx[ni++] = g0; idx[ni++] = g3; idx[ni++] = gs0; idx[ni++] = g0; idx[ni++] = gs0; idx[ni++] = g3;
+      idx[ni++] = g1; idx[ni++] = g2; idx[ni++] = gs1; idx[ni++] = g1; idx[ni++] = gs1; idx[ni++] = g2;
+      ranges[2 * k] = start; ranges[2 * k + 1] = ni - start;
+      nv += 2 * n + V.k;
+      continue;
     }
     const tri = earcut(ring, null, 2);
     for (let t = 0; t < tri.length; t += 3) {
@@ -123,7 +160,7 @@ export function buildBuildings(index, ids, { cx, cz }) {
     ranges[2 * k] = start; ranges[2 * k + 1] = ni - start;
     nv += 2 * n;
   }
-  return { pos: pos.slice(0, nv * 3), col: col.slice(0, nv * 3), idx: idx.slice(0, ni), ranges, bh: bh.slice(0, nv * 2) };
+  return { pos: pos.slice(0, nv * 3), col: col.slice(0, nv * 3), idx: idx.slice(0, ni), ranges, bh: bh.slice(0, nv * 3) };
 }
 
 // ---------- roads, bridges, bucketing ----------
