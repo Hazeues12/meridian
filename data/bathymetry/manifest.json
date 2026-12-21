@@ -1,0 +1,284 @@
+[
+  {
+    "id": "ny-shelf",
+    "type": "sea",
+    "source": "https://www.ncei.noaa.gov/products/etopo-global-relief-model",
+    "label": "NOAA ETOPO 2022 regional grid",
+    "west": -75.0,
+    "north": 41.0,
+    "dx": 0.016666666666666666,
+    "dy": 0.016666666666666666,
+    "w": 150,
+    "h": 96,
+    "scale": 1,
+    "wrap": false,
+    "files": [
+      "ny-shelf-00.b64"
+    ],
+    "sha256": "9d27d4b8ea8e76977e2988bca667d7c8fa68b927355feffcddd6b4875a7fd08e"
+  },
+  {
+    "id": "pacific",
+    "type": "sea",
+    "source": "https://www.ncei.noaa.gov/products/etopo-global-relief-model",
+    "label": "NOAA ETOPO 2022 regional grid",
+    "west": -122.0,
+    "north": 35.3,
+    "dx": 0.016666666666666666,
+    "dy": 0.016666666666666666,
+    "w": 180,
+    "h": 138,
+    "scale": 1,
+    "wrap": false,
+    "files": [
+      "pacific-00.b64"
+    ],
+    "sha256": "9d27d4b8ea8e76977e2988bca667d7c8fa68b927355feffcddd6b4875a7fd08e"
+  },
+  {
+    "id": "reef",
+    "type": "sea",
+    "source": "https://www.ncei.noaa.gov/products/etopo-global-relief-model",
+    "label": "NOAA ETOPO 2022 regional grid",
+    "west": 145.2,
+    "north": -16.0,
+    "dx": 0.016666666666666666,
+    "dy": 0.016666666666666666,
+    "w": 138,
+    "h": 102,
+    "scale": 1,
+    "wrap": false,
+    "files": [
+      "reef-00.b64"
+    ],
+    "sha256": "9d27d4b8ea8e76977e2988bca667d7c8fa68b927355feffcddd6b4875a7fd08e"
+  },
+  {
+    "id": "mariana",
+    "type": "sea",
+    "source": "https://www.ncei.noaa.gov/products/etopo-global-relief-model",
+    "label": "NOAA ETOPO 2022 regional grid",
+    "west": 141.0,
+    "north": 13.0,
+    "dx": 0.016666666666666666,
+    "dy": 0.016666666666666666,
+    "w": 240,
+    "h": 180,
+    "scale": 1,
+    "wrap": false,
+    "files": [
+      "mariana-00.b64"
+    ],
+    "sha256": "9d27d4b8ea8e76977e2988bca667d7c8fa68b927355feffcddd6b4875a7fd08e"
+  },
+  {
+    "id": "world-ocean",
+    "type": "sea",
+    "source": "https://www.ncei.noaa.gov/products/etopo-global-relief-model",
+    "label": "NOAA ETOPO 2022 global grid",
+    "west": -180.0,
+    "north": 90.0,
+    "dx": 0.2,
+    "dy": 0.2,
+    "w": 1800,
+    "h": 900,
+    "scale": 8,
+    "wrap": true,
+    "files": [
+      "world-ocean-00.b64",
+      "world-ocean-01.b64",
+      "world-ocean-02.b64",
+      "world-ocean-03.b64",
+      "world-ocean-04.b64",
+      "world-ocean-05.b64",
+      "world-ocean-06.b64",
+      "world-ocean-07.b64",
+      "world-ocean-08.b64",
+      "world-ocean-09.b64",
+      "world-ocean-10.b64",
+      "world-ocean-11.b64"
+    ],
+    "sha256": "9d27d4b8ea8e76977e2988bca667d7c8fa68b927355feffcddd6b4875a7fd08e"
+  },
+  {
+    "id": "chicago",
+    "type": "lake",
+    "source": "https://www.ncei.noaa.gov/products/great-lakes-bathymetry",
+    "label": "NOAA Lake Michigan \u00b7 low-water datum",
+    "west": -87.71,
+    "north": 42.09,
+    "dx": 0.008333333333333333,
+    "dy": 0.008333333333333333,
+    "w": 30,
+    "h": 42,
+    "scale": 0.1,
+    "wrap": false,
+    "files": [
+      "chicago-00.b64"
+    ],
+    "sha256": "d213639d7107808b1c57fa874b9377481b148d0108900cffbf99639046cd1f2d"
+  },
+  {
+    "id": "michigan",
+    "type": "lake",
+    "source": "https://www.ncei.noaa.gov/products/great-lakes-bathymetry",
+    "label": "NOAA Lake Michigan \u00b7 low-water datum",
+    "west": -88.01,
+    "north": 46.1,
+    "dx": 0.011111111111111112,
+    "dy": 0.011111111111111112,
+    "w": 317,
+    "h": 404,
+    "scale": 0.25,
+    "wrap": false,
+    "files": [
+      "michigan-00.b64"
+    ],
+    "sha256": "d213639d7107808b1c57fa874b9377481b148d0108900cffbf99639046cd1f2d"
+  },
+  {
+    "id": "huron",
+    "type": "lake",
+    "source": "https://www.ncei.noaa.gov/products/great-lakes-bathymetry",
+    "label": "NOAA Lake Huron \u00b7 low-water datum",
+    "west": -84.51,
+    "north": 46.51,
+    "dx": 0.011111111111111112,
+    "dy": 0.011111111111111112,
+    "w": 436,
+    "h": 317,
+    "scale": 0.25,
+    "wrap": false,
+    "files": [
+      "huron-00.b64"
+    ],
+    "sha256": "5ce007728ba601c55c10af245d45c1a55705eac873f5d369418b558b338cca2a"
+  },
+  {
+    "id": "erie",
+    "type": "lake",
+    "source": "https://www.ncei.noaa.gov/products/great-lakes-bathymetry",
+    "label": "NOAA Lake Erie and Lake St. Clair \u00b7 low-water datum",
+    "west": -84.01,
+    "north": 43.01,
+    "dx": 0.011111111111111112,
+    "dy": 0.011111111111111112,
+    "w": 542,
+    "h": 182,
+    "scale": 0.25,
+    "wrap": false,
+    "files": [
+      "erie-00.b64"
+    ],
+    "sha256": "0ec9e52625b0d14937b0e6bb589ff37069f14ce4e3e168005858bca8d69ff990"
+  },
+  {
+    "id": "ontario",
+    "type": "lake",
+    "source": "https://www.ncei.noaa.gov/products/great-lakes-bathymetry",
+    "label": "NOAA Lake Ontario \u00b7 low-water datum",
+    "west": -79.91,
+    "north": 44.26,
+    "dx": 0.011111111111111112,
+    "dy": 0.011111111111111112,
+    "w": 348,
+    "h": 101,
+    "scale": 0.25,
+    "wrap": false,
+    "files": [
+      "ontario-00.b64"
+    ],
+    "sha256": "61a1124ca26581d58dbad44384c6194805dc55ef1171c1bac0b2028880aad66e"
+  },
+  {
+    "id": "superior",
+    "type": "lake",
+    "source": "https://www.ncei.noaa.gov/products/great-lakes-bathymetry",
+    "label": "NOAA Lake Superior \u00b7 low-water datum",
+    "west": -92.21,
+    "north": 49.51,
+    "dx": 0.011111111111111112,
+    "dy": 0.011111111111111112,
+    "w": 740,
+    "h": 317,
+    "scale": 0.25,
+    "wrap": false,
+    "files": [
+      "superior-00.b64",
+      "superior-01.b64"
+    ],
+    "sha256": "10a52e255b200057f0507e614e655a2234f9b77ed3b7ec206fd3512ee8e0e4c4"
+  },
+  {
+    "id": "baikal",
+    "type": "lake",
+    "source": "https://www.ncei.noaa.gov/products/etopo-global-relief-model",
+    "label": "NOAA ETOPO \u00b7 Baikal (456 m reference)",
+    "west": 103.5,
+    "north": 56.0,
+    "dx": 0.016666666666666666,
+    "dy": 0.016666666666666666,
+    "w": 396,
+    "h": 283,
+    "scale": 1,
+    "wrap": false,
+    "files": [
+      "baikal-00.b64"
+    ],
+    "sha256": "9d27d4b8ea8e76977e2988bca667d7c8fa68b927355feffcddd6b4875a7fd08e"
+  },
+  {
+    "id": "hudson-lower",
+    "type": "river",
+    "source": "https://www.ncei.noaa.gov/products/coastal-elevation-models",
+    "label": "NOAA CUDEM \u00b7 Hudson (NAVD88)",
+    "west": -74.065,
+    "north": 40.75,
+    "dx": 0.0004166666666666667,
+    "dy": 0.0004166666666666667,
+    "w": 155,
+    "h": 94,
+    "scale": 0.1,
+    "wrap": false,
+    "files": [
+      "hudson-lower-00.b64"
+    ],
+    "sha256": "2d243515f58c52419672053e6468a1d46f026b2b2d92132a6be45a22f6c0e32b"
+  },
+  {
+    "id": "hudson-upper",
+    "type": "river",
+    "source": "https://www.ncei.noaa.gov/products/coastal-elevation-models",
+    "label": "NOAA CUDEM \u00b7 Hudson (NAVD88)",
+    "west": -74.0,
+    "north": 41.0,
+    "dx": 0.0004166666666666667,
+    "dy": 0.0004166666666666667,
+    "w": 384,
+    "h": 336,
+    "scale": 0.1,
+    "wrap": false,
+    "files": [
+      "hudson-upper-00.b64"
+    ],
+    "sha256": "6adabf1e5b852093512161a9ce560bbdade7cd05ed440f00bf40eb8316c6c709"
+  },
+  {
+    "id": "columbia-lower",
+    "type": "river",
+    "source": "https://www.ncei.noaa.gov/products/coastal-elevation-models",
+    "label": "NOAA CUDEM \u00b7 Columbia (NAVD88)",
+    "west": -123.2495,
+    "north": 46.248,
+    "dx": 0.0004166666666666667,
+    "dy": 0.0004166666666666667,
+    "w": 599,
+    "h": 523,
+    "scale": 0.1,
+    "wrap": false,
+    "files": [
+      "columbia-lower-00.b64"
+    ],
+    "sha256": "3700a643cf94915889406cb9850212e73ff6801347a19d30cbd49f89742ed1d3"
+  }
+]

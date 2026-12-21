@@ -229,9 +229,11 @@ export class Terrain {
     if (this.water) {
       const wet = new Uint8Array(N * N * 3);
       let ocean = 0;const bed = new Float32Array(N*N);
-      for (let q = 0; q < hs.length; q++) if (hs[q] <= -.35 && !this.hf.isLand(lat[q], lon[q])) {
-        wet[q * 3] = 255; bed[q] = hs[q];
-        wet[q * 3 + 1] = k === 0 ? Math.round(255 * Math.min(1, Math.max(0, (-hs[q]-9)/13))) : 0;
+      for (let q=0;q<hs.length;q++) {
+        const depth=this.hf.oceanBed(lat[q],lon[q],hs[q]);
+        if(depth==null)continue;
+        wet[q * 3] = 255; bed[q] = depth;
+        wet[q * 3 + 1] = k === 0 ? Math.round(255 * Math.min(1, Math.max(0, (-depth-9)/13))) : 0;
         ocean++;
       }
       g.userData.oceanVertices = ocean;

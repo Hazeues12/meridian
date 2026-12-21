@@ -44,3 +44,31 @@ and [NOAA Pacific sardine](https://www.fisheries.noaa.gov/species/pacific-sardin
 Validate with `npm test` and `node tests/dive-view-e2e.mjs` using the desktop
 and touch builds with external HTTP blocked. Retest ocean entry, wakes,
 resurfacing and coastal surge after touching water-column physics.
+
+### Depth from source grids, not a universal fictional lake floor
+
+The offline depth pack uses NOAA ETOPO 2022, source bathymetry from NOAA's
+Great Lakes Data Rescue Project, and selected coastal CUDEM slices. The world
+ocean layer is resampled to 0.2°, with 1-arc-minute slices at the New York shelf,
+California, Great Barrier Reef, and Mariana Trench. Keep the existing coast
+data for resolved shorelines. The official ETOPO model combines measured and
+interpolated relief; a cell is not a real-time sounding.
+
+Great Lakes beds use NOAA's low-water grids, retaining the archived depth from
+its reference surface. Lower and upper Hudson and lower Columbia slices use
+NAVD88 elevations, and activate only in mapped river water. These river
+depths use a fixed zero reference, not a tide, navigational clearance or a river
+stage measured today. Baikal uses ETOPO with an approximately 456 m reference
+water surface clipped to the Natural Earth lake mask. The current renderer keeps
+the source depth beneath the game's mapped water surface, which may differ
+from the survey's absolute vertical datum. Unsurveyed areas are still marked
+as estimates. Never interpolate from dry or missing cells to invent coverage.
+
+Primary sources: [NOAA ETOPO](https://www.ncei.noaa.gov/products/etopo-global-relief-model),
+[NOAA Great Lakes Bathymetry](https://www.ncei.noaa.gov/products/great-lakes-bathymetry),
+[NOAA Digital Coast CUDEM](https://coast.noaa.gov/htdata/raster2/elevation/NCEI_ninth_Topobathy_2014_8483/),
+[Baikal context](https://pubs.usgs.gov/of/1993/0201/ofr1993201.pdf), and
+[Natural Earth lakes](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-lakes/).
+The generator and manifest preserve source checksums and grid resolution.
+The smaller Claude build keeps regional data and the original offline world
+terrain fallback; it excludes only the additional global NOAA ocean layer.

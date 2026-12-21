@@ -1,3 +1,4 @@
+import { Bathymetry,loadBathymetry } from './data/bathymetry.js';
 import { CoastalResponse } from './sim/coastal.js';
 import { CoastalView } from './world/coastal-view.js';
 import { WaterResponse } from './sim/water-response.js';
@@ -115,10 +116,12 @@ export class Game {
   async init(onProgress = () => {}) {
     const { state, notice } = loadFromStorage(this._storage());
     this.state = state; this.notice = notice;
+    const bathymetry = loadBathymetry().catch(err=>{console.warn('Survey depths unavailable',err);return new Bathymetry()});
     const population = loadPopulationDensity().catch((err) => { console.warn('Population data unavailable', err); return null; });
     this.packs = await loadPacks(undefined, onProgress);
     this.populationDensity = await population;
     this.hf = new HeightField(this.packs.world, this.packs.nyc);
+    this.hf.bathymetry=await bathymetry;
     this.elev = new ElevationStream({ onTile: (B) => { this.terrain?.invalidate(B); this.stream?.reseat(B); this.farCity?.reground(); } }); // real ground anywhere, when online
     this.hf.stream = this.elev;
     this.clock = new GameClock();
@@ -171,9 +174,21 @@ export class Game {
       },
       oceanBed: (x,z) => { const ll = this.frame.toLL(x,z);return this.hf.oceanBed(ll.lat,ll.lon) },
       waterColumn:(x,z)=>{
-        const ll=this.frame.toLL(x,z),bed=this.hf.oceanBed(ll.lat,ll.lon);
-        if(bed!=null)return {type:'sea',surface:0,bed};
-        return mappedColumn(this.stream?.tileAt(ll.lat,ll.lon)??[],x,z,groundAt,this.city.legacyWater);
+        const ll=this.frame.toLL(x,z);
+        const survey=this.hf.bathymetry.fresh(ll.lat,ll.lon);
+        const lookup=()=>mappedColumn(this.stream?.tileAt(ll.lat,ll.lon)??[],x,z,groundAt,this.city.legacyWater);
+        const riverMap=survey?.type==='river'?lookup():null;
+        const tidalChannel=survey?.id==='columbia-lower'&&riverMap?.type==='sea'; // the map codes this tidal reach as ocean
+        if(survey&&(survey.type!=='river'||riverMap?.type==='river'||tidalChannel)){
+          // Depth is referenced to the dataset. Keep its water surface aligned
+          // to the game map; it is not a live lake stage or tide.
+          const surface=groundAt(x,z)+.19;
+          return {type:survey.type,surface,bed:surface-survey.depth,
+            source:survey.label,flow:riverMap?.flow};
+        }
+        const ocean=this.hf.oceanColumn(ll.lat,ll.lon);
+        if(ocean)return ocean;
+        return riverMap??lookup();
       },
       waterDrift: () => [this.weather?.wind.x*.048||0,this.weather?.wind.z*.048||0],
       groundAt: (x, z) => this.terrain.groundAt(x, z), buildings: this.buildings, buildingsActive: true,

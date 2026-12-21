@@ -47,6 +47,6 @@ test('stronger impacts make larger bounded waves, and skims do not make wakes on
 test('real offline global pack yields shallow shelf and deep Pacific seabed; Manhattan remains dry',()=>{
  const f=new HeightField(readPack(fs.readFileSync('data/world.pack')),readPack(fs.readFileSync('data/nyc.pack')));
  for(const site of FLIGHT_DIVE_SITES)assert.ok(f.oceanBed(site.lat,site.lon)<-5,site.name);
- const p=FLIGHT_DIVE_SITES[1];assert.ok(f.oceanBed(p.lat,p.lon)<-500);
+ const p=FLIGHT_DIVE_SITES.find(s=>s.id==='pacific');assert.ok(f.oceanBed(p.lat,p.lon)<-500);
  assert.equal(f.oceanBed(40.758,-73.9855),null);
 });

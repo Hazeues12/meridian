@@ -6,8 +6,11 @@ const cols=new WeakMap();
 const KIND={1:'sea',2:'river',3:'lake',4:'pond'};
 const DEPTH={sea:4,river:3.4,lake:5.5,pond:1.35};
 export const INLAND_DIVE_SITES=[
+ {id:'baikal',name:'Lake Baikal · deep basin',lat:53,lon:108},
+ {id:'columbia',name:'Columbia River · surveyed channel',lat:46.1825,lon:-123.19},
+ {id:'hudson',name:'Hudson River · surveyed bed',lat:40.722,lon:-74.017},
  {id:'thames',name:'Thames · murky river',lat:51.506,lon:-.122},
- {id:'michigan',name:'Lake Michigan · shallows',lat:41.8829,lon:-87.6105},
+ {id:'michigan',name:'Lake Michigan · shallows',lat:41.8829,lon:-87.602},
 ];
 
 function rings(a){

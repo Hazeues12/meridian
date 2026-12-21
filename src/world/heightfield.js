@@ -66,12 +66,22 @@ export class HeightField {
     return k === 0 ? w : k === 1 ? this._nyc(lat, lon) : w + (this._nyc(lat, lon) - w) * k;
   }
 
-  /** Negative relief plus the land mask; separately mapped harbor water wins near narrow coastlines. */
-  oceanBed(lat, lon, knownHeight) {
-    const d = knownHeight ?? this.heightAt(lat, lon);
-    if (!(d < -.8) || this.isLand(lat, lon)) return null;
-    return d;
+  /** Preserve detailed mapped shallows; use NOAA's offline grids for shelf/open-ocean beds. */
+  oceanColumn(lat,lon,knownHeight) {
+    const d=knownHeight??this.heightAt(lat,lon);
+    if(this.isLand(lat,lon))return null;
+    const base=d<-.35?d:null;
+    const ref=this.bathymetry?.sea(lat,lon);
+    const harbor=lat>40.33&&lat<40.96&&lon>-74.31&&lon<-73.77&&mappedHarborWater(lat,lon);
+    if(!harbor&&ref&&((ref.local&&(base==null||base<-7))||(!ref.local&&base<-85))){
+      // Avoid erasing resolved shoreline relief with a coarser grid at its edge.
+      if(base==null&&ref.depth<4)return null;
+      return {type:'sea',surface:0,bed:-ref.depth,source:ref.label,sourceKind:'compiled-grid'};
+    }
+    return base==null?null:{type:'sea',surface:0,bed:base,source:'Terrain Tiles · bathymetric grid',sourceKind:'compiled-grid'};
   }
+
+  oceanBed(lat,lon,knownHeight) { return this.oceanColumn(lat,lon,knownHeight)?.bed??null; }
 
   isLand(lat, lon) {
     if(mappedHarborWater(lat,lon))return false;

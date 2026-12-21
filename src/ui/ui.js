@@ -220,10 +220,14 @@ export class UI {
     this.speedS.textContent = `${g.driving ? `Driving · ${g.driving.agent.car ? `${g.driving.agent.car.model.brand} ${g.driving.agent.car.model.model}` : 'car'}${g.driving.veh.skid > 0.3 ? ' · skidding' : ''}` : fs.mode === 'fly' ? TIERS[fs.tier].name : 'On foot'} · ${Math.round(Math.max(0, fs.y - g.env.groundAt(fs.x, fs.z)))} m up`;
     const flood=g.coastal?.at(fs.x,fs.z);
     if(flood&&fs.y<flood.level+2 && fs.depth<=.5)this.speedS.textContent+=` · Floodwater ${flood.depth.toFixed(1)} m`;
+    this.speedS.title='';
     if(fs.depth>.075){
       const dive=this.g.underwater,depth=fs.depth<10?fs.depth.toFixed(1):Math.round(fs.depth);
       const scan=dive.sensor?` · Sensor ~${Math.round(dive.range)} m`:'';
       this.speedS.textContent=`${depth} m underwater${scan} · ${TOUCH?'Up':'Space'} to surface`;
+      if(dive.column?.estimated)this.speedS.textContent+=' · Estimated bed';
+      else if(dive.column?.source?.startsWith('NOAA'))this.speedS.textContent+=` · NOAA bed ~${Math.round(dive.column.surface-dive.column.bed).toLocaleString()} m`;
+      this.speedS.title=dive.column?.source??(dive.column?.estimated?'Gameplay estimate; depth data unavailable.':'');
       if(dive.nearby?.length)this.speedS.textContent+=` · ${dive.nearby.join(', ')}`;
     }
     const animalLabel = g.wildlife?.nearby ?? '';
@@ -651,6 +655,7 @@ export class UI {
         }
       }, site.name))),
       h('h3', {}, 'Underwater Flight'),
+      h('div', {class:'muted'},'Depths use ocean models or local survey grids where available. The dive readout marks estimated beds.'),
       h('div', {class:'muted'}, TOUCH?'Hold Down to dive and Up to surface. Tap Camera for first-person. The sensor helps in murky or dark water.':'Hold C to dive and Space to surface. The sensor helps automatically in murky or dark water. Press Z for first-person or X to keep the sensor on.'),
       h('div',{class:'map-actions'},[...FLIGHT_DIVE_SITES,...INLAND_DIVE_SITES].map(site=>h('button',{type:'button','data-ocean-flight':site.id,onclick:()=>{
         g.teleport(site.lat,site.lon,18);g.aim.pitch=-.17;g.fs.tier=1;this.toast('Underwater Flight · '+site.name,3);this.setOpen(null);

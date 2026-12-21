@@ -5,6 +5,7 @@ import { diveOptics } from './dive-optics.js';
 import { aquaticAssets,makeAquaticRig,poseAquatic } from './aquatic-models.js';
 
 export const FLIGHT_DIVE_SITES=[
+ {id:'mariana',name:'Mariana Trench · deep water',lat:11.32,lon:142.20},
  {id:'atlantic',name:'Atlantic: offshore practice',lat:40.35,lon:-73.72},
  {id:'pacific',name:'Pacific: deep water',lat:34.13,lon:-120.72},
  {id:'reef',name:'Great Barrier Reef: coastal dive',lat:-16.844,lon:146.235},
