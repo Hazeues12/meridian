@@ -1,3 +1,4 @@
+import { WATER } from '../data/water-types.js';
 // Pure geometry builders for the city (typed arrays out, no THREE): buildings, road ribbons, draped polygons.
 // All positions are written relative to a cell center (cx, cz) so Float32 stays precise far from the origin.
 import earcut from 'earcut';
@@ -321,7 +322,7 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
  const at=(v)=>[rv[v*2],rv[v*2+1]], diff=(a,b)=>[b[0]-a[0],b[1]-a[1]];
  const dir=(a,b)=>{const d=diff(a,b),l=Math.hypot(...d);return l>.045?d.map(x=>x/l):null;};
  const terrain=surfaceStep?planarGround(surfaceStep,groundAt):groundAt;
- const pts=new Map(), endpoints=new Map(), supports=new Set();
+ const pts=new Map(), endpoints=new Map(), bridgeTips=new Map(), supports=new Set();
  const key=(x,z)=>Math.round(x*20)+','+Math.round(z*20);
  function vertex(p,y,rgb,P=pos,C=col){const k=P.length/3;P.push(p[0]-cx,y,p[1]-cz);C.push(...rgb);return k;}
  function add(poly,h,rgb,step){
@@ -372,6 +373,12 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
   }:(x,z)=>terrain(x,z)+roadLift(c);
   add(q,h,rgb,bridge?0:surfaceStep);
   if(bridge){
+   // Separate mapped ways can meet on a curve. Seal only equal-height
+   // abutting decks; never weld a ramp to a different level at a crossing.
+   for(const [pt,k,along,off] of [[a,ka,d,aOff],[b,kb,d.map(x=>-x),bOff]]){
+    const items=bridgeTips.get(k)??[];
+    items.push({pt,w,c,y:h(...pt),along,off});bridgeTips.set(k,items);
+   }
    for(const [i,j] of [[0,3],[2,1]]){
     const a=q[i],b=q[j];fas(a,b,h,rgb);
    }
@@ -408,11 +415,33 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
   const poly=Array.from({length:8},(_,i)=>[x+Math.cos(i*Math.PI/4)*w*cap,z+Math.sin(i*Math.PI/4)*w*cap]);
   add(poly,(x,z)=>terrain(x,z)+roadLift(c),ROAD_C[c]||[60,60,64],surfaceStep);
  }
+ for(const items of bridgeTips.values()){
+  if(items.length!==2)continue;
+  const [A,B]=items, [x,z]=A.pt;
+  const dot=A.along[0]*B.along[0]+A.along[1]*B.along[1];
+  if(dot<-.992||dot>.65||Math.abs(A.y-B.y)>.16||Math.abs(A.w-B.w)>2||
+    bounds&&Math.min(x-bounds.x0,bounds.x1-x,z-bounds.z0,bounds.z1-z)<.10)continue;
+  // Join the outer corners only; no full circular plate at each vertex.
+  const turn=A.along[0]*B.along[1]-A.along[1]*B.along[0],sgn=turn>0?-1:1;
+  const exterior=(tip,sign)=>{
+   const d=tip.off,o=tip.along;
+   const toward=o[0]*d[1]-o[1]*d[0];
+   return tip.pt.map((v,i)=>v+d[i]*sign*Math.sign(toward));
+  };
+  const left=exterior(A,sgn),right=exterior(B,-sgn);
+  add([A.pt,left,right],(px,pz)=>{
+   const dl=Math.hypot(px-left[0],pz-left[1]),dr=Math.hypot(px-right[0],pz-right[1]);
+   return (A.y*dr+B.y*dl)/Math.max(.0001,dl+dr)+.002;
+  },ROAD_C[A.c]||[60,60,64],0);
+ }
  const buffers=(p,c,i)=>({pos:Float32Array.from(p),col:Uint8Array.from(c),idx:Uint32Array.from(i)});
  return {...buffers(pos,col,idx),deck:buffers(deckPos,deckCol,deckIdx)};
 }
 
-/** Clipped, optionally draped polygons from a PolySet ('w' or 'p'). Outer rings only (holes are covered by the layer above). */
+// Unlike a river, a mapped ocean does not climb the elevation raster at the coast.
+const polyHeight=(flat,wet,lift,ground)=>flat||wet?.type===WATER.OCEAN?lift:Math.max(0,ground())+lift;
+
+/** Clip mapped water and land-use polygons; preserve interior rings. */
 export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, groundAt, lift, maxEdge, flat, waterAt, surfaceStep=0 }) {
   const poly = arrays[prefix + '_poly'], ringS = arrays[prefix + '_ring'], pv = arrays[prefix + '_v'], cls = arrays[prefix + '_cls'];
   const pos = [], col = [], water = waterAt ? [] : null;
@@ -426,15 +455,15 @@ export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, gr
       const tri=earcut(ring,hole,2),rgb=prefix==='w'?WATER_C:PARK_C[cls[k]]||PARK_C[0];
       let wet=null;
       if(waterAt&&tri.length){
-        const of=ringS[r+1]-ringS[r],xs=[],zs=[];
-        for(let v=0;v<of;v++){xs.push(ring[2*v]);zs.push(ring[2*v+1]);}
-        const l=Math.min(...xs),rr=Math.max(...xs),b=Math.min(...zs),t=Math.max(...zs);
+        const of=ringS[r+1]-ringS[r];
+        let l=Infinity,rr=-Infinity,b=Infinity,t=-Infinity;
+        for(let v=0;v<of;v++){const x=ring[2*v],z=ring[2*v+1];l=Math.min(l,x);rr=Math.max(rr,x);b=Math.min(b,z);t=Math.max(t,z);}
         wet=waterAt(cls[k],(l+rr)*.5,(b+t)*.5,rr-l>t-b);
       }
       for(let i=0;i<tri.length;i+=3){
        const q=[tri[i],tri[i+1],tri[i+2]].map(v=>[ring[2*v],ring[2*v+1]]);
        surfaceTriangles(rectClip(q,x0,z0,x1,z1),surfaceStep,(...t)=>{for(const [x,z] of t){
-        pos.push(x-cx,terrain(x,z)+lift+(prefix==='p'?.009*Math.min(4,cls[k]):0),z-cz);col.push(...rgb);
+        pos.push(x-cx,polyHeight(flat,wet,lift,()=>terrain(x,z))+(prefix==='p'?.009*Math.min(4,cls[k]):0),z-cz);col.push(...rgb);
         if(water)water.push(wet?.type??2,wet?.flow?.[0]??0,wet?.flow?.[1]??1);
        } });
       }
@@ -468,7 +497,7 @@ export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, gr
       let a = [tess[t], tess[t + 1]], b = [tess[t + 2], tess[t + 3]], d = [tess[t + 4], tess[t + 5]];
       if ((b[1] - a[1]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[1] - a[1]) < 0) { const tmp = b; b = d; d = tmp; }
       for (const q of [a, b, d]) {
-        pos.push(q[0] - cx, flat ? lift : Math.max(0, groundAt(q[0], q[1])) + lift, q[1] - cz);
+        pos.push(q[0] - cx, polyHeight(flat,wet,lift,()=>groundAt(q[0],q[1])), q[1] - cz);
         col.push(rgb[0], rgb[1], rgb[2]);
         if (wet) water.push(wet.type, wet.flow?.[0] ?? 0., wet.flow?.[1] ?? 1.);
       }

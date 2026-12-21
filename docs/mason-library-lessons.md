@@ -180,3 +180,8 @@ and the mesh generator belong beside the derived geometry.
 - The bridge-side screenshot still showed a floating strip without depth below the deck. Add a
   soffit and sparse representative supports below elevated road decks. Use mapped game bed depth
   where available for seating; these supports are scenery, not surveyed bridge engineering.
+
+### Miami mobile waterfront
+- A coarse land grid and streamed elevation disagreed around Biscayne Bay. Use the offline OpenStreetMap coastline mask there before trusting elevations; dense cities and islands can occupy the same coarse coastal cell as the sea.
+- Keep sea polygon geometry level. River and lake surfaces still follow their local terrain. Keep bright aerial-image samples out of open-sea shading, and soften repeated ripples and extreme visual displacement without changing the flood or player-response simulation.
+- Check the screenshots from street height and at 274 m, not just from the original New York checkpoint. Miami fixture: OpenStreetMap contributors (ODbL) via OpenFreeMap and AWS Terrarium elevation. The separate bake tool records the sources.

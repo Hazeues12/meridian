@@ -36,7 +36,9 @@ import { QUALITY } from '../world/quality.js';
 import { mappedHarborWater } from '../world/heightfield.js';
 
 /** Incident goals are written for keyboard and mouse; on a touch screen, name the on-screen buttons instead. */
-export function touchGoal(t) {
+export function touchGoal(t,type) {
+  if(type==='joyride')return 'Match the car’s speed. Hold Rescue beside it. Heat hurts the driver.';
+  if(type==='brawl')return 'Land slowly nearby. Hold Rescue to send people home.';
   return t.replace(/\(right mouse\)/g, '(Freeze button)').replace(/\(left mouse/g, '(Heat button').replace(/throw cars at it with Q/g, 'throw cars at it with Grab / throw')
     .replace(/[Hh]old E/g, (m) => (m[0] === 'H' ? 'Hold Rescue' : 'hold Rescue')).replace(/keep holding E/g, 'keep holding Rescue');
 }
@@ -73,9 +75,9 @@ body.meridian-dive #mhud{display:none}body.meridian-dive #game{touch-action:none
 #mhud.touch .speedo{top:calc(max(2px,env(safe-area-inset-top)) + 74px);left:8px;width:calc(50% - 26px);padding:6px 9px}
 #mhud.touch .speedo .x{display:none}#mhud.touch .speedo .sub{font-size:11px}
 #mhud.touch .top{top:calc(max(2px,env(safe-area-inset-top)) + 74px);right:8px;width:calc(50% - 30px);padding:6px 9px;font-size:11px}
-#mhud.touch .top .goal{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+#mhud.touch .top .goal{display:block;line-height:1.25;overflow-wrap:break-word}
 #mhud.touch .place{position:absolute;top:33%;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
-#mhud.touch .toast{bottom:auto;top:42%}
+#mhud.touch .toast{bottom:auto;top:36%;max-width:86vw;padding:5px 9px}
 #mhud.touch .hint{top:50%;margin-top:0;max-width:86vw;font-size:11px;padding:5px 10px}
 }
 .mov{position:fixed;inset:0;background:rgba(5,9,18,.88);z-index:80;display:none;color:#dfe8f8;font:14px/1.45 system-ui,sans-serif;overflow:auto}
@@ -312,7 +314,7 @@ export class UI {
     const rescue = g.director.rescueAt(i, fs);
     const interact = TOUCH ? 'Rescue' : 'E';
     const near = rescue?.distance < 45;
-    let goal = TOUCH ? touchGoal(T.goal) : T.goal;
+    let goal = TOUCH ? touchGoal(T.goal,i.type) : T.goal;
     if (near && rescue?.remaining) {
       if (!rescue.atAltitude) goal = rescue.height > 0 ? 'Descend to street level to reach the rescue zone.' : 'Climb to the rescue zone.';
       else if (rescue.canBrace) goal = `Hold ${interact} to brace the structure.`;

@@ -14,6 +14,22 @@ export function mappedHarborWater(lat,lon){
   return false;
 }
 
+import miamiCoast from '../data/miami-coast.json' with {type:'json'};
+
+/** True/false only inside the covered Miami seam; null elsewhere. */
+export function miamiSeaAt(lat,lon){
+  const {north,west,east,step,rows}=miamiCoast;
+  if(lon<west||lon>=east||lat>north||lat<=north-step*rows.length)return null;
+  const row=rows[Math.floor((north-lat)/step)];
+  if(!row)return null;
+  const x=Math.floor((lon-west)/step);
+  for(let i=0;i<row.length;i+=2){
+    if(x<row[i])return false;
+    if(x<row[i+1])return true;
+  }
+  return false;
+}
+
 const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const FEATHER_DEG = 0.012; // ~1.3 km blend into the coarse world grid at the NYC edge
 
@@ -59,7 +75,7 @@ export class HeightField {
   heightAt(lat, lon) {
     // Coarse global elevation can place positive-height land in narrow coastal
     // basins. Keep mapped harbor water below sea level even before tiles arrive.
-    if(mappedHarborWater(lat,lon))return Math.min(-2,this._outside(lat,lon));
+    if(mappedHarborWater(lat,lon)||miamiSeaAt(lat,lon)===true)return Math.min(-2,this._outside(lat,lon));
     const k = this.nycBlend(lat, lon);
     if (k === 1) return this._nyc(lat, lon);
     const w = this._outside(lat, lon);
@@ -84,6 +100,8 @@ export class HeightField {
   oceanBed(lat,lon,knownHeight) { return this.oceanColumn(lat,lon,knownHeight)?.bed??null; }
 
   isLand(lat, lon) {
+    const sea=miamiSeaAt(lat,lon);
+    if(sea!==null)return !sea;
     if(mappedHarborWater(lat,lon))return false;
     if (this.nycBlend(lat, lon) > 0.5) return this._nyc(lat, lon) > 0;
     const g = this.wh.land;

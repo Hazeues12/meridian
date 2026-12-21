@@ -81,7 +81,7 @@ const SURFACE_VERT=`
   vec2 uv=(q.xz-uShelfBox.xy)*uShelfBox.z;
   aEdge=clamp(min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y))*9.,0.,1.);
   q.y+=(shelfWave(q.xz,k.x,k.y)*k.z+shoreWaves(q.xz,min(3.,k.x*1.7),uWaterTime,2.+uWaterRough*7.).z)*mix(.26,1.,aEdge);
-  if(k.y<1.5)q.y+=impactWaves(q.xz).x-.78*surfaceWake(q.xz).x;
+  if(k.y<1.5)q.y+=(clamp(impactWaves(q.xz).x,-1.35,1.35)-.78*surfaceWake(q.xz).x)*smoothstep(.18,1.55,k.x);
   gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
   #include <logdepthbuf_vertex>
  }
