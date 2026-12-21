@@ -30,7 +30,7 @@ export class Globe {
   }
   _texture() {
     if (this.tex || typeof document === 'undefined') return this.tex;
-    const W = LOW_POWER ? 1024 : 2048, H = W / 2, c = document.createElement('canvas'); // phones: a quarter of the memory c.width = W; c.height = H; const ctx = c.getContext('2d'), im = ctx.createImageData(W, H);
+    const W = LOW_POWER ? 1024 : 2048, H = W / 2, c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d'), im = ctx.createImageData(W, H); // phones: a quarter of the memory
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const lat = 90 - ((y + 0.5) / H) * 180, lon = ((x + 0.5) / W) * 360 - 180, o = 4 * (y * W + x);
       let r, g, b;
