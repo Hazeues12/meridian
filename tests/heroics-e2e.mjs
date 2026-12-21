@@ -35,14 +35,20 @@ try {
   await step(10); s = await page.evaluate((id) => window.__meridian.director.active().find((q) => q.id === id)?.status, id); assert.equal(s, 'success');
   log('bag snatcher caught cleanly at low speed');
 
-  // 2. the same, at 80 m/s: that kills
+  // 2. A hard approach must still exceed the contact threshold after flight drag.
   const kills0 = await page.evaluate(() => window.__meridian.state.stats.kills);
   id = await page.evaluate(() => window.__near('snatch'));
-  await page.evaluate((id) => { const g = window.__meridian, a = g.director.rt.get(id).thief; Object.assign(g.fs, { x: a.x - 5, y: (a.y || 0) + 1.2, z: a.z, vx: 0, vy: 0, vz: 0 }); g.step(0.02); Object.assign(g.fs, { x: a.x - 5, z: a.z, vx: 80, vy: 0, vz: 0 }); }, id);
+  await page.evaluate((id) => { const g = window.__meridian, a = g.director.rt.get(id).thief; Object.assign(g.fs, { x: a.x - 5, y: (a.y || 0) + 1.2, z: a.z, vx: 0, vy: 0, vz: 0 }); g.step(0.02); const y=(a.y||0)+1.2;
+    const angles=[0,Math.PI/2,Math.PI,Math.PI*1.5];
+    const ang=angles.find(k=>{
+      const x=a.x-Math.cos(k)*5,z=a.z-Math.sin(k)*5;
+      return g.buildings.containsAt(x,y,z)<0&&!g.buildings.raycast(x,y,z,a.x,y,a.z);
+    })??0;
+    Object.assign(g.fs,{x:a.x-Math.cos(ang)*5,y,z:a.z-Math.sin(ang)*5,vx:105*Math.cos(ang),vy:0,vz:105*Math.sin(ang),mode:'fly'}); }, id);
   await step(1);
   assert.equal(await page.evaluate((id) => window.__meridian.director.rt.get(id)?.caught, id), 'lethal');
   assert.ok((await page.evaluate(() => window.__meridian.state.stats.kills)) > kills0);
-  log('arriving at 80 m/s is graded lethal and counted');
+  log('hard arrival is graded lethal and counted');
 
   // 3. a falling window cleaner: match their speed, catch, set down
   id = await page.evaluate(() => window.__near('falling')); assert.ok(id, 'falling spawned');

@@ -3,6 +3,7 @@
 const CLASS_SPEED = { 1: 24, 2: 15, 3: 12, 4: 10, 5: 7.5, 7: 5 };
 const CLASS_HALF = { 1: 7, 2: 5.5, 3: 4.5, 4: 3.6, 5: 3, 7: 1.8 };   // rough half road width, for lane and sidewalk offsets
 const GRID = 128;
+import { roadLift } from '../world/surface-mesh.js';
 import { inferredWalk } from '../data/road-rules.js';
 import { hourShare as hourShareOf, walkShare as walkShareOf } from '../data/trafficcounts.js';
 
@@ -13,6 +14,7 @@ export class Traffic {
   constructor(arrays, opts = {}) {
     this.cls = arrays.r_class; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.foot = arrays.r_walk ?? Uint8Array.from(this.cls, inferredWalk); this.vs = arrays.r_vstart; this.rv = arrays.r_v;
     this.roadY = opts.roadY || null; this.groundAt = opts.groundAt || null; this.rng = opts.rng || Math.random;
+    this.surfaceAt=opts.surfaceAt;
     this.services = opts.services || {};this.coastalAt=opts.coastalAt;
     this.pedClear = opts.pedClear || null;
     this.locateProfile=opts.locateProfile||null;this.roadProfiles=new Map();
@@ -159,8 +161,10 @@ export class Traffic {
     const y0 = this.roadY ? this.roadY[v] : 0, y1 = this.roadY ? this.roadY[v + 1] : 0;
     // Ordinary road ribbons sample the ground between source vertices.
     // Cars need the same surface on hill crests; bridges keep their deck profile.
-    const surface = this.groundAt && this.flags?.[this.segPoly[v]] !== 1
-      ? Math.max(0, this.groundAt(a.kind === 'ped' ? a.x : ax + dx * u, a.kind === 'ped' ? a.z : az + dz * u)) + 0.22 : y0 + (y1 - y0) * u;
+    const bridge=this.flags?.[this.segPoly[v]]===1;
+    const surface=bridge?y0+(y1-y0)*u:
+      this.surfaceAt?this.surfaceAt(a.x,a.z)+(a.kind==='car'?roadLift(this.cls[this.segPoly[v]]):.035):
+      this.groundAt?Math.max(0,this.groundAt(a.kind==='ped'?a.x:ax+dx*u,a.kind==='ped'?a.z:az+dz*u))+.22:y0+(y1-y0)*u;
     a.y = surface + (a.kind === 'car' ? 0.75 : 0.0);
   }
 

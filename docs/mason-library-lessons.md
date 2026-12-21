@@ -165,3 +165,15 @@ and the mesh generator belong beside the derived geometry.
 - Destruction Lab is a resettable empty-prop test. These are gameplay coefficients and simplified
   geometry, not real-world failure-time predictions. Breakable vegetation is localized to loaded map
   detail; effects reset on fast travel or world re-anchor. Smaller meshes and hard budgets protect mobile.
+
+### Meridian: street-level visual audit (2026-12-21)
+- At-grade road and close park/water geometry must follow the **drawn terrain triangles**, rather
+  than sample an analytic height at the corners of a wide strip. Drop duplicate segments, keep
+  one width and color through joins, and clip tile borders. Keep elevated bridge decks separate
+  so the cure does not flatten bridges. Do not use a second broad map stripe under the road.
+- Polygon holes survive tile-edge clipping if the original polygon is triangulated before clipping.
+  Use the loaded terrain mesh for tree roots, wheels and pedestrian placement; offline foliage
+  should not disappear on the assumption that an aerial photo exists.
+- Procedural roofs must stay inside their source footprints. The inset for a concave roof requires
+  a point visible from the entire footprint; otherwise keep the exact flat footprint.
+- Check actual rendered frames at eye height and on a steep road, not just from orbit.

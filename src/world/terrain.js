@@ -47,6 +47,8 @@ const LEVELS = [
   { size: 1024000, n: 64, radius: 2200000, drop: 400 },
 ];
 
+export const NEAR_SURFACE_STEP=LEVELS[0].size/LEVELS[0].n;
+
 // Stylised land tint from real geography: boxes of well-known arid / forest / ice regions (lat0,lat1,lon0,lon1).
 const DESERTS = [[15, 31, -17, 36], [12, 32, 35, 60], [36, 46, 85, 120], [-31, -18, 118, 142], [26, 36, -118, -103], [-28, -17, 12, 26], [-28, -18, -71, -68], [24, 34, 60, 74]];
 const inBox = (lat, lon, b) => lat >= b[0] && lat <= b[1] && lon >= b[2] && lon <= b[3];
@@ -121,6 +123,10 @@ export class Terrain {
     if (d.tex) { d.tex.dispose(); d.mat.dispose(); d.bitmap?.close?.(); }
     this.drapes.delete(key);
   }
+  hasAerial(x,z){
+    const S=LEVELS[0].size,k=`0:${Math.floor(x/S)}:${Math.floor(z/S)}`;
+    return this.drapes.get(k)?.aerial==='ok';
+  }
   /** Map images ready for a level, for the minimap: [{ bitmap, x0, z0, S }]. */
   drapeImages(k) {
     const out = [], S = LEVELS[k].size;
@@ -141,14 +147,14 @@ export class Terrain {
       const key = w.key, L = LEVELS[w.k], D = DRAPE[w.k], fid = this.drapeFrame;
       const previous=this.drapes.get(key);
       this.drapes.set(key, { ...previous, loading: true }); this.drapeInflight++;
-      this.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size, px: D.px, zoom: D.zoom })
+      this.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size, px: D.px, zoom: D.zoom, streetMeshes:w.k===0 })
         .then((res) => {
           if (fid !== this.drapeFrame || !this.chunks.has(key)) { res.bitmap.close?.(); if (fid === this.drapeFrame) this.drapes.delete(key); return; }
           const tex = new THREE.Texture(res.bitmap);
           tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
           const mat = this._withSea(drapeMaterial(tex));
           this._dropDrape(key);
-          this.drapes.set(key, { tex, mat, bitmap: res.bitmap, retryAt: res.partial ? Date.now()+45000 : 0 }); this.chunks.get(key).material = mat; this.stats.drapes++;
+          this.drapes.set(key, { tex, mat, bitmap: res.bitmap,aerial:res.aerial, retryAt: res.partial ? Date.now()+45000 : 0 }); this.chunks.get(key).material = mat; this.stats.drapes++;
         })
         .catch(() => { if (fid === this.drapeFrame && this.chunks.has(key)) { this.drapes.set(key, { ...previous, retryAt: Date.now()+45000 }); this.stats.drapeFailed++; } })
         .finally(() => { this.drapeInflight--; });
@@ -159,6 +165,16 @@ export class Terrain {
   groundAt(x, z) {
     const ll = this.frame.toLL(x, z);
     return Math.max(0, this.hf.heightAt(ll.lat, ll.lon));
+  }
+
+  /** Ground drawn beneath nearby scenery, including the same diagonal as _build. */
+  surfaceAt(x,z){
+    const S=LEVELS[0].size,n=LEVELS[0].n,N=n+1,ix=Math.floor(x/S),iz=Math.floor(z/S);
+    const P=this.chunks.get(`0:${ix}:${iz}`)?.geometry.attributes.position.array;
+    if(!P)return this.groundAt(x,z);
+    const u=(x-ix*S)*n/S,v=(z-iz*S)*n/S,i=Math.min(n-1,Math.floor(u)),j=Math.min(n-1,Math.floor(v)),a=u-i,b=v-j,k=j*N+i;
+    const y=(o)=>P[o*3+1];
+    return a+b<=1? y(k)*(1-a-b)+y(k+1)*a+y(k+N)*b:y(k+N+1)*(a+b-1)+y(k+N)*(1-a)+y(k+1)*(1-b);
   }
 
   _wanted(hx, hz) {

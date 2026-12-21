@@ -156,6 +156,7 @@ export class Game {
     this.buildings = new BuildingIndex();
     this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight, this.water); this.city.lat = this.frame.lat0; // roof materials depend on the region
     this.city.legacyWater = (x, z) => { const {lat,lon} = this.frame.toLL(x,z); return legacyWater(lat,lon,groundAt(x,z)); };
+    this.city.hasAerial=(x,z)=>this.terrain.hasAerial(x,z);
     this.city.roofJob = (x0, z0, S) => this.terrain.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0, z0, S, px: LOW_POWER ? 1024 : 2048, zoom: 14, photoOnly: true }).then((r) => r.bitmap);
     this.city.aerialAt = (x, z) => { const d = this.terrain.drape; if (!d?.aerial || d.aerialState === 'fail') return false; const ll = this.frame.toLL(x, z); return inAerialCoverage({ north: ll.lat, south: ll.lat, west: ll.lon, east: ll.lon }); };
     this.baked = this.packs.nyc ? new BakedTiles(this.packs.nyc) : null; // New York works offline and inside the Claude artifact
@@ -387,7 +388,7 @@ export class Game {
 
   _newTraffic({ arrays, roadY }) {
     return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
-      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, groundAt: this.env.groundAt, coastalAt:this.env.coastalAt,
+      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, groundAt: this.env.groundAt, surfaceAt:(x,z)=>this.terrain.surfaceAt(x,z), coastalAt:this.env.coastalAt,
       pedClear: (x, y, z) => this.buildings.containsAt(x, y + .8, z) < 0,
       maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
   }

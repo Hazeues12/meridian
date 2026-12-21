@@ -3,7 +3,7 @@ import { animateWater } from './water.js';
 // Streaming real-city renderer: one cell per loaded map tile (z14, about 1.5-2.4 km across), with buildings, roads, water and parks.
 // Tiles arrive from WorldStream (network or the baked New York pack); cells build incrementally under a per-frame time budget so flying never hitches.
 import * as THREE from 'three';
-import { applyCurvature } from './terrain.js';
+import { applyCurvature, NEAR_SURFACE_STEP } from './terrain.js';
 import { buildBuildings, buildRibbons, buildFlatPolys, roadYFor } from './citygeo.js';
 import earcut from 'earcut';
 
@@ -196,6 +196,23 @@ function interiorMaterial(holes, hero) {
 function flatMaterial() {
   return applyCurvature(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
 }
+function roadMaterial(){
+ const m=flatMaterial(),curvature=m.onBeforeCompile;
+ m.polygonOffset=true;m.polygonOffsetFactor=-.4;m.polygonOffsetUnits=-1;
+ m.customProgramCacheKey=()=>'surface-road';
+ m.onBeforeCompile=(sh)=>{
+  curvature(sh);
+  sh.vertexShader='varying vec2 streetXZ;\n'+sh.vertexShader.replace('#include <project_vertex>',`streetXZ=(modelMatrix*vec4(position,1.)).xz;
+    #include <project_vertex>`);
+  sh.fragmentShader='varying vec2 streetXZ;\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+    vec2 grainGrid=streetXZ*4.5;
+    float grain=fract(sin(dot(floor(grainGrid),vec2(23.47,87.13)))*28657.619)-.5;
+    float stipple=1.-smoothstep(.23,.95,max(fwidth(grainGrid.x),fwidth(grainGrid.y)));
+    float asphaltPatch=.96+.035*sin(streetXZ.x*.13+sin(streetXZ.y*.17))+.033*cos(streetXZ.y*.21);
+    diffuseColor.rgb*=asphaltPatch+.15*grain*stipple;`);
+ };
+ return m;
+}
 
 function concat(parts) {
   let nv = 0, ni = 0, nr = 0;
@@ -219,6 +236,7 @@ export class City {
     this.holes = { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4(0, 0, 0, 0)) }; this.holeN = 0;
     this.matB = buildingMaterial(nightUniform, this.xray, this.holes);
     this.matF = flatMaterial();
+    this.matRoad=roadMaterial();
     if (water) {
       this.matWater = flatMaterial();
       this.matWater.userData.water = water;
@@ -356,11 +374,19 @@ export class City {
     const cell = { detail, group, ranges: null, slot: null, orig: null, bMesh: null };
     if (bgeo && bgeo.idx.length) { cell.bMesh = mk(bgeo, this.matB, true); cell.ranges = bgeo.ranges; cell.slot = new Map(ids.map((id, k) => [id, k])); }
     yield;
-    if (rec.segs.length) { const rg = buildRibbons(a, rec.segs, { cx, cz, groundAt: this.groundAt, roadY: rec.roadY, detail }); if (rg.idx.length) mk(rg, this.matF, true).renderOrder = 1; }
+    if(rec.segs.length){
+      const rg=buildRibbons(a,rec.segs,{cx,cz,groundAt:this.groundAt,roadY:rec.roadY,detail,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds:rec.b});
+      if(rg.idx.length)cell.roads=mk(rg,this.matRoad,true);
+      if(rg.deck.idx.length)cell.bridgeWalls=mk(rg.deck,this.matF,true);
+    }
     yield;
     const all2 = (prefix) => { const n = a[prefix + '_poly'].length - 1, o = []; for (let k = 0; k < n; k++) o.push(k); return o; };
-    const pw = this.aerialAt?.(cx, cz) ? [] : all2('p'); // real aerial photo underneath: its own grass, trees and sand beat flat colour
-    if (pw.length) { const pg = buildFlatPolys(a, 'p', pw, { cx, cz, x0, z0, x1, z1, groundAt: this.groundAt, lift: 0.1, maxEdge: detail === 0 ? 40 : 110, flat: false }); if (pg.pos.length) mk(pg, this.matF, false); }
+    const pw = detail>0 ? [] : all2('p'); // real aerial photo underneath: its own grass, trees and sand beat flat colour
+    for(let q=0;q<pw.length;q+=28){
+      const pg=buildFlatPolys(a,'p',pw.slice(q,q+28),{cx,cz,x0,z0,x1,z1,groundAt:this.groundAt,lift:.016,flat:false,surfaceStep:NEAR_SURFACE_STEP});
+      if(pg.pos.length)(cell.parks||=([])).push(mk(pg,this.matF,false));
+      yield;
+    }
     yield;
     const ww = all2('w'); // draped, not flat: lakes and rivers inland sit well above sea level
     if (ww.length) {
@@ -368,7 +394,7 @@ export class City {
         if (!type) return this.legacyWater?.(x, z) ?? {type: WATER.LAKE};
         return { type, flow: type === WATER.RIVER ? nearestFlow(a.w_line, x, z) ?? (eastWest ? [1,0] : [0,1]) : null };
       } : null;
-      const wg = buildFlatPolys(a, 'w', ww, { cx, cz, x0, z0, x1, z1, groundAt: this.groundAt, lift: 0.19, maxEdge: detail === 0 ? 55 : 140, flat: false, waterAt });
+      const wg = buildFlatPolys(a, 'w', ww, { cx, cz, x0, z0, x1, z1, groundAt: this.groundAt, lift: 0.19, maxEdge: detail === 0 ? 55 : 140, flat: false, waterAt,surfaceStep:detail===0?NEAR_SURFACE_STEP:0 });
       if (wg.pos.length) cell.waterMesh = mk(wg, this.matWater ?? this.matF, false);
     }
     return cell;
@@ -406,6 +432,7 @@ export class City {
       if (d > FAR) continue;
       let detail = d < NEAR ? 0 : 1;
       const cur = rec.cell;
+      if(cur?.parks?.length){const v=!this.hasAerial?.(rec.b.cx,rec.b.cz);for(const m of cur.parks)m.visible=v;}
       if (cur) { if (cur.detail === 0 && d < NEAR + 600) detail = 0; if (cur.detail === 1 && d > NEAR - 300) detail = 1; }
       if (cur && cur.detail === detail && !rec.dirty) { rec.task = null; continue; }
       if (!rec.task || rec.task.detail !== detail || rec.dirty) { rec.task = { gen: this._build(rec, detail), detail }; rec.dirty = false; }

@@ -109,7 +109,7 @@ export class Breakables{
  _drop(p){this.root.remove(p.mesh);this.world.remove(p.b);for(const m of p.owned||[])m.dispose();}
  _plant(id,x,z,kind,h){
   const p=this.damage.get(id)||{id,x,z,kind,h,y:0,kx:0,kz:0,dx:0,dz:0,vx:0,vz:0};
-  p.y=this.g.env.groundAt(x,z);return p;
+  p.y=this.g.terrain.surfaceAt(x,z);return p;
  }
  refresh(fs,lat){
   if(this.t<(this.next??0))return;this.next=this.t+.55;
@@ -273,6 +273,7 @@ export class Breakables{
   for(const kind of Object.keys(PLANT))seen[kind]=0;
   const v=this.temp;this.stumps.count=0;
   for(const p of this.plants){
+   if(!p.broken)p.y=this.g.terrain.surfaceAt(p.x,p.z);
    const [b,l]=this.groups[p.kind],i=seen[p.kind]++;
    if(i>=b.instanceMatrix.count)continue;
    const t=this.t*2.1+p.x*.43-p.z*.27,flex=PLANT[p.kind].heave;

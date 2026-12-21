@@ -1,6 +1,7 @@
 // Pure geometry builders for the city (typed arrays out, no THREE): buildings, road ribbons, draped polygons.
 // All positions are written relative to a cell center (cx, cz) so Float32 stays precise far from the origin.
 import earcut from 'earcut';
+import { planarGround,rectClip,surfaceTriangles,roofKernel,rectLine,ROAD_DRAW_ORDER,roadLift } from './surface-mesh.js';
 
 export const CELL = 1024;
 const ROAD_W = { 1: 16, 2: 11, 3: 9, 4: 7.5, 5: 6, 7: 3.6, 9: 1.9, 8: 2.8, 10: 12 };
@@ -100,25 +101,31 @@ export function buildBuildings(index, ids, { cx, cz, lat = 40 }) {
     // footprint box, to decide on a pitched roof: houses whose footprint is close to a rectangle get a gable along their long side
     let area0 = 0; for (let j = 0; j < n; j++) { const a = 2 * (o + j), b = 2 * (o + ((j + 1) % n)); area0 += index.xz[a] * index.xz[b + 1] - index.xz[b] * index.xz[a + 1]; } area0 = Math.abs(area0) / 2;
     const style = styleOf(top - bot, area0);
-    let gable = null, hip = null;
+    let gable = null, hip=null;
     if (style === 2) {
       let mx = 0, mz = 0; for (let j = 0; j < n; j++) { mx += index.xz[2 * (o + j)]; mz += index.xz[2 * (o + j) + 1]; } mx /= n; mz /= n;
       let sxx = 0, szz = 0, sxz = 0; for (let j = 0; j < n; j++) { const dx = index.xz[2 * (o + j)] - mx, dz = index.xz[2 * (o + j) + 1] - mz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
-      const ang = 0.5 * Math.atan2(2 * sxz, sxx - szz), ux = Math.cos(ang), uz = Math.sin(ang);
+      const ix = (j)=>2*(o+j), at=(j)=>[index.xz[ix(j)],index.xz[ix(j)+1]];
+      let axis=0, longest=0;
+      for(let j=0;j<n;j++){const a=at(j),b=at((j+1)%n),d=Math.hypot(b[0]-a[0],b[1]-a[1]);if(d>longest){longest=d;axis=Math.atan2(b[1]-a[1],b[0]-a[0]);}}
+      const ang = n===4?axis:0.5 * Math.atan2(2 * sxz, sxx - szz), ux = Math.cos(ang), uz = Math.sin(ang);
       let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
       for (let j = 0; j < n; j++) { const dx = index.xz[2 * (o + j)] - mx, dz = index.xz[2 * (o + j) + 1] - mz, u = dx * ux + dz * uz, v = -dx * uz + dz * ux; a0 = Math.min(a0, u); a1 = Math.max(a1, u); b0 = Math.min(b0, v); b1 = Math.max(b1, v); }
       const fill = area0 / ((a1 - a0) * (b1 - b0));
-      if (fill <= 0.82 && fill > 0.45) { // not a rectangle (L-shapes, garages, porches): a hipped roof rising from every wall to a smaller copy of the outline
-        const rh = Math.min(Math.tan(0.5) * (b1 - b0) * 0.4, (top - bot) * 0.4);
-        if (rh > 0.8) hip = { rh, mx: mx - cx, mz: mz - cz, k: 0.3, col: (lat < 31.5 && hashB(i) < 0.6 ? TILE : SHINGLE)[Math.floor(hashB(i + 7) * 6) % (lat < 31.5 && hashB(i) < 0.6 ? TILE : SHINGLE).length] };
+      if(fill<=.82&&fill>.45){
+        const outline=Array.from({length:n},(_,j)=>at(j)),core=roofKernel(outline);
+        const rh=Math.min(Math.tan(.5)*(b1-b0)*.4,(top-bot)*.4);
+        if(core&&rh>.8)hip={rh,mx:core[0]-cx,mz:core[1]-cz,k:.3,col:SHINGLE[Math.floor(hashB(i+7)*SHINGLE.length)%SHINGLE.length]};
       }
-      if (fill > 0.82) {
+      // The bounding rectangle may span courtyards or overhang clipped footprints.
+      // Only an actual four-sided rectangle gets a generated gable.
+      if (n===4&&fill>=.988) {
         const halfShort = (b1 - b0) / 2, rh = Math.min(Math.tan(0.55) * halfShort, (top - bot) * 0.45); // a pitch of about 30 degrees
         const c = (u, v) => [mx + ux * u - uz * v - cx, mz + uz * u + ux * v - cz];
         gable = { rh, corners: [c(a0, b0), c(a1, b0), c(a1, b1), c(a0, b1)], ridge: [c(a0, (b0 + b1) / 2), c(a1, (b0 + b1) / 2)], col: (lat < 31.5 && hashB(i) < 0.6 ? TILE : SHINGLE)[Math.floor(hashB(i + 7) * 6) % (lat < 31.5 ? 4 : 6)] };
       }
     }
-    const wallTop = gable ? top - gable.rh : hip ? top - hip.rh : top;
+    const wallTop = gable ? top-gable.rh : hip?top-hip.rh:top;
     const [r, g, b] = paletteColor(i, top - bot, index.col[i]);
     ring.length = 0;
     let S = 0;
@@ -308,52 +315,105 @@ function polyOf(vs, v) { // binary search: polyline containing global vertex v
   return lo;
 }
 
-/** Flat ribbons for road segments (global start-vertex ids). */
-export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail = 0 }) {
-  const { r_class: cls, r_flag: flag, r_vstart: vs, r_v: rv } = arrays;
-  const pos = [], col = [], idx = [];
-  let nv = 0;
-  for (const v of segs) {
-    const p = polyOf(vs, v), c = cls[p];
-    if (detail > 0 && c > 3 && c !== 10) continue;
-    if (detail > 0 && c === 8) continue;
-    const w = (ROAD_W[c] || 6) * (detail > 0 ? 1.4 : 1);
-    const bridge = flag[p] === 1;
-    const ax = rv[2 * v], az = rv[2 * v + 1], bx = rv[2 * v + 2], bz = rv[2 * v + 3];
-    const len = Math.hypot(bx - ax, bz - az);
-    if (len < 0.05) continue;
-    const pieces = Math.max(1, Math.ceil(len / 24));
-    const dx = (bx - ax) / len, dz = (bz - az) / len, px = -dz * w / 2, pz = dx * w / 2;
-    const ext = bridge ? 0 : w * 0.5;
-    const base = ROAD_C[c] || [60, 60, 64];
-    const jitter = 1 + (hash(v) - 0.5) * 0.08;
-    const [r, g, b] = [base[0] * jitter, base[1] * jitter, base[2] * jitter];
-    for (let k = 0; k < pieces; k++) {
-      const t0 = k / pieces, t1 = (k + 1) / pieces;
-      let x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
-      let y0, y1;
-      if (bridge) { y0 = roadY[v] + (roadY[v + 1] - roadY[v]) * t0; y1 = roadY[v] + (roadY[v + 1] - roadY[v]) * t1; }
-      else { y0 = Math.max(0, groundAt(x0, z0)) + 0.22; y1 = Math.max(0, groundAt(x1, z1)) + 0.22; }
-      if (k === 0) { x0 -= dx * ext; z0 -= dz * ext; }
-      if (k === pieces - 1) { x1 += dx * ext; z1 += dz * ext; }
-      pos.push(x0 - px - cx, y0, z0 - pz - cz, x0 + px - cx, y0, z0 + pz - cz, x1 + px - cx, y1, z1 + pz - cz, x1 - px - cx, y1, z1 - pz - cz);
-      for (let q = 0; q < 4; q++) col.push(r, g, b);
-      // vertices: 0 = start-left(-p), 1 = start-right(+p), 2 = end-right, 3 = end-left. Counter-clockwise seen from above: (0,2,3) and (0,1,2).
-      idx.push(nv, nv + 2, nv + 3, nv, nv + 1, nv + 2);
-      nv += 4;
-    }
+/** Rounded joined road surfaces. At-grade vertices follow the terrain's actual triangles. */
+export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, surfaceStep=0, bounds=null }){
+ const {r_class:cls,r_flag:flag,r_vstart:vs,r_v:rv}=arrays, pos=[],col=[],idx=[],deckPos=[],deckCol=[],deckIdx=[];
+ const at=(v)=>[rv[v*2],rv[v*2+1]], diff=(a,b)=>[b[0]-a[0],b[1]-a[1]];
+ const dir=(a,b)=>{const d=diff(a,b),l=Math.hypot(...d);return l>.045?d.map(x=>x/l):null;};
+ const terrain=surfaceStep?planarGround(surfaceStep,groundAt):groundAt;
+ const pts=new Map(), endpoints=new Map();
+ const key=(x,z)=>Math.round(x*20)+','+Math.round(z*20);
+ function vertex(p,y,rgb,P=pos,C=col){const k=P.length/3;P.push(p[0]-cx,y,p[1]-cz);C.push(...rgb);return k;}
+ function add(poly,h,rgb,step){
+  const p=bounds?rectClip(poly,bounds.x0,bounds.z0,bounds.x1,bounds.z1):poly;
+  surfaceTriangles(p,step,(a,b,c)=>{idx.push(...[a,b,c].map(q=>vertex(q,h(...q),rgb)));});
+ }
+ function fas(a,b,h,rgb){
+  if(bounds){const f=rectLine(a,b,bounds);if(!f)return;[a,b]=f;}
+  const ya=h(...a),yb=h(...b);
+  const n=deckPos.length/3, gray=rgb.map(v=>Math.max(18,v*.68));
+  [[a,ya],[b,yb],[b,yb-.65],[a,ya-.65]].forEach(([p,y])=>vertex(p,y,gray,deckPos,deckCol));
+  deckIdx.push(n,n+1,n+2,n,n+2,n+3,n,n+2,n+1,n,n+3,n+2);
+ }
+ function ends(v,d,w,from,to){
+  const u=at(v),n=[-d[1],d[0]];
+  const last=from>=0?dir(at(from),u):null,next=to>=0?dir(u,at(to)):null;
+  const k=last&&next?dir([0,0],[last[0]+next[0],last[1]+next[1]]):null;
+  if(k){
+   const q=[-k[1],k[0]],l=Math.max(.76,n[0]*q[0]+n[1]*q[1]);
+   if(l>.761)return q.map(x=>x*w/l);
   }
-  return { pos: Float32Array.from(pos), col: Uint8Array.from(col), idx: Uint32Array.from(idx) };
+  return n.map(x=>x*w);
+ }
+ const roadOrder=ROAD_DRAW_ORDER;
+ // Canonical duplicate segments are drawn once. Wider roads carry their own stable
+ // material and layer, so strings of tiny segments no longer flicker at the junction.
+ const order=segs.slice().sort((a,b)=>roadOrder.indexOf(cls[polyOf(vs,b)])-roadOrder.indexOf(cls[polyOf(vs,a)]));
+ for(const v of order){
+  const p=polyOf(vs,v),c=cls[p],bridge=flag[p]===1;
+  if(detail>0&&!bridge)continue; // distant terrain has its own road paint, not floating vector sheets
+  const a=at(v),b=at(v+1),d=dir(a,b);if(!d)continue;
+  const ka=key(...a),kb=key(...b),sig=(ka<kb?ka+'|'+kb:kb+'|'+ka)+'/'+(bridge?1:0);
+  if(pts.has(sig))continue;pts.set(sig,true);
+  const w=(ROAD_W[c]||6)*.5,rgb=ROAD_C[c]||[60,60,64];
+  const aOff=ends(v,d,w,v>vs[p]?v-1:-1,v+1),bOff=ends(v+1,d,w,v,v+2<vs[p+1]?v+2:-1);
+  const cross=(pt,n,s)=>[pt[0]+n[0]*s,pt[1]+n[1]*s],q=[cross(a,aOff,-1),cross(a,aOff,1),cross(b,bOff,1),cross(b,bOff,-1)];
+  const [dx,dz]=diff(a,b),len2=dx*dx+dz*dz;
+  const h=bridge?(x,z)=>{
+   const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/len2));
+   return (roadY?.[v]??groundAt(...a))*(1-t)+(roadY?.[v+1]??groundAt(...b))*t+.03;
+  }:(x,z)=>terrain(x,z)+roadLift(c);
+  add(q,h,rgb,bridge?0:surfaceStep);
+  if(bridge){
+   for(const [i,j] of [[0,3],[2,1]]){
+    const a=q[i],b=q[j];fas(a,b,h,rgb);
+   }
+  }else for(const [pt,k] of [[a,ka],[b,kb]]){
+   let l=endpoints.get(k);if(!l){l={pt,w,c,d:[]};endpoints.set(k,l);}
+   if(w>l.w){l.w=w;l.c=c;}
+   l.d.push(k===ka?d:d.map(x=>-x));
+  }
+ }
+ for(const {pt,w,c,d} of endpoints.values()){
+  const x=pt[0],z=pt[1],onEdge=bounds&&Math.min(x-bounds.x0,bounds.x1-x,z-bounds.z0,bounds.z1-z)<.10;
+  const straight=d.length===2&&d[0][0]*d[1][0]+d[0][1]*d[1][1]<-.90;
+  if(straight||onEdge)continue;
+  const cap=d.length===1?.74:1;
+  const poly=Array.from({length:8},(_,i)=>[x+Math.cos(i*Math.PI/4)*w*cap,z+Math.sin(i*Math.PI/4)*w*cap]);
+  add(poly,(x,z)=>terrain(x,z)+roadLift(c),ROAD_C[c]||[60,60,64],surfaceStep);
+ }
+ const buffers=(p,c,i)=>({pos:Float32Array.from(p),col:Uint8Array.from(c),idx:Uint32Array.from(i)});
+ return {...buffers(pos,col,idx),deck:buffers(deckPos,deckCol,deckIdx)};
 }
 
 /** Clipped, optionally draped polygons from a PolySet ('w' or 'p'). Outer rings only (holes are covered by the layer above). */
-export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, groundAt, lift, maxEdge, flat, waterAt }) {
+export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, groundAt, lift, maxEdge, flat, waterAt, surfaceStep=0 }) {
   const poly = arrays[prefix + '_poly'], ringS = arrays[prefix + '_ring'], pv = arrays[prefix + '_v'], cls = arrays[prefix + '_cls'];
   const pos = [], col = [], water = waterAt ? [] : null;
+  const terrain=surfaceStep?planarGround(surfaceStep,groundAt):groundAt;
   for (const k of ids) {
     const r = poly[k];
     const ring = [];
     for (let v = ringS[r]; v < ringS[r + 1]; v++) ring.push(pv[2 * v], pv[2 * v + 1]);
+    if(surfaceStep){
+      const hole=[];for(let h=r+1;h<poly[k+1];h++){hole.push(ring.length/2);for(let v=ringS[h];v<ringS[h+1];v++)ring.push(pv[v*2],pv[v*2+1]);}
+      const tri=earcut(ring,hole,2),rgb=prefix==='w'?WATER_C:PARK_C[cls[k]]||PARK_C[0];
+      let wet=null;
+      if(waterAt&&tri.length){
+        const of=ringS[r+1]-ringS[r],xs=[],zs=[];
+        for(let v=0;v<of;v++){xs.push(ring[2*v]);zs.push(ring[2*v+1]);}
+        const l=Math.min(...xs),rr=Math.max(...xs),b=Math.min(...zs),t=Math.max(...zs);
+        wet=waterAt(cls[k],(l+rr)*.5,(b+t)*.5,rr-l>t-b);
+      }
+      for(let i=0;i<tri.length;i+=3){
+       const q=[tri[i],tri[i+1],tri[i+2]].map(v=>[ring[2*v],ring[2*v+1]]);
+       surfaceTriangles(rectClip(q,x0,z0,x1,z1),surfaceStep,(...t)=>{for(const [x,z] of t){
+        pos.push(x-cx,terrain(x,z)+lift+(prefix==='p'?.009*Math.min(4,cls[k]):0),z-cz);col.push(...rgb);
+        if(water)water.push(wet?.type??2,wet?.flow?.[0]??0,wet?.flow?.[1]??1);
+       } });
+      }
+      continue;
+    }
     const c = clipRing(ring, x0, z0, x1, z1);
     if (c.length < 6) continue;
     const outerLength = c.length;

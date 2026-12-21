@@ -121,7 +121,7 @@ self.onmessage = async (e) => {
     if(missing && !tiles.length && missing===want.length) throw Error('map tiles unreachable');
     const canvas = new OffscreenCanvas(px, px), ctx = canvas.getContext('2d');
     const aerial = e.data.aerial && inAerialCoverage(B) ? await paintAerial(ctx, B, frame, x0, z0, S, px) : 'none';
-    const drawn = paintPatch(ctx, tiles, { frame, x0, z0, S, px, aerial: aerial === 'ok' || aerial === 'partial', layer: () => new OffscreenCanvas(px, px) });
+    const drawn = paintPatch(ctx, tiles, { frame, x0, z0, S, px, streetMeshes: !!e.data.streetMeshes, aerial: aerial === 'ok' || aerial === 'partial', layer: () => new OffscreenCanvas(px, px) });
     const bitmap = canvas.transferToImageBitmap();
     self.postMessage({ id, bitmap, drawn, aerial, partial: missing > 0 || aerial === 'partial' }, [bitmap]);
   } catch (err) {
