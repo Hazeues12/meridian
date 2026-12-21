@@ -185,3 +185,8 @@ and the mesh generator belong beside the derived geometry.
 - A coarse land grid and streamed elevation disagreed around Biscayne Bay. Use the offline OpenStreetMap coastline mask there before trusting elevations; dense cities and islands can occupy the same coarse coastal cell as the sea.
 - Keep sea polygon geometry level. River and lake surfaces still follow their local terrain. Keep bright aerial-image samples out of open-sea shading, and soften repeated ripples and extreme visual displacement without changing the flood or player-response simulation.
 - Check the screenshots from street height and at 274 m, not just from the original New York checkpoint. Miami fixture: OpenStreetMap contributors (ODbL) via OpenFreeMap and AWS Terrarium elevation. The separate bake tool records the sources.
+
+### Miami shoreline geometry and touch zoom
+- A 25 m terrain triangle is not a coastline. In Miami, one shader-clipped sea surface follows the 1/8000-degree OpenStreetMap mask, handling Biscayne Bay, the causeways and Atlantic beachfront in the same viewport. Ordinary terrain and duplicate mapped sea geometry defer to it above water. Outside this patch, the normal global terrain still applies. Underwater rendering still uses the existing depth data.
+- Adjacent ocean LODs use nearly the same sea height and exactly the same color model. Screen-space filtering removes high-frequency crests at grazing angles instead of letting them form stripes.
+- Keep flight controls and HUD attached to the visible viewport even when a phone browser magnifies or pans. Preserve browser zoom; normalize input deltas for its scale. Verify via mobile browser page magnification, not just viewport width.

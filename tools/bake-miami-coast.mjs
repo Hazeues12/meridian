@@ -6,7 +6,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {lon2tx,lat2ty} from '../src/core/tiles.js';
 const run=promisify(execFile);
-const north=25.832,south=25.694,west=-80.231,east=-80.068,step=.000125,z=14;
+const north=25.941,south=25.694,west=-80.265,east=-80.055,step=.000125,z=14;
 const url='https://tiles.openfreemap.org/planet/20261214_190122_pt';
 const cover=new Map(), jobs=[];
 for(let x=lon2tx(west,z);x<=lon2tx(east,z);x++)

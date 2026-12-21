@@ -7,7 +7,7 @@ const run=promisify(execFile);
 const dir=process.env.MIAMI_CACHE??'/tmp/mer-miami-fixture';
 mkdirSync(dir,{recursive:true});
 export async function miamiFixture(){
- const B=[25.806,25.742,-80.226,-80.135],jobs=[],out={};
+ const B=[25.837,25.742,-80.226,-80.105],jobs=[],out={};
  for(const [k,z] of [['vector',14],['terrain',12]])
   for(let x=lon2tx(B[2],z);x<=lon2tx(B[3],z);x++)
    for(let y=lat2ty(B[0],z);y<=lat2ty(B[1],z);y++)jobs.push({k,z,x,y});

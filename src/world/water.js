@@ -34,6 +34,7 @@ export class WaterSurface {
     this.lowPower = lowPower;
     this.uniforms = {
       uShelfBox:{value:new THREE.Vector4()},uShelfMask:{value:null},
+      uCoastRect:{value:new THREE.Vector4()},uCoastMask:{value:null},uCoastEnabled:{value:0},
       uWaterTime: { value: 0 }, uSubmerged:{value:0},uDiveLight:{value:new THREE.Vector3(1,0,0)}, uActionT:{value:0},
       uPulses:{value:Array.from({length:MAX_WATER_PULSES},()=>new THREE.Vector4())},
       uWakeA:{value:Array.from({length:8},()=>new THREE.Vector4())},
@@ -106,7 +107,7 @@ export const RESPONSE_GLSL = `
 
 // Lambert carries the existing scene fog and tone mapping. Only the water
 // fragments replace the direct lighting, using analytic normals and reflected sky.
-export function animateWater(material, ocean = false, lowPower = false) {
+export function animateWater(material, ocean = false, lowPower = false, precise = false) {
   const old = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   material.onBeforeCompile = function(shader, renderer) {
@@ -138,7 +139,15 @@ export function animateWater(material, ocean = false, lowPower = false) {
       uniform float uWaterTime, uWaterRough, uWaterRain, uWaterNight;
       uniform vec2 uWaterWind;
       uniform vec4 uShelfBox;
-      uniform sampler2D uShelfMask;
+      uniform sampler2D uShelfMask,uCoastMask;
+      uniform vec4 uCoastRect;
+      uniform float uCoastEnabled;
+      float coastAt(vec2 p){
+        if(uCoastEnabled<.5||uSubmerged>.5)return -1.;
+        vec2 k=(p-uCoastRect.xy)*uCoastRect.zw;
+        if(min(k.x,k.y)<0.||max(k.x,k.y)>=1.)return -1.;
+        return texture2D(uCoastMask,k).r;
+      }
       bool shelfCovers(vec2 p){
         if(uShelfBox.w<.5||uSubmerged>.5)return false;
         vec2 k=(p-uShelfBox.xy)*uShelfBox.z;
@@ -160,11 +169,15 @@ export function animateWater(material, ocean = false, lowPower = false) {
         vec3 a = vec3(0.);
         float flecks = 0.;
         if (kind < 1.5) {
-          a = ${GLSL_SWELL};
-          a += wave(p,uWaterWind,.54,2.55,.055*strength*distanceFade,clocks);
+          // Average crests that are below a pixel, rather than drawing moiré at a grazing angle.
+          float footprint=max(length(dFdx(p)),length(dFdy(p)));
+          a = (${GLSL_SWELL})*(1.-smoothstep(5.,24.,footprint));
+          a += wave(p,uWaterWind,.54,2.55,.055*strength*distanceFade*(1.-smoothstep(.7,5.,footprint)),clocks);
           flecks = smoothstep(.40,.53,a.x)*smoothstep(.40,.84,rough)*distanceFade;
-          ${ocean ? 'base = mix(vec3(.018,.126,.168),vec3(.012,.060,.103),smoothstep(.08,.85,vWater.y));' : 'base = mix(vec3(.020,.125,.160),vec3(.012,.060,.102),1.0-distanceFade*.65);'}
-          vec3 regionalSea=mix(uMarineColor,uMarineDeep,${ocean?'clamp(.25+vWater.y*.6,0.,1.)':'1.0-distanceFade*.72'});
+          // The same pigment at every LOD; a different tessellation must not draw a blue band.
+          float hazeBlend=smoothstep(250.,13000.,length(cameraPosition-vWaterPos));
+          base=mix(vec3(.020,.125,.160),vec3(.014,.080,.124),hazeBlend);
+          vec3 regionalSea=mix(uMarineColor,uMarineDeep,.32+.32*hazeBlend);
           base=mix(base,regionalSea,uHabitatMix.x*.82);
           if(distanceFade>.005 && uSubmerged<.5){
             vec2 w=surfaceWake(p), waveFront=impactWaves(p);
@@ -191,7 +204,7 @@ export function animateWater(material, ocean = false, lowPower = false) {
         vec2 warp=vec2(sin(p.y*.63+p.x*.23-clocks*1.27),cos(p.x*.78-p.y*.22+clocks*.91));
         vec2 nudge=vec2(cos(p.x*2.4+p.y*.8-clocks*3.1+warp.x*1.85),
                         sin(p.y*2.1-p.x*.65+clocks*2.2+warp.y*1.62));
-        vec3 N = normalize(vec3(-a.y*1.64+nudge.x*fine*.45,1.,-a.z*1.64+nudge.y*fine*.45));
+        vec3 N = normalize(vec3(-a.y*.98+nudge.x*fine*.45,1.,-a.z*.98+nudge.y*fine*.45));
         float fresnel = .026+(kind<1.5?.50:.69)*pow(1.-max(0.,dot(V,N)),4.7);
         float foamShape=.57+.43*sin(dot(p,vec2(1.8,2.6))+sin(p.y*1.43+clocks*1.3)*1.35);
         flecks*=.63+.67*foamShape;
@@ -212,11 +225,13 @@ export function animateWater(material, ocean = false, lowPower = false) {
           + vec3(1.,.87,.60)*sun + vec3(.55,.69,.69)*(flecks*.36+rain);
       }`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float shoreMask=coastAt(vWaterPos.xz);
+      ${precise?'if(shoreMask<.5)discard;':ocean?'if(shoreMask>=.5)discard;':'if(vWater.x<1.5 && shoreMask>=0.)discard;'}
       ${ocean ? 'if(vWater.x>.54 && shelfCovers(vWaterPos.xz))discard;' : 'if(shelfCovers(vWaterPos.xz))discard;'}
-      ${ocean ? 'if (vWater.x > .54) { if(uSubmerged>.5){ vec2 p=vWaterPos.xz; float fines=sin(p.x*2.4+cos(p.y*2.1))*.08; float a=sin(p.x*.81+sin(p.y*.75+uWaterTime*.56)+uWaterTime*.9), b=sin(p.y*.95+cos(p.x*.61+uWaterTime*.5)-uWaterTime*.68); float caustic=pow(max(0.,a*b),5.)*exp(min(0.,vWaterPos.y)*.054); float lamp=uDiveLight.y*(1.-smoothstep(.8,max(2.,uDiveLight.z),length(cameraPosition-vWaterPos))); float contour=1.-smoothstep(.025,.12,abs(fract(vWaterPos.y*.9+.5)-.5)); vec3 sand=mix(vec3(.24,.26,.14),uMarineColor,.17); outgoingLight=sand*(.11+uDiveLight.x*(.66+caustic*.54)+fines)+lamp*(vec3(.06,.15,.15)+contour*vec3(.02,.045,.04)); } else outgoingLight = mix(outgoingLight,shadeWater(outgoingLight,vWater.z>.5?3.0:1.0),smoothstep(.54,.96,vWater.x)); }' :
+      ${ocean ? 'if (vWater.x > .54 && (shoreMask<0. || shoreMask>=.5 || vWater.z>.5)) { if(uSubmerged>.5){ vec2 p=vWaterPos.xz; float fines=sin(p.x*2.4+cos(p.y*2.1))*.08; float a=sin(p.x*.81+sin(p.y*.75+uWaterTime*.56)+uWaterTime*.9), b=sin(p.y*.95+cos(p.x*.61+uWaterTime*.5)-uWaterTime*.68); float caustic=pow(max(0.,a*b),5.)*exp(min(0.,vWaterPos.y)*.054); float lamp=uDiveLight.y*(1.-smoothstep(.8,max(2.,uDiveLight.z),length(cameraPosition-vWaterPos))); float contour=1.-smoothstep(.025,.12,abs(fract(vWaterPos.y*.9+.5)-.5)); vec3 sand=mix(vec3(.24,.26,.14),uMarineColor,.17); outgoingLight=sand*(.11+uDiveLight.x*(.66+caustic*.54)+fines)+lamp*(vec3(.06,.15,.15)+contour*vec3(.02,.045,.04)); } else outgoingLight = mix(outgoingLight,shadeWater(outgoingLight,vWater.z>.5?3.0:1.0),smoothstep(.54,.96,vWater.x)); }' :
       'outgoingLight = shadeWater(outgoingLight,vWater.x);'}
       #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => key + (ocean ? '-animated-sea' : '-animated-water') + (lowPower ? '-low' : '');
+  material.customProgramCacheKey = () => key + (ocean ? '-animated-sea' : '-animated-water') + (lowPower ? '-low' : '') + (precise ? '-precise' : '');
   return material;
 }

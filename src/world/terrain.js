@@ -1,3 +1,4 @@
+import { PreciseCoast } from './precise-coast.js';
 import { animateWater } from './water.js';
 // Real terrain: nested LOD rings of chunk meshes sampled from the analytic HeightField.
 import * as THREE from 'three';
@@ -83,6 +84,8 @@ export class Terrain {
     this.chunks = new Map();
     this.queue = [];
     this.water = water;
+    this.coast = water ? new PreciseCoast(scene,water,applyCurvature) : null;
+    this.coast?.setFrame(frame);
     this.material = this._withSea(applyCurvature(new THREE.MeshLambertMaterial({ vertexColors: true })));
     this._c = new THREE.Color();
     this.budget = 2;
@@ -109,7 +112,7 @@ export class Terrain {
     }
   }
 
-  setFrame(frame) { this.frame = frame; this.clear(); }
+  setFrame(frame) { this.frame = frame; this.clear(); this.coast?.setFrame(frame); }
   /** Paint every ground image again (after switching aerial photos on or off). The old image stays until the new one is ready. */
   repaintDrapes() { for (const d of this.drapes.values()) if (!d.loading) d.retryAt = 1; }
   clear() {
@@ -195,6 +198,7 @@ export class Terrain {
   }
 
   update(hx, hz) {
+    this.coast?.update(hx,hz);
     const want = this._wanted(hx, hz);
     for (const [key, m] of this.chunks) if (!want.has(key)) { this.group.remove(m); m.geometry.dispose(); this.chunks.delete(key); this.dirty.delete(key); if (!this.drapes.get(key)?.loading) this._dropDrape(key); }
     this.queue = [...want.values()].filter((w) => !this.chunks.has(`${w.k}:${w.ix}:${w.iz}`)).sort((a, b) => a.k - b.k || a.d - b.d);
@@ -212,6 +216,7 @@ export class Terrain {
   /** Fast travel paints a coarse horizon and only the four nearest detailed
    * chunks immediately. The normal frame budget refines the rest in place. */
   prime(hx,hz) {
+    this.coast?.update(hx,hz);
     const want=[...this._wanted(hx,hz).values()].sort((a,b)=>a.d-b.d);
     // Four floor quads around the destination and up to four covering each
     // coarse ring avoid holes when the destination lies on a chunk corner.
@@ -250,13 +255,6 @@ export class Terrain {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
-    g.computeVertexNormals();
-    const nrm = g.attributes.normal.array;
-    for (let q = 0; q < N * N; q++) {
-      biomeColor(this._c, lat[q], lon[q], hs[q], nrm[q * 3 + 1], nyb[q]);
-      col[q * 3] = this._c.r; col[q * 3 + 1] = this._c.g; col[q * 3 + 2] = this._c.b;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     if (this.water) {
       const wet = new Uint8Array(N * N * 3);
       let ocean = 0;const bed = new Float32Array(N*N);
@@ -270,6 +268,7 @@ export class Terrain {
           continue;
         }
         wet[q * 3] = 255; bed[q] = depth;
+        pos[q*3+1]=k===0?0:-.18*k;
         wet[q * 3 + 1] = k === 0 ? Math.round(255 * Math.min(1, Math.max(0, (-depth-9)/13))) : 0;
         ocean++;
       }
@@ -277,6 +276,13 @@ export class Terrain {
       g.setAttribute('aWater', new THREE.BufferAttribute(wet, 3, true));
       g.setAttribute('aBed', new THREE.BufferAttribute(bed,1));
     }
+    g.computeVertexNormals();
+    const nrm = g.attributes.normal.array;
+    for (let q = 0; q < N * N; q++) {
+      biomeColor(this._c, lat[q], lon[q], hs[q], nrm[q * 3 + 1], nyb[q]);
+      col[q * 3] = this._c.r; col[q * 3 + 1] = this._c.g; col[q * 3 + 2] = this._c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeBoundingSphere();
     const key = `${k}:${ix}:${iz}`, dr = this.drapes.get(key);
     const m = new THREE.Mesh(g, dr?.mat || this.material); // a rebuilt chunk keeps its map image

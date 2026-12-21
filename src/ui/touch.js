@@ -1,3 +1,4 @@
+import { fitFlightViewport } from './viewport.js';
 // On-screen controls for phones and tablets. They drive the same InputMap the keyboard does (hold/release/tap key codes,
 // mouse button bits for the two beam powers, look deltas, and an analog stick), so the game itself does not know about touch.
 const CSS = `
@@ -41,6 +42,7 @@ export class TouchControls {
     for (const [list, box] of [[PAD, pad], [SIDE, side], [TIERS, tiers]]) for (const spec of list) box.append(this._button(spec));
     root.append(look, this.stick, tiers, side, pad);
     document.body.append(root);
+    fitFlightViewport([root,document.getElementById('mhud')]);
     this._look(look); this._stick();
     // a lost touch (call, notification, app switch) must not leave a key stuck down
     addEventListener('blur', () => this.releaseAll());
@@ -87,7 +89,8 @@ export class TouchControls {
     zone.addEventListener('pointerdown', (e) => { e.preventDefault(); try { zone.setPointerCapture(e.pointerId); } catch { /* optional */ } this._looks.set(e.pointerId, [e.clientX, e.clientY]); });
     zone.addEventListener('pointermove', (e) => {
       const p = this._looks.get(e.pointerId); if (!p) return;
-      this.input.look((e.clientX - p[0]) * this.lookScale, (e.clientY - p[1]) * this.lookScale); p[0] = e.clientX; p[1] = e.clientY;
+      const inv = window.visualViewport?.scale || 1;
+      this.input.look((e.clientX - p[0]) * this.lookScale * inv, (e.clientY - p[1]) * this.lookScale * inv); p[0] = e.clientX; p[1] = e.clientY;
     });
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) zone.addEventListener(t, (e) => this._looks.delete(e.pointerId));
   }
@@ -96,7 +99,8 @@ export class TouchControls {
   _stick() {
     const s = this.stick, R = 52, t = this.input.touch;
     const set = (e) => {
-      const r = s.getBoundingClientRect(); let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      const r = s.getBoundingClientRect(), scale = s.offsetWidth / (r.width || 1);
+      let dx = (e.clientX - (r.left + r.width / 2)) * scale, dy = (e.clientY - (r.top + r.height / 2)) * scale;
       const d = Math.hypot(dx, dy); if (d > R) { dx *= R / d; dy *= R / d; }
       this.knob.style.transform = `translate(${dx}px,${dy}px)`;
       const dz = (v) => (Math.abs(v) < 0.12 ? 0 : v);
