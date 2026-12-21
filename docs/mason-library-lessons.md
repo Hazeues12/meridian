@@ -177,3 +177,6 @@ and the mesh generator belong beside the derived geometry.
 - Procedural roofs must stay inside their source footprints. The inset for a concave roof requires
   a point visible from the entire footprint; otherwise keep the exact flat footprint.
 - Check actual rendered frames at eye height and on a steep road, not just from orbit.
+- The bridge-side screenshot still showed a floating strip without depth below the deck. Add a
+  soffit and sparse representative supports below elevated road decks. Use mapped game bed depth
+  where available for seating; these supports are scenery, not surveyed bridge engineering.

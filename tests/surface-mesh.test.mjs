@@ -38,3 +38,9 @@ test('L-shaped roof can inset inside its footprint without crossing the notch',(
  const u=[[0,0],[15,0],[15,15],[10,15],[10,4],[5,4],[5,15],[0,15]];
  assert.equal(roofKernel(u),null);
 });
+test('long elevated bridge has a soffit and representative piers seated below the bank surface',()=>{
+ const a={r_class:[3],r_flag:[1],r_vstart:[0,2],r_v:[0,0,180,0]};
+ const g=buildRibbons(a,[0],{cx:0,cz:0,groundAt:()=>0,bridgeBedAt:()=>-8,roadY:[6,6],surfaceStep:12.5});
+ assert.ok(g.deck.idx.length>12*3);
+ assert.ok(g.deck.pos.some((v,i)=>i%3===1&&v < -8));
+});

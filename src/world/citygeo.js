@@ -316,12 +316,12 @@ function polyOf(vs, v) { // binary search: polyline containing global vertex v
 }
 
 /** Rounded joined road surfaces. At-grade vertices follow the terrain's actual triangles. */
-export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, surfaceStep=0, bounds=null }){
+export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, surfaceStep=0, bounds=null, bridgeBedAt=null }){
  const {r_class:cls,r_flag:flag,r_vstart:vs,r_v:rv}=arrays, pos=[],col=[],idx=[],deckPos=[],deckCol=[],deckIdx=[];
  const at=(v)=>[rv[v*2],rv[v*2+1]], diff=(a,b)=>[b[0]-a[0],b[1]-a[1]];
  const dir=(a,b)=>{const d=diff(a,b),l=Math.hypot(...d);return l>.045?d.map(x=>x/l):null;};
  const terrain=surfaceStep?planarGround(surfaceStep,groundAt):groundAt;
- const pts=new Map(), endpoints=new Map();
+ const pts=new Map(), endpoints=new Map(), supports=new Set();
  const key=(x,z)=>Math.round(x*20)+','+Math.round(z*20);
  function vertex(p,y,rgb,P=pos,C=col){const k=P.length/3;P.push(p[0]-cx,y,p[1]-cz);C.push(...rgb);return k;}
  function add(poly,h,rgb,step){
@@ -334,6 +334,13 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
   const n=deckPos.length/3, gray=rgb.map(v=>Math.max(18,v*.68));
   [[a,ya],[b,yb],[b,yb-.65],[a,ya-.65]].forEach(([p,y])=>vertex(p,y,gray,deckPos,deckCol));
   deckIdx.push(n,n+1,n+2,n,n+2,n+3,n,n+2,n+1,n,n+3,n+2);
+ }
+ function pier(x,z,h,base,dir,w){
+  const n=deckPos.length/3,r=Math.min(1.05,w*.22),d=Math.min(1.35,w*.27);
+  const rgb=[83,82,76],u=dir[0],v=dir[1];
+  for(const ly of [base,h])for(const [a,b] of [[-d,-r],[-d,r],[d,r],[d,-r]])
+    vertex([x+a*u-b*v,z+a*v+b*u],ly,rgb,deckPos,deckCol);
+  for(let i=0;i<4;i++){const j=(i+1)%4;deckIdx.push(n+i,n+j,n+4+j,n+i,n+4+j,n+4+i,n+i,n+4+j,n+j,n+i,n+4+i,n+4+j);}
  }
  function ends(v,d,w,from,to){
   const u=at(v),n=[-d[1],d[0]];
@@ -367,6 +374,25 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
   if(bridge){
    for(const [i,j] of [[0,3],[2,1]]){
     const a=q[i],b=q[j];fas(a,b,h,rgb);
+   }
+   const floor=bounds?rectClip(q,bounds.x0,bounds.z0,bounds.x1,bounds.z1):q;
+   surfaceTriangles(floor,0,(a,b,c)=>{
+    const i=deckPos.length/3;for(const p of [a,c,b])vertex(p,h(...p)-.65,[50,49,48],deckPos,deckCol);
+    deckIdx.push(i,i+1,i+2);
+   });
+   // Fictional engineering detail, not a surveyed bridge structure. Place a few
+   // supports only under high road decks, on a world-aligned spacing that survives streaming.
+   if(detail===0&&c<=5&&supports.size<72){
+    const k=Math.abs(dx)>=Math.abs(dz)?0:1, span=b[k]-a[k];
+    for(let mark=Math.ceil(Math.min(a[k],b[k])/61)*61;mark<Math.max(a[k],b[k]);mark+=61){
+     const t=(mark-a[k])/span;if(t<.025||t>.975)continue;
+     const x=a[0]+dx*t,z=a[1]+dz*t,g=terrain(x,z),top=h(x,z)-.5;
+     if(top-g<2.35||bounds&&(x<bounds.x0||x>=bounds.x1||z<bounds.z0||z>=bounds.z1))continue;
+     const supportKey=Math.round(x/18)+','+Math.round(z/18);
+     if(supports.has(supportKey))continue;supports.add(supportKey);
+     const bed=bridgeBedAt?.(x,z);
+     pier(x,z,top,Number.isFinite(bed)?Math.max(g-32,Math.min(g,bed))-.25:g-.25,d,w);
+    }
    }
   }else for(const [pt,k] of [[a,ka],[b,kb]]){
    let l=endpoints.get(k);if(!l){l={pt,w,c,d:[]};endpoints.set(k,l);}

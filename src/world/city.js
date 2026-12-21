@@ -375,7 +375,7 @@ export class City {
     if (bgeo && bgeo.idx.length) { cell.bMesh = mk(bgeo, this.matB, true); cell.ranges = bgeo.ranges; cell.slot = new Map(ids.map((id, k) => [id, k])); }
     yield;
     if(rec.segs.length){
-      const rg=buildRibbons(a,rec.segs,{cx,cz,groundAt:this.groundAt,roadY:rec.roadY,detail,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds:rec.b});
+      const rg=buildRibbons(a,rec.segs,{cx,cz,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds:rec.b});
       if(rg.idx.length)cell.roads=mk(rg,this.matRoad,true);
       if(rg.deck.idx.length)cell.bridgeWalls=mk(rg.deck,this.matF,true);
     }

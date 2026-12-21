@@ -205,6 +205,7 @@ export class Game {
       wallResist: (i) => wallResistance(this.buildings.top[i] - this.buildings.base[i], footprintArea(this.buildings, i)),
       holeAt: (x, y, z) => this.city.holeAt(x, y, z), // a hole you already made: fly back through it freely
     };
+    this.city.bridgeBedAt=(x,z)=>this.env.waterColumn(x,z)?.bed;
     this.coastal=new CoastalResponse(groundAt,(x,z)=>this.env.oceanBed(x,z)!=null,LOW_POWER?41:51);
     this.coastalView=new CoastalView(this.scene,this.sky.uniforms.uNight);
     this.wildlife = new Wildlife(this.scene, this.frame, {
