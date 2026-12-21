@@ -53,23 +53,32 @@ export class Powers {
     let using = false;
 
     // heat vision
-    const wantHeat = !!inp.fire1 && !this.held && !this.exhausted;
+    const K = this.kit || {}, B = K.beam || {}, range = B.range || 900, dpsMul = (this.heatMul ?? 1) * (B.dps ?? 1); // the hero type's beam (hero/archetypes.js)
+    const wantHeat = !!inp.fire1 && !K.noPrimary && !this.held && !this.exhausted;
     this.heat.on = wantHeat && this._spend(COST.heat * dt);
     if (wantHeat && !this.heat.on) this.exhausted = true;
     if (this.heat.on) {
       using = true;
-      const hit = this.castRay(eye, dir, 900), end = hit ? hit.point : [eye[0] + dir[0] * 900, eye[1] + dir[1] * 900, eye[2] + dir[2] * 900];
+      const hit = this.castRay(eye, dir, range), end = hit ? hit.point : [eye[0] + dir[0] * range, eye[1] + dir[1] * range, eye[2] + dir[2] * range];
       this.lastHit = hit; this.beam?.set([eye[0] + dir[0] * 0.6, eye[1] - 0.05, eye[2] + dir[2] * 0.6], end, true);
       if (hit) {
         this.fx.emit('spark', hit.point, 3, [0, 4, 0], 1);
-        if (hit.kind === 'building') {
-          const r = this.damage.damage(hit.id, HEAT_DPS_BUILDING * dt * (this.heatMul ?? 1), hit.point);
+        if (hit.kind === 'building' && B.douse) { // a water jet puts fires out instead of starting them
+          if (this.damage.burning.has(hit.id)) { this.damage.burning.delete(hit.id); this.bus.emit('fire:extinguished', { id: hit.id }); }
+          this.fx.emit('spray', hit.point, 4, [0, 5, 0], 2);
+        } else if (hit.kind === 'building' && B.bind) { this.fx.emit('web', hit.point, 2, [0, 0, 0], 0.4);
+        } else if (hit.kind === 'body' && (B.bind || B.douse || B.push)) { // webs bind, water knocks down, force pushes: no one gets hurt
+          const b = hit.body; if (B.bind || B.douse) { b.frozen = 8; b.vx *= 0.2; b.vy *= 0.2; b.vz *= 0.2; this.bus.emit('body:frozen', { body: b }); }
+          if (B.push || B.douse) { b.asleep = false; b.pinned = false; b.vx += dir[0] * 30 * dt * 20; b.vy += 4; b.vz += dir[2] * 30 * dt * 20; }
+          this.fx.emit(B.bind ? 'web' : B.douse ? 'spray' : 'magic', hit.point, 2, [0, 1, 0], 0.6);
+        } else if (hit.kind === 'building') {
+          const r = this.damage.damage(hit.id, HEAT_DPS_BUILDING * dt * dpsMul, hit.point);
           if (r === 'burning') this.bus.emit('building:burning', { id: hit.id });
           this.fx.emit('smoke', hit.point, 1, [0, 3, 0], 1);
         } else if (hit.kind==='foliage') {
           this.env.heatFoliage?.(hit.plant,dt*1.7,dir[0],dir[2]);
         } else if (hit.kind === 'body') {
-          if (hit.body.data?.heatImmune) this.fx.emit('smoke', hit.point, 2, [0, 2, 0], 1.2); else { hit.body.hp -= HEAT_DPS_BODY * dt * (this.heatMul ?? 1); this.bus.emit('body:hit', { body: hit.body, by: 'heat', hp: hit.body.hp }); }
+          if (hit.body.data?.heatImmune) this.fx.emit('smoke', hit.point, 2, [0, 2, 0], 1.2); else { hit.body.hp -= HEAT_DPS_BODY * dt * dpsMul; this.bus.emit('body:hit', { body: hit.body, by: 'heat', hp: hit.body.hp }); }
           this.fx.emit('fire', hit.point, 2, [0, 3, 0], 0.8);
         } else this.fx.emit('smoke', hit.point, 1, [0, 3, 0], 1);
       }
@@ -82,9 +91,10 @@ export class Powers {
     if (this.freeze.on) {
       using = true; this._freezeT += dt;
       const o = [eye[0] + dir[0] * 1.2, eye[1] - 0.2, eye[2] + dir[2] * 1.2];
-      this.fx.emit('ice', o, 4, [dir[0] * 40, dir[1] * 40, dir[2] * 40], 0.6);
+      this.fx.emit(K.cone || 'ice', o, 4, [dir[0] * 40, dir[1] * 40, dir[2] * 40], 0.6);
       const fr = 90 * Math.sqrt(this.freezeMul ?? 1); // growth: freeze breath reaches further and works faster
-      this._freezeCone(eye, dir, fr, 0.42);
+      const out = this._freezeCone(eye, dir, fr, 0.42);
+      if (K.cone === 'fire' && out) hero.energy = Math.min(this.maxEnergy ?? 100, hero.energy + 12 * out); // the living flame feeds on the fires it draws in
       this.bus.emit('power:freeze', { pos: eye, dir, range: fr, cos: 0.42, dt: dt * (this.freezeMul ?? 1) });
     }
 
@@ -112,6 +122,7 @@ export class Powers {
   }
 
   _freezeCone(eye, d, range, cosMin) {
+    let out = 0;
     for (const b of this.physics.bodies) {
       if (b === this.held) continue;
       const ox = b.x - eye[0], oy = b.y - eye[1], oz = b.z - eye[2], dist = Math.hypot(ox, oy, oz);
@@ -123,8 +134,9 @@ export class Powers {
       const ox = cx - eye[0], oy = ty - eye[1], oz = cz - eye[2], dist = Math.hypot(ox, oy, oz);
       if (dist > range || (ox * d[0] + oy * d[1] + oz * d[2]) / Math.max(dist, 1e-6) < cosMin) continue;
       this.damage.burning.delete(i); this.damage.hp.set(i, Math.max(this.damage.hpOf(i), this.damage.maxHp(i) * 0.55));
-      this.fx.emit('ice', [cx, ty, cz], 12, [0, 6, 0], 6); this.bus.emit('fire:extinguished', { id: i });
+      this.fx.emit('ice', [cx, ty, cz], 12, [0, 6, 0], 6); this.bus.emit('fire:extinguished', { id: i }); out++;
     }
+    return out;
   }
 
   /** Burning buildings glow and smoulder; unattended fires eventually bring the building down. */
@@ -144,7 +156,7 @@ export class Powers {
     for (const b of this.physics.bodies) {
       if (b.kind === 'debris') continue;
       const ox = b.x - eye[0], oy = b.y - eye[1], oz = b.z - eye[2], dist = Math.hypot(ox, oy, oz);
-      if (dist > 60 || dist < 1e-6) continue;
+      if (dist > (this.kit?.grabRange || 60) || dist < 1e-6) continue;
       const cos = (ox * dir[0] + oy * dir[1] + oz * dir[2]) / dist;
       if (cos > bestScore) { bestScore = cos; best = b; }
     }

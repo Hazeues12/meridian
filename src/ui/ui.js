@@ -481,6 +481,8 @@ export class UI {
     const g = this.g, a = g.audio;
     const F = g.state.flags, row = (...k) => h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0' }, ...k);
     const slider = (key, min, max, step, label) => { const v = h('span', { class: 'muted' }, `${(F[key] ?? 1).toFixed(2)}×`); return row(label, h('input', { type: 'range', min, max, step, value: F[key] ?? 1, oninput: (e) => { F[key] = +e.target.value; v.textContent = `${F[key].toFixed(2)}×`; } }), v); };
+    const ch = g.state.character;
+    b.append(h('h3', {}, 'Your hero'), row(h('b', {}, ch?.name || 'Paragon'), h('button', { onclick: () => { this.setOpen?.(null); g.creator?.show(); } }, 'Change hero type, name or colours')));
     b.append(h('h3', {}, 'Controls'),
       row(h('button', { class: F.invertY ? 'on' : '', onclick: () => { F.invertY = !F.invertY; this._again(); } }, F.invertY ? 'Invert vertical look: on' : 'Invert vertical look: off'), h('span', { class: 'muted' }, 'Off: moving the mouse up looks up.')),
       slider('sens', 0.3, 2.5, 0.05, 'Mouse / touch look speed'), slider('turn', 0.4, 2, 0.05, 'Arrow-key turn speed'),

@@ -82,6 +82,8 @@ import { FrameGuard, errorText } from './core/guard.js';
 import { TOUCH, LOW_POWER } from './core/device.js';
 import { TouchControls } from './ui/touch.js';
 import { mapWaterAt } from './world/water-raster.js';
+import { Kits } from './hero/kits.js';
+import { Creator } from './ui/creator.js';
 
 function webglOk() {
   try {
@@ -231,7 +233,7 @@ export class Game {
       lift: (eye, dir) => {
         const hit = this.buildings.raycast(eye[0], eye[1], eye[2], eye[0] + dir[0] * 160, eye[1] + dir[1] * 160, eye[2] + dir[2] * 160, this.fs.phasing);
         if (!hit) return null;
-        const i = hit.i, h = this.buildings.top[i] - this.buildings.bot[i], mass = footprintArea(this.buildings, i) * h * 250, limit = Debris.liftLimit(Math.min(100, this.state.hero.energy)) * (this.heroics?.growth.mul('strength') ?? 1);
+        const i = hit.i, h = this.buildings.top[i] - this.buildings.bot[i], mass = footprintArea(this.buildings, i) * h * 250, limit = Debris.liftLimit(Math.min(100, this.state.hero.energy)) * (this.heroics?.growth.mul('strength') ?? 1) * (this.powers?.kit?.strength ?? 1);
         const t = (kg) => (kg >= 1e6 ? `${Math.round(kg / 1e6).toLocaleString()},000 tonnes` : `${Math.round(kg / 1000).toLocaleString()} tonnes`);
         if (mass > limit) { this.ui?.toast(`Too heavy: about ${t(mass)}. You can lift ${t(limit)} right now.`, 3); return null; }
         const piece = this.debris.lift(i);
@@ -309,6 +311,9 @@ export class Game {
     this.heroics = new Heroics(this); this.systems.push(this.heroics); // the crime ladder, villains, wellbeing, restraint, solar power, story
     this.ui = new UI(this);
     if (TOUCH) this.touch = new TouchControls(this);
+    this.kits = new Kits(this); this.kits.apply(this.state.character); // the hero type you created (hero/archetypes.js)
+    this.creator = new Creator(this);
+    { const q = new URLSearchParams(location.search); if (q.has('creator') || (!this.state.character.created && !navigator.webdriver && !q.has('nocreator'))) this.creator.show(); } // first start: make your hero (skipped by automated tests)
     this._resize();
     addEventListener('resize', () => this._resize());
     this._last = performance.now();
@@ -473,6 +478,8 @@ export class Game {
     const inp = this.input.snapshot(dt);
     if (this.photo?.active) { this.photo.step(dt, inp); return; } // photo mode: the world holds still while you frame the shot
     if (this.heroics?.hitStop > 0) { this.heroics.hitStop -= dt; dt *= 0.15; } // a big hit lands with a beat of slow motion
+    if (this.creator?.open) { for (const k in inp) inp[k] = typeof inp[k] === 'number' ? 0 : typeof inp[k] === 'boolean' ? false : inp[k]; Object.assign(this.fs, { vx: 0, vy: 0, vz: 0 }); } // the character creator: the world keeps loading, the hero holds still
+    const slowF = this.kits ? this.kits.slowFactor(inp) : 1; dt *= slowF; // the speedster's bullet time: the world slows, the hero doesn't
     if(this.marine?.active){
       if(inp.menu || inp.map){this.ui.closeDive();if(inp.map)this.ui.setOpen('map');return}
       else{this.marine.stepDive(dt,this.renderer,!this.skipRender);return}
@@ -498,7 +505,7 @@ export class Game {
     if (!this.interior.active && !this.driving && !this.armor.driving && !this.fs.depth && this._tryEnterBuilding(inp)) inp.interact = false; // E at a wall steps inside
     if (this.armor.driving) this._driveArmor(dt, inp);
     else if (this.interior.active) this._walkInside(dt, inp);
-    else { if (inp.interact && !this.fs.depth) this._toggleCar(); if (this.driving) this._driveCar(dt, inp); else this._drive(dt, inp); }
+    else { if (inp.interact && !this.fs.depth) this._toggleCar(); if (this.driving) this._driveCar(dt, inp); else { this._drive(dt / slowF, inp); this.kits?.update(dt / slowF, inp); } }
     const fs = this.fs, hero = this.state.hero;
     this.powers.update(dt, fs, this.aim, this.armor.driving || this.interior.active || this.state.life.civilian ? { ...inp, fire1: false, fire2: false, grab: false, xray: false, hearing: false } : inp); // in a vehicle the mouse fires its gun; a civilian has no powers
     const moving=this.physics.bodies.filter(b=>!b.pinned&&!b.asleep&&(b.kind==='car'||b.kind==='debris')&&Math.hypot(b.vx,b.vy,b.vz)>7).map(b=>[b,{x:b.x,y:b.y,z:b.z}]);
@@ -535,7 +542,7 @@ export class Game {
       else if((fs.depth>.075||this.diveEyes&&diveHeight<5)&&!this.armor?.driving){this.diveEyes=!this.diveEyes;this.ui?.toast(this.diveEyes?'Diver view':'Underwater chase view',1.2);}
       else{this.chase.far=!this.chase.far;this.ui?.toast(this.chase.far?'Camera: far':'Camera: near',1.2);}
     }
-    this.chase.update(dt, fs, this.aim, this.env); this.heroics?.afterCamera();
+    this.chase.update(dt, fs, this.aim, this.env); this.heroics?.afterCamera(); if (this.creator?.open) this.creator.step(dt);
     const diveCamMix=this.diveEyes&&diveWater&&!this.driving&&!this.armor?.driving&&!this.interior.active
       ?1-ease01((diveHeight-.75)/4.25):0;
     const diver=diveCamMix>.6;

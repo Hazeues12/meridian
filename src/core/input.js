@@ -20,6 +20,7 @@ export class InputMap {
     if (!target) return;
     target.addEventListener('keydown', (e) => {
       if (!this.enabled) return;
+      if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '') && e.target.type !== 'range' && e.target.type !== 'checkbox') return; // typing a name or a search is not playing
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (!this.keys.has(e.code)) this.edges.add(e.code);
       this.keys.add(e.code);

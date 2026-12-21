@@ -177,9 +177,24 @@ export class Avatar {
   /** Civilian clothes: jacket and jeans instead of the suit, no emblem, no cape. */
   setCivilian(on) {
     if (this.civilian === on) return; this.civilian = on;
-    const swap = (from, to) => { for (const m of this.mats.get(from) || []) m.color.setHex(on ? to : from); };
-    swap(HERO.suit, 0x3b4656); swap(HERO.boots, 0x6b4a33); swap(HERO.accent, 0xe8e2d6);
-    if (this.emblem) this.emblem.visible = !on; if (this.capeMesh) this.capeMesh.visible = !on;
+    const L = this.look || {}, swap = (from, now, to) => { for (const m of this.mats.get(from) || []) m.color.setHex(on ? to : now); };
+    swap(HERO.suit, L.suit ?? HERO.suit, 0x3b4656); swap(HERO.boots, L.boots ?? HERO.boots, 0x6b4a33); swap(HERO.accent, L.accent ?? HERO.accent, 0xe8e2d6);
+    if (this.emblem) this.emblem.visible = !on; if (this.capeMesh) this.capeMesh.visible = !on && L.cape !== false;
+  }
+
+  /** The created character's colours, size and cape (hero/archetypes.js). Materials are found by the default colour they were built with. */
+  setLook(ch, a) {
+    const c = ch.colors, dark = (v) => { const k = new THREE.Color(v).multiplyScalar(0.45); return k.getHex(); };
+    this.look = { suit: c.suit, accent: c.accent, boots: dark(c.suit), cape: ch.cape };
+    const set = (from, to) => { for (const m of this.mats.get(from) || []) m.color.setHex(to); };
+    set(HERO.suit, c.suit); set(HERO.accent, c.accent); set(HERO.boots, this.look.boots);
+    if (this.emblem) this.emblem.material.color.setHex(c.accent);
+    if (this.capeMesh) { // the cape's vertex colours are the default cream; tint by the ratio so shading and trim survive
+      this.capeMesh.visible = ch.cape && !this.civilian;
+      const base = new THREE.Color(HERO.cape), want = new THREE.Color(c.cape);
+      this.capeMesh.material.color.setRGB(want.r / Math.max(0.05, base.r), want.g / Math.max(0.05, base.g), want.b / Math.max(0.05, base.b));
+    }
+    this.kitScale = a?.scale || 1;
   }
 
   update(dt, s) {
@@ -188,6 +203,7 @@ export class Avatar {
     this._phase += dt * (s.hSpeed > 0.5 && !flying ? 1.2 + s.hSpeed * 0.28 : 0.5);
     const f = this._fly;
     this.root.position.set(s.x, s.y, s.z);
+    if (this.kitScale && this.root.scale.x !== this.kitScale) this.root.scale.setScalar(this.kitScale);
     this.root.rotation.y = -s.yaw;
     // hovering (barely moving) the hero stands upright in the air; flying, they lie along the flight direction
     // Keep an upright silhouette on a vertical ascent or while hovering.

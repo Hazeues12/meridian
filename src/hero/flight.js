@@ -130,9 +130,13 @@ export function stepFlight(s, inp, dtRaw, env) {
   const aimYaw = finite(inp.aimYaw, s.yaw), aimPitch = clamp(finite(inp.aimPitch, s.pitch), -1.5, 1.5);
   const thr = clamp(finite(inp.throttle, 0), -1, 1), str = clamp(finite(inp.strafe, 0), -1, 1), lift = clamp(finite(inp.lift, 0), -1, 1);
 
-  const column=waterColumn(env,s.x,s.z), submerged=immersed(column,s.y);
+  const K = s.kit || {}; // the hero type (hero/archetypes.js): who can fly, how fast they run, jump and swim
+  const column=waterColumn(env,s.x,s.z);
+  const skimming = K.waterRun && s.mode !== 'fly' && column && s.hSpeed > 18 && s.y > column.surface - 1.2; // fast enough, a runner stays on top of the water
+  const submerged=!skimming&&immersed(column,s.y);
   if (submerged) s.mode = 'fly';
-  if (inp.toggleFly && !submerged) { s.mode = s.mode === 'fly' ? 'ground' : 'fly'; if (s.mode === 'fly') s.vy += 4; }
+  else if (K.noFly && s.mode === 'fly') s.mode = 'ground';
+  if (inp.toggleFly && !submerged && !K.noFly) { s.mode = s.mode === 'fly' ? 'ground' : 'fly'; if (s.mode === 'fly') s.vy += 4; }
 
   if (s.mode === 'fly') {
     const kf = 1 - Math.exp(-10 * dt);
@@ -141,7 +145,7 @@ export function stepFlight(s, inp, dtRaw, env) {
     s.pitch += (aimPitch - s.pitch) * kf;
     s.roll += (clamp(-dy * 1.6, -0.9, 0.9) - s.roll) * kf;
     const tier = Math.min(TIERS.length - 1, s.tier + (inp.boost ? 1 : 0));
-    const cap = (submerged ? [16,29,51,81,115][tier] : TIERS[tier].cap) * (s.capMul > 0 ? s.capMul : 1); // capMul: flight growth and overcharge
+    const cap = (submerged ? [16,29,51,81,115][tier] * (K.swimMul || 1) : TIERS[tier].cap * (K.flyMul || 1)) * (s.capMul > 0 ? s.capMul : 1); // capMul: flight growth and overcharge
     const f = forwardOf(aimYaw, aimPitch), rt = [Math.cos(aimYaw), 0, Math.sin(aimYaw)];
     let tx = f[0] * thr + rt[0] * str * 0.55, ty = f[1] * thr + lift * 0.55, tz = f[2] * thr + rt[2] * str * 0.55;
     const m = Math.hypot(tx, ty, tz);
@@ -167,18 +171,23 @@ export function stepFlight(s, inp, dtRaw, env) {
     const kf = 1 - Math.exp(-12 * dt);
     const flood=env.coastalAt?.(s.x,s.z);
     const wade=flood&&flood.level>s.y-1?Math.max(.27,1-.47*flood.depth):1;
-    const speed=(inp.run?12:6.5)*wade;
+    const speed=(K.runSpeed ? K.runSpeed(s.tier, !!inp.run) : (inp.run?12:6.5))*wade;
     const f = [Math.sin(aimYaw), -Math.cos(aimYaw)], rt = [Math.cos(aimYaw), Math.sin(aimYaw)];
     let wx = f[0] * thr + rt[0] * str, wz = f[1] * thr + rt[1] * str;
     const m = Math.hypot(wx, wz); if (m > 1) { wx /= m; wz /= m; }
     wx *= speed; wz *= speed;
     if(wade<1){wx+=flood.vx*(1-wade);wz+=flood.vz*(1-wade);}
-    const a = 1 - Math.exp(-(s.grounded ? 14 : 3) * dt);
+    const a = 1 - Math.exp(-(s.grounded ? (K.runSpeed ? 4 + 10 / (1 + speed / 40) : 14) : K.leapFwd ? 0.25 : 3) * dt); // a leap keeps its momentum; a speedster winds up
     s.vx += (wx - s.vx) * a; s.vz += (wz - s.vz) * a;
     if (wx !== 0 || wz !== 0) s.yaw = wrap(s.yaw + wrap(Math.atan2(wx, -wz) - s.yaw) * kf);
     s.pitch += (0 - s.pitch) * kf; s.roll += (0 - s.roll) * kf;
+    s.airT = s.grounded ? 0 : (s.airT || 0) + dt; // a jump pressed a moment after leaving the ground still counts
     if (inp.jump) {
-      if (s.grounded) { s.vy = 9.5; s.grounded = false; } else { s.mode = 'fly'; }
+      if (s.grounded || s.airT < 0.15) {
+        const big = K.superJump && inp.run ? K.superJump : 1; // hold Shift: the kilometre bound
+        s.vy = (K.jump || 9.5) * big; s.grounded = false;
+        if (K.leapFwd) { s.vx += f[0] * K.leapFwd * big; s.vz += f[1] * K.leapFwd * big; }
+      } else if (!K.noFly) { s.mode = 'fly'; }
     }
     s.vy -= GRAVITY * dt;
     const n = clamp(Math.ceil((Math.hypot(s.vx, s.vy, s.vz) * dt) / 2), 1, 40), h = dt / n;
@@ -188,7 +197,8 @@ export function stepFlight(s, inp, dtRaw, env) {
       if (s.y - R <= fl) {
         if (s.vy < -18) events.push({ kind: 'ground', speed: -s.vy, point: [s.x, fl, s.z], normal: [0, 1, 0] });
         s.y = fl + R; if (s.vy < 0) s.vy = 0; s.grounded = true;
-      } else s.grounded = false;
+      } else if (skimming && s.y - R <= column.surface) { s.y = column.surface + R; if (s.vy < 0) s.vy = 0; s.grounded = true; }
+      else s.grounded = false;
       popOut(s, env);
     }
   }

@@ -15,6 +15,7 @@ export function defaultState() {
     fortress: { built: false, resources: 0, parts: [], companion: { bond: 0, mood: 'curious' } },
     stats: { saved: 0, destroyed: 0, kills: 0, distance: 0, incidentsDone: 0 },
     flags: { tutorial: 0, mute: false, radio: 0 },
+    character: { archetype: 'paragon', name: 'Paragon', colors: { suit: 0x1a2f6e, accent: 0xf0c24b, cape: 0xf2ecda, trim: 0xc9962c }, cape: true, created: false }, // hero/archetypes.js
   };
 }
 
