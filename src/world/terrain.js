@@ -209,7 +209,22 @@ export class Terrain {
     return this.queue.length; // chunks still pending
   }
 
-  /** Build everything now (used on teleport / tests). */
+  /** Fast travel paints a coarse horizon and only the four nearest detailed
+   * chunks immediately. The normal frame budget refines the rest in place. */
+  prime(hx,hz) {
+    const want=[...this._wanted(hx,hz).values()].sort((a,b)=>a.d-b.d);
+    // Four floor quads around the destination and up to four covering each
+    // coarse ring avoid holes when the destination lies on a chunk corner.
+    const counts=new Uint8Array(LEVELS.length);
+    for(const w of want){
+      if(counts[w.k]>=4)continue;
+      counts[w.k]++;
+      if(!this.chunks.has(`${w.k}:${w.ix}:${w.iz}`))this._build(w.k,w.ix,w.iz);
+    }
+    this._requestDrapes(new Map(want.map(w=>[`${w.k}:${w.ix}:${w.iz}`,w])));
+  }
+
+  /** Synchronous full mesh build for test harnesses. */
   flush(hx, hz) { const save = this.budget; this.budget = 1e9; this.update(hx, hz); this.budget = save; }
 
   _build(k, ix, iz) {

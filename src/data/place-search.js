@@ -1,5 +1,7 @@
 import rows from './world-places.json' with { type: 'json' };
 
+import { placeCorrections, countryAliases } from './place-corrections.js';
+
 export const PLACE_COUNT = rows.length;
 export function normalizePlace(value) {
   return value.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -9,9 +11,12 @@ export function findPlaces(query, limit = 12) {
   const key = normalizePlace(query);
   if (!key) return [];
   const words = key.split(' ');
-  index ??= rows.map(([name, region, country, lat, lon, pop, aliases = '']) => {
-    const names = [name, ...aliases.split(/[|;]/)].map(normalizePlace).filter(Boolean);
-    return { name, region, country, lat, lon, pop, names, all: [...names, normalizePlace(region), normalizePlace(country)].join(' ') };
+  index ??= rows.map(([sourceName, sourceRegion, country, lat, lon, pop, aliases = '']) => {
+    const fix = placeCorrections[country+'/'+sourceName];
+    const name = fix?.name ?? sourceName, region = fix?.region ?? sourceRegion;
+    const names = [...new Set([name, sourceName, ...(fix?.aliases??'').split('|'), ...aliases.split(/[|;]/)].map(normalizePlace).filter(Boolean))];
+    return { name, region, country, lat, lon, pop, names,
+      all: [...names, normalizePlace(region), normalizePlace(country), normalizePlace(countryAliases[country]??'')].join(' ') };
   });
   const matched = [];
   for (const place of index) {

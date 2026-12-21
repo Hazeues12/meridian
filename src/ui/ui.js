@@ -617,7 +617,7 @@ export class UI {
       const matches = raw ? findPlaces(raw) : cities.filter(ct => ct.pop > 8e6).sort((a, b) => b.pop - a.pop).slice(0, 12);
       mapStatus.textContent = raw
         ? matches.length ? '' : 'No matching place in the offline index. Try a nearby town or enter latitude, longitude.'
-        : `Search ${PLACE_COUNT.toLocaleString()} named places offline, or enter latitude, longitude.`;
+        : `Search ${PLACE_COUNT.toLocaleString()} named places offline, or enter latitude, longitude. Street and building detail varies with map coverage.`;
       list.replaceChildren(...matches.map(ct => {
         const label = [...new Set([ct.name, ct.region, ct.country].filter(Boolean))].join(', ');
         return h('button', { style: 'margin:3px', onclick: () => go(ct.lat, ct.lon, label) }, label);
