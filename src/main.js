@@ -1,3 +1,5 @@
+import { CoastalResponse } from './sim/coastal.js';
+import { CoastalView } from './world/coastal-view.js';
 import { WaterResponse } from './sim/water-response.js';
 import { UnderwaterWorld } from './world/underwater.js';
 import { MarineView } from './world/marine.js';
@@ -156,12 +158,22 @@ export class Game {
     this.avatar = new Avatar(this.scene, (x, z) => this.terrain.groundAt(x, z)); this.avatar.buildings = this.buildings;
     this.chase = new ChaseCamera(this.camera);
     this.env = {
+      coastalAt:(x,z)=>this.coastal?.at(x,z),
+      roadWet:()=>this.weather?.wet??0,
+      windAt:(x,y,z)=>{
+        const a=this.weather?.wind;if(!a)return {x:0,z:0};
+        const t=this.clock.t*.57, gust=1+.14*Math.sin(t+x*.010+z*.008)+.075*Math.sin(t*1.9-z*.028);
+        const exposure=.72+.28*Math.min(1,Math.max(0,y)/38);
+        return {x:a.x*gust*exposure,z:a.z*gust*exposure};
+      },
       oceanBed: (x,z) => { const ll = this.frame.toLL(x,z);return this.hf.oceanBed(ll.lat,ll.lon) },
       waterDrift: () => [this.weather?.wind.x*.048||0,this.weather?.wind.z*.048||0],
       groundAt: (x, z) => this.terrain.groundAt(x, z), buildings: this.buildings, buildingsActive: true,
       wallResist: (i) => wallResistance(this.buildings.top[i] - this.buildings.base[i], footprintArea(this.buildings, i)),
       holeAt: (x, y, z) => this.city.holeAt(x, y, z), // a hole you already made: fly back through it freely
     };
+    this.coastal=new CoastalResponse(groundAt,(x,z)=>this.env.oceanBed(x,z)!=null,LOW_POWER?41:51);
+    this.coastalView=new CoastalView(this.scene,this.sky.uniforms.uNight);
     this.wildlife = new Wildlife(this.scene, this.frame, {
       groundAt, isLand: (lat,lon) => this.hf.isLand(lat,lon),
       clear: (x,y,z) => this.buildings.containsAt(x,y,z) < 0,
@@ -177,6 +189,7 @@ export class Game {
     const keyOf = (i) => { const k = this.stream.keyOf(i); if (k) this.destroyed.add(k); return k; };
     this.damage = new DamageModel(this.buildings, makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf, debris: () => this.debris, onUnsupported: (j, info) => this.damage.collapse(j, [info.x, this.buildings.bot[j], info.z], info.push) }));
     this.debris = new Debris({ scene: this.scene, index: this.buildings, groundAt, damage: this.damage, physics: this.physics, fx: this.fx, bus: this.bus, peds: () => this.traffic?.peds || [] });
+    this.debris.world.env.windAt=this.env.windAt;this.debris.world.env.coastalAt=this.env.coastalAt;
     this._liftHooks = { // the grab power reaches for a building when no car or person is in reach
       lift: (eye, dir) => {
         const hit = this.buildings.raycast(eye[0], eye[1], eye[2], eye[0] + dir[0] * 160, eye[1] + dir[1] * 160, eye[2] + dir[2] * 160, this.fs.phasing);
@@ -274,7 +287,7 @@ export class Game {
   _applyFrame(next) {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
-    this.terrain.setFrame(next); this.waterAction?.reset();this.underwater?.reset(next); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
+    this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.underwater?.reset(next); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
@@ -321,7 +334,7 @@ export class Game {
 
   _newTraffic({ arrays, roadY }) {
     return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
-      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, groundAt: this.env.groundAt,
+      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, groundAt: this.env.groundAt, coastalAt:this.env.coastalAt,
       pedClear: (x, y, z) => this.buildings.containsAt(x, y + .8, z) < 0,
       maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
   }
@@ -393,6 +406,7 @@ export class Game {
     if (this.paused) { if (!this.skipRender) this.gfx.render(this.sky.uniforms.uNight.value); return; }
     this.clock.lon = this.state.hero.lon; this.clock.advance(dt);
     this.waterAction.advance(dt);
+    this.coastal.advance(dt,this.weather.wind);this.coastalView.update(this.coastal);
     if (!this.interior.active && !this.driving && !this.fs.depth && this._tryEnterBuilding(inp)) inp.interact = false; // E at a wall steps inside
     if (this.interior.active) this._walkInside(dt, inp);
     else { if (inp.interact && !this.fs.depth) this._toggleCar(); if (this.driving) this._driveCar(dt, inp); else this._drive(dt, inp); }
@@ -595,7 +609,10 @@ export class Game {
       if (e.kind === 'water-enter' || e.kind === 'water-exit') {
         const pulse=this.waterAction.impact(e);
         this.fx.emit('spray',e.point,pulse?.big?64:16,[0,pulse?.big?17:6,0],pulse?.big?13:3);
-        if(pulse?.big)this.ui.toast('Ocean shockwave',2.8);
+        if(pulse?.big){
+          const built = this.coastal.start(pulse.x,pulse.z,pulse.amp*.76);
+          this.ui.toast(built?'Ocean shockwave · coastal surge spreading':'Ocean shockwave',2.8);
+        }
       } else if (e.kind==='seabed' && e.speed>8) {
         this.fx.emit('dust',e.point,9,[0,1,0],2);
       } else if (e.kind === 'breach') {

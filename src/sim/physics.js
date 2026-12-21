@@ -1,6 +1,6 @@
 // Light rigid-body world: spheres vs terrain, swept against real buildings, with sleeping and a hard body cap. Pure (no THREE).
 const MAX_BODIES = 400;
-const G = 22;
+import { environmentalVelocity } from './environment-forces.js';
 
 let nextId = 1;
 
@@ -28,11 +28,16 @@ export class Physics {
     const env = this.env, bs = env.buildings && env.buildingsActive ? env.buildings : null;
     for (const b of this.bodies) {
       b.age += dt;
-      if (b.asleep || b.pinned) continue;
+      if (b.pinned) continue;
+      if(b.asleep){
+        const wet=env.coastalAt?.(b.x,b.z);
+        if(!wet||wet.level<=b.y-b.r||Math.hypot(wet.vx,wet.vz)<.06)continue;
+        b.asleep=false;b.sleepT=0;
+      }
       const speed = Math.hypot(b.vx, b.vy, b.vz), n = Math.min(40, Math.max(1, Math.ceil((speed * dt) / Math.max(1, b.r))));
       const h = dt / n;
       for (let i = 0; i < n; i++) {
-        b.vy -= G * h;
+        [b.vx,b.vy,b.vz]=environmentalVelocity([b.vx,b.vy,b.vz],b,env,h);
         const x0 = b.x, y0 = b.y, z0 = b.z, x1 = x0 + b.vx * h, y1 = y0 + b.vy * h, z1 = z0 + b.vz * h;
         let nx = x1, ny = y1, nz = z1;
         if (bs) {
@@ -80,15 +85,15 @@ export class Physics {
           if (o === b || o.id < b.id && !o.asleep) continue;
           const ddx = o.x - b.x, ddy = o.y - b.y, ddz = o.z - b.z, rr = b.r + o.r, d2 = ddx * ddx + ddy * ddy + ddz * ddz;
           if (d2 >= rr * rr || d2 < 1e-9) continue;
-          const d = Math.sqrt(d2), nx = ddx / d, ny = ddy / d, nz = ddz / d, push = rr - d, mt = b.m + o.m;
-          b.x -= nx * push * (o.m / mt); b.y -= ny * push * (o.m / mt); b.z -= nz * push * (o.m / mt);
-          if (!o.pinned) { o.x += nx * push * (b.m / mt); o.y += ny * push * (b.m / mt); o.z += nz * push * (b.m / mt); }
+          const d = Math.sqrt(d2), nx = ddx / d, ny = ddy / d, nz = ddz / d, push = rr - d, ib=1/b.m, io=o.pinned?0:1/o.m, denom=ib+io;
+          b.x -= nx * push * ib / denom; b.y -= ny * push * ib / denom; b.z -= nz * push * ib / denom;
+          if (!o.pinned) { o.x += nx * push * io / denom; o.y += ny * push * io / denom; o.z += nz * push * io / denom; }
           const rv = (b.vx - o.vx) * nx + (b.vy - o.vy) * ny + (b.vz - o.vz) * nz;
           if (rv > 0) {
-            const j = (1.3 * rv) / (1 / b.m + 1 / o.m);
-            b.vx -= (j / b.m) * nx; b.vy -= (j / b.m) * ny; b.vz -= (j / b.m) * nz;
-            o.vx += (j / o.m) * nx; o.vy += (j / o.m) * ny; o.vz += (j / o.m) * nz; o.asleep = false; o.sleepT = 0;
-            if (rv > 4) this.events.push({ kind: 'body', body: b, other: o, speed: rv, energy: 0.5 * Math.min(b.m, o.m) * rv * rv, point: [b.x + nx * b.r, b.y + ny * b.r, b.z + nz * b.r], normal: [-nx, -ny, -nz] });
+            const j = 1.3 * rv / denom;
+            b.vx -= j*ib*nx; b.vy -= j*ib*ny; b.vz -= j*ib*nz;
+            if(!o.pinned){o.vx += j*io*nx;o.vy += j*io*ny;o.vz += j*io*nz;o.asleep=false;o.sleepT=0;}
+            if (rv > 4) this.events.push({ kind: 'body', body: b, other: o, speed: rv, energy: 0.5 * rv * rv / denom, point: [b.x + nx * b.r, b.y + ny * b.r, b.z + nz * b.r], normal: [-nx, -ny, -nz] });
           }
         }
       }

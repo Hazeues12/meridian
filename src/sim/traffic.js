@@ -13,7 +13,7 @@ export class Traffic {
   constructor(arrays, opts = {}) {
     this.cls = arrays.r_class; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.foot = arrays.r_walk ?? Uint8Array.from(this.cls, inferredWalk); this.vs = arrays.r_vstart; this.rv = arrays.r_v;
     this.roadY = opts.roadY || null; this.groundAt = opts.groundAt || null; this.rng = opts.rng || Math.random;
-    this.services = opts.services || {};
+    this.services = opts.services || {};this.coastalAt=opts.coastalAt;
     this.pedClear = opts.pedClear || null;
     this.locateProfile=opts.locateProfile||null;this.roadProfiles=new Map();
     this.maxCars = opts.maxCars ?? 220; this.maxPeds = opts.maxPeds ?? 360;
@@ -316,7 +316,9 @@ export class Traffic {
       if (a.detached) continue;
       if (a.dead || a.frozenT > 0 || a.stopT > 0) { a.target = 0; a.frozenT = Math.max(0, a.frozenT - dt); a.stopT = Math.max(0, a.stopT - dt); }
       else {
-        a.target = a.base;
+        const here=this.coastalAt?.(a.x,a.z), aheadWater=this.coastalAt?.(a.x+a.hx*11,a.z+a.hz*11);
+        const depth=Math.max(here&&here.level>a.y-.72?here.depth:0,aheadWater&&aheadWater.level>a.y-.72?aheadWater.depth:0);
+        a.target = depth>.42?0:a.base*(1-depth*1.45);
         const gx = Math.floor(a.x / cell), gz = Math.floor(a.z / cell);
         for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
           const l = grid.get((gx + i) * 65537 + (gz + j)); if (!l) continue;
@@ -332,7 +334,12 @@ export class Traffic {
     }
     for (const a of this.peds) {
       if (a.dead || a.detached || a.rag) continue; a.panicT = Math.max(0, a.panicT - dt);
-      a.target = a.base * (a.panicT > 0 ? 2.6 : 1); a.speed += (a.target - a.speed) * (1 - Math.exp(-6 * dt));
+      const here=this.coastalAt?.(a.x,a.z), aheadWater=this.coastalAt?.(a.x+a.hx*5,a.z+a.hz*5);
+      const depth=here&&here.level>a.y?here.depth:0, ahead=aheadWater&&aheadWater.level>a.y?aheadWater.depth:0;
+      if(ahead>.30&&ahead>depth+.10&&this.time>(a.nextFloodTurn??0)){
+        a.nextFloodTurn=this.time+1.7;a.side*=-1;this._place(a,a.v,a.u,-a.dir);
+      }
+      a.target = a.base * (a.panicT > 0 ? 2.6 : 1)*Math.max(.22,1-depth*.65); a.speed += (a.target - a.speed) * (1 - Math.exp(-6 * dt));
       this._advance(a, a.speed * dt);
     }
   }

@@ -1,3 +1,4 @@
+import { environmentalVelocity } from './environment-forces.js';
 // Rigid-body physics for building pieces: oriented boxes with real mass (kg), momentum, spin and friction.
 // Contacts at box corners against the terrain, standing buildings and other boxes, resolved with impulses
 // (sequential, Coulomb friction, restitution), in fixed 1/120 s substeps. Pure (no THREE): tests run it directly.
@@ -123,7 +124,12 @@ export class RigidWorld {
 
   _sub(h) {
     const B = this.boxes, env = this.env;
-    for (const b of B) { b.age += h; if (b.dynamic && !b.asleep) b.v[1] -= G * h; }
+    for (const b of B) {
+      b.age += h;
+      if(b.dynamic&&!b.asleep){
+        [b.v[0],b.v[1],b.v[2]]=environmentalVelocity(b.v,{x:b.p[0],y:b.p[1],z:b.p[2],r:b.r*.6,m:b.m,kind:'debris'},env,h);
+      }
+    }
     // broad phase: grid of awake boxes' neighbours
     const C = 24, grid = new Map(), key = (x, z) => Math.floor(x / C) * 73856093 ^ Math.floor(z / C) * 19349663;
     for (const b of B) { if ((b.dynamic && !b.asleep) || b.kinematic || !b._c) { b._c = b.corners(); b._pr = null; b.updateIw(); } } // only moving boxes need fresh corners each substep

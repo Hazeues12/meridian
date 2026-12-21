@@ -31,32 +31,40 @@ export class Vehicle {
   update(dt, ctrl, env) {
     dt = Math.min(dt, 0.05);
     const s = this.spec, out = [];
+    const flood=env.coastalAt?.(this.x,this.z);
+    const wet=Math.max(0,Math.min(1,env.roadWet?.()??0));
+    const traction=Math.max(.23,1-.34*wet-.47*Math.min(1,flood?.depth??0));
+    const wind=env.windAt?.(this.x,this.y,this.z), [fx,fz]=this.heading;
+    const against=this.v-(wind?(wind.x??0)*fx+(wind.z??0)*fz:0);
     // steering: fast wheel, less lock at speed
     const lock = 0.6 / (1 + Math.abs(this.v) / 14);
     this.steer += ((ctrl.steer || 0) * lock - this.steer) * Math.min(1, dt * 8);
     // engine and brakes
     const th = ctrl.throttle || 0, top = s.top * (ctrl.boost ? 1.25 : 1);
-    if (ctrl.brake) this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), 9 * dt);
+    if (ctrl.brake) this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), 9 * traction * dt);
     else if (th > 0) this.v += (this.v < 0 ? 9 : this.accel * (ctrl.boost ? 1.6 : 1) * Math.max(0, 1 - this.v / top)) * th * dt;
     else if (th < 0) this.v += (this.v > 0.5 ? -9 : -this.accel * 0.6 * (this.v > -8 ? 1 : 0)) * -th * dt;
     // rolling resistance and air drag (Cd*A ~ 0.75 m2 cars, ~6 m2 trucks and buses)
-    const cda = s.mass > 5000 ? 6 : 0.75, drag = 0.015 * G + (0.5 * 1.2 * cda * this.v * this.v) / s.mass;
+    const cda = s.mass > 5000 ? 6 : 0.75, drag = 0.015 * G;
     this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), drag * dt);
+    this.v -= (.5*1.2*cda*against*Math.abs(against)/s.mass)*dt;
+    if(flood)this.v*=Math.exp(-dt*Math.min(6,1.8*flood.depth+.12*flood.depth*Math.abs(this.v)));
     // turning: bicycle model, limited by tyre grip (lateral acceleration v^2/R <= grip*g); past that the car slides
-    const wantRate = (this.v / s.wb) * Math.tan(this.steer), latA = Math.abs(wantRate * this.v), maxA = s.grip * G;
+    const wantRate = (this.v / s.wb) * Math.tan(this.steer), latA = Math.abs(wantRate * this.v), maxA = s.grip * G * traction;
     const rate = latA > maxA ? (wantRate * maxA) / latA : wantRate;
     this.skid = latA > maxA ? Math.min(1, (latA - maxA) / maxA) : Math.max(0, this.skid - dt * 2);
     this.vLat += (latA > maxA ? Math.sign(wantRate) * (latA - maxA) * 0.25 : 0) * dt;
     this.vLat *= Math.exp(-dt * 6);
     this.yaw += rate * dt;
     // move, then check buildings along the way
-    const [hx, hz] = this.heading, dx = (hx * this.v - hz * this.vLat) * dt, dz = (hz * this.v + hx * this.vLat) * dt;
+    const current=flood?Math.min(.53,flood.depth*.30):0;
+    const [hx, hz] = this.heading, dx = (hx * this.v - hz * this.vLat+(flood?.vx??0)*current) * dt, dz = (hz * this.v + hx * this.vLat+(flood?.vz??0)*current) * dt;
     const bs = env.buildings, y0 = this.y + 0.8;
     const hit = bs && (dx || dz) ? bs.raycast(this.x, y0, this.z, this.x + dx + Math.sign(dx) * 2.2 * Math.abs(hx), y0, this.z + dz + Math.sign(dz) * 2.2 * Math.abs(hz)) : null;
     if (hit) {
-      const sp = this.speed, E = 0.5 * s.mass * sp * sp;
+      const sp = this.speed, normalSpeed=Math.max(0,-(dx*hit.nx+dz*hit.nz)/Math.max(dt,.0001)), E = 0.5 * s.mass * normalSpeed * normalSpeed;
       out.push({ kind: 'building', id: hit.i, energy: E, speed: sp, point: [hit.x, hit.y, hit.z], normal: [hit.nx, hit.ny, hit.nz] });
-      this.hp -= Math.min(100, sp * sp * 0.08);
+      this.hp -= Math.min(100, normalSpeed * normalSpeed * 0.08);
       this.v = -this.v * 0.15; this.vLat *= 0.3; // crumple and bounce back a little
     } else { this.x += dx; this.z += dz; }
     const g = env.groundAt(this.x, this.z);

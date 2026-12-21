@@ -7,7 +7,7 @@ export const TIERS = [
   { name: 'Cruise', cap: 45 }, { name: 'Fast', cap: 160 }, { name: 'Supersonic', cap: 420 }, { name: 'Hypersonic', cap: 1500 }, { name: 'Warp', cap: 12000 },
 ];
 const R = 1.0;            // collision radius / feet offset (hero center is R above the floor)
-const GRAVITY = 26;       // snappy, not realistic
+import { GRAVITY, relativeDrag } from '../sim/environment-forces.js';
 const STEP_M = 12;        // max travel per collision sub-step
 const finite = (v, d = 0) => (Number.isFinite(v) ? v : d);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -149,6 +149,8 @@ export function stepFlight(s, inp, dtRaw, env) {
     const k = (tier <= 2 ? 3.4 : 4.2 / (1 + tier * 0.9)) * (inp.brake ? 3 : 1) * (idle ? 1.6 : 1);
     const a = 1 - Math.exp(-k * (submerged ? 1.55 : 1) * dt);
     s.vx += (tx - s.vx) * a; s.vy += (ty - s.vy) * a; s.vz += (tz - s.vz) * a;
+    const wind=env.windAt?.(s.x,s.y,s.z);
+    if(wind&&!submerged)[s.vx,s.vy,s.vz]=relativeDrag(s.vx,s.vy,s.vz,wind.x,0,wind.z,.0019,dt);
     const sp = Math.hypot(s.vx, s.vy, s.vz);
     if (sp > cap * 1.02) { const c = (cap * 1.02) / sp; s.vx *= c; s.vy *= c; s.vz *= c; }
     const n = clamp(Math.ceil((Math.hypot(s.vx, s.vy, s.vz) * dt) / STEP_M), 1, 60), h = dt / n;
@@ -159,11 +161,14 @@ export function stepFlight(s, inp, dtRaw, env) {
     if (s.grounded && !submerged && s.y >= 0 && idle && Math.hypot(s.vx, s.vy, s.vz) < 8) s.mode = 'ground';
   } else {
     const kf = 1 - Math.exp(-12 * dt);
-    const speed = inp.run ? 12 : 6.5;
+    const flood=env.coastalAt?.(s.x,s.z);
+    const wade=flood&&flood.level>s.y-1?Math.max(.27,1-.47*flood.depth):1;
+    const speed=(inp.run?12:6.5)*wade;
     const f = [Math.sin(aimYaw), -Math.cos(aimYaw)], rt = [Math.cos(aimYaw), Math.sin(aimYaw)];
     let wx = f[0] * thr + rt[0] * str, wz = f[1] * thr + rt[1] * str;
     const m = Math.hypot(wx, wz); if (m > 1) { wx /= m; wz /= m; }
     wx *= speed; wz *= speed;
+    if(wade<1){wx+=flood.vx*(1-wade);wz+=flood.vz*(1-wade);}
     const a = 1 - Math.exp(-(s.grounded ? 14 : 3) * dt);
     s.vx += (wx - s.vx) * a; s.vz += (wz - s.vz) * a;
     if (wx !== 0 || wz !== 0) s.yaw = wrap(s.yaw + wrap(Math.atan2(wx, -wz) - s.yaw) * kf);

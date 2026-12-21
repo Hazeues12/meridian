@@ -1,3 +1,4 @@
+import { SURGE_DEMO } from '../sim/coastal.js';
 import { FLIGHT_DIVE_SITES } from '../world/underwater.js';
 import { AQUATIC_HABITATS, AQUATIC_NAMES } from '../data/aquatic-habitats.js';
 import { WATER_WATCH } from '../data/water-types.js';
@@ -215,6 +216,8 @@ export class UI {
     const fs = g.fs, hero = g.state.hero, p = g.powers, rep = g.rep, dist = districtLL(hero.lat, hero.lon), sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0);
     this.speedB.textContent = fmtSpeed(sp);
     this.speedS.textContent = `${g.driving ? `Driving · ${g.driving.agent.car ? `${g.driving.agent.car.model.brand} ${g.driving.agent.car.model.model}` : 'car'}${g.driving.veh.skid > 0.3 ? ' · skidding' : ''}` : fs.mode === 'fly' ? TIERS[fs.tier].name : 'On foot'} · ${Math.round(Math.max(0, fs.y - g.env.groundAt(fs.x, fs.z)))} m up`;
+    const flood=g.coastal?.at(fs.x,fs.z);
+    if(flood&&fs.y<flood.level+2 && fs.depth<=.5)this.speedS.textContent+=` · Floodwater ${flood.depth.toFixed(1)} m`;
     if (fs.depth > .5) this.speedS.textContent = `Underwater flight · ${Math.round(fs.depth)} m deep · ${TOUCH?'Up':'Space'} to surface`;
     const animalLabel = g.wildlife?.nearby ?? '';
     if (animalLabel !== this._animalLabel) {
@@ -627,6 +630,20 @@ export class UI {
       h('div',{class:'map-actions'},FLIGHT_DIVE_SITES.map(site=>h('button',{type:'button','data-ocean-flight':site.id,onclick:()=>{
         g.teleport(site.lat,site.lon,24);g.aim.pitch=-.06;g.fs.tier=1;this.toast('Ocean Flight · '+site.name,3);this.setOpen(null);
       }},site.name))),
+      h('h3', {}, 'Coastal Physics'),
+      h('div', {class:'muted'},'See a game-scale harbor surge move through low ground. The drill ends on its own or when you travel away.'),
+      h('button',{type:'button',id:'harbor-surge-drill',onclick:()=>{
+        const d=SURGE_DEMO;g.teleport(d.lat,d.lon,d.alt);
+        g.fs.yaw=g.aim.yaw=g.state.hero.yaw=d.yaw;g.aim.pitch=-.67;
+        const start=()=>{
+          if(haversine(g.state.hero.lat,g.state.hero.lon,d.lat,d.lon)>350)return;
+          if(g.coastal.start(g.fs.x,g.fs.z,5,'Coastal drill'))this.toast('Coastal drill · Watch the shoreline',4);
+          else this.toast('Shoreline unavailable here',4);
+        };
+        if(g.packs.nyc||!g.packs.nycLater)start();
+        else{this.toast('Loading the harbor shoreline',4);g.packs.nycLater.then(start).catch(start);}
+        this.setOpen(null);
+      }},'Start harbor surge drill'),
       h('h3', {}, 'Marine Habitats'),
       h('div', { class: 'muted' }, 'Dive into eight habitat studies based on real regions. Watch original Three.js wildlife without leaving the game.'),
       h('div', { class: 'map-actions' }, AQUATIC_HABITATS.map(site => h('button', {

@@ -45,6 +45,10 @@ test('NaN dt and huge dt are harmless', () => {
 test('impacts report energy and are delivered to the callback', () => {
   const seen = []; const p = new Physics(flat(), (e) => seen.push(e));
   p.add({ pos: [0, 20, 0], mass: 10 });
-  for (let i = 0; i < 90; i++) p.step(1 / 60);
-  assert.ok(seen.some((e) => e.kind === 'ground' && e.energy > 100));
+  // The sphere drops about 19 m at 9.81 m/s² (~1.97 s), then reports normal impact energy.
+  for (let i = 0; i < 110; i++) p.step(1 / 60);
+  assert.equal(seen.length,0);
+  for (let i = 0; i < 20; i++) p.step(1 / 60);
+  const hit=seen.find(e=>e.kind==='ground');
+  assert.ok(hit&&hit.speed>18&&hit.speed<21&&hit.energy>1600);
 });

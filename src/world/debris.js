@@ -1,3 +1,4 @@
+import { GRAVITY, relativeDrag } from '../sim/environment-forces.js';
 // Building pieces with real physics. A collapsing building is cut into storey blocks (walls plus floor slab, its real
 // footprint and colour; tall towers a few storeys per block, big footprints split side to side). Each block is a rigid box
 // (sim/rigid.js) with the mass of its volume. The part above where it broke topples in the push direction; below, storeys
@@ -307,8 +308,9 @@ export class Debris {
     for (let i = S.length - 1; i >= 0; i--) {
       const g = S[i]; g.t += dt; if (g.t > 45) { S.splice(i, 1); continue; }
       if (!g.rest) {
-        const drag = Math.exp(-dt * 1.6); // thin plates flutter: strong air drag, a slow terminal speed
-        g.v[0] *= drag; g.v[2] *= drag; g.v[1] = g.v[1] * drag - 9.81 * dt;
+        const wind=this.world.env.windAt?.(...g.p)??{x:0,z:0};
+        const drag=.27+.12*Math.abs(Math.sin(g.r[2])); // tumbling shards show a changing cross-section to the air
+        g.v=relativeDrag(g.v[0],g.v[1]-GRAVITY*dt,g.v[2],wind.x,0,wind.z,drag,dt);
         for (let k = 0; k < 3; k++) { g.p[k] += g.v[k] * dt; g.r[k] += g.w[k] * dt; }
         const gy = this.groundAt(g.p[0], g.p[2]) + 0.01;
         if (g.p[1] < gy) { g.p[1] = gy; g.rest = true; }
