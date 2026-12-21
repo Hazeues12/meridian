@@ -14,7 +14,7 @@ const mapDefine = { __STARTER_MAP_KEYS__: JSON.stringify(WEB ? Object.fromEntrie
 // the tile worker is bundled on its own and handed to the game as a string, so it can start from a blob: URL inside one file
 const w = await build({ entryPoints: ['src/data/tileworker.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: mapDefine });
 const dw = await build({ entryPoints: ['src/data/drapeworker.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: mapDefine });
-const r = await build({ entryPoints: ['src/main.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: { ...mapDefine, __TILE_WORKER_SRC__: JSON.stringify(w.outputFiles[0].text), __DRAPE_WORKER_SRC__: JSON.stringify(dw.outputFiles[0].text) } });
+const r = await build({ entryPoints: ['src/main.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: { ...mapDefine, 'import.meta.url': '"https://www.gstatic.com/draco/versioned/decoders/1.5.7/x.js"', __TILE_WORKER_SRC__: JSON.stringify(w.outputFiles[0].text), __DRAPE_WORKER_SRC__: JSON.stringify(dw.outputFiles[0].text) } });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const pack = (f) => zlib.deflateSync(fs.readFileSync(f), { level: 9 }).toString('base64');
 const tileFile = k => k + (k.startsWith('terrain/') ? '.png' : '.pbf');

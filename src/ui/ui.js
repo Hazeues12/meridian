@@ -11,6 +11,7 @@ import hydro from '../data/world-hydro.json';
 // All on-screen UI: HUD, objective + compass arrow, minimap, news feed, menu (status, world crises, firing range, life, fortress, controls, options, about) and the world map.
 import { weatherName } from '../sim/liveweather.js';
 import { STATUS, STATUS_ORDER } from '../config/status.js';
+import { googleKey, setGoogleKey } from '../world/googletiles.js';
 import { STATIONS } from './audio.js';
 import { TIERS } from '../hero/flight.js';
 import { INCIDENT_TYPES } from '../sim/incidents.js';
@@ -86,6 +87,8 @@ export class UI {
     addEventListener('pointerdown', () => game.audio?.unlock());
   }
 
+  setGoogleCredit(t) { if (!this.gCredit) return; this.gCredit.textContent = t; this.gCredit.style.display = t ? '' : 'none'; }
+
   toast(text, secs = 4) { this.toastEl.textContent = text; this.toastEl.style.opacity = 1; this.toastT = secs; }
 
   _hud() {
@@ -109,6 +112,7 @@ export class UI {
     this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:16px;opacity:0;transition:opacity .4s' });
     R.append(this.placeEl, this.speedo, this.objEl, h('div', { class: 'box mm' }, this.mm), this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
     R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
+    this.gCredit = h('div', { class: 'attr gattr', style: 'bottom:22px;display:none;font-family:Roboto,Arial,sans-serif;font-weight:500;color:#fff;text-shadow:0 0 3px #000,0 0 2px #000' }); R.append(this.gCredit); // Google Maps attribution, shown while its imagery is on screen
     this.placeShowT = 0; this._repSeen = null; this.repShowT = 0;
     this.setHud(this.g.state.flags.hud !== false);
   }
@@ -322,6 +326,12 @@ export class UI {
       row(h('button', { class: F.invertY ? 'on' : '', onclick: () => { F.invertY = !F.invertY; this._again(); } }, F.invertY ? 'Invert vertical look: on' : 'Invert vertical look: off'), h('span', { class: 'muted' }, 'Off: moving the mouse up looks up.')),
       slider('sens', 0.3, 2.5, 0.05, 'Mouse / touch look speed'), slider('turn', 0.4, 2, 0.05, 'Arrow-key turn speed'),
       h('h3', {}, 'Graphics'), row(...QUALITY.map((q, k) => h('button', { class: g.gfx.level === k ? 'on' : '', onclick: () => { F.quality = k; g.gfx.set(k); this._again(); } }, q.name)), h('span', { class: 'muted' }, 'Low for phones · Medium adds sun shadows and reflections · High adds sharper shadows and glowing windows at night.')),
+      h('h3', {}, 'Google 3D city'),
+      row(h('button', { class: F.google ? 'on' : '', onclick: () => { F.google = !F.google; this._again(); } }, F.google ? 'Google 3D city: on' : 'Google 3D city: off'),
+        h('span', { class: 'muted' }, g.google?.state === 'on' ? `Streaming · ${g.google.meshes.size} pieces loaded` : g.google?.state === 'error' ? `Not loading: ${g.google.error.slice(0, 90)}` : g.google?.state === 'loading' ? 'Connecting…' : '')),
+      row('Your Google Maps API key', h('input', { type: 'password', autocomplete: 'off', spellcheck: false, placeholder: googleKey() ? 'Saved — paste a new one to replace' : 'Paste key', style: 'min-width:220px', onchange: (e) => { setGoogleKey(e.target.value.trim()); e.target.value = ''; this.toast(googleKey() ? 'Key saved in this browser.' : 'Key removed.'); this._again(); } }),
+        googleKey() ? h('button', { onclick: () => { setGoogleKey(''); F.google = false; this._again(); } }, 'Remove key') : ''),
+      h('div', { class: 'muted' }, "Google's real scanned city fills the skyline beyond about 2 km; our breakable city stays around you. Needs the internet and a Google Maps Platform key with the Map Tiles API on. The key stays in this browser and is never saved to the repo or your save file. Google bills the key's owner past the free monthly allowance."),
       h('h3', {}, 'Time and weather'),
       row(h('button', { class: g.clock.scale === 1 ? 'on' : '', onclick: () => { F.fastDay = false; g.clock.scale = 1; g.clock.syncNow(); this._again(); } }, 'Real time'),
         h('button', { class: g.clock.scale !== 1 ? 'on' : '', onclick: () => { F.fastDay = true; g.clock.scale = 30; this._again(); } }, 'Fast day (30×)'), h('span', { class: 'muted' }, 'Real time follows the actual date and local time wherever you are, so the sun and seasons match the real place.')),
