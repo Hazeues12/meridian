@@ -1,3 +1,5 @@
+import {Frame} from '../core/geo.js';
+import {seamAt} from '../data/road-detail.js';
 import { inferredWalk } from '../data/road-rules.js';
 // Decides which map tiles the hero needs, loads them (baked New York first, then the network, then partial baked as a last resort),
 // waits for real ground under them, then hands them to the building index and the city. Far tiles are dropped again.
@@ -135,14 +137,27 @@ export function mergeRoads(recs, roadYOf) {
   let nP = 0, nV = 0;
   for (const r of recs) { nP += r.tile.arrays.r_class.length; nV += r.tile.arrays.r_v.length / 2; }
   const r_class = new Uint8Array(nP), r_dir = new Int8Array(nP), r_flag = new Uint8Array(nP), r_walk = new Uint8Array(nP), r_vstart = new Uint32Array(nP + 1), r_v = new Float32Array(nV * 2), roadY = new Float32Array(nV);
-  let p0 = 0, v0 = 0;
+  const r_layer=new Int8Array(nP),r_form=new Uint8Array(nP),r_tile=new Uint16Array(nP),r_seam=new Uint8Array(nV),roadNames=new Array(nP);
+  let p0 = 0, v0 = 0, id=0;
   for (const r of recs) {
     const a = r.tile.arrays, n = a.r_class.length, y = roadYOf(r);
     r_class.set(a.r_class, p0); r_flag.set(a.r_flag, p0); if(a.r_dir)r_dir.set(a.r_dir,p0);
-    for (let k = 0; k < n; k++) { r_vstart[p0 + k] = a.r_vstart[k] + v0; r_walk[p0 + k] = a.r_walk?.[k] ?? inferredWalk(a.r_class[k]); }
+    let bounds=r.b;
+    if(!bounds&&r.tile.origin&&Number.isInteger(r.tile.z)){
+      const ll=tileBounds(r.tile.x,r.tile.y,r.tile.z),f=new Frame(r.tile.origin.lat,r.tile.origin.lon);
+      const a=f.toLocal(ll.north,ll.west),b=f.toLocal(ll.south,ll.east);bounds={x0:a.x,z0:a.z,x1:b.x,z1:b.z};
+    }
+    id++;
+    for (let k = 0; k < n; k++) {
+      const first=a.r_vstart[k],last=a.r_vstart[k+1]-1,j=p0+k;
+      r_vstart[j]=first+v0;r_walk[j]=a.r_walk?.[k]??inferredWalk(a.r_class[k]);
+      r_layer[j]=a.r_layer?.[k]??(a.r_flag[k]===1?1:0);r_form[j]=a.r_form?.[k]??0;r_tile[j]=id;
+      roadNames[j]=r.tile.roadNames?.[k]??'';
+      for(const v of [first,last])r_seam[v0+v]=seamAt(a.r_v[2*v],a.r_v[2*v+1],bounds);
+    }
     r_v.set(a.r_v, v0 * 2); if (y) roadY.set(y, v0);
     p0 += n; v0 += a.r_v.length / 2;
   }
   r_vstart[nP] = v0;
-  return { arrays: { r_class, ...(recs.some(r=>r.tile.arrays.r_dir)?{r_dir}:{}), r_flag, r_walk, r_vstart, r_v }, roadY };
+  return { arrays: { r_class, ...(recs.some(r=>r.tile.arrays.r_dir)?{r_dir}:{}), r_flag, r_walk, r_layer,r_form,r_tile,r_seam,r_vstart, r_v }, roadY,roadNames };
 }

@@ -204,7 +204,7 @@ export class Game {
         return riverMap??lookup();
       },
       waterDrift: () => [this.weather?.wind.x*.048||0,this.weather?.wind.z*.048||0],
-      groundAt: (x, z) => this.terrain.groundAt(x, z), buildings: this.buildings, buildingsActive: true,
+      groundAt: (x, z) => this.terrain.groundAt(x, z), roadDeckAt: (...p) => this.traffic?.deckAt(...p), buildings: this.buildings, buildingsActive: true,
       wallResist: (i) => wallResistance(this.buildings.top[i] - this.buildings.base[i], footprintArea(this.buildings, i)),
       holeAt: (x, y, z) => this.city.holeAt(x, y, z), // a hole you already made: fly back through it freely
     };
@@ -392,9 +392,9 @@ export class Game {
     return WORLD_HUBS.some(h=>haversine(lat,lon,h.lat,h.lon)<16000);
   }
 
-  _newTraffic({ arrays, roadY }) {
+  _newTraffic({ arrays, roadY,roadNames }) {
     return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
-      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, groundAt: this.env.groundAt, surfaceAt:(x,z)=>this.terrain.surfaceAt(x,z), coastalAt:this.env.coastalAt,
+      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, roadNames, groundAt: this.env.groundAt, surfaceAt:(x,z)=>this.terrain.surfaceAt(x,z), coastalAt:this.env.coastalAt,
       pedClear: (x, y, z) => this.buildings.containsAt(x, y + .8, z) < 0,
       maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
   }
@@ -657,7 +657,8 @@ export class Game {
     if (!best) { this.ui?.toast('No car close enough. Stand next to one and press E.', 2); return; }
     const a = best; a.detached = true;a.driven=true; a.speed = 0; if (a.body) { this.physics.remove(a.body); a.body = null; }
     const model = a.armored ? 'armored' : a.car?.model?.id || 'sedan', yaw = Math.atan2(a.hx || 0, -(a.hz ?? -1));
-    this.driving = { agent: a, veh: new Vehicle(model, a.x, this.terrain.groundAt(a.x, a.z), a.z, yaw) };
+    const deck=this.traffic.deckAt(a.x,a.z,a.y-.75,Math.sin(yaw),-Math.cos(yaw));
+    this.driving = { agent: a, veh: new Vehicle(model, a.x, deck??this.terrain.groundAt(a.x, a.z), a.z, yaw) };
     this.aim.yaw = yaw; this.avatar.root && (this.avatar.root.visible = false);
     this.traffic.panic([a.x, 0, a.z], 25);
     this.ui?.toast(`Driving a ${a.car ? carName(a.car.model) : 'car'}. W/S or arrows to drive, A/D or arrows to steer, B brakes, E to get out.`, 4);

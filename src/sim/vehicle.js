@@ -31,7 +31,7 @@ export class Vehicle {
   update(dt, ctrl, env) {
     dt = Math.min(dt, 0.05);
     const s = this.spec, out = [];
-    const flood=env.coastalAt?.(this.x,this.z);
+    const flood=this.y-env.groundAt(this.x,this.z)<1.7?env.coastalAt?.(this.x,this.z):null;
     const wet=Math.max(0,Math.min(1,env.roadWet?.()??0));
     const traction=Math.max(.23,1-.34*wet-.47*Math.min(1,flood?.depth??0));
     const wind=env.windAt?.(this.x,this.y,this.z), [fx,fz]=this.heading;
@@ -67,7 +67,7 @@ export class Vehicle {
       this.hp -= Math.min(100, normalSpeed * normalSpeed * 0.08);
       this.v = -this.v * 0.15; this.vLat *= 0.3; // crumple and bounce back a little
     } else { this.x += dx; this.z += dz; }
-    const g = env.groundAt(this.x, this.z);
+    const g = env.roadDeckAt?.(this.x,this.z,this.y,hx,hz)??env.groundAt(this.x, this.z);
     this.y += (g - this.y) * Math.min(1, dt * 20);
     return out;
   }

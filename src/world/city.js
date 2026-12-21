@@ -1,3 +1,4 @@
+import {regionAt} from '../data/world-regions.js';
 import { WATER, nearestFlow } from '../data/water-types.js';
 import { animateWater } from './water.js';
 // Streaming real-city renderer: one cell per loaded map tile (z14, about 1.5-2.4 km across), with buildings, roads, water and parks.
@@ -207,14 +208,29 @@ function roadMaterial(){
  m.customProgramCacheKey=()=>'surface-road';
  m.onBeforeCompile=(sh)=>{
   curvature(sh);
-  sh.vertexShader='varying vec2 streetXZ;\n'+sh.vertexShader.replace('#include <project_vertex>',`streetXZ=(modelMatrix*vec4(position,1.)).xz;
+  sh.vertexShader='attribute vec4 aRoadPaint;varying vec4 vRoadPaint;varying vec2 streetXZ;\n'+sh.vertexShader.replace('#include <project_vertex>',`streetXZ=(modelMatrix*vec4(position,1.)).xz;vRoadPaint=aRoadPaint;
     #include <project_vertex>`);
-  sh.fragmentShader='varying vec2 streetXZ;\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+  sh.fragmentShader='varying vec4 vRoadPaint;varying vec2 streetXZ;\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     vec2 grainGrid=streetXZ*4.5;
     float grain=fract(sin(dot(floor(grainGrid),vec2(23.47,87.13)))*28657.619)-.5;
     float stipple=1.-smoothstep(.23,.95,max(fwidth(grainGrid.x),fwidth(grainGrid.y)));
     float asphaltPatch=.96+.035*sin(streetXZ.x*.13+sin(streetXZ.y*.17))+.033*cos(streetXZ.y*.21);
-    diffuseColor.rgb*=asphaltPatch+.15*grain*stipple;`);
+    diffuseColor.rgb*=asphaltPatch+.15*grain*stipple;
+    float kind=floor(vRoadPaint.z+.0001), halfW=vRoadPaint.w, across=vRoadPaint.x;
+    float footprint=max(.014,fwidth(across));
+    float dashAA=clamp(fwidth(vRoadPaint.y),.01,2.);
+    float dash=1.-smoothstep(3.2-dashAA,3.2+dashAA,abs(mod(vRoadPaint.y,13.)-6.5));
+    float clarity=1.-smoothstep(.16,.72,footprint);
+    float slots=max(2.,floor(fract(vRoadPaint.z+.0001)*10.+.25));
+    float laneW=max(.8,(2.*halfW-1.7)/slots);
+    float divider=abs(mod(across+halfW-.85+laneW*.5,laneW)-laneW*.5);
+    float dist=kind==3.?divider:abs(across);
+    float center=(1.-smoothstep(.062,.062+footprint,dist))*dash*clarity;
+    center*=step(.5,kind)*step(kind,3.)*step(abs(across),halfW-1.4);
+    float edge=(1.-smoothstep(.060,.060+footprint,abs(abs(across)-halfW+.34)))*step(2.5,kind)*clarity;
+    vec3 stripe=kind==1.?vec3(.72,.48,.095):vec3(.71,.73,.72);
+    diffuseColor.rgb=mix(diffuseColor.rgb,stripe,center*.88);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.75,.73),edge*.88);`);
  };
  return m;
 }
@@ -366,6 +382,7 @@ export class City {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(geo.pos, 3));
       g.setAttribute('color', new THREE.BufferAttribute(geo.col, 3, true));
+      if (geo.roadPaint) g.setAttribute('aRoadPaint',new THREE.BufferAttribute(geo.roadPaint,4));
       if (geo.water) g.setAttribute('aWater', new THREE.BufferAttribute(geo.water, 3));
       if (geo.bh) g.setAttribute('aBH', new THREE.BufferAttribute(geo.bh, 3));
       if (indexed) g.setIndex(new THREE.BufferAttribute(geo.idx, 1));
@@ -380,7 +397,9 @@ export class City {
     if (bgeo && bgeo.idx.length) { cell.bMesh = mk(bgeo, this.matB, true); cell.ranges = bgeo.ranges; cell.slot = new Map(ids.map((id, k) => [id, k])); }
     yield;
     if(rec.segs.length){
-      const rg=buildRibbons(a,rec.segs,{cx,cz,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds:rec.b});
+      const ll=rec.b.ll??{south:rec.tile.origin?.lat??0,north:rec.tile.origin?.lat??0,west:rec.tile.origin?.lon??0,east:rec.tile.origin?.lon??0};
+      const region=regionAt((ll.north+ll.south)/2,(ll.west+ll.east)/2),yellowCenter=region.id===840||region.id===124;
+      const rg=buildRibbons(a,rec.segs,{cx,cz,yellowCenter,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds:rec.b});
       if(rg.idx.length)cell.roads=mk(rg,this.matRoad,true);
       if(rg.deck.idx.length)cell.bridgeWalls=mk(rg.deck,this.matF,true);
     }

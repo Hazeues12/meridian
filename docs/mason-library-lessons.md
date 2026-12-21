@@ -198,3 +198,9 @@ and the mesh generator belong beside the derived geometry.
 - In a playable touch HUD, disable native text selection and callouts only on the play surface and controls. Leave ordinary menu text and form inputs alone.
 
 Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the South Florida region for aerial flight; preserve the finer zoom-14 mask around Biscayne Bay. The outer transition is offshore at normal test altitudes.
+
+### Road realism: routing, paint, and player support
+- Do not promote visual crossings or metre-scale proximity to connections. Keep the wider snap only for compatible continuations at opposing tile edges.
+- Treat a road label as a separate map feature: match its line and layer before displaying any real name.
+- Reuse bridge profiles for traffic, rendering, and player driving. A height-and-direction check prevents a car underneath from teleporting onto the upper road.
+- Add faded markings in the asphalt shader rather than creating additional strips of geometry. When a map does not supply lanes or surface, use class-appropriate game defaults and describe them as estimates.

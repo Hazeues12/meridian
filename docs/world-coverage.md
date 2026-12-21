@@ -17,3 +17,8 @@
 - Elevation data: https://registry.opendata.aws/terrain-tiles/
 
 Run `npm test` for the full index and coordinate checks, and `npm run build && CHROME=/path/to/chrome-headless-shell node tests/world-geography-e2e.mjs` for the regional visual check.
+
+### Street connectivity and appearance
+- [OpenStreetMap node topology](https://wiki.openstreetmap.org/wiki/Nodes) distinguishes a shared at-grade junction from an overpass. [OpenMapTiles](https://openmaptiles.org/docs/schema/) supplies the geometry, road class, direction, ramp, surface, and layer to streamed Meridian tiles. Labels come from its separate transportation-name geometry; Meridian only shows them when the route or street can be matched without an ambiguous overlap.
+- The small geometric seam tolerance is only for compatible continuations between adjacent tile borders. No proximity-based turns between nearby frontage roads, and no grade-separated interior connections. Genuine mapped bridge approaches connect; player cars follow the deck rather than the terrain under it.
+- Road materials and markings are game approximations where widths or lane metadata are absent. This pass does not add underground tunnel interiors, turn restriction relations, reversible lanes, or claim a complete world-routing graph. [Overture connector IDs and segment rules](https://docs.overturemaps.org/guides/transportation/segments-and-connectors/) are a source candidate for stronger graph topology, not a current dependency.

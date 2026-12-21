@@ -1,3 +1,4 @@
+import {roadMeta,createRoadLabels} from './road-detail.js';
 import { mappedWaterType } from './water-types.js';
 // Turns one OpenMapTiles vector tile (OpenFreeMap, z14) into the game's arrays, already projected into the current local frame.
 // Pure: runs in the tile Web Worker, in Node tests, and is the same layout the New York bake writes, so City / BuildingIndex /
@@ -54,7 +55,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
     return pts;
   };
   const bld = { anchor: [], h: [], minh: [], col: [], n: [], v: [], key: [] };
-  const road = { cls: [], flag: [], dir: [], walk: [], vstart: [0], v: [] };
+  const road = { cls: [], flag: [], dir: [], walk: [], layer:[], form:[], lanes:[], surface:[], names:[], vstart: [0], v: [] };
   const water = new PolySet(), parks = new PolySet(), flow = [];
   const places = [];
   let seen = 0, untagged = 0, heightsFromOverture = 0, addedFromOverture = 0;
@@ -106,14 +107,17 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
       if (o.fromOsm || !inTile(o.cx, o.cy) || osmGrid.covers(o.cx, o.cy)) continue;
       emit(o.ring, o.h, o.minh, 0, o.cx, o.cy); addedFromOverture++;
     }
+    const labels=createRoadLabels(L.transportation_name);
     if (L.transportation) for (let i = 0; i < L.transportation.length; i++) {
       const ft = L.transportation.feature(i), p = ft.properties;
       const info=roadAccess(p); if(!info)continue;
+      const m=roadMeta(p,info.bridge),name=ft.type===2&&!m.ramp?labels(ft.loadGeometry(),p.class,m.grade):'';
       for(const line of linesOf(ft.toGeoJSON(x,y,z).geometry)){
         let cur=[];
         const flush=()=>{
           if(cur.length>=2){
             road.cls.push(info.cls); road.flag.push(info.bridge); road.dir.push(info.dir); road.walk.push(walkAccess(p, info.cls));
+            road.layer.push(m.grade);road.form.push(m.form);road.lanes.push(m.lanes);road.surface.push(m.surface);road.names.push(name);
             for(const q of cur) {const pos=frame.toLocal(q[1],q[0]);road.v.push(pos.x,pos.z);}
             road.vstart.push(road.v.length/2);
           }
@@ -161,9 +165,10 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
     b_anchor: Int32Array.from(bld.anchor), b_h: Uint16Array.from(bld.h), b_minh: Uint16Array.from(bld.minh), b_col: Uint32Array.from(bld.col),
     b_n: Uint8Array.from(bld.n), b_v: Int16Array.from(bld.v),
     r_class: Uint8Array.from(road.cls), r_dir: Int8Array.from(road.dir), r_flag: Uint8Array.from(road.flag), r_walk: Uint8Array.from(road.walk), r_vstart: Uint32Array.from(road.vstart), r_v: Float32Array.from(road.v),
+    r_layer:Int8Array.from(road.layer),r_form:Uint8Array.from(road.form),r_lanes:Uint8Array.from(road.lanes),r_surface:Uint8Array.from(road.surface),
     w_line: Float32Array.from(flow), ...water.arrays('w'), ...parks.arrays('p'),
   };
-  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays, keys: bld.key, places, stats: { buildings: bld.n.length, seen, untagged, heightsFromOverture, addedFromOverture, roads: road.cls.length } };
+  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays, roadNames:road.names, keys: bld.key, places, stats: { buildings: bld.n.length, seen, untagged, heightsFromOverture, addedFromOverture, roads: road.cls.length } };
 }
 
 /** Typed arrays to hand to postMessage as transferables. */

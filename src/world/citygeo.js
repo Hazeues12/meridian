@@ -321,17 +321,19 @@ function polyOf(vs, v) { // binary search: polyline containing global vertex v
 }
 
 /** Rounded joined road surfaces. At-grade vertices follow the terrain's actual triangles. */
-export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, surfaceStep=0, bounds=null, bridgeBedAt=null }){
- const {r_class:cls,r_flag:flag,r_vstart:vs,r_v:rv}=arrays, pos=[],col=[],idx=[],deckPos=[],deckCol=[],deckIdx=[];
+export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, surfaceStep=0, bounds=null, bridgeBedAt=null, yellowCenter=false }){
+ const {r_class:cls,r_flag:flag,r_vstart:vs,r_v:rv}=arrays, pos=[],col=[],idx=[],paint=[],deckPos=[],deckCol=[],deckIdx=[];
  const at=(v)=>[rv[v*2],rv[v*2+1]], diff=(a,b)=>[b[0]-a[0],b[1]-a[1]];
  const dir=(a,b)=>{const d=diff(a,b),l=Math.hypot(...d);return l>.045?d.map(x=>x/l):null;};
  const terrain=surfaceStep?planarGround(surfaceStep,groundAt):groundAt;
  const pts=new Map(), endpoints=new Map(), bridgeTips=new Map(), supports=new Set();
  const key=(x,z)=>Math.round(x*20)+','+Math.round(z*20);
  function vertex(p,y,rgb,P=pos,C=col){const k=P.length/3;P.push(p[0]-cx,y,p[1]-cz);C.push(...rgb);return k;}
- function add(poly,h,rgb,step){
+ function add(poly,h,rgb,step,style=null){
   const p=bounds?rectClip(poly,bounds.x0,bounds.z0,bounds.x1,bounds.z1):poly;
-  surfaceTriangles(p,step,(a,b,c)=>{idx.push(...[a,b,c].map(q=>vertex(q,h(...q),rgb)));});
+  surfaceTriangles(p,step,(a,b,c)=>{
+   for(const q of [a,b,c]){idx.push(vertex(q,h(...q),rgb));paint.push(...(style?style(q):[0,0,0,0]));}
+  });
  }
  function fas(a,b,h,rgb){
   if(bounds){const f=rectLine(a,b,bounds);if(!f)return;[a,b]=f;}
@@ -367,7 +369,10 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
   const a=at(v),b=at(v+1),d=dir(a,b);if(!d)continue;
   const ka=key(...a),kb=key(...b),sig=(ka<kb?ka+'|'+kb:kb+'|'+ka)+'/'+(bridge?1:0);
   if(pts.has(sig))continue;pts.set(sig,true);
-  const w=(ROAD_W[c]||6)*.5,rgb=ROAD_C[c]||[60,60,64];
+  const form=arrays.r_form?.[p]??0,surface=arrays.r_surface?.[p]??0,oneWay=!!arrays.r_dir?.[p];
+  const lanes=arrays.r_lanes?.[p]??0;
+  const w=lanes&&c<6?Math.min(16,(lanes*3.3+(form===1?2.4:.7))*.5):form===3?2.8:form===1&&oneWay?6.9:(ROAD_W[c]||6)*.5;
+  const rgb=surface===2?[108,94,75]:surface===3?[101,101,98]:ROAD_C[c]||[60,60,64];
   const aOff=ends(v,d,w,v>vs[p]?v-1:-1,v+1),bOff=ends(v+1,d,w,v,v+2<vs[p+1]?v+2:-1);
   const cross=(pt,n,s)=>[pt[0]+n[0]*s,pt[1]+n[1]*s],q=[cross(a,aOff,-1),cross(a,aOff,1),cross(b,bOff,1),cross(b,bOff,-1)];
   const [dx,dz]=diff(a,b),len2=dx*dx+dz*dz;
@@ -375,7 +380,12 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
    const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/len2));
    return (roadY?.[v]??groundAt(...a))*(1-t)+(roadY?.[v+1]??groundAt(...b))*t+.03;
   }:(x,z)=>terrain(x,z)+roadLift(c);
-  add(q,h,rgb,bridge?0:surfaceStep);
+  const basePaint=surface===2||c>=5?0:form===3?4:oneWay&&c<=3?3:!oneWay?(yellowCenter?1:2):0;
+  const marks=detail===0&&basePaint>0,half=Math.max(.3,w);
+  const n=[-d[1],d[0]],orientation=d[0]<-.02||Math.abs(d[0])<.02&&d[1]<0?-1:1;
+  const style=marks?pt=>[(pt[0]-a[0])*n[0]+(pt[1]-a[1])*n[1],
+       (pt[0]*d[0]+pt[1]*d[1])*orientation,basePaint+.1*(lanes||(c===1?3:2)),half]:null;
+  add(q,h,rgb,bridge?0:surfaceStep,style);
   if(bridge){
    // Separate mapped ways can meet on a curve. Seal only equal-height
    // abutting decks; never weld a ramp to a different level at a crossing.
@@ -439,7 +449,7 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
   },ROAD_C[A.c]||[60,60,64],0);
  }
  const buffers=(p,c,i)=>({pos:Float32Array.from(p),col:Uint8Array.from(c),idx:Uint32Array.from(i)});
- return {...buffers(pos,col,idx),deck:buffers(deckPos,deckCol,deckIdx)};
+ return {...buffers(pos,col,idx),roadPaint:Float32Array.from(paint),deck:buffers(deckPos,deckCol,deckIdx)};
 }
 
 // Unlike a river, a mapped ocean does not climb the elevation raster at the coast.

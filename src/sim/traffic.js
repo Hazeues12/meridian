@@ -1,3 +1,4 @@
+import {oppositeSeams} from '../data/road-detail.js';
 // Ambient life: cars and pedestrians that follow the baked street polylines. Pure simulation (no THREE) — rendering is in world/crowdview.js.
 // Roads: r_class[p], vertices r_vstart[p]..r_vstart[p+1] in r_v (x,z). Classes 1..5 and rural tracks (7) carry traffic; rail, paths and piers are skipped.
 const CLASS_SPEED = { 1: 24, 2: 15, 3: 12, 4: 10, 5: 7.5, 7: 5 };
@@ -13,6 +14,7 @@ export class Traffic {
   /** arrays: nyc pack arrays. opts: { roadY: Float32Array per vertex (optional), rng: ()=>[0,1), maxCars, maxPeds } */
   constructor(arrays, opts = {}) {
     this.cls = arrays.r_class; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.foot = arrays.r_walk ?? Uint8Array.from(this.cls, inferredWalk); this.vs = arrays.r_vstart; this.rv = arrays.r_v;
+    this.layer=arrays.r_layer;this.form=arrays.r_form;this.tile=arrays.r_tile;this.seam=arrays.r_seam;this.names=opts.roadNames;
     this.roadY = opts.roadY || null; this.groundAt = opts.groundAt || null; this.rng = opts.rng || Math.random;
     this.surfaceAt=opts.surfaceAt;
     this.services = opts.services || {};this.coastalAt=opts.coastalAt;
@@ -61,7 +63,7 @@ export class Traffic {
     const { cls, vs, rv } = this, nP = cls.length, nV = rv.length / 2;
     this.segPoly = new Uint32Array(nV);
     for (let p = 0; p < nP; p++) for (let v = vs[p]; v < vs[p + 1]; v++) this.segPoly[v] = p;
-    this.grid = new Map(); this.pedGrid = new Map(); this.ends = new Map();
+    this.grid = new Map(); this.pedGrid = new Map(); this.ends = new Map();this.bridgeGrid=new Map();
     const key = (x, z) => Math.round(x) + ',' + Math.round(z);
     for (let p = 0; p < nP; p++) {
       const car = drivable(cls[p]), ped = !!this.foot[p];
@@ -70,11 +72,20 @@ export class Traffic {
       for (let v = a; v < b; v++) {
         const gx = Math.floor(((rv[2 * v] + rv[2 * v + 2]) / 2) / GRID), gz = Math.floor(((rv[2 * v + 1] + rv[2 * v + 3]) / 2) / GRID), k = gx * 65537 + gz;
         if (car) { let l = this.grid.get(k); if (!l) this.grid.set(k, (l = [])); l.push(v); }
+        if(car&&this.flags?.[p]===1&&this.roadY){
+          const x=rv[2*v],z=rv[2*v+1],X=rv[2*v+2],Z=rv[2*v+3],n=Math.ceil(Math.hypot(X-x,Z-z)/64);
+          // Sample by distance, not bounding-box area: long diagonal bridges stay cheap.
+          for(let j=0,prior=null;j<=n;j++){
+            const t=n?j/n:0,b=Math.floor((x+(X-x)*t)/GRID)*65537+Math.floor((z+(Z-z)*t)/GRID);
+            if(b===prior)continue;prior=b;
+            const items=this.bridgeGrid.get(b);if(items)items.push(v);else this.bridgeGrid.set(b,[v]);
+          }
+        }
         if (ped) { let l = this.pedGrid.get(k); if (!l) this.pedGrid.set(k, (l = [])); l.push(v); }
       }
       for(let v=a;v<=b;v++){
         // The older NYC bake has no direction data, so keep its endpoint graph.
-        if(!this.dir && v!==a && v!==b)continue;
+        if(!this.dir && !this.tile && v!==a && v!==b)continue;
         const k=key(rv[2*v],rv[2*v+1]); let list=this.ends.get(k);
         if(!list)this.ends.set(k,(list=[]));
         if(v<b)list.push({p,v,dir:1,point:v});
@@ -184,7 +195,7 @@ export class Traffic {
   junctionOptions(endV, p, kind = 'car') {
     const rv = this.rv, x = rv[2 * endV], z = rv[2 * endV + 1], radius = 1.35;
     const keys = [];
-    if (this.dir) {
+    if (this.dir||this.tile) {
       for (let a = Math.round(x - radius); a <= Math.round(x + radius); a++)
         for (let b = Math.round(z - radius); b <= Math.round(z + radius); b++) keys.push(a + ',' + b);
     } else keys.push(this._key(x, z));
@@ -192,10 +203,62 @@ export class Traffic {
     for (const key of keys) for (const o of this.ends.get(key) || []) {
       if (o.p === p || (kind === 'ped' && !this.foot[o.p]) || (kind === 'car' && (!drivable(this.cls[o.p]) || (this.dir?.[o.p] && this.dir[o.p] !== o.dir)))) continue;
       if (this.roadY && Math.abs(this.roadY[endV] - this.roadY[o.point]) > 2.25) continue;
-      if (!this.roadY && this.flags && this.flags[p] !== this.flags[o.p]) continue;
-      if (Math.hypot(x - rv[2 * o.point], z - rv[2 * o.point + 1]) <= radius) opts.push(o);
+      const gap=Math.hypot(x-rv[2*o.point],z-rv[2*o.point+1]);
+      if(gap>radius)continue;
+      const endpoint=(v,p)=>v===this.vs[p]||v===this.vs[p+1]-1;
+      const ends=endpoint(endV,p)&&endpoint(o.point,o.p);
+      const differentStructure=(this.flags?.[p]??0)!==(this.flags?.[o.p]??0);
+      const gradeDiff=(this.layer?.[p]??0)!==(this.layer?.[o.p]??0);
+      // Retain the intentional endpoint behaviour of the unmodified legacy NYC pack.
+      if(!this.dir&&!this.tile){if(!differentStructure||this.roadY)opts.push(o);continue;}
+      if(gap<=.12){
+        const dy=this.roadY?Math.abs(this.roadY[endV]-this.roadY[o.point]):0;
+        if(!gradeDiff&&!differentStructure || ends&&differentStructure&&dy<.82&&
+          (this.cls[p]===this.cls[o.p]||this.form?.[p]===3||this.form?.[o.p]===3))opts.push(o);
+        continue;
+      }
+      if(!ends||differentStructure||gradeDiff||!this.tile||this.tile[p]===this.tile[o.p]||
+         !oppositeSeams(this.seam?.[endV]??0,this.seam?.[o.point]??0)||this.cls[p]!==this.cls[o.p])continue;
+      const v1=endV===this.vs[p]?endV+1:endV-1,v2=o.point===o.v?o.v+1:o.v;
+      const ax=rv[2*v1]-x,az=rv[2*v1+1]-z,bx=rv[2*v2]-rv[2*o.point],bz=rv[2*v2+1]-rv[2*o.point+1];
+      if(ax*bx+az*bz<=-.75*Math.hypot(ax,az)*Math.hypot(bx,bz))opts.push(o);
     }
     return opts;
+  }
+
+  deckAt(x,z,y,hx,hz){
+    if(!this.bridgeGrid.size)return null;
+    const cx=Math.floor(x/GRID),cz=Math.floor(z/GRID);
+    let best=Infinity,deck=null;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const v of this.bridgeGrid.get((cx+i)*65537+cz+j)??[]){
+      const k=2*v,ax=this.rv[k],az=this.rv[k+1],dx=this.rv[k+2]-ax,dz=this.rv[k+3]-az,L=Math.hypot(dx,dz);
+      if(L<.045||Math.abs(dx*hx+dz*hz)<.48*L)continue;
+      const u=((x-ax)*dx+(z-az)*dz)/(L*L);
+      if(u<-.35/L||u>1+.35/L)continue;
+      const t=Math.max(0,Math.min(1,u)),distance=Math.hypot(x-ax-t*dx,z-az-t*dz);
+      const p=this.segPoly[v],width=this.form?.[p]===3?2.8:CLASS_HALF[this.cls[p]]??3;
+      if(distance>width-.20)continue;
+      const height=this.roadY[v]+t*(this.roadY[v+1]-this.roadY[v]),delta=Math.abs(height-y);
+      if(delta>1.55)continue; // Never snap a car directly from the street underneath onto a deck.
+      const score=distance*.12+delta;
+      if(score<best){best=score;deck=height;}
+    }
+    return deck;
+  }
+
+  roadNear(x,z,y){
+    if(!this.names?.length)return '';
+    const cx=Math.floor(x/GRID),cz=Math.floor(z/GRID);
+    let best=16,label='';
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const v of this.grid.get((cx+i)*65537+cz+j)??[]){
+      const k=2*v,ax=this.rv[k],az=this.rv[k+1],dx=this.rv[k+2]-ax,dz=this.rv[k+3]-az;
+      const u=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1)));
+      const p=this.segPoly[v],h=this.flags?.[p]===1&&this.roadY?this.roadY[v]+u*(this.roadY[v+1]-this.roadY[v]):this.groundAt?.(x,z)??0;
+      if(Math.abs(y-h)>5)continue;
+      const dist=Math.hypot(x-ax-u*dx,z-az-u*dz)+Math.abs(y-h)*.65;
+      if(dist<best){best=dist;label=this.names[p]??'';}
+    }
+    return label;
   }
 
   _advance(a, dist) {

@@ -128,12 +128,13 @@ export class UI {
     this.placeB = h('b'); this.placeS = h('span'); this.placeEl = h('div', { class: 'place', style: 'opacity:0' }, this.placeB, this.placeS);
     // speed, height and energy in one small corner panel; trust and fear only show up when they change
     this.speedB = h('b'); this.speedS = h('div', { class: 'sub' }); this.wxLine = h('div', { class: 'sub' }); this.eBar = bar('#46d6ff'); this.repEl = h('div', { class: 'rep', style: 'opacity:0' });
+    this.roadS=h('div',{class:'sub road-name',style:'color:#dcecff',hidden:true});
     this.wildlifeS = h('div', { class: 'sub x', style: 'color:#d7ebbe' });
     this.aviationS = h('div', { role:'status', class:'sub x', style:'color:#c3eaff' });
     this.shipS=h('div',{role:'status',class:'sub x',style:'color:#a7e9dc'});
     this.civicS=h('div',{role:'status',class:'sub x',style:'color:#d4d7e8'});
     this.regionS=h('div',{class:'sub x',style:'color:#d6e3ff'});
-    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.wxLine, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS, this.shipS, this.civicS, this.regionS);
+    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.roadS, this.wxLine, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS, this.shipS, this.civicS, this.regionS);
     // the emergency card only exists while there is an emergency
     this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { class: 'goal', style: 'opacity:.85;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:2px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
     this.objEl = h('div', { class: 'box top', style: 'display:none' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta);
@@ -272,6 +273,9 @@ export class UI {
     this.placeT -= dt;
     if (this.placeT <= 0) {
       this.placeT = 1;
+      const street=g.driving||fs.mode!=='fly'?g.traffic?.roadNear(fs.x,fs.z,fs.y):'';
+      this.roadS.hidden=!street;
+      if(street&&this.roadS.textContent!==street)this.roadS.textContent=street;
       const profile=regionAt(hero.lat,hero.lon);
       const name=this._placeName(profile);
       const nearGround=fs.y-g.env.groundAt(fs.x,fs.z)<300;

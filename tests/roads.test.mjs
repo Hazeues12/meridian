@@ -26,7 +26,7 @@ test('ramp direction, rural tracks, and private access are taken from geometry t
 });
 const traffic=(dir,heights)=>new Traffic({
  r_vstart:Uint32Array.from([0,2,4]),r_v:Float32Array.from([0,0,10,0,10.35,0,20,0]),
- r_class:Uint8Array.of(1,1),r_dir:Int8Array.from(dir)
+ r_class:Uint8Array.of(1,1),r_dir:Int8Array.from(dir),r_tile:Uint16Array.of(1,2),r_seam:Uint8Array.of(0,2,1,0)
 },{roadY:Float32Array.from(heights),rng:()=>.5});
 test('cars continue over a tile seam, but not onto a higher or wrong-way road',()=>{
  for(const [dir,y,expected] of [[[1,1],[0,0,0,0],2],[[1,1],[0,0,6,6],0],[[1,-1],[0,0,0,0],0]]){
@@ -67,7 +67,7 @@ test('date-line map patches only request their two adjacent longitude columns',a
 test('a mapped junction can be inside 1.35 m but two rounded buckets away',()=>{
  const t=new Traffic({
   r_vstart:Uint32Array.of(0,2,4), r_v:Float32Array.of(0,0,10.45,0,11.58,0,20,0),
-  r_class:Uint8Array.of(1,2), r_dir:Int8Array.of(1,1)
+  r_class:Uint8Array.of(1,1), r_dir:Int8Array.of(1,1),r_tile:Uint16Array.of(1,2),r_seam:Uint8Array.of(0,2,1,0)
  },{roadY:Float32Array.of(0,0,0,0),rng:()=>.5});
  const car=t.spawn('car',0);t._place(car,0,.95,1);
  t._advance(car,2);
@@ -83,4 +83,47 @@ test('traffic stays on a hill crest or on its elevated bridge deck, respectively
   const a=t.spawn('car',0);t._place(a,0,.5,1);
   assert.ok(Math.abs(a.y-(bridge?104.97:109.97))<0.001);
  }
+});
+
+test('nearby roads cannot invent a turn or jump off an overpass',()=>{
+ const arrays={r_vstart:Uint32Array.of(0,3,5,8),
+  r_v:Float32Array.of(-10,0,0,0,10,0, 10,1,20,1, 0,-10,0,0,0,10),
+  r_class:Uint8Array.of(2,2,2),r_dir:Int8Array.of(1,1,1),r_layer:Int8Array.of(1,1,0),r_flag:Uint8Array.of(1,1,0)};
+ const t=new Traffic(arrays,{roadY:Float32Array.of(2,2,2,2,2,1,1,1)});
+ assert.deepEqual(t.junctionOptions(2,0),[]);
+ assert.deepEqual(t.junctionOptions(1,0),[]);
+});
+
+test('a mapped shared surface intersection or exact bridge approach stays connected',()=>{
+ for(const bridge of [0,1]){
+  const t=new Traffic({r_vstart:Uint32Array.of(0,2,4),r_v:Float32Array.of(-10,0,0,0,0,0,10,0),
+   r_class:Uint8Array.of(2,2),r_dir:Int8Array.of(1,1),r_layer:Int8Array.of(bridge,0),r_flag:Uint8Array.of(bridge,0)},
+   {roadY:Float32Array.of(1,0,0,0)});
+  assert.equal(t.junctionOptions(1,0)[0].v,2);
+ }
+});
+
+test('real Chicago tile supplies route names and paint for mapped arterials',async()=>{
+ const {buildRibbons}=await import('../src/world/citygeo.js');
+ const x=4203,y=6089,z=14,origin={lat:41.88,lon:-87.63};
+ const tile=decodeTile(fs.readFileSync(new URL(`../data/starter-map/vector/14/${x}/${y}.pbf`,import.meta.url)),x,y,z,origin);
+ assert.ok(tile.roadNames.some(n=>/^West .+(Street|Avenue|Boulevard)/.test(n)),JSON.stringify(tile.roadNames.filter(Boolean).slice(0,18)));
+ const v=tile.arrays.r_vstart, segments=[];
+ for(let p=0;p<tile.arrays.r_class.length;p++)for(let i=v[p];i<v[p+1]-1;i++)segments.push(i);
+ const g=buildRibbons(tile.arrays,segments,{cx:0,cz:0,groundAt:()=>0,yellowCenter:true,surfaceStep:15});
+ assert.equal(g.roadPaint.length/4,g.pos.length/3);
+ assert.ok(g.roadPaint.some((n,i)=>i%4===2&&n>=1&&n<2));
+ assert.ok(g.roadPaint.some((n,i)=>i%4===2&&n>=3));
+});
+
+test('player car climbs the mapped deck instead of sinking or snapping onto a high overpass',async()=>{
+ const {Vehicle}=await import('../src/sim/vehicle.js');
+ const t=new Traffic({r_vstart:Uint32Array.of(0,3),r_v:Float32Array.of(0,0,100,0,200,0),r_class:Uint8Array.of(2),r_flag:Uint8Array.of(1)},
+ {roadY:Float32Array.of(.22,7,.22)});
+ const env={groundAt:()=>0,roadDeckAt:(...p)=>t.deckAt(...p)};
+ const c=new Vehicle('sedan',0,.22,0,Math.PI/2); c.v=16;
+ for(let i=0;i<240&&c.x<100;i++)c.update(1/30,{throttle:.08},env);
+ assert.ok(c.x>=90&&c.y>=5,`${c.x}, ${c.y}`);
+ assert.equal(t.deckAt(100,0,0,1,0),null);
+ assert.equal(t.deckAt(100,0,7,0,1),null);
 });
