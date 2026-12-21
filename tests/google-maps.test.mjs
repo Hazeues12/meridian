@@ -69,6 +69,11 @@ test('Google-only dialog waits for consent and a key, and removes its iframe on 
     const shell=body.children[0];
     assert.equal(find(shell,n=>n.tag==='iframe'),undefined);
     const input=find(shell,n=>n.tag==='input');
+    for(const [name,mode] of [['Open in Google Maps','map'],['Open Satellite','satellite'],['Open Street View','street']]){
+      const link=find(shell,n=>n.tag==='a'&&n.text===name);
+      assert.equal(link.props.href,mapsURL(mode,tokyo));
+      assert.equal(new URL(link.props.href).searchParams.has('key'),false);
+    }
     input.value='invalid key?';
     btn(shell,'Use key and load map').props.onclick();
     assert.equal(find(shell,n=>n.tag==='iframe'),undefined);
@@ -78,6 +83,12 @@ test('Google-only dialog waits for consent and a key, and removes its iframe on 
     assert.equal(frame.props.referrerpolicy,'strict-origin-when-cross-origin');
     assert.equal(frame.props.src,embedMapsURL('map',tokyo,key));
     assert.equal(input.value,'');
+    btn(shell,'Replace key').props.onclick();
+    assert.equal(session.key,'');
+    assert.equal(find(shell,n=>n.tag==='iframe'),undefined);
+    assert.ok(find(shell,n=>n.tag==='a'&&n.text==='Open in Google Maps'));
+    input.value=key;
+    btn(shell,'Use key and load map').props.onclick();
     btn(shell,'Forget key').props.onclick();
     assert.equal(session.key,'');
     assert.equal(find(shell,n=>n.tag==='iframe'),undefined);
