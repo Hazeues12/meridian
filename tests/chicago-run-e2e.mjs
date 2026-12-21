@@ -15,7 +15,7 @@ try{
  await p.evaluate(()=>__meridian.clock.setLocalHour(13));
  await p.waitForFunction(()=>{
   const g=__meridian;for(let k=0;k<4;k++)g.step(.035);
-  return !!g._bridgeSite;
+  return !!g._bridgeSite&&!!g.dusable.layout;
  },{timeout:45000,polling:120});
  const approach=await p.evaluate(()=>{
   const g=__meridian,s=g._bridgeSite,start=Math.hypot(g.fs.x-s.x,g.fs.z-s.z);
@@ -51,9 +51,17 @@ try{
   const g=__meridian,i=g.director.active().find(x=>x.id===g._chicagoRun.id),s=g._bridgeSite;
   g.camera.position.set(s.x+7,s.gy+6,s.z+15);g.camera.lookAt(s.x,s.gy+.9,s.z);
   g.gfx.render(g.sky.uniforms.uNight.value);
-  return {saved:i?.saved,status:i?.status,headline:g.news[0]?.text, stats:g.state.stats.saved, competing:g.director.active().filter(c=>c.type!=='bridge').length, bridge:g.traffic.roadNear(s.x,s.z,s.gy)};
+  const L=g.dusable.layout;
+  return {detail:g.dusable.root.visible,meshes:g.dusable.root.children.length,edges:L.limits,saved:i?.saved,status:i?.status,headline:g.news[0]?.text, stats:g.state.stats.saved, competing:g.director.active().filter(c=>c.type!=='bridge').length, bridge:g.traffic.roadNear(s.x,s.z,s.gy)};
  });
- assert.equal(out.saved,4);assert.equal(out.status,'success');assert.equal(out.stats,4);assert.equal(out.competing,0);assert.match(out.headline,/all four people are safe/);
+ assert.ok(out.detail);assert.equal(out.meshes,2);assert.equal(out.saved,4);assert.equal(out.status,'success');assert.equal(out.stats,4);assert.equal(out.competing,0);assert.match(out.headline,/all four people are safe/);
  await p.screenshot({path:'/tmp/meridian-chicago-rescue.png'});
+ await p.evaluate(()=>{
+  const g=__meridian,L=g.dusable.layout,a=L.a;
+  g.ui.hud.hidden=true;const touch=document.querySelector('#mtouch');if(touch)touch.style.display='none';
+  g.camera.position.set(a.x+L.nx*59+L.tx*5,a.gy+21,a.z+L.nz*59+L.tz*5);
+  g.camera.lookAt(a.x,a.gy+.9,a.z);g.gfx.render(g.sky.uniforms.uNight.value);
+ });
+ await p.screenshot({path:'/tmp/meridian-dusable-over-river.png'});
  assert.deepEqual(errors,[]);console.log({approach,landed,out});
 }finally{await b.close();}
