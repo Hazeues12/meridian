@@ -5,25 +5,28 @@ const CSS = `
 #mtouch .look{position:absolute;inset:0}
 #mtouch .stick{position:absolute;left:max(18px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));width:132px;height:132px;border-radius:50%;background:rgba(10,18,34,.35);border:2px solid rgba(170,200,255,.35)}
 #mtouch .knob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:rgba(200,220,255,.55)}
-#mtouch .pad{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,58px);gap:8px}
+#mtouch .pad{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,56px);gap:9px}
 #mtouch .side{position:absolute;top:10px;left:max(172px,calc(env(safe-area-inset-left) + 172px));display:flex;gap:6px}
 #mtouch .tiers{position:absolute;left:max(164px,calc(env(safe-area-inset-left) + 150px));bottom:max(22px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
-#mtouch b{display:flex;align-items:center;justify-content:center;text-align:center;width:58px;height:58px;border-radius:50%;background:rgba(10,18,34,.55);border:2px solid rgba(170,200,255,.4);color:#eaf1ff;font:600 11px/1.1 system-ui,sans-serif;text-shadow:0 1px 2px #000}
-#mtouch .side b,#mtouch .tiers b{width:50px;height:38px;border-radius:10px;font-size:11px}
+#mtouch b{display:flex;align-items:center;justify-content:center;text-align:center;width:56px;height:56px;border-radius:50%;background:rgba(10,18,34,.42);border:1.5px solid rgba(170,200,255,.32);color:#eaf1ff;font:600 11px/1.1 system-ui,sans-serif;text-shadow:0 1px 2px #000;box-sizing:border-box;transition:background .1s,transform .1s}
+#mtouch b:active,#mtouch b.down{transform:scale(.94);background:rgba(120,160,230,.45)}
+#mtouch b.move{border-color:rgba(255,255,255,.55)}#mtouch b.mode{border-radius:16px;height:44px;align-self:center;font-size:10.5px}
+#mtouch .side b,#mtouch .tiers b{width:52px;height:34px;border-radius:10px;font-size:11px;background:rgba(10,18,34,.38)}
 #mtouch b.on{background:rgba(240,194,75,.75);color:#111;text-shadow:none}
-#mtouch b.heat{border-color:#ff7a5c}#mtouch b.ice{border-color:#8fd3ff}
-@media (orientation:portrait){#mtouch .side{top:calc(max(2px,env(safe-area-inset-top)) + 30px);left:8px;right:8px;flex-wrap:nowrap;justify-content:space-between}#mtouch .side b{width:auto;flex:1;max-width:60px;height:34px}#mtouch .tiers{left:18px;bottom:162px;flex-direction:row}}
+#mtouch b.heat{border-color:#ff7a5c;border-width:2px}#mtouch b.ice{border-color:#8fd3ff;border-width:2px}
+@media (orientation:portrait){#mtouch .side{top:calc(max(2px,env(safe-area-inset-top)) + 30px);left:8px;right:8px;flex-wrap:nowrap;justify-content:space-between}#mtouch .side b{width:auto;flex:1;max-width:60px;height:34px}#mtouch .tiers{left:18px;bottom:162px;flex-direction:row;gap:6px}#mtouch .tiers b{width:48px}}
 @media (max-width:760px) and (orientation:landscape){#mtouch .side{top:auto;bottom:max(10px,env(safe-area-inset-bottom));left:164px}#mtouch .tiers{bottom:60px}}
 `;
 
 // [label, kind, code, class]. kind: hold = key held while pressed, tap = one press, toggle = latched hold, bit = mouse button bit while pressed
+// 3 × 3: climb on the inner column (nearest the thumb's rest), powers beside it, movement modes along the bottom
 const PAD = [
-  ['Up', 'hold', 'Space'], ['Heat', 'bit', 1, 'heat'], ['Freeze', 'bit', 4, 'ice'],
-  ['Down', 'hold', 'KeyC'], ['Grab / throw', 'tap', 'KeyQ'], ['Rescue', 'hold', 'KeyE'], ['Car', 'tap', 'KeyE'],
-  ['Boost', 'toggle', 'ShiftLeft'], ['Brake', 'hold', 'KeyB'], ['Fly / walk', 'tap', 'KeyF'],
+  ['Up', 'hold', 'Space', 'move'], ['Heat', 'bit', 1, 'heat'], ['Freeze', 'bit', 4, 'ice'],
+  ['Down', 'hold', 'KeyC', 'move'], ['Grab / throw', 'tap', 'KeyQ'], ['Rescue', 'hold', 'KeyE'],
+  ['Fly / walk', 'tap', 'KeyF', 'mode'], ['Boost', 'toggle', 'ShiftLeft', 'mode'], ['Brake', 'hold', 'KeyB', 'mode'],
 ];
 const SIDE = [['Menu', 'tap', 'Tab'], ['Map', 'tap', 'KeyM'], ['X-ray', 'tap', 'KeyX'], ['Hear', 'tap', 'KeyV'], ['Camera', 'tap', 'KeyZ'], ['Radio', 'tap', 'KeyT']];
-const TIERS = [['Speed +', 'tap', 'KeyR'], ['Speed −', 'tap', 'KeyG']];
+const TIERS = [['Speed +', 'tap', 'KeyR'], ['Speed −', 'tap', 'KeyG'], ['Car', 'tap', 'KeyE']];
 
 export class TouchControls {
   constructor(game, { lookScale = 1.6 } = {}) {
