@@ -350,6 +350,7 @@ export class Game {
     h.lat = lat; h.lon = lon; h.alt = ground + alt;
     this.fs.y = h.alt; this.fs.depth=0; this.fs.vx = this.fs.vy = this.fs.vz = 0; this.fs.mode = 'fly';
     this._applyFrame(this._anchorFrame(lat, lon));
+    if(this.ui){this.ui.placeT=0;this.ui._wxT=0;}
     this.elev.update(lat, lon); this.terrain.prime(this.fs.x, this.fs.z); // fill detail within the normal per-frame budget
     this.save(); return true;
   }

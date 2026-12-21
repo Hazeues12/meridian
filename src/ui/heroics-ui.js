@@ -26,8 +26,9 @@ export class HeroicsUI {
 
   update(dt) {
     const g = this.g, H = g.heroics, h = this.h; this.t -= dt; if (!H) return;
-    if (this.t <= 0) {
-      this.t = 0.25; const s = H.status(), name = (this.ui.place || '').split(', ')[0] || 'Here';
+    const name=(this.ui.place||'').split(', ')[0]||'Here';
+    if (this.t <= 0 || this.place!==name) {
+      this.place=name;this.t = 0.25; const s = H.status();
       this.line.textContent = `${name}: ${s.word} (${Math.round(s.wellbeing)}) · ${s.solarWord}${g.state.hero.energy > 100 ? ' · OVERCHARGED' : ''} · Care: ${s.careWord}`;
       const al = s.alert, cat = s.cat, hero = g.state.hero;
       if (cat) {

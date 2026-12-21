@@ -49,12 +49,13 @@ try{
    const png=g.canvas.toDataURL().split(',')[1];
    const roads=[...g.city.recs.values()].filter(r=>r.cell?.roads?.geometry.attributes.aRoadPaint);
    const painted=roads.some(r=>r.cell.roads.geometry.attributes.aRoadPaint.array.some((n,i)=>i%4===2&&n>=1));
-   return {png,painted,moved,label,domName,expected:best.name};
+   return {png,painted,moved,label,domName,localStatus:g.ui.ext.line.textContent,expected:best.name};
  });
  assert.ok(r.painted,JSON.stringify({...r,png:undefined}));
  assert.ok(r.moved>.35,JSON.stringify({...r,png:undefined}));
  assert.equal(r.label,r.expected);
  assert.equal(r.domName,r.expected);
+ assert.match(r.localStatus,/^Chicago:/);
  writeFileSync(title+'/chicago-drive.png',Buffer.from(r.png,'base64'));delete r.png;
  await p.screenshot({path:title+'/chicago-phone.png'});
  assert.deepEqual(err,[]);
