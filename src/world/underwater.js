@@ -67,7 +67,6 @@ export class UnderwaterWorld {
      gl_FragColor=vec4(col,(.36+window*.36+veins*.13)*clip*uOpacity);
      #include <tonemapping_fragment>
      #include <colorspace_fragment>
-     gl_FragColor.rgb=mix(gl_FragColor.rgb,linearToOutputTexel(vec4(uFog,1.)).rgb,fog*(1.-lamp*.65));
     }`});
   this.ceiling=new THREE.Mesh(new THREE.PlaneGeometry(156,156,34,34),mat);this.ceiling.rotation.x=-Math.PI/2;
   this.group.add(this.ceiling);
