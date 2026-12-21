@@ -1,6 +1,7 @@
 // The whole planet, for when you fly high enough to see it curve away: a sphere built in the game's local frame
 // (so it lines up with the detailed ground under you), painted from the same land/sea map the game uses,
 // lit by the real sun, with a thin blue rim of atmosphere. Shown above ~15 km, fully from ~40 km.
+import { LOW_POWER } from '../core/device.js';
 import * as THREE from 'three';
 import { SAT_URL } from '../data/drape.js';
 
@@ -29,7 +30,7 @@ export class Globe {
   }
   _texture() {
     if (this.tex || typeof document === 'undefined') return this.tex;
-    const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d'), im = ctx.createImageData(W, H);
+    const W = LOW_POWER ? 1024 : 2048, H = W / 2, c = document.createElement('canvas'); // phones: a quarter of the memory c.width = W; c.height = H; const ctx = c.getContext('2d'), im = ctx.createImageData(W, H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const lat = 90 - ((y + 0.5) / H) * 180, lon = ((x + 0.5) / W) * 360 - 180, o = 4 * (y * W + x);
       let r, g, b;
@@ -49,13 +50,14 @@ export class Globe {
       const x = k % n, y = Math.floor(k / n);
       try { const r = await fetch(SAT_URL(z, x, y)); if (!r.ok) return; const b = await createImageBitmap(await r.blob()); mc.drawImage(b, x * T, y * T, T, T); b.close(); ok++; } catch { /* offline: keep the painted globe */ }
     }));
-    if (ok < n * n * 0.8) { this._photoBusy = false; return; }
+    if (ok < n * n * 0.8) { merc.width = merc.height = 1; this._photoBusy = false; return; }
     const W = c.width, H = c.height, M = merc.height;
     for (let row = 0; row < H; row++) { // each latitude row of the globe picture comes from its Mercator row
       const lat = 90 - ((row + 0.5) / H) * 180; if (Math.abs(lat) > 85) continue; // the mosaic stops at 85 degrees: the painted ice stays at the poles
       const yM = ((1 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) / 2) * M;
       ctx.drawImage(merc, 0, Math.floor(yM), M, 1, 0, row, W, 1);
     }
+    merc.width = merc.height = 1; // let the 2048-pixel mosaic go at once
     this.tex.needsUpdate = true; this.photo = true;
   }
   _build(lat0, lon0) {

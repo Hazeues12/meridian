@@ -35,8 +35,8 @@ export function rubbleGeometry(I, i) {
   return { geo: g, cx, cz };
 }
 
-import { LOW_POWER } from '../core/device.js';
-export const NEAR = LOW_POWER ? 1300 : 2200, FAR = LOW_POWER ? 4000 : 7000; // detail-0 radius / outer load radius (meters); phones load far less
+import { LOW_POWER, LIGHT } from '../core/device.js';
+export const NEAR = LIGHT ? 900 : LOW_POWER ? 1300 : 2200, FAR = LIGHT ? 2600 : LOW_POWER ? 4000 : 7000; // lighter mode after a crash loads far less // detail-0 radius / outer load radius (meters); phones load far less
 
 const WINDOWS_VERT_DECL = 'varying vec3 vWPos; attribute vec3 aBH; varying vec3 vBH;';
 export const MAX_HOLES = 24;

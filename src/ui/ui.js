@@ -36,6 +36,7 @@ import { US_STATES } from '../config/states.js';
 import { QUALITY } from '../world/quality.js';
 import { mappedHarborWater } from '../world/heightfield.js';
 import { kitWords, MOVE_WORD, hasSenses } from '../hero/archetypes.js';
+import { CrashWatch } from '../core/crashwatch.js';
 
 /** Incident goals are written for keyboard and mouse; on a touch screen, name the on-screen buttons instead. */
 export function touchGoal(t,type) {
@@ -512,6 +513,9 @@ export class UI {
     const F = g.state.flags, row = (...k) => h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0' }, ...k);
     const slider = (key, min, max, step, label) => { const v = h('span', { class: 'muted' }, `${(F[key] ?? 1).toFixed(2)}×`); return row(label, h('input', { type: 'range', min, max, step, value: F[key] ?? 1, oninput: (e) => { F[key] = +e.target.value; v.textContent = `${F[key].toFixed(2)}×`; } }), v); };
     const ch = g.state.character;
+    const crashes = CrashWatch.log(), lightOn = (() => { try { return localStorage.getItem('meridian.light') === '1'; } catch { return false; } })();
+    b.append(h('h3', {}, 'Memory'), row(h('span', {}, lightOn ? 'Lighter mode is on: a smaller area loads around you.' : 'Lighter mode is off.'), h('button', { onclick: () => { CrashWatch.setLight(!lightOn); this.toast('Restart the game for this to take effect', 4); this.renderMenu(); } }, lightOn ? 'Turn off' : 'Turn on')));
+    if (crashes.length) b.append(row(h('span', { class: 'muted' }, `${crashes.length} unexpected close${crashes.length > 1 ? 's' : ''} recorded on this device.`), h('button', { onclick: () => { const t = JSON.stringify(crashes); navigator.clipboard?.writeText(t).then(() => this.toast('Copied: paste it to your developer', 3), () => this.toast(t.slice(0, 300), 10)); } }, 'Copy crash notes')));
     b.append(h('h3', {}, 'Your hero'), row(h('b', {}, ch?.name || 'Paragon'), h('button', { onclick: () => { this.setOpen?.(null); g.creator?.show(); } }, 'Change hero type, name or colours')));
     b.append(h('h3', {}, 'Controls'),
       row(h('button', { class: F.invertY ? 'on' : '', onclick: () => { F.invertY = !F.invertY; this._again(); } }, F.invertY ? 'Invert vertical look: on' : 'Invert vertical look: off'), h('span', { class: 'muted' }, 'Off: moving the mouse up looks up.')),

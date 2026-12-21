@@ -83,7 +83,8 @@ import { WORKPLACE } from './sim/life.js';
 import { GameAudio } from './ui/audio.js';
 import { UI } from './ui/ui.js';
 import { FrameGuard, errorText } from './core/guard.js';
-import { TOUCH, LOW_POWER } from './core/device.js';
+import { TOUCH, LOW_POWER, LIGHT } from './core/device.js';
+import { CrashWatch } from './core/crashwatch.js';
 import { TouchControls } from './ui/touch.js';
 import { mapWaterAt } from './world/water-raster.js';
 import { Kits } from './hero/kits.js';
@@ -330,6 +331,8 @@ export class Game {
     if (TOUCH) this.touch = new TouchControls(this);
     this.kits = new Kits(this); this.kits.apply(this.state.character); // the hero type you created (hero/archetypes.js)
     this.creator = new Creator(this);
+    this.crashWatch = new CrashWatch(this); // notices if the last session closed without warning, and switches on lighter mode
+    { const n = this.crashWatch.notice(); if (n) setTimeout(() => this.ui?.toast(n, 9), 2500); }
     { const q = new URLSearchParams(location.search); if (q.has('creator') || (!this.state.character.created && !navigator.webdriver && !q.has('nocreator'))) this.creator.show(); } // first start: make your hero (skipped by automated tests)
     this._resize();
     addEventListener('resize', () => this._resize());
@@ -451,7 +454,7 @@ export class Game {
   }
 
   _newTraffic({ arrays, roadY,roadNames }) {
-    return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
+    return new Traffic(arrays, { ...(LIGHT ? { maxCars: 90, maxPeds: 140 } : LOW_POWER ? { maxCars: 150, maxPeds: 230 } : {}), services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
       locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, roadNames, groundAt: this.env.groundAt, surfaceAt:(x,z)=>this.terrain.surfaceAt(x,z), coastalAt:this.env.coastalAt,
       pedClear: (x, y, z) => this.buildings.containsAt(x, y + .8, z) < 0,
       maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
@@ -530,6 +533,7 @@ export class Game {
     const inp = this.input.snapshot(dt);
     if (this.photo?.active) { this.photo.step(dt, inp); return; } // photo mode: the world holds still while you frame the shot
     if (this.heroics?.hitStop > 0) { this.heroics.hitStop -= dt; dt *= 0.15; } // a big hit lands with a beat of slow motion
+    this.crashWatch?.update(dt);
     if (this.creator?.open) { for (const k in inp) inp[k] = typeof inp[k] === 'number' ? 0 : typeof inp[k] === 'boolean' ? false : inp[k]; Object.assign(this.fs, { vx: 0, vy: 0, vz: 0 }); } // the character creator: the world keeps loading, the hero holds still
     const slowF = this.kits ? this.kits.slowFactor(inp) : 1; dt *= slowF; // the speedster's bullet time: the world slows, the hero doesn't
     if(this.marine?.active){

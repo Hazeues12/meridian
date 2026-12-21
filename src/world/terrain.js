@@ -2,7 +2,7 @@ import { PreciseCoast } from './precise-coast.js';
 import { animateWater } from './water.js';
 // Real terrain: nested LOD rings of chunk meshes sampled from the analytic HeightField.
 import * as THREE from 'three';
-import { LOW_POWER } from '../core/device.js';
+import { LOW_POWER, LIGHT } from '../core/device.js';
 import { applySeason } from './season.js';
 
 export const CURV = 1 / (2 * 6371008.8); // Earth curvature: drop = d^2 / 2R, applied in the shader
@@ -42,7 +42,7 @@ export const DRAPE = [
 ];
 
 const LEVELS = [
-  { size: 2000, n: LOW_POWER ? 80 : 160, radius: LOW_POWER ? 3000 : 3600, drop: 0 }, // phones: a quarter of the triangles close in
+  { size: 2000, n: LOW_POWER ? 80 : 160, radius: LIGHT ? 2200 : LOW_POWER ? 3000 : 3600, drop: 0 }, // phones: a quarter of the triangles close in
   { size: 16000, n: 64, radius: 30000, drop: 6 },
   { size: 128000, n: 64, radius: 260000, drop: 50 },
   { size: 1024000, n: 64, radius: 2200000, drop: 400 },
@@ -145,7 +145,7 @@ export class Terrain {
     }
     todo.sort((a, b) => a.k - b.k || a.d - b.d);
     for (const w of todo) {
-      if (this.drapeInflight >= (LOW_POWER ? 2 : 3)) break;
+      if (this.drapeInflight >= (LIGHT ? 1 : LOW_POWER ? 2 : 3)) break;
       const key = w.key, L = LEVELS[w.k], D = DRAPE[w.k];
       const previous=this.drapes.get(key);
       const job = { ...previous, loading: true };
