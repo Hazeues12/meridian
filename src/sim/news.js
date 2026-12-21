@@ -17,7 +17,7 @@ const T = {
   stopped: ['Hero stops {what} in {place} before anyone is hurt', '{what} in {place} is over in minutes: "it just dropped out of the sky"'],
   failedClean: ['{what} in {place} ends badly; city asks where its hero was', 'Nobody stopped {what} in {place}; it got clean away'],
 };
-const WHAT = { fire: 'a tower fire', crash: 'a highway pileup', collapse: 'a failing building', hostage: 'a hostage standoff', flood: 'a flooded street', storm: 'a storm surge', armored: 'an armored-truck chase', villain: 'a rampaging machine' };
+const WHAT = { snatch: 'a bag snatching', joyride: 'a stolen car', mugging: 'a mugging', carjack: 'a carjacking', brawl: 'a street fight', falling: 'a falling window cleaner', v_undertow: 'Undertow\'s flood', v_gridlock: 'Gridlock\'s attack', v_lodestar: 'Lodestar\'s rampage', v_eclipse: 'Eclipse\'s blackout', v_swarm: 'the Swarm', v_stormbringer: 'Stormbringer\'s storm', fire: 'a tower fire', crash: 'a highway pileup', collapse: 'a failing building', hostage: 'a hostage standoff', flood: 'a flooded street', storm: 'a storm surge', armored: 'an armored-truck chase', villain: 'a rampaging machine' };
 
 export function makeHeadline(e, rng = Math.random, ai = null) {
   const noOne = !(e.saved > 0);

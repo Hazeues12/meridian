@@ -59,6 +59,16 @@ The [starter manifest](data/starter-map/manifest.json) lists the exact source sn
 | live | Real-Earth terrain and world map | Online: real elevation streams in at about 30 m detail near you (USGS in the US), so mountains, valleys and city heights are real. Offline: a coarse worldwide grid. World map with 241 countries, 919 cities and quick travel to all 50 states. |
 | live | Real map on the ground everywhere | Online, every patch of ground out to about 2,000 km is painted from real OpenStreetMap data: every street within about 30 km, highways and main roads beyond, interstates, rivers, lakes, coastlines, forests, farmland, parks, airports and building footprints near you. Towns are filled from the density of their real streets, and far away from the positions of real towns, so their outlines there are an estimate. Where the map has no land-cover data the ground is plain countryside colour. Offline and inside the Claude app, the plain colours only. |
 | live | Far skyline | Real buildings as boxes with real heights out to ~18 km (10 km on phones), window rows by day and lit windows at night; simple on purpose so whole skylines stay cheap. |
+| live | Crime ladder: petty to world-ending | Six tiers with real rarity: bag snatchers and joyriders about every 45 s of play, street crime every few minutes, major emergencies, city disasters (sometimes several at once), named villains from Act 2, world-ending events in Act 3 at most once a week of real time. Rehearse any tier from the Threats tab with no consequences. |
+| live | Restraint and catching | Contact with people is graded by closing speed (under 18 m/s safe, up to 45 injured, faster kills); catch falling people at matched speed and set them down; supersonic booms low over people break windows. |
+| live | Neighbourhood wellbeing | Every ~1 km area has a 0-100 score that disasters, losses and your damage lower and rescues, clean catches and patrols raise. Hurting areas see more street crime. It never ends the game. |
+| live | Six original villains | Undertow, Gridlock, Lodestar, Eclipse, The Swarm and Stormbringer attack their home cities (Miami, Atlanta, Chicago, Seattle, Detroit, Oklahoma City); 30 minutes to get there; the authorities or your vault afterwards. |
+| live | World-ending events | An asteroid you meet in space and push off course, or Eclipse's sunshade whose five anchor nodes you ram while your sunlight fails. |
+| live | Solar power and growth | Energy recharges from the real sun at your location and live cloud cover; overcharge to 150 in orbit. Five powers level up to 10 from use. |
+| live | Sonic boom, wake and orbit | Vapour cone and boom at Mach 1, spray or dust when skimming low, and the whole planet below you from about 15 km up. |
+| live | Story, secret identity, choices | Three acts, an original cast that texts you about what you did (J), a reporter closing in on your identity, decisions about beaten villains. |
+| live | Live Earth (opt-in) | Real USGS earthquakes (M5+) and US National Weather Service warnings become relief missions where they happen. Off by default. |
+| live | Photo mode, controller, accessibility | P for a free camera and PNG save; full controller mapping with rumble; reduce motion, super-hearing captions, colour-blind safe markers. No key remapping yet. |
 | live | Lift and throw buildings | Grab (Q) lifts cars, machines and whole buildings up to about 250,000 tonnes at full energy (mass from the building's real volume). Thrown buildings smash into others and break into storeys when they land. |
 | live | Drive any car | E gets into the nearest car: real per-model mass, acceleration, top speed and grip, understeer and skids, crashes that damage buildings by crash energy. Z gives a driver's-seat view with an interior. |
 | live | Ragdoll people | People hit by cars, falling blocks, thrown objects, landing shockwaves or a fast fly-past tumble with physics. Hard blows are fatal. |
@@ -107,7 +117,9 @@ The same table is in the game under Tab → Status, generated from `src/config/s
 - Graphics has three levels (Tab → Options → Graphics). Shadows and bloom are only on Medium and High; phones start on Low.
 - The painted ground map uses about 150–250 MB of graphics memory on desktop (a quarter on phones). Very wide views show a visible step where the map changes detail level, and full-detail 3D buildings only appear within about 7.6 km (simple boxes beyond that, to about 14 km).
 - Elevation data stops at about 85° latitude, so the polar caps are approximate.
-- Water bodies in New York are drawn but not simulated; flood and storm-surge emergencies have no visible water.
+- Water bodies in New York are drawn but not simulated.
+- World-ending events take place in a simplified space: the asteroid falls straight down onto its target, and the Earth seen from orbit is painted from the coarse world map.
+- Live Earth uses USGS and NWS feeds only; NASA wildfire data needs a key and is not included.
 - The save lives in the browser's local storage. Clearing site data erases it (Tab → Options → Reset save does it on purpose).
 
 ## Develop
@@ -137,6 +149,8 @@ and include the logdepth chunks in custom shaders; `game.skipRender = true` make
 - Buildings, roads, water, parks and place names: © OpenStreetMap contributors (ODbL), served by OpenFreeMap. Elevation: AWS Terrain Tiles (USGS 3DEP, SRTM, GEBCO and others).
 - World: AWS Terrain Tiles; Natural Earth (public domain) via world-atlas.
 - Weather: Open-Meteo (CC BY 4.0) and the U.S. National Weather Service (public domain).
+- Live Earth (opt-in): earthquakes from the U.S. Geological Survey and warnings from the U.S. National Weather Service (both public domain).
+- Villains, cast and places in the story are original. Real events from Live Earth are shown as they are reported and are not dramatised.
 - Traffic counts: U.S. Federal Highway Administration, Highway Performance Monitoring System (public domain), fetched live from geo.dot.gov.
 - Rendering: three.js (MIT). Everything else is original code.
 - Crises are fictional scenarios between real countries. Vehicles and shells are generic. Nothing here predicts or comments on real events.

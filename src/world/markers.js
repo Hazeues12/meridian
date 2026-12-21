@@ -1,7 +1,7 @@
 // Light beacons over live incidents so the player can find them from the sky.
 import * as THREE from 'three';
 
-const COLORS = { open: 0xff5a3c, success: 0x4cd98a, failed: 0x8a8f99, expired: 0x8a8f99 };
+export const COLORS = { open: 0xff5a3c, success: 0x4cd98a, failed: 0x8a8f99, expired: 0x8a8f99 };
 
 export class IncidentMarkers {
   constructor(scene, director, size = 4) {

@@ -131,7 +131,7 @@ export class CrowdView {
       e.set(0, -Math.atan2(a.hx, -a.hz), 0); q.setFromEuler(e); p.set(a.x, a.y + bob, a.z); s.setScalar(look.scale); m.compose(p, q, s); s.set(1, 1, 1);
       const frozen = a.frozenT > 0;
       PP.body.setMatrixAt(k, m); PP.head.setMatrixAt(k, m);
-      c.setHex(frozen ? 0xa9d8f0 : look.top); PP.body.setColorAt(k, c); PP.armL.setColorAt(k, c); PP.armR.setColorAt(k, c);
+      c.setHex(frozen ? 0xa9d8f0 : a.suspect ? 0x17171b : look.top); PP.body.setColorAt(k, c); PP.armL.setColorAt(k, c); PP.armR.setColorAt(k, c);
       c.setHex(frozen ? 0xa9d8f0 : look.skin); PP.head.setColorAt(k, c);
       c.setHex(frozen ? 0xa9d8f0 : look.bottom); PP.legL.setColorAt(k, c); PP.legR.setColorAt(k, c);
       const limb = (mesh, x, y, ang) => { J.makeTranslation(x, y, 0); Rm.makeRotationX(ang); J.multiply(Rm); J.premultiply(m); mesh.setMatrixAt(k, J); };
@@ -142,7 +142,7 @@ export class CrowdView {
     for (const mesh of Object.values(PP)) { mesh.count = k; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; }
     let th = 0; // threat machines (drones, rogue mech) come straight from their physics bodies
     for (const b of this.physics.bodies) {
-      if (b.kind !== 'threat' || b.hp <= 0 || th >= 40) continue;
+      if (b.kind !== 'threat' || b.hp <= 0 || th >= 40 || b.data?.hidden) continue; // villains draw themselves (world/villainview.js)
       const mech = b.data?.mech, w = mech ? b.r * 1.5 : b.r * 1.6, h = mech ? b.r * 3.2 : b.r * 0.9;
       e.set(0, mech ? 0 : performance.now() * 0.004 + b.data.phase, 0); q.setFromEuler(e); p.set(b.x, b.y - (mech ? b.r * 0.4 : 0), b.z); s.set(w, h, w); m.compose(p, q, s); s.set(1, 1, 1);
       this.threatMesh.setMatrixAt(th, m); c.setHex(b.data?.color ?? 0x802020); this.threatMesh.setColorAt(th, c); th++;

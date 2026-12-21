@@ -74,6 +74,8 @@ export class Sky {
     const zen = new THREE.Color().lerpColors(new THREE.Color(0.012, 0.018, 0.05), new THREE.Color(0.14, 0.36, 0.74), day);
     const hor = new THREE.Color().lerpColors(new THREE.Color(0.03, 0.045, 0.09), new THREE.Color(0.63, 0.78, 0.92), day);
     hor.lerp(new THREE.Color(1.0, 0.5, 0.25), dusk * 0.55 * smooth(-0.15, 0.1, se));
+    const space = smooth(18000, 90000, Math.max(0, alt || 0)); // above the air the sky goes black, even at noon
+    if (space > 0) { zen.lerp(new THREE.Color(0, 0, 0.004), space); hor.lerp(new THREE.Color(0.02, 0.05, 0.12), space * 0.85); }
     this.uniforms.uZenith.value.copy(zen); this.uniforms.uHorizon.value.copy(hor);
     this.uniforms.uSun.value.copy(this.sunDir);
     this.uniforms.uNight.value = 1 - day;

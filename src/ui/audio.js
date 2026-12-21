@@ -82,6 +82,9 @@ export class GameAudio {
       if (h.i.type === 'fire' || h.i.type === 'crash') this._noise(at, 0.25, gain * 0.5, 'highpass', 2500, out);
       if (h.i.type === 'crash' || h.i.type === 'armored' || h.i.type === 'hostage') this._wail(at, gain * 0.5, out);
       if (h.i.type === 'flood' || h.i.type === 'storm') this._noise(at, 0.8, gain * 0.6, 'bandpass', 700, out);
+      if (h.i.type === 'snatch' || h.i.type === 'mugging' || h.i.type === 'falling' || h.i.type === 'brawl') this._noise(at, 0.3, gain * 0.35, 'bandpass', 1400, out);
+      if (h.i.type === 'joyride' || h.i.type === 'carjack') this._noise(at, 0.5, gain * 0.4, 'highpass', 3200, out);
+      if (h.i.type.startsWith('v_')) this._tone(110 + Math.random() * 40, at, 0.6, 'square', gain * 0.35, out, 900);
       if (h.i.type === 'villain') this._tone(70 + Math.random() * 20, at, 0.4, 'sawtooth', gain * 0.4, out, 400);
       if (h.d < 250) this._heartbeat(at, Math.min(0.35, 0.35 * (1 - h.d / 250)), out, 1.1 + (1 - h.i.hazard / 100) * 0.2);
     }

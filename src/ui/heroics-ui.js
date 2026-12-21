@@ -1,0 +1,100 @@
+// The heroics layer on screen: the alert card (national threats, world-ending events), a status line for the
+// district, the sun and your care, captions for super-hearing, and the Threats, Phone and Powers tabs.
+import { CAST, ACTS } from '../sim/story.js';
+import { VILLAINS, VILLAIN } from '../data/villains.js';
+import { KINDS } from '../sim/catastrophe.js';
+import { ALERT_SECONDS } from '../sim/villains.js';
+import { haversine } from '../core/geo.js';
+
+const fmtT = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const fmtD = (m) => (m >= 100000 ? `${Math.round(m / 1000).toLocaleString()} km` : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
+
+export class HeroicsUI {
+  constructor(ui, h) {
+    this.ui = ui; this.g = ui.g; this.h = h; this.t = 0;
+    this.line = h('div', { class: 'sub', style: 'color:#ffe9b0' }); ui.speedo.append(this.line);
+    this.alertT = h('div', { style: 'font-weight:700;font-size:14px;color:#ffd0d0' }); this.alertS = h('div', { style: 'font-size:12px;opacity:.9' }); this.alertBar = h('i', { style: 'background:#c28bff' });
+    this.alertEl = h('div', { class: 'box', style: 'left:50%;transform:translateX(-50%);top:auto;bottom:118px;max-width:min(560px,92vw);display:none;border-color:#a05;background:rgba(40,8,24,.82)' }, this.alertT, this.alertS, h('div', { class: 'bar' }, this.alertBar));
+    this.caption = h('div', { style: 'position:fixed;left:50%;bottom:86px;transform:translateX(-50%);max-width:90vw;background:rgba(0,0,0,.66);color:#fff;font:600 14px system-ui;padding:4px 10px;border-radius:6px;display:none;z-index:5;text-align:center' });
+    this.decide = h('div', { class: 'box', style: 'right:16px;top:auto;bottom:220px;display:none;cursor:pointer;border-color:#e0b040' });
+    this.decide.onclick = () => { this.ui.tab = 'phone'; this.ui.setOpen('menu'); };
+    if (ui.hud.classList.contains('touch')) { this.alertEl.style.bottom = 'auto'; this.alertEl.style.top = '240px'; this.decide.style.bottom = 'auto'; this.decide.style.top = '330px'; } // phones: keep clear of the thumb controls
+    ui.hud.append(this.alertEl, this.decide); document.body.append(this.caption);
+  }
+  tabs() { return [['threats', 'Threats'], ['phone', `Phone${this.g.heroics.story.s.choices.length ? ' (!)' : ''}`], ['powers', 'Powers']]; }
+  draw(id, b) { if (id === 'threats') return this._threats(b), true; if (id === 'phone') return this._phone(b), true; if (id === 'powers') return this._powers(b), true; return false; }
+
+  update(dt) {
+    const g = this.g, H = g.heroics, h = this.h; this.t -= dt; if (!H) return;
+    if (this.t <= 0) {
+      this.t = 0.25; const s = H.status(), name = (this.ui.place || '').split(', ')[0] || 'Here';
+      this.line.textContent = `${name}: ${s.word} (${Math.round(s.wellbeing)}) · ${s.solarWord}${g.state.hero.energy > 100 ? ' · OVERCHARGED' : ''} · Care: ${s.careWord}`;
+      const al = s.alert, cat = s.cat, hero = g.state.hero;
+      if (cat) {
+        const K = KINDS[cat.kind], n = H.cat.nearest({ lat: hero.lat, lon: hero.lon, alt: g.fs.y });
+        this.alertT.textContent = `${cat.training ? 'REHEARSAL · ' : ''}${K.name} · ${cat.target.name} · ${fmtT(cat.t)} left`;
+        this.alertS.textContent = n ? `${cat.kind === 'asteroid' ? 'Asteroid' : 'Nearest anchor node'} ${fmtD(n.d)} away, ${fmtD(n.alt)} up. ${cat.kind === 'asteroid' ? (cat.contact ? (H.pushing ? 'PUSHING — keep going!' : 'In contact: fly into it!') : 'Climb and meet it.') : `Ram it above 150 m/s. ${cat.nodes.filter((q) => q.hp <= 0).length}/5 broken.`}` : '';
+        this.alertBar.style.width = `${Math.round(cat.progress * 100)}%`; this.alertEl.style.display = 'block';
+      } else if (al && !al.engaged) {
+        const V = VILLAIN[al.id], km = haversine(hero.lat, hero.lon, al.lat, al.lon) / 1000;
+        this.alertT.textContent = `NATIONAL ALERT · ${V.name} · ${V.city}`; this.alertS.textContent = `${Math.round(km).toLocaleString()} km away · ${fmtT(al.t)} left · ${V.power}. Open the map (M) to fly there.`;
+        this.alertBar.style.width = `${Math.round(100 * al.t / ALERT_SECONDS)}%`; this.alertEl.style.display = 'block';
+      } else this.alertEl.style.display = 'none';
+      const ch = H.story.s.choices; this.decide.style.display = ch.length && !this.ui.open ? 'block' : 'none';
+      if (ch.length) this.decide.textContent = `Decision waiting: ${ch[0].title} (J)`;
+      this.caption.style.display = H.subtitle && !this.ui.open ? 'block' : 'none'; this.caption.textContent = H.subtitle;
+    }
+  }
+
+  drawMap(c, P) {
+    const H = this.g.heroics; if (!H) return;
+    c.font = '11px system-ui';
+    const al = H.villains.alert; if (al) { const [x, y] = P(al.lat, al.lon), V = VILLAIN[al.id]; c.fillStyle = '#ff3b5c'; c.beginPath(); for (let k = 0; k < 10; k++) { const r = k % 2 ? 4 : 10, a = (k / 10) * Math.PI * 2 - Math.PI / 2; c.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } c.fill(); c.fillText(`${V.name} · ${V.city}`, x + 12, y + 4); }
+    const cat = H.cat.active; if (cat) { const [x, y] = P(cat.target.lat, cat.target.lon); c.strokeStyle = '#c28bff'; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 14, 0, 7); c.stroke(); c.fillStyle = '#c28bff'; c.fillText(`${KINDS[cat.kind].name} · ${cat.target.name}`, x + 16, y + 4); }
+    for (const e of H.live.events) { const [x, y] = P(e.lat, e.lon); c.fillStyle = '#ff9f1c'; c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill(); c.fillText(`${e.title} (${e.source})`, x + 6, y - 4); }
+  }
+
+  _threats(b) {
+    const g = this.g, H = g.heroics, h = this.h, A = ACTS[H.story.act - 1];
+    b.append(h('div', { class: 'row' }, h('b', {}, A.name), h('span', { style: 'opacity:.85' }, ` ${A.goal}`)));
+    b.append(h('p', { style: 'opacity:.85;margin:6px 0' }, 'Trouble comes in six sizes. Small crimes happen all the time; the bigger the threat, the rarer it is. World-ending events can happen at most once a week of real time, and only in Act 3. Rehearse any of them in your fortress training room: the real thing, with no consequences.'));
+    const t = h('table', { style: 'width:100%;border-collapse:collapse;font-size:13px' }, h('tr', {}, ...['', 'Threat', 'About every', 'Next possible', 'So far', ''].map((x) => h('th', { style: 'text-align:left;padding:4px;border-bottom:1px solid #334' }, x))));
+    for (const r of H.ladderRows()) t.append(h('tr', {}, h('td', { style: 'padding:4px' }, `${r.tier}`), h('td', { style: 'padding:4px' }, h('b', {}, r.name), h('div', { style: 'opacity:.75;font-size:12px' }, r.blurb)), h('td', { style: 'padding:4px' }, r.tier === 6 ? 'a week at most' : `${r.every} of play`), h('td', { style: 'padding:4px' }, r.next), h('td', { style: 'padding:4px' }, String(r.count)), h('td', { style: 'padding:4px' }, h('button', { onclick: () => { this.ui.setOpen(null); H.rehearse(r.tier); } }, 'Rehearse'))));
+    b.append(t);
+    const worst = H.wellbeing.worst(5);
+    b.append(h('h3', {}, 'Neighbourhoods'), h('p', { style: 'opacity:.85;margin:4px 0' }, 'Each neighbourhood has a wellbeing score. Disasters, losses and your own damage lower it; rescues, clean catches and patrols (flying low and slow over it) raise it. Hurting places see more street crime.'));
+    b.append(worst.length ? h('div', {}, ...worst.map((w) => h('div', { class: 'row' }, h('span', {}, `${w.word} (${Math.round(w.w)})`), h('span', { style: 'opacity:.7' }, ` around ${w.id.split(',').map((v) => (v / 100).toFixed(2)).join(', ')}`)))) : h('div', { style: 'opacity:.75' }, 'Everywhere you have been is doing fine.'));
+    b.append(h('h3', {}, 'Villains'), h('div', {}, ...VILLAINS.map((V) => { const r = H.villains.s.roster[V.id]; return h('div', { class: 'row' }, h('b', { style: 'min-width:120px' }, V.name), h('span', { style: 'opacity:.85' }, ` ${V.city} · ${V.power} · ${({ free: r.defeats ? 'at large again' : 'at large', held: 'beaten, awaiting your decision', jailed: 'in federal custody', vault: 'in your vault' })[r.status]}${r.power ? ` · stronger (${r.power})` : ''}`)); })));
+  }
+
+  _phone(b) {
+    const g = this.g, H = g.heroics, h = this.h, S = H.story.s; H.unread = 0;
+    for (const c of [...S.choices]) b.append(h('div', { class: 'box', style: 'position:static;margin:6px 0;border-color:#e0b040' }, h('b', {}, c.title), h('p', { style: 'margin:4px 0' }, c.text), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, ...c.options.map((o) => h('button', { onclick: () => { const r = H.choose(c.id, o.id); if (r) this.ui.toast(r, 6); this.ui.renderMenu(); } }, o.label)))));
+    b.append(h('h3', {}, 'Your secret'), h('div', { class: 'row' }, h('span', {}, S.exposed ? 'Your identity is public.' : `Rosa Vance's suspicion: ${Math.round(S.suspicion)}%`)), h('div', { class: 'bar', style: 'max-width:300px' }, h('i', { style: `width:${S.exposed ? 100 : S.suspicion}%;background:#e0b040` })));
+    b.append(h('p', { style: 'opacity:.8;margin:4px 0' }, 'It rises when people see you change (K), when you walk out of shifts, and when you are always near the action while on the clock. It fades over time.'));
+    if (!S.exposed) b.append(h('button', { onclick: () => { this.ui.toast(H.story.cover() ? 'You spend an hour very publicly being yourself. Suspicion drops.' : 'You did that recently. Try again later.', 4); this.ui.renderMenu(); } }, 'Be seen in public as yourself'));
+    b.append(h('h3', {}, 'Messages'));
+    b.append(S.inbox.length ? h('div', {}, ...S.inbox.slice(0, 20).map((m) => h('div', { class: 'row' }, h('b', { style: 'min-width:110px' }, m.name), h('span', {}, m.text)))) : h('div', { style: 'opacity:.75' }, 'No messages yet.'));
+    b.append(h('h3', {}, 'People'), h('div', {}, ...Object.entries(CAST).map(([k, c]) => h('div', { class: 'row' }, h('b', { style: 'min-width:110px' }, c.name), h('span', { style: 'opacity:.85' }, `${c.role} · ${S.mood[k] > 20 ? 'warm toward you' : S.mood[k] < -20 ? 'upset with you' : 'neutral'}`)))));
+  }
+
+  _powers(b) {
+    const g = this.g, H = g.heroics, h = this.h, R = H.restraint.s, s = H.status();
+    b.append(h('p', { style: 'opacity:.85;margin:4px 0' }, 'Your powers grow by being used well. Each level adds 6% to that power, up to level 10.'));
+    for (const r of H.growth.rows()) b.append(h('div', { class: 'row' }, h('b', { style: 'min-width:130px' }, `${r.name} ${r.level}`), h('div', { class: 'bar', style: 'width:160px;display:inline-block' }, h('i', { style: `width:${r.need ? Math.round(100 * r.xp / r.need) : 100}%;background:#46d6ff` })), h('span', { style: 'opacity:.75;margin-left:8px' }, `+${r.bonus}% · ${r.how}`)));
+    b.append(h('h3', {}, 'Sunlight'), h('p', { style: 'margin:4px 0' }, `Right now: ${s.solarWord} (recharge ×${s.solar.toFixed(2)}). You run on the sun: energy comes back fastest in clear midday light, slowly at night and under cloud. Above the clouds (3 km) the sky is always clear. In orbit, in sunlight, you overcharge up to 150 energy: faster flight while it lasts.`));
+    b.append(h('h3', {}, 'Restraint'), h('p', { style: 'margin:4px 0' }, `Care: ${s.careWord} (${Math.round(s.care)}). Clean catches ${R.clean} · rough ${R.rough} · lethal ${R.lethal} · sonic booms over people ${R.boom}.`), h('p', { style: 'opacity:.8;margin:4px 0' }, 'Reach people at under 18 m/s and nobody is hurt; up to 45 m/s they are injured; faster than that kills. Catch falling people while matching their speed (under 12 m/s difference). Stay below Mach 1 low over the city.'));
+  }
+
+  options(b, row) {
+    const H = this.g.heroics, o = H.opts, h = this.h;
+    const tog = (key, label, note) => b.append(h('label', { class: 'row', style: 'display:flex;gap:8px;align-items:flex-start;margin:6px 0' }, Object.assign(h('input', { type: 'checkbox' }), { checked: !!o[key], onchange: (e) => { o[key] = e.target.checked; H.applyOptions(); } }), h('span', {}, h('b', {}, label), h('div', { style: 'opacity:.75;font-size:12px' }, note))));
+    b.append(h('h3', {}, 'Photo mode'), h('button', { onclick: () => { this.ui.setOpen(null); this.g.photo?.toggle(true); } }, 'Open photo mode (P)'));
+    b.append(h('h3', {}, 'Accessibility and live data'));
+    tog('reduceMotion', 'Reduce motion', 'No camera shake or speed streaks, gentler field-of-view change at speed.');
+    tog('captions', 'Captions for super-hearing', 'While listening (V), show what you hear, how far, and which way.');
+    tog('colorSafe', 'Colour-blind safe markers', 'Emergency markers in orange and blue instead of red and green.');
+    if (o.rumble === undefined) o.rumble = true; tog('rumble', 'Controller rumble', 'Vibration on big hits and sonic booms (controllers that support it).');
+    tog('liveEarth', 'Live Earth (real events)', 'Real earthquakes (USGS) and US weather warnings (National Weather Service) become relief missions where they are happening. Checked every 10 minutes while online. These are real events that may be hurting real people.');
+  }
+}

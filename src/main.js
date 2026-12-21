@@ -59,7 +59,8 @@ import { Traffic } from './sim/traffic.js';
 import { CrowdView } from './world/crowdview.js';
 import { carName } from './world/cars.js';
 import { mulberry32 } from './core/rng.js';
-import { Director } from './sim/incidents.js';
+import { Director, INCIDENT_TYPES } from './sim/incidents.js';
+import { Heroics } from './game/heroics.js';
 import { makeIncidentAdapter } from './sim/incident-adapter.js';
 import { Reputation, districtLL } from './sim/reputation.js';
 import { IncidentMarkers } from './world/markers.js';
@@ -223,7 +224,7 @@ export class Game {
       lift: (eye, dir) => {
         const hit = this.buildings.raycast(eye[0], eye[1], eye[2], eye[0] + dir[0] * 160, eye[1] + dir[1] * 160, eye[2] + dir[2] * 160, this.fs.phasing);
         if (!hit) return null;
-        const i = hit.i, h = this.buildings.top[i] - this.buildings.bot[i], mass = footprintArea(this.buildings, i) * h * 250, limit = Debris.liftLimit(this.state.hero.energy);
+        const i = hit.i, h = this.buildings.top[i] - this.buildings.bot[i], mass = footprintArea(this.buildings, i) * h * 250, limit = Debris.liftLimit(Math.min(100, this.state.hero.energy)) * (this.heroics?.growth.mul('strength') ?? 1);
         const t = (kg) => (kg >= 1e6 ? `${Math.round(kg / 1e6).toLocaleString()},000 tonnes` : `${Math.round(kg / 1000).toLocaleString()} tonnes`);
         if (mass > limit) { this.ui?.toast(`Too heavy: about ${t(mass)}. You can lift ${t(limit)} right now.`, 3); return null; }
         const piece = this.debris.lift(i);
@@ -274,7 +275,7 @@ export class Game {
     this.armor = new ArmorColumn({ scene: this.scene, physics: this.physics, buildings: this.buildings, damage: this.damage, fx: this.fx, bus: this.bus, groundAt }); // runaway armor columns
     this.audio = new GameAudio(this); this.audio.restoreCatalog?.();
     const pushNews = (text) => { this.news.unshift({ t: this.clock.t, text }); if (this.news.length > 8) this.news.length = 8; };
-    this.bus.on('incident:start', ({ incident: i }) => pushNews(`BREAKING: ${i.type === 'armored' ? 'armored truck on the run' : i.type === 'villain' ? 'machine rampaging' : i.type === 'hostage' ? 'hostage situation' : i.type === 'storm' ? 'storm surge' : i.type === 'flood' ? 'water main burst' : i.type === 'crash' ? 'multi-car pileup' : i.type === 'collapse' ? 'building failing' : 'tower on fire'} near ${i.place}`));
+    this.bus.on('incident:start', ({ incident: i }) => pushNews(i.tier && i.tier !== 3 && i.tier !== 4 ? `${i.tier <= 2 ? 'POLICE BLOTTER' : 'BREAKING'}: ${(INCIDENT_TYPES[i.type]?.label || 'trouble').toLowerCase()} near ${i.place}` : `BREAKING: ${i.type === 'armored' ? 'armored truck on the run' : i.type === 'villain' ? 'machine rampaging' : i.type === 'hostage' ? 'hostage situation' : i.type === 'storm' ? 'storm surge' : i.type === 'flood' ? 'water main burst' : i.type === 'crash' ? 'multi-car pileup' : i.type === 'collapse' ? 'building failing' : 'tower on fire'} near ${i.place}`));
     this.bus.on('incident:end', ({ headline }) => pushNews(headline));
     this.bus.on('incident:rep', (e) => this.rep.record({ ...e, t: this.clock.t }));
     const dist = (x, z) => { const ll = this.frame.toLL(x, z); return districtLL(ll.lat, ll.lon); };
@@ -291,6 +292,7 @@ export class Game {
     this._saveT = 0;
     addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
     addEventListener('pagehide', () => this.save());
+    this.heroics = new Heroics(this); this.systems.push(this.heroics); // the crime ladder, villains, wellbeing, restraint, solar power, story
     this.ui = new UI(this);
     if (TOUCH) this.touch = new TouchControls(this);
     this._resize();
@@ -427,8 +429,10 @@ export class Game {
 
   /** One simulation + render step. dt in real seconds (clamped). */
   step(dtRaw) {
-    const dt = Math.min(Math.max(Number.isFinite(dtRaw) ? dtRaw : 0, 0), 0.1);
+    let dt = Math.min(Math.max(Number.isFinite(dtRaw) ? dtRaw : 0, 0), 0.1);
     const inp = this.input.snapshot(dt);
+    if (this.photo?.active) { this.photo.step(dt, inp); return; } // photo mode: the world holds still while you frame the shot
+    if (this.heroics?.hitStop > 0) { this.heroics.hitStop -= dt; dt *= 0.15; } // a big hit lands with a beat of slow motion
     if(this.marine?.active){
       if(inp.menu || inp.map){this.ui.closeDive();if(inp.map)this.ui.setOpen('map');return}
       else{this.marine.stepDive(dt,this.renderer,!this.skipRender);return}
@@ -476,7 +480,7 @@ export class Game {
     for (const e of this.armor.update(dt, this.fs, inp, this.aim)) { // shells shove the hero about and cost a little energy
       if (e.kind === 'hero-hit') { this.fs.vx += e.dir.x * 28; this.fs.vy += e.dir.y * 28 + 6; this.fs.vz += e.dir.z * 28; this.state.hero.energy = Math.max(0, this.state.hero.energy - 12); if (!this._shellToast) { this._shellToast = true; this.ui?.toast('Shells can\'t hurt you, but they knock you around and drain energy.', 4); } }
     }
-    this.floodView.update(dt, this.director.active().filter((i) => i.type === 'flood' || i.type === 'storm').map((i) => ({ incident: i, site: this.director.rt.get(i.id)?.site })));
+    this.floodView.update(dt, this.director.active().filter((i) => i.type === 'flood' || i.type === 'storm' || i.type === 'v_undertow').map((i) => ({ incident: i.type === 'v_undertow' ? { ...i, type: 'storm' } : i, site: this.director.rt.get(i.id)?.site }))); // Undertow brings his own surge
     for (const s of this.systems) s.update(dt, this);
     const diveWater=fs.depth>0||this.diveEyes?this.env.waterColumn(fs.x,fs.z):null;
     const diveHeight=diveWater?fs.y-diveWater.surface:Infinity;
@@ -485,7 +489,7 @@ export class Game {
       else if((fs.depth>.075||this.diveEyes&&diveHeight<5)&&!this.armor?.driving){this.diveEyes=!this.diveEyes;this.ui?.toast(this.diveEyes?'Diver view':'Underwater chase view',1.2);}
       else{this.chase.far=!this.chase.far;this.ui?.toast(this.chase.far?'Camera: far':'Camera: near',1.2);}
     }
-    this.chase.update(dt, fs, this.aim, this.env);
+    this.chase.update(dt, fs, this.aim, this.env); this.heroics?.afterCamera();
     const diveCamMix=this.diveEyes&&diveWater&&!this.driving&&!this.armor?.driving&&!this.interior.active
       ?1-ease01((diveHeight-.75)/4.25):0;
     const diver=diveCamMix>.6;
@@ -572,7 +576,7 @@ export class Game {
     SEASON.uWinter.value = this.clock.winter(hero.lat); SEASON.uSnow.value = Math.max(w.cover, this._snowAcc);
     // overcast skies dim the sun; rain, snow and storms grey the sky; fog and being inside a cloud close the view in
     const day = 1 - this.sky.uniforms.uNight.value, v = 0.15 + 0.85 * day;
-    const k = Math.min(0.8, Math.max(wet * 0.8, w.snow * 0.7, (w.cloud - 0.5) * 1.1, 0)), grey = this._grey.setRGB(0.5 * v, 0.53 * v, 0.58 * v);
+    const k = Math.min(0.8, Math.max(wet * 0.8, w.snow * 0.7, (w.cloud - 0.5) * 1.1, 0)) * Math.max(0, 1 - cam.y / 15000), grey = this._grey.setRGB(0.5 * v, 0.53 * v, 0.58 * v);
     if (k > 0) { this.sky.uniforms.uZenith.value.lerp(grey, k); this.sky.uniforms.uHorizon.value.lerp(grey, k); this.scene.fog.color.lerp(grey, k); }
     this.scene.fog.density *= 1 + 2.5 * wet + 3 * w.snow + 40 * w.fog * Math.max(0, 1 - cam.y / 600);
     const ins = this.clouds.inside;

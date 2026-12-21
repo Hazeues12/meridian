@@ -31,7 +31,8 @@ export class Traffic {
     this._id = Math.max(this._id || 0, previous._id || 0);
     const used = new Map();
     for (const a of previous.peds) {
-      if (this.peds.length >= this.maxPeds) break;
+      if (a.keep && (a.detached || a.rag)) { this.peds.push(a); continue; } // people in an emergency (a thief, a victim) stay put
+      if (this.peds.length >= this.maxPeds && !a.keep) break;
       if (a.dead || a.detached || a.rag) continue;
       const j = a.v * 2, rv = previous.rv;
       if (!used.has(a.v)) {
@@ -50,7 +51,7 @@ export class Traffic {
       if (match) {
         this._place(a, match.v, match.reverse ? 1 - a.u : a.u, match.reverse ? -a.dir : a.dir);
         this.peds.push(a);
-      }
+      } else if (a.keep) { a.detached = true; a.noRoad = true; this.peds.push(a); } // their street changed under them: they stop where they are
     }
   }
 
@@ -294,7 +295,7 @@ export class Traffic {
       let leaving = 0;
       for (let i = this.peds.length - 1; i >= 0 && leaving < 4 && this.peds.length > this.pedTarget; i--) {
         const a = this.peds[i];
-        if (!a.rag && !a.detached && Math.hypot(a.x - hx, a.z - hz) > 170) { this.peds.splice(i, 1); leaving++; }
+        if (!a.rag && !a.detached && !a.keep && Math.hypot(a.x - hx, a.z - hz) > 170) { this.peds.splice(i, 1); leaving++; }
       }
     }
     if (this.peds.length < this.pedTarget) for (let tries = 0; tries < 3 && this.peds.length < this.pedTarget; tries++) {

@@ -1,0 +1,55 @@
+// Photo mode (P): the world freezes, the HUD hides, and a free camera lets you frame a shot anywhere.
+// Arrows/WASD move, mouse or right stick looks, Space/C up and down, Shift faster. Time of day and field of view sliders;
+// "Save picture" downloads a PNG. P or Esc goes back to the game exactly as you left it.
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+export class PhotoMode {
+  constructor(game) {
+    this.g = game; this.active = false;
+    const d = this.panel = document.createElement('div'); d.dataset.ui = '1';
+    d.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:30;display:none;background:rgba(12,18,32,.86);color:#e6eefc;border:1px solid #33456b;border-radius:12px;padding:12px 14px;font:13px/1.45 system-ui,sans-serif;width:250px';
+    d.innerHTML = '<b>Photo mode</b><div style="opacity:.8;font-size:12px;margin:2px 0 8px">Move: arrows / WASD · Up/down: Space / C · Look: mouse · Faster: Shift</div>'
+      + '<label>Time of day <span data-v="hour"></span><input data-k="hour" type="range" min="0" max="23.9" step="0.1" style="width:100%"></label>'
+      + '<label>Field of view <span data-v="fov"></span><input data-k="fov" type="range" min="20" max="100" step="1" style="width:100%"></label>'
+      + '<div style="display:flex;gap:8px;margin-top:8px"><button data-a="save">Save picture</button><button data-a="exit">Back (P)</button></div>';
+    for (const b of d.querySelectorAll('button')) b.style.cssText = 'flex:1;background:#1f2d4d;color:#e6eefc;border:1px solid #3c5387;border-radius:8px;padding:6px;cursor:pointer';
+    document.body.append(d);
+    this.inputs = Object.fromEntries([...d.querySelectorAll('input')].map((i) => [i.dataset.k, i]));
+    this.inputs.hour.oninput = () => { this.g.clock.setLocalHour(+this.inputs.hour.value); this._labels(); };
+    this.inputs.fov.oninput = () => { this.fov = +this.inputs.fov.value; this._labels(); };
+    d.querySelector('[data-a=save]').onclick = () => this.save();
+    d.querySelector('[data-a=exit]').onclick = () => this.toggle(false);
+  }
+  _labels() { const h = +this.inputs.hour.value; this.panel.querySelector('[data-v=hour]').textContent = `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`; this.panel.querySelector('[data-v=fov]').textContent = `${this.fov}°`; }
+  toggle(on = !this.active) {
+    const g = this.g; if (on === this.active) return;
+    this.active = on; this.panel.style.display = on ? 'block' : 'none';
+    if (on) {
+      const c = g.camera; this.saved = { t: g.clock.t, fov: c.fov, hud: g.ui?.hudOn !== false };
+      this.pos = c.position.clone(); const dir = c.getWorldDirection(c.position.clone().set(0, 0, 0));
+      this.yaw = Math.atan2(dir.x, -dir.z); this.pitch = Math.asin(clamp(dir.y, -1, 1)); this.fov = Math.round(c.fov);
+      this.inputs.hour.value = g.clock.hour.toFixed(1); this.inputs.fov.value = this.fov; this._labels();
+      g.ui?.setHud(false); g.ui?.toast('Photo mode. P to return.', 2);
+    } else {
+      g.clock.t = this.saved.t; g.camera.fov = this.saved.fov; g.camera.updateProjectionMatrix(); if (this.saved.hud) g.ui?.setHud(true);
+    }
+  }
+  step(dt, inp) {
+    const g = this.g;
+    if (inp.photo || inp.menu) { this.toggle(false); return; }
+    this.yaw += (inp.lookX || 0) * 0.0025; this.pitch = clamp(this.pitch - (inp.lookY || 0) * 0.0025, -1.5, 1.5);
+    this.yaw -= (inp.turn || 0) * dt * 1.5;
+    const sp = (inp.boost ? 160 : 20) * dt, f = [Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)], r = [Math.cos(this.yaw), 0, Math.sin(this.yaw)];
+    const th = inp.throttle || 0, st = inp.strafe || 0, li = inp.lift || 0;
+    this.pos.x += (f[0] * th + r[0] * st) * sp; this.pos.y += (f[1] * th + li) * sp; this.pos.z += (f[2] * th + r[2] * st) * sp;
+    this.pos.y = Math.max(this.pos.y, g.env.groundAt(this.pos.x, this.pos.z) + 0.5);
+    const c = g.camera; c.position.copy(this.pos); c.lookAt(this.pos.x + f[0], this.pos.y + f[1], this.pos.z + f[2]);
+    if (Math.abs(c.fov - this.fov) > 0.01) { c.fov = this.fov; c.updateProjectionMatrix(); }
+    const h = g.state.hero; g.sky.update(c.position, g.clock.hour, g.clock.sunElevation(h.lat), h.lat, h.alt);
+    if (!g.skipRender) g.gfx.render(g.sky.uniforms.uNight.value);
+  }
+  save() {
+    const g = this.g; g.gfx.render(g.sky.uniforms.uNight.value); // draw and read back in the same task, so the picture is there
+    g.renderer.domElement.toBlob((b) => { if (!b) { g.ui?.toast('Could not save the picture in this browser.', 3); return; } const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `meridian-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); g.ui?.toast('Picture saved.', 2); }, 'image/png');
+  }
+}

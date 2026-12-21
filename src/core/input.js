@@ -73,10 +73,19 @@ export class InputMap {
       tierDelta: (e.has('KeyR') ? 1 : 0) - (e.has('KeyG') ? 1 : 0) + Math.sign(-this.mouse.wheel),
       lookX, lookY, fire1, fire2,
       grab: e.has('KeyQ'), grabHeld: k.has('KeyQ'), interact: e.has('KeyE'), interactHeld: k.has('KeyE'), xray: e.has('KeyX'), hearing: e.has('KeyV'), civilian: e.has('KeyK'),
-      map: e.has('KeyM'), hud: e.has('KeyU'), menu: e.has('Tab') || e.has('Escape'), radio: e.has('KeyT'), help: e.has('KeyH'), camera: e.has('KeyZ'),
+      map: e.has('KeyM'), hud: e.has('KeyU'), photo: e.has('KeyP'), phone: e.has('KeyJ'), menu: e.has('Tab') || e.has('Escape'), radio: e.has('KeyT'), help: e.has('KeyH'), camera: e.has('KeyZ'),
       tier: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].findIndex((c) => e.has(c)),
       any: e.size > 0 || this.mouse.buttons !== 0,
     };
+    if (gp) { // full controller: A up, B down, LB boost, RB grab, X interact (hold to rescue), Y fly/walk, D-pad speed, Start menu, Back map, L3 x-ray, R3 hearing
+      const on = (i) => !!gp.buttons[i]?.pressed, prev = this._gpPrev || (this._gpPrev = []), edge = (i) => on(i) && !prev[i];
+      snap.boost = snap.boost || on(4); snap.run = snap.run || on(4); snap.grab = snap.grab || edge(5); snap.grabHeld = snap.grabHeld || on(5);
+      snap.interact = snap.interact || edge(2); snap.interactHeld = snap.interactHeld || on(2); snap.toggleFly = snap.toggleFly || edge(3);
+      snap.tierDelta += (edge(12) ? 1 : 0) - (edge(13) ? 1 : 0); snap.menu = snap.menu || edge(9); snap.map = snap.map || edge(8);
+      snap.xray = snap.xray || edge(10); snap.hearing = snap.hearing || edge(11); snap.camera = snap.camera || edge(14) || edge(15);
+      for (let i = 0; i < gp.buttons.length; i++) prev[i] = on(i);
+      snap.any = snap.any || gp.buttons.some((b) => b.pressed); this.pad = gp;
+    } else this.pad = null;
     this.edges.clear(); this.mouse.dx = 0; this.mouse.dy = 0; this.mouse.wheel = 0;
     return snap;
   }

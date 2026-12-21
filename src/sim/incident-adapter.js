@@ -1,5 +1,6 @@
 // Connects the Director's rules to the live world (buildings, traffic, physics, effects). Kept thin on purpose: all rules live in incidents.js.
 import { INCIDENT_TYPES } from './incidents.js';
+import { makeCrimeAdapter } from './crime-adapter.js';
 
 const WEIGHTS = { fire: 3, crash: 3, collapse: 1.4, hostage: 1.4, armored: 1.4, villain: 1, flood: 1, storm: 0.5, tanks: 0.8 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -47,7 +48,9 @@ export function makeIncidentAdapter(game) {
     b.dead = true; fx.emit('boom', [b.x, b.y, b.z], b.data?.mech ? 10 : 3, [0, 4, 0], b.data?.mech ? 12 : 3); fx.emit('smoke', [b.x, b.y, b.z], 8, [0, 6, 0], 4); P.remove(b);
   };
 
+  const crime = makeCrimeAdapter(game), C = (inc) => crime.handles(inc.type);
   return {
+    crime,
     findSite(kind, x, z) {
       if (kind === 'building' || kind === 'road') { // these need streamed buildings and roads near the spot
         if (!city(x, z)) return null;
@@ -72,9 +75,10 @@ export function makeIncidentAdapter(game) {
       const here = city(x, z), ok = ids.filter((id) => here || INCIDENT_TYPES[id].site === 'land'); // building/road incidents need a loaded city nearby
       let tot = 0; for (const id of ok) tot += WEIGHTS[id] || 1;
       let r = rng() * tot; for (const id of ok) { r -= WEIGHTS[id] || 1; if (r <= 0) return id; }
-      return ok[0] ?? 'storm';
+      return ok[0] ?? null;
     },
-    begin(inc, rt) {
+    begin(inc, rt, T) {
+      if (C(inc)) { crime.begin(inc, rt, T); fx.emit('spark', [rt.site.x, rt.site.y, rt.site.z], 6, [0, 6, 0], 2); return; }
       const s = rt.site, rng = game.rng;
       switch (inc.type) {
         case 'fire': D.damage(s.id, D.maxHp(s.id) * 0.55); bus.emit('building:burning', { id: s.id }); break;
@@ -99,7 +103,8 @@ export function makeIncidentAdapter(game) {
       }
       fx.emit('spark', [s.x, s.y, s.z], 12, [0, 6, 0], 3);
     },
-    tick(inc, rt, dt, hero) {
+    tick(inc, rt, dt, hero, input) {
+      if (C(inc)) return crime.tick(inc, rt, dt, hero, input);
       const s = rt.site, t = inc.t;
       switch (inc.type) {
         case 'crash':
@@ -134,25 +139,29 @@ export function makeIncidentAdapter(game) {
       }
     },
     threatHazard(inc, rt) {
+      if (C(inc)) return crime.threatHazard(inc, rt);
       if (inc.type === 'hostage') return clamp((100 * rt.objects.filter((b) => b.hp > 0).length) / rt.maxThreat, 0, 100);
       if (inc.type === 'villain') { const m = rt.objects[0]; return m ? clamp((100 * m.hp) / rt.maxThreat, 0, 100) : 0; }
       if (inc.type === 'armored') { const a = rt.objects[0]; if (!a || a.dead) return 0; return clamp((100 * (a.body ? a.body.hp : a.hp)) / rt.maxThreat, 0, 100); }
       if (inc.type === 'tanks') return game.armor.threat(inc.id);
       return inc.hazard;
     },
-    rescued(inc, rt) { const s = rt.site; fx.emit('spark', [s.x, s.y, s.z], 10, [0, 8, 0], 2); },
+    rescued(inc, rt) { if (C(inc)) crime.rescued(inc, rt); const s = rt.site; fx.emit('spark', [s.x, s.y, s.z], 10, [0, 8, 0], 2); },
     failed(inc, rt) {
+      if (C(inc)) return crime.failed(inc, rt);
       if ((inc.type === 'fire' || inc.type === 'collapse') && rt.buildingId != null && D.collapsed.has(rt.buildingId)) { inc.hazard = Math.max(inc.hazard, 1); return true; }
       if (inc.type === 'armored') { const a = rt.objects[0]; return !!a && !a.dead && Math.hypot(a.x - game.fs.x, a.z - game.fs.z) > 2200; }
       return false;
     },
     consequence(inc, rt) {
+      if (C(inc)) return crime.consequence(inc, rt);
       const s = rt.site;
       if ((inc.type === 'fire' || inc.type === 'collapse') && rt.buildingId != null) D.collapse(rt.buildingId, null);
       else if (inc.type === 'crash') for (const a of rt.objects) fx.emit('boom', [a.x, a.y + 1, a.z], 3, [0, 4, 0], 4);
       else if (inc.type === 'villain' || inc.type === 'hostage') fx.emit('boom', [s.x, s.y, s.z], 4, [0, 4, 0], 8);
     },
     end(inc, rt) {
+      if (C(inc)) return crime.end(inc, rt);
       if (inc.type === 'tanks') { const keep = game.armor.driving; for (const u of rt.objects) if (u !== keep) game.armor.remove(u); rt.objects = []; return; }
       for (const o of rt.objects) {
         if (o.kind === 'threat') { P.remove(o); continue; }

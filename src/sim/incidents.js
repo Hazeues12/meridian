@@ -3,6 +3,8 @@
 // Phases: recon (find it) -> intercept (do the thing) -> aftermath (tally). Every incident has a timer and always ends.
 import { makeHeadline } from './news.js';
 import { districtLL } from './reputation.js';
+import { LEVEL, tierOfType } from './threats.js';
+import { VILLAINS } from '../data/villains.js';
 
 export const INCIDENT_TYPES = {
   fire:     { label: 'Tower fire',          timer: [130, 180], civ: [4, 12], weak: 'freeze', site: 'building', status: 'live',    goal: 'Put the fire out with freeze breath (right mouse), then hold E near the tower to evacuate people.' },
@@ -13,9 +15,18 @@ export const INCIDENT_TYPES = {
   storm:    { label: 'Storm surge',         timer: [150, 220], civ: [6, 16], weak: 'freeze', site: 'land',     status: 'live',    goal: 'Freeze the surge (right mouse) to wall it off as ice, then hold E to evacuate the flooded streets.' },
   armored:  { label: 'Armored-truck chase', timer: [100, 160], civ: [0, 0],  weak: 'heat',   site: 'road',     status: 'live',    goal: 'Chase the armored truck and burn it out (left mouse) before it gets away.' },
   tanks:    { label: 'Runaway armor column', timer: [170, 240], civ: [2, 6], weak: 'heat', site: 'road', status: 'live', goal: 'Stop the armored vehicles: heat vision (left mouse) on their sides, rear or top gets through their armor; flying into them hits hard. Take over one whose crew bails out (E).' },
+  // the crime ladder's small end: catch people without hurting them
+  snatch:   { label: 'Bag snatcher',        timer: [70, 100],  civ: [1, 1],  weak: 'catch',  site: 'road',     status: 'live', threat: true, goal: 'A thief grabbed a bag and is running. Catch them by reaching them, but arrive slowly (under 18 m/s) or you will hurt them.' },
+  joyride:  { label: 'Stolen car',          timer: [80, 120],  civ: [0, 0],  weak: 'stop',   site: 'road',     status: 'live', threat: true, goal: 'Stop the stolen car without wrecking it: fly alongside, match its speed and hold E to grab it. Heat vision stops it too, but hurts the driver.' },
+  mugging:  { label: 'Mugging',             timer: [60, 90],   civ: [1, 1],  weak: 'catch',  site: 'road',     status: 'live', threat: true, goal: 'Someone is being mugged. Get there before the mugger hurts them; the mugger runs when you arrive. Catch them gently.' },
+  carjack:  { label: 'Carjacking',          timer: [90, 130],  civ: [1, 1],  weak: 'stop',   site: 'road',     status: 'live', threat: true, goal: 'A car was taken at gunpoint. Catch it, match its speed and hold E alongside to stop it; the owner is waiting.' },
+  brawl:    { label: 'Street fight',        timer: [90, 130],  civ: [4, 7],  weak: 'calm',   site: 'road',     status: 'live', threat: true, goal: 'A fight is breaking out. Land nearby slowly: just being there stops it. Then hold E to send people home. Arriving fast knocks them flying.' },
+  falling:  { label: 'Worker falling',      timer: [60, 80],   civ: [1, 1],  weak: 'fall',   site: 'building', status: 'live', threat: true, goal: 'A window cleaner\'s rig is failing high on the tower. Get under them; when they fall, catch them while matching their speed (under 12 m/s), then land and set them down.' },
   villain:  { label: 'Rogue machine',       timer: [150, 210], civ: [3, 9],  weak: 'heat',   site: 'land',     status: 'live',    goal: 'Bring the rogue machine down (left mouse, or throw cars at it with Q), then hold E to evacuate.' },
 };
-const TYPE_IDS = Object.keys(INCIDENT_TYPES);
+for (const V of VILLAINS) INCIDENT_TYPES[`v_${V.id}`] = { label: `${V.name} attacks`, timer: [480, 600], civ: [6, 14], weak: V.weak === 'freeze' ? 'freeze' : 'heat', site: 'land', status: 'live', threat: true, villain: V.id, tier: 5, goal: V.tactic };
+for (const [id, T] of Object.entries(INCIDENT_TYPES)) T.tier ??= tierOfType(id);
+const TYPE_IDS = Object.keys(INCIDENT_TYPES).filter((id) => INCIDENT_TYPES[id].tier <= 4 && !['snatch', 'joyride', 'mugging', 'carjack', 'brawl', 'falling'].includes(id)); // the old random mix (no ladder)
 const RESCUE_RANGE = 45, RESCUE_SECONDS = 1.4, FREEZE_RATE = 24, BRACE_RATE = 14, RESCUE_HAZARD = 45;
 
 // Keep the on-screen instructions and the simulation on the same range rules.
@@ -50,7 +61,7 @@ export class Director {
   _summary(i) { return { id: i.id, type: i.type, status: i.status, saved: i.saved, lost: i.lost, t: i.t }; }
 
   /** Spawn a specific incident at (lat, lon), snapped to the nearest suitable spot. Returns the incident, or null when there is no land near enough. */
-  spawn(typeId, lat, lon, { dispatched = false } = {}) {
+  spawn(typeId, lat, lon, { dispatched = false, training = false, power = 0 } = {}) {
     const T = INCIDENT_TYPES[typeId]; if (!T) return null;
     const p = this.toLocal(lat, lon);
     let site = this.adapter.findSite(T.site, p.x, p.z, this.rng);
@@ -61,7 +72,8 @@ export class Director {
     const rng = this.rng, id = this.state.incidents.seq++;
     const ll = this.toLL(site.x, site.z);
     const civ = T.civ[0] + Math.floor(rng() * (T.civ[1] - T.civ[0] + 1));
-    const inc = { id, type: typeId, dispatched, lat: ll.lat, lon: ll.lon, phase: 'recon', t: 0, timer: T.timer[0] + rng() * (T.timer[1] - T.timer[0]), civilians: civ, saved: 0, lost: 0, hazard: 100, status: 'open', district: districtLL(ll.lat, ll.lon), place: this.adapter.nameOf(site.x, site.z) };
+    const inc = { id, type: typeId, dispatched, lat: ll.lat, lon: ll.lon, phase: 'recon', t: 0, timer: T.timer[0] + rng() * (T.timer[1] - T.timer[0]), civilians: civ, saved: 0, lost: 0, hazard: 100, status: 'open', district: districtLL(ll.lat, ll.lon), place: this.adapter.nameOf(site.x, site.z), tier: T.tier };
+    if (training) inc.training = true; if (power) inc.power = power;
     const rt = { site, buildingId: site.id ?? null, rescueAcc: 0, objects: [] };
     this.rt.set(id, rt); this.state.incidents.active.push(inc);
     this.adapter.begin(inc, rt, T);
@@ -108,9 +120,9 @@ export class Director {
   update(dtRaw, hero, input = {}) {
     const dt = Math.min(Math.max(Number.isFinite(dtRaw) ? dtRaw : 0, 0), 0.25); this.time += dt;
     const s = this.state, act = s.incidents.active;
-    // spawning
-    this.nextSpawn -= dt;
-    if (this.nextSpawn <= 0) {
+    // spawning: the threat ladder decides what size of trouble comes next (see sim/threats.js)
+    if (this.ladder) { for (const e of this.ladder.tick(dt, this.ladderCtx?.() ?? {})) { if (e.tier <= 4) this.spawnTier(e.tier, hero, { wave: e.wave }); else this.onBigTier?.(e); } }
+    else if ((this.nextSpawn -= dt) <= 0) {
       const tension = s.world.tension ?? 20;
       this.nextSpawn = 90 - (tension / 100) * 55 + this.rng() * 30;
       if (act.length < 2 + (tension > 60 ? 1 : 0)) this._spawnNear(hero);
@@ -118,12 +130,30 @@ export class Director {
     for (const i of [...act]) this._tick(i, dt, hero, input);
   }
 
+  /** Open emergencies by tier (the ladder caps how many of each run at once). */
+  openByTier() { const o = {}; for (const i of this.active()) if (i.status === 'open') { const t = INCIDENT_TYPES[i.type]?.tier ?? 3; o[t] = (o[t] || 0) + 1; } return o; }
+
+  /** Start trouble of a given tier near the hero. A wave is several at once, spread across the area (triage). */
+  spawnTier(tier, hero, { wave = false, training = false } = {}) {
+    const ids = LEVEL[tier]?.types; if (!ids) return [];
+    const rng = this.rng, out = [], n = wave ? 3 : 1, near = tier <= 2 ? [250, 900] : wave ? [900, 4500] : [700, 2000];
+    for (let k = 0; k < n; k++) for (let tries = 0; tries < 8; tries++) {
+      const a = rng() * Math.PI * 2, d = near[0] + rng() * (near[1] - near[0]);
+      const x = hero.x + Math.cos(a) * d, z = hero.z + Math.sin(a) * d, ll = this.toLL(x, z);
+      const pool = wave ? [...ids, ...LEVEL[3].types.filter((t) => t !== 'falling')] : ids;
+      const typeId = this.adapter.pickType(x, z, pool, rng); if (!typeId) continue;
+      const inc = this.spawn(typeId, ll.lat, ll.lon, { training }); if (inc) { if (wave) inc.wave = true; out.push(inc); break; }
+    }
+    if (wave && out.length > 1) this.bus.emit('incident:wave', { incidents: out });
+    return out;
+  }
+
   _spawnNear(hero) {
     const rng = this.rng;
     for (let tries = 0; tries < 6; tries++) {
       const a = rng() * Math.PI * 2, d = 700 + rng() * 1300;
       const x = hero.x + Math.cos(a) * d, z = hero.z + Math.sin(a) * d, ll = this.toLL(x, z);
-      const typeId = this.adapter.pickType(x, z, TYPE_IDS, rng);
+      const typeId = this.adapter.pickType(x, z, TYPE_IDS, rng) || 'storm';
       if (this.spawn(typeId, ll.lat, ll.lon)) return true;
     }
     return false;
@@ -138,9 +168,9 @@ export class Director {
     i.timer -= dt;
     const dist = Math.hypot(hero.x - site.x, hero.z - site.z);
     i.phase = dist > 400 && i.hazard > 0 ? 'recon' : 'intercept';
-    this.adapter.tick(i, rt, dt, hero);               // type-specific behaviour (threat movement, burning, escapes)
+    this.adapter.tick(i, rt, dt, hero, input);        // type-specific behaviour (threat movement, burning, escapes)
     if (input.interactHeld && rescueState(i, site, hero).canBrace) this._hazard(i, BRACE_RATE * dt);
-    if (T.weak === 'heat') i.hazard = Math.min(i.hazard, this.adapter.threatHazard(i, rt));
+    if (T.weak === 'heat' || T.threat) i.hazard = Math.min(i.hazard, this.adapter.threatHazard(i, rt));
     // rescue: hold interact within range once the hazard is mostly contained
     if (input.interactHeld && rescueState(i, site, hero).canRescue) {
       rt.rescueAcc += dt;
@@ -166,12 +196,13 @@ export class Director {
     const weight = Math.max(1, i.saved);
     const stopped = i.civilians === 0 && i.status === 'success'; // a threat stopped with nobody to carry out still earns thanks
     // reputation is recorded by the Reputation owner via the bus (keeps this module free of rep internals)
-    if (fled) this.bus.emit('incident:rep', { kind: 'flee', district: i.district, weight: 4 });
+    if (i.training) { /* a fortress rehearsal: no reputation, no stats */ }
+    else if (fled) this.bus.emit('incident:rep', { kind: 'flee', district: i.district, weight: 4 });
     else {
       if (i.saved > 0 || stopped) this.bus.emit('incident:rep', { kind: 'rescue', district: i.district, weight: stopped ? 2 : weight });
       if (i.lost > 0) this.bus.emit('incident:rep', { kind: 'miss', district: i.district, weight: i.lost });
     }
-    this.state.stats.saved += i.saved; if (!fled) this.state.stats.incidentsDone++;
+    if (!i.training) { this.state.stats.saved += i.saved; if (!fled) this.state.stats.incidentsDone++; }
     const headline = makeHeadline({ outcome, type: i.type, saved: i.saved, lost: i.lost, place: i.place }, this.rng);
     this.bus.emit('incident:end', { incident: i, outcome, headline });
     this.adapter.end(i, rt);

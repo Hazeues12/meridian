@@ -60,7 +60,7 @@ export class ChaseCamera {
     }else cy=airY;
     this.camera.position.set(cx,cy,cz);
     this.camera.lookAt(hx+f[0]*6, hy+f[1]*6+.9-(1.4+f[1])*dive, hz+f[2]*6);
-    const wantFov = 66 + 20 * (1 - Math.exp(-sp / 350)); // a sense of speed without fish-eye
+    const wantFov = 66 + (this.reduceMotion ? 6 : 20) * (1 - Math.exp(-sp / 350)); // a sense of speed without fish-eye (gentler with Reduce motion)
     this.fov += (wantFov - this.fov) * (1 - Math.exp(-3 * dt));
     if (Math.abs(this.camera.fov - this.fov) > 0.05) { this.camera.fov = this.fov; this.camera.updateProjectionMatrix(); }
   }

@@ -10,6 +10,8 @@ import { CIRCUITS } from '../sim/aviation.js';
 import { WORLD_HUBS,regionAt } from '../data/world-regions.js';
 import { WILDLIFE_SITES } from '../data/wildlife-sites.js';
 import offlineCities from '../data/offline-cities.json';
+import { HeroicsUI } from './heroics-ui.js';
+import { PhotoMode } from './photomode.js';
 import ruralCorridors from '../data/rural-corridors.json';
 import { PLACE_COUNT, findPlaces, parseMapCoordinates } from '../data/place-search.js';
 import { saveCurrentArea } from '../offline/area.js';
@@ -96,13 +98,14 @@ function h(tag, props = {}, ...kids) {
 }
 const fmtTime = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
 const fmtSpeed = (v) => (v >= 340 ? `Mach ${(v / 340).toFixed(v > 3400 ? 0 : 1)}` : `${Math.round(v * 3.6)} km/h`);
-const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: turn'], ['W A S D', 'Forward, back, and slide sideways'], ['Mouse', 'Look and steer (click the game to capture the mouse). Without the mouse the camera settles behind you'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car, machine or a whole building (if you are strong enough), press again to throw'], ['E', 'Facing a wall on foot: walk inside the building. Otherwise get into the nearest car and drive it (W/S, A/D or arrows, B brakes); E again to get out'], ['Inside a building', 'Walk with WASD, look with the mouse; Space / C on the stairs change floor; hold E by trapped people to carry them out; F flies out through a window'], ['E (hold)', 'At an emergency: rescue people / brace a failing building'], ['X', 'X-ray: see through nearby walls and the people inside (trapped people show red)'], ['V', 'Super-hearing: hear far-off emergencies from their direction (cries, sirens, fire); turn until they are in front of you'], ['K', 'Change between the hero and civilian clothes (on the ground)'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['U', 'Hide or show the HUD'], ['Z', 'Camera: near / far. In a car: driver\'s seat / chase view'], ['Tab', 'Menu'], ['H', 'This help'], ['Tab → Options', 'Invert look, look speed, turn speed']];
+const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: turn'], ['W A S D', 'Forward, back, and slide sideways'], ['Mouse', 'Look and steer (click the game to capture the mouse). Without the mouse the camera settles behind you'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car, machine or a whole building (if you are strong enough), press again to throw'], ['E', 'Facing a wall on foot: walk inside the building. Otherwise get into the nearest car and drive it (W/S, A/D or arrows, B brakes); E again to get out'], ['Inside a building', 'Walk with WASD, look with the mouse; Space / C on the stairs change floor; hold E by trapped people to carry them out; F flies out through a window'], ['E (hold)', 'At an emergency: rescue people / brace a failing building'], ['X', 'X-ray: see through nearby walls and the people inside (trapped people show red)'], ['V', 'Super-hearing: hear far-off emergencies from their direction (cries, sirens, fire); turn until they are in front of you'], ['K', 'Change between the hero and civilian clothes (on the ground)'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['U', 'Hide or show the HUD'], ['Z', 'Camera: near / far. In a car: driver\'s seat / chase view'], ['P', 'Photo mode: free camera, time of day, save a picture'], ['J', 'Phone: messages, decisions, your secret'], ['Controller', 'Left stick fly · right stick look · RT heat · LT freeze · A up · B down · LB boost · RB grab/throw · X interact (hold to rescue) · Y fly/walk · D-pad speed · L3 x-ray · R3 hearing · Start menu · Back map'], ['Tab', 'Menu'], ['H', 'This help'], ['Tab → Options', 'Invert look, look speed, turn speed']];
 
 export class UI {
   constructor(game) {
     this.g = game; this.open = null; this.tab = 'dispatch'; this.t = 0; this.toastT = 0; this.hintT = 30; this.mmT = 0; this.placeT = 0; this.place = ''; this.range = { shell: 'medium', veh: 'medium', zone: 'front', slope: 30, v: null, log: [] }; this.lifeLog = [];
     document.head.append(h('style', {}, CSS));
     this._hud(); this._menu(); this._mapUi(); this._marineUi();
+    this.ext = new HeroicsUI(this, h); game.photo = new PhotoMode(game); // threats, phone, powers, alerts; photo mode (P)
     const b = game.bus;
     b.on('incident:end', ({ headline }) => this.toast(headline, 6));
     b.on('incident:start', ({ incident: i }) => this.toast(`${INCIDENT_TYPES[i.type].label} near ${i.place}`, 4));
@@ -213,6 +216,8 @@ export class UI {
   update(dt, inp) {
     const g = this.g; this.t += dt;
     if (inp.menu) this.setOpen('menu'); if (inp.map) this.setOpen('map'); if (inp.help) this.setOpen('help');
+    if (inp.phone) { this.tab = 'phone'; this.setOpen('menu'); }
+    if (inp.photo && !this.open && g.photo) { g.photo.toggle(true); return; }
     if (inp.hud) { this.setHud(!this.hudOn); this.toast(this.hudOn ? 'HUD on' : 'HUD hidden (press U to bring it back)', 2.5); }
     if (inp.radio && g.audio) { g.audio.unlock(); g.audio.cycle(); }
     if (this.open) return;
@@ -253,7 +258,7 @@ export class UI {
       const civic=[counts.police?counts.police+' police patrol'+(counts.police===1?'':'s'):'',counts.relief?'Guard relief truck':''].filter(Boolean).join(' · ');
       if(civic!==this._civicLabel){this._civicLabel=civic;this.civicS.textContent=civic;}
     }
-    this.eBar.i.style.width = `${hero.energy}%`; this.eBar.i.style.background = p.exhausted ? '#7a8799' : '#46d6ff';
+    this.eBar.i.style.width = `${Math.min(100, hero.energy)}%`; this.eBar.i.style.background = p.exhausted ? '#7a8799' : hero.energy > 100 ? '#ffd54a' : '#46d6ff'; // gold: overcharged from orbit
     this.eBar.wrap.style.visibility = hero.energy < 99.5 || p.heat.on || p.freeze.on ? 'visible' : 'hidden'; // full energy is not news
     const tr = Math.round(rep.trust(dist)), fe = Math.round(rep.fear(dist)), key = `${dist}|${tr}|${fe}`;
     if (this._repSeen !== null && key !== this._repSeen && this._repSeen.split('|')[0] === dist) this.repShowT = 6;
@@ -270,7 +275,7 @@ export class UI {
       if (name !== this.place) { this.place = name; const [a, ...b] = name.split(', '); this.placeB.textContent = a; this.placeS.textContent = b.join(', '); this.placeShowT = 4.5; }
     }
     this.placeShowT -= dt; this.placeEl.style.opacity = this.placeShowT > 0 ? 1 : 0;
-    this._objective(); this._chips(inp); if (!TOUCH) this._minimap(dt);
+    this._objective(); this._chips(inp); this.ext.update(dt); if (!TOUCH) this._minimap(dt);
     this.hintT -= dt; this.hintEl.style.opacity = this.hintT > 0 ? 1 : 0;
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.toastEl.style.opacity = 0; }
     const a = g.audio; if (a && a.stationShown > 0) { a.stationShown -= dt; this.radioEl.textContent = `♪ ${a.stationName}`; this.radioEl.style.opacity = a.stationShown > 0 ? 1 : 0; }
@@ -365,9 +370,10 @@ export class UI {
 
   // ---------- menu ----------
   renderMenu() {
-    const g = this.g, tabs = [['dispatch', 'Rescue Dispatch'], ['status', 'Status'], ['world', 'World'], ['range', 'Range'], ['life', 'Life'], ['fortress', 'Fortress'], ['controls', 'Controls'], ['options', 'Options'], ['about', 'About']];
+    const g = this.g, tabs = [['dispatch', 'Rescue Dispatch'], ['status', 'Status'], ['world', 'World'], ['range', 'Range'], ['life', 'Life'], ['fortress', 'Fortress'], ...this.ext.tabs(), ['controls', 'Controls'], ['options', 'Options'], ['about', 'About']];
     const body = h('div'); const draw = { dispatch: () => this._tDispatch(body), status: () => this._tStatus(body), world: () => this._tWorld(body), range: () => this._tRange(body), life: () => this._tLife(body), fortress: () => this._tFortress(body), controls: () => this._tControls(body), options: () => this._tOptions(body), about: () => this._tAbout(body) };
-    (draw[this.tab] || draw.status)();
+    if (!this.ext.draw(this.tab, body)) (draw[this.tab] || draw.status)();
+    if (this.tab === 'options') this.ext.options(body);
     this.menuIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'Meridian'), h('button', { onclick: () => this.setOpen(null) }, TOUCH ? 'Resume' : 'Resume (Tab)')),
       h('div', { class: 'tabs' }, tabs.map(([id, label]) => h('button', { class: id === this.tab ? 'on' : '', onclick: () => { this.tab = id; this.renderMenu(); } }, label))), body);
   }
@@ -544,6 +550,7 @@ export class UI {
       }
       const F = g.state.fortress.site; if (F) { const [x, y] = P(F.lat, F.lon); c.fillStyle = '#7fd8ff'; c.beginPath(); c.moveTo(x, y - 7); c.lineTo(x + 5, y + 5); c.lineTo(x - 5, y + 5); c.fill(); c.fillText('Fortress', x + 7, y + 4); }
       const Wk = g.state.life.work; if (Wk) { const [x, y] = P(Wk.lat, Wk.lon); c.fillStyle = '#8dffb0'; c.fillRect(x - 3, y - 3, 6, 6); c.fillText('Work', x + 6, y + 4); }
+      this.ext.drawMap(c, P); // villain alerts, world-ending targets, live events
       const hx = ((g.state.hero.lon + 180) / 360) * W, hy = ((90 - g.state.hero.lat) / 180) * H; c.strokeStyle = '#ff5a3c'; c.lineWidth = 2; c.beginPath(); c.arc(hx, hy, 6, 0, 7); c.stroke();
     };
     draw(); // the baked picture, then cities, crises, the fortress, work and you on top

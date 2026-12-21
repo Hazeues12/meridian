@@ -45,7 +45,7 @@ export class Powers {
 
   update(dt, fs, aim, inp) {
     const hero = this.state.hero;
-    hero.energy = clamp(Number.isFinite(hero.energy) ? hero.energy : 100, 0, 100);
+    hero.energy = clamp(Number.isFinite(hero.energy) ? hero.energy : 100, 0, 150); // over 100 only from overcharging in orbit (game/heroics.js)
     const eye = [fs.x, fs.y + 0.55, fs.z], dir = forwardOf(aim.yaw, clamp(aim.pitch, -1.5, 1.5));
     if (this.exhausted && hero.energy > 15) this.exhausted = false;
     let using = false;
@@ -61,11 +61,11 @@ export class Powers {
       if (hit) {
         this.fx.emit('spark', hit.point, 3, [0, 4, 0], 1);
         if (hit.kind === 'building') {
-          const r = this.damage.damage(hit.id, HEAT_DPS_BUILDING * dt, hit.point);
+          const r = this.damage.damage(hit.id, HEAT_DPS_BUILDING * dt * (this.heatMul ?? 1), hit.point);
           if (r === 'burning') this.bus.emit('building:burning', { id: hit.id });
           this.fx.emit('smoke', hit.point, 1, [0, 3, 0], 1);
         } else if (hit.kind === 'body') {
-          hit.body.hp -= HEAT_DPS_BODY * dt; this.bus.emit('body:hit', { body: hit.body, by: 'heat', hp: hit.body.hp });
+          if (hit.body.data?.heatImmune) this.fx.emit('smoke', hit.point, 2, [0, 2, 0], 1.2); else { hit.body.hp -= HEAT_DPS_BODY * dt * (this.heatMul ?? 1); this.bus.emit('body:hit', { body: hit.body, by: 'heat', hp: hit.body.hp }); }
           this.fx.emit('fire', hit.point, 2, [0, 3, 0], 0.8);
         } else this.fx.emit('smoke', hit.point, 1, [0, 3, 0], 1);
       }
@@ -79,8 +79,9 @@ export class Powers {
       using = true; this._freezeT += dt;
       const o = [eye[0] + dir[0] * 1.2, eye[1] - 0.2, eye[2] + dir[2] * 1.2];
       this.fx.emit('ice', o, 4, [dir[0] * 40, dir[1] * 40, dir[2] * 40], 0.6);
-      this._freezeCone(eye, dir, 90, 0.42);
-      this.bus.emit('power:freeze', { pos: eye, dir, range: 90, cos: 0.42, dt });
+      const fr = 90 * Math.sqrt(this.freezeMul ?? 1); // growth: freeze breath reaches further and works faster
+      this._freezeCone(eye, dir, fr, 0.42);
+      this.bus.emit('power:freeze', { pos: eye, dir, range: fr, cos: 0.42, dt: dt * (this.freezeMul ?? 1) });
     }
 
     // grab / throw (Q toggles)
@@ -101,7 +102,8 @@ export class Powers {
     if (this.hearing) { using = true; if (!this._spend(COST.hearing * dt)) this.hearing = false; }
     if (this.xray) { using = true; if (!this._spend(COST.xray * dt)) this.xray = false; }
 
-    if (!using) hero.energy = Math.min(100, hero.energy + (REGEN + (fs.grounded ? REGEN_GROUND : 0)) * (this.regenMul ?? 1) * dt); // regenMul: the training hall
+    const cap = this.maxEnergy ?? 100; // solarMul: sunlight where you are (sim/solar.js); regenMul: the training hall
+    if (!using && hero.energy < cap) hero.energy = Math.min(cap, hero.energy + (REGEN + (fs.grounded ? REGEN_GROUND : 0)) * (this.regenMul ?? 1) * (this.solarMul ?? 1) * dt);
     this._burn(dt, fs);
   }
 
