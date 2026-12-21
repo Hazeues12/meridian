@@ -106,6 +106,7 @@ export function makeCrimeAdapter(game, shared = {}) {
         }
         if (!rt.caught) {
           if (a.rag) { rt.caught = a.dead ? 'lethal' : 'rough'; restraint(rt.caught, [a.x, a.y, a.z]); }
+          else if (a.bound) { rt.caught = 'clean'; restraint('clean', [a.x, a.y || 0, a.z]); } // webbed, shackled, held still or disarmed by a power: no one hurt
           else if (swept(rt, [a.x, (a.y || 0) + 1, a.z], 2.8)) rt.caught = contact(a);
           else if (rt.phase === 'run') runFrom(a, rt, dt);
           if (rt.caught) { a.detached = true; a.speed = 0; a.panicT = 0; inc.saved = Math.max(inc.saved, inc.civilians - inc.lost); }
@@ -117,6 +118,7 @@ export function makeCrimeAdapter(game, shared = {}) {
         if (a.body) a.hp = a.body.hp;
         if (!rt.stopped) {
           if (a.dead || a.hp <= 0) { rt.stopped = 'force'; restraint('excessive', [a.x, a.y, a.z]); }
+          else if (a.bound) { rt.stopped = 'clean'; restraint('clean', [a.x, a.y, a.z], { rel: 0 }); }
           else if (near3(a, 7, 0.5) && input.interactHeld) {
             rt.grip += dt; if (rt.grip >= 1.2) { const rel = relSpeed(a, a.hx * a.speed, a.hz * a.speed); rt.stopped = rel < 14 ? 'clean' : 'rough'; restraint(rt.stopped, [a.x, a.y, a.z], { rel }); }
           } else rt.grip = Math.max(0, rt.grip - dt);

@@ -63,7 +63,7 @@ try {
   await page.evaluate(() => { window.__as('paragon'); window.__flat(); window.__inp = { toggleFly: true }; }); await step(1); await page.evaluate(() => { window.__inp = { throttle: 1 }; }); await step(30);
   f = await fs(); assert.equal(f.mode, 'fly'); log('paragon still flies');
   await page.evaluate(() => { window.__as('arcanist'); window.__meridian.aim.pitch = 0; window.__inp = { fire1: true }; }); await step(3);
-  assert.ok(await page.evaluate(() => window.__meridian.powers.heat.on)); log('arcanist bolt fires');
+  assert.ok(await page.evaluate(() => !window.__meridian.powers.heat.on && window.__meridian.kits.abilities.shots.some((s) => s.kind === 'bolt'))); log('arcanist casts a bolt (not a beam)');
   if (shots) { await page.evaluate(() => { window.__as('colossus'); window.__flat(); }); await step(5); await shot('colossus-world'); }
   if (shots) { // the creator on a phone
     const p2 = await browser.newPage(); await p2.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });

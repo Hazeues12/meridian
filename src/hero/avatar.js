@@ -208,7 +208,8 @@ export class Avatar {
     // hovering (barely moving) the hero stands upright in the air; flying, they lie along the flight direction
     // Keep an upright silhouette on a vertical ascent or while hovering.
     // Only forward movement (or a dive) should pitch the body into flight.
-    const sp3 = Math.hypot(s.hSpeed || 0, Math.min(0,s.vy || 0)*.65), want = 1 - Math.max(0, Math.min(1, (sp3 - 3) / 11));
+    const sp3 = Math.hypot(s.hSpeed || 0, Math.min(0,s.vy || 0)*.65), want0 = 1 - Math.max(0, Math.min(1, (sp3 - 3) / 11));
+    const want = this.style === 'mystic' || this.style === 'psychic' ? 1 : want0; // levitators stay upright whatever their speed
     this._hover = (this._hover ?? 0) + (want - (this._hover ?? 0)) * (1 - Math.exp(-4 * dt));
     this.root.rotation.x = -(Math.PI / 2 - s.pitch) * f * (1 - this._hover * 0.98);
     this.bank.rotation.y = -s.roll * f * 0.9;
@@ -249,12 +250,57 @@ export class Avatar {
       this.legL.userData.knee.rotation.x+=(-.16-Math.max(0,-cross)*amp-this.legL.userData.knee.rotation.x)*w;
       this.legR.userData.knee.rotation.x+=(-.16-Math.max(0,cross)*amp-this.legR.userData.knee.rotation.x)*w;
     }else this.bank.rotation.z=0;
+    if (w < 0.5) this._stylePose(dt, s, f);
     this.root.updateMatrixWorld(true);
     const a = new THREE.Vector3(-0.26, 0.55, 0.19), b = new THREE.Vector3(0.26, 0.55, 0.19); // cape pins just behind the shoulders
     this.bank.localToWorld(a); this.bank.localToWorld(b);
     // collision spheres in the body frame: upper back, lower back, hips, thighs, shins (local y up the body, +z behind)
     const body = (this._bodyS ||= [[0, 0.42, 0, 0.2], [0, 0.18, 0, 0.19], [0, -0.05, 0, 0.19], [-0.11, -0.3, 0, 0.12], [0.11, -0.3, 0, 0.12], [-0.11, -0.58, 0, 0.11], [0.11, -0.58, 0, 0.11], [-0.11, -0.82, 0, 0.1], [0.11, -0.82, 0, 0.1]]).map(([x, y, z, r]) => { const v = new THREE.Vector3(x, y, z); this.bank.localToWorld(v); return [v.x, v.y, v.z, r]; });
     this._stepCape(dt, s, [a.x, a.y, a.z], [b.x, b.y, b.z], body, s.wind);
+  }
+
+  /** A short action pose: punch, smash, clap, cast, shoot, push, hold, spin. */
+  act(name) { this._act = { name, t: name === 'hold' || name === 'spin' ? 0.12 : 0.3 }; }
+
+  /** Each hero type stands, runs and uses its powers in its own way (hero/archetypes.js style). */
+  _stylePose(dt, s, f) {
+    const st = this.style, A = this._act; if (A) { A.t -= dt; if (A.t <= 0) this._act = null; }
+    const L = this.legL, R = this.legR, aL = this.armL, aR = this.armR, t = (this._clk = (this._clk || 0) + dt);
+    const ground = f < 0.5, run = Math.min(1, (s.hSpeed || 0) / 12);
+    if (st === 'runner' && ground && run > 0.3) { // sprinter: deep forward lean, high knees, arms driving
+      const ph = this._phase * 3.2; this.root.rotation.x = -0.45 * run;
+      aL.rotation.x = Math.sin(ph) * 1.4; aR.rotation.x = -Math.sin(ph) * 1.4; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 1.5;
+      L.rotation.x = -Math.sin(ph) * 1.2 - 0.3; R.rotation.x = Math.sin(ph) * 1.2 - 0.3; L.userData.knee.rotation.x = -1.3 - Math.max(0, Math.sin(ph)); R.userData.knee.rotation.x = -1.3 - Math.max(0, -Math.sin(ph));
+    } else if (st === 'giant' && ground) { // heavy, wide, hunched, fists low
+      this.root.rotation.x = -0.18; aL.rotation.z = 0.45; aR.rotation.z = -0.45; aL.userData.elbow.rotation.x += 0.4; aR.userData.elbow.rotation.x += 0.4;
+      L.rotation.z = -0.12; R.rotation.z = 0.12; L.userData.knee.rotation.x -= 0.25; R.userData.knee.rotation.x -= 0.25;
+    } else if (st === 'crawler') { // low and springy; on a wall, all fours
+      if (s.climbing) { this.root.rotation.x = -1.35; aL.rotation.x = 2.6 + Math.sin(t * 9) * 0.4; aR.rotation.x = 2.6 - Math.sin(t * 9) * 0.4; L.rotation.x = 0.6; R.rotation.x = 0.6; L.userData.knee.rotation.x = -1.6; R.userData.knee.rotation.x = -1.6; }
+      else if (ground) { L.userData.knee.rotation.x -= 0.5; R.userData.knee.rotation.x -= 0.5; L.rotation.x -= 0.35; R.rotation.x -= 0.35; this.root.rotation.x = -0.25; }
+      else if (s.swinging) { aR.rotation.x = 3.0; aR.userData.elbow.rotation.x = 0.1; L.userData.knee.rotation.x = -1.1; R.userData.knee.rotation.x = -0.4; }
+    } else if (st === 'mystic' && !ground) { // floating cross-legged, palms open
+      L.rotation.x = -1.4; R.rotation.x = -1.4; L.rotation.z = -0.6; R.rotation.z = 0.6; L.userData.knee.rotation.x = -2.2; R.userData.knee.rotation.x = -2.2;
+      aL.rotation.x = 0.5; aR.rotation.x = 0.5; aL.rotation.z = 0.7; aR.rotation.z = -0.7; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 0.9;
+      this.root.rotation.x = -0.12 * Math.min(1, (s.hSpeed || 0) / 30); this.root.position.y += Math.sin(t * 1.6) * 0.12;
+    } else if (st === 'psychic' && !ground) { // upright, one hand at the temple, the other reaching out
+      aL.rotation.x = 2.4; aL.rotation.z = 0.5; aL.userData.elbow.rotation.x = 2.2; aR.rotation.x = 1.4; aR.userData.elbow.rotation.x = 0.2;
+      L.rotation.x = 0.1; R.rotation.x = -0.15; L.userData.knee.rotation.x = -0.2; R.userData.knee.rotation.x = -0.5; this.root.position.y += Math.sin(t * 2.2) * 0.08;
+    } else if (st === 'flame' && !ground && (s.hSpeed || 0) > 20) { // a fireball in flight: tucked, arms back
+      aL.rotation.x = -0.6; aR.rotation.x = -0.6; aL.rotation.z = 0.3; aR.rotation.z = -0.3; L.userData.knee.rotation.x = -0.8; R.userData.knee.rotation.x = -0.5;
+    } else if (st === 'swimmer' && ground) { // broad, rolling stance
+      aL.rotation.z = 0.25; aR.rotation.z = -0.25; this.bank.rotation.z = Math.sin(this._phase * 1.6) * 0.06 * run;
+    } else if (st === 'blinker' && ground) { // crouched, ready to vanish
+      L.userData.knee.rotation.x -= 0.35; R.userData.knee.rotation.x -= 0.35; aL.rotation.x = 0.6; aR.rotation.x = 0.9; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 1.2;
+    }
+    if (A) { // action poses on top
+      const k = Math.min(1, A.t / 0.15);
+      if (A.name === 'punch') { const side = (this._punchSide = !this._punchSide) ? aR : aL; side.rotation.x = 1.6; side.userData.elbow.rotation.x = 0; }
+      else if (A.name === 'smash') { aL.rotation.x = aR.rotation.x = 3.0 * k - 0.4 * (1 - k); aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 0.3; this.root.rotation.x = -0.4 * (1 - k); }
+      else if (A.name === 'clap') { aL.rotation.x = aR.rotation.x = 1.5; aL.rotation.z = -0.1 + 0.9 * k; aR.rotation.z = 0.1 - 0.9 * k; }
+      else if (A.name === 'cast' || A.name === 'shoot' || A.name === 'hold') { aR.rotation.x = 1.55; aR.userData.elbow.rotation.x = 0; if (A.name !== 'shoot') { aL.rotation.x = 1.5; aL.userData.elbow.rotation.x = 0.1; } }
+      else if (A.name === 'push') { aL.rotation.x = aR.rotation.x = 1.55; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 0; aL.rotation.z = 0.15; aR.rotation.z = -0.15; }
+      else if (A.name === 'spin') { aL.rotation.z = 1.3; aR.rotation.z = -1.3; }
+    }
   }
 
   setVisible(v) { this.root.visible = v; this.capeMesh.visible = v && !this.civilian; }

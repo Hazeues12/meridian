@@ -1,0 +1,292 @@
+// Each hero type's own two powers. Only the Paragon uses the shared heat beam and freeze breath (hero/powers.js);
+// everyone else fights, rescues and moves in a way no other hero does:
+//   Velocity   punches by lightning-dashing to a target; whirlwind is a vortex around the runner that strips fires
+//   Tidecaller water jet (a beam that douses and knocks down); the wave is a travelling wall of water
+//   Weaver     web shot and web net are projectiles that bind; nothing is hurt
+//   Colossus   smash is a melee blow that wrecks what's in front; thunderclap is a 360° shockwave
+//   Arcanist   bolts home on the nearest threat; the ward is a dome that keeps fire out and holds falling things
+//   Blink      blinking onto a threat strikes it; snatch teleports a victim out (hero/kits.js)
+//   Kinetic    force push throws everything in a cone; hold is a stasis bubble where you aim
+//   Pyre       fireballs that burst; absorb draws fires into the body and feeds its energy
+// Targets: threat bodies (drones, villains, debris) in physics, fleeing suspects and stolen cars in traffic.
+
+const hyp = Math.hypot;
+
+/** The thing best lined up with the aim, within range: { kind:'threat'|'suspect'|'car', ref, x, y, z, d }. Pure apart from reads. */
+export function aimTarget(g, eye, dir, range, cosMin = 0.9) {
+  let best = null, bs = cosMin;
+  const consider = (kind, ref, x, y, z) => {
+    const ox = x - eye[0], oy = y - eye[1], oz = z - eye[2], d = hyp(ox, oy, oz); if (d > range || d < 0.5) return;
+    const c = (ox * dir[0] + oy * dir[1] + oz * dir[2]) / d; if (c > bs) { bs = c; best = { kind, ref, x, y, z, d }; }
+  };
+  for (const b of g.physics?.bodies || []) if (b.kind === 'threat' && b.hp > 0 && !b.dead) consider('threat', b, b.x, b.y, b.z);
+  for (const a of g.traffic?.peds || []) if (a.suspect && !a.bound && !a.rag) consider('suspect', a, a.x, (a.y || 0) + 1, a.z);
+  for (const a of g.traffic?.cars || []) if (a.stolen && !a.bound && !a.dead) consider('car', a, a.x, (a.y || 0) + 1, a.z);
+  return best;
+}
+
+/** Everything within r of p, nearest first. */
+export function targetsNear(g, p, r) {
+  const out = [], add = (kind, ref, x, y, z) => { const d = hyp(x - p[0], y - p[1], z - p[2]); if (d <= r) out.push({ kind, ref, x, y, z, d }); };
+  for (const b of g.physics?.bodies || []) if ((b.kind === 'threat' && b.hp > 0 && !b.dead) || b.kind === 'debris') add(b.kind === 'debris' ? 'debris' : 'threat', b, b.x, b.y, b.z);
+  for (const a of g.traffic?.peds || []) if (a.suspect && !a.bound && !a.rag) add('suspect', a, a.x, (a.y || 0) + 1, a.z);
+  for (const a of g.traffic?.cars || []) if (a.stolen && !a.bound && !a.dead) add('car', a, a.x, (a.y || 0) + 1, a.z);
+  return out.sort((a, b) => a.d - b.d);
+}
+
+/** Holds a target without harm: a suspect is caught clean, a stolen car stops, a drone hangs still. */
+export function bind(g, t, secs = 10) {
+  const r = t.ref;
+  if (t.kind === 'suspect') { r.bound = true; r.frozenT = 1e9; r.speed = 0; r.target = 0; r.detached = true; }
+  else if (t.kind === 'car') { r.bound = true; r.stopT = 1e9; r.speed = 0; r.target = 0; }
+  else { r.frozen = Math.max(r.frozen || 0, secs); r.vx *= 0.1; r.vy *= 0.1; r.vz *= 0.1; g.bus?.emit('body:frozen', { body: r }); }
+  g.bus?.emit('hero:bind', { kind: t.kind });
+}
+
+/** A blow: hurts threats (energy blows are weakened against heat-proof villains), knocks suspects down, stops cars. */
+export function strike(g, t, dmg, dir, { energy = false, push = 12 } = {}) {
+  const r = t.ref;
+  if (t.kind === 'threat' || t.kind === 'debris') {
+    if (t.kind === 'threat') { const d = energy && r.data?.heatImmune ? dmg * 0.2 : dmg; r.hp -= d; g.bus?.emit('body:hit', { body: r, by: energy ? 'heat' : 'impact', hp: r.hp }); }
+    r.asleep = false; r.pinned = false; r.vx += dir[0] * push; r.vy += dir[1] * push + push * 0.3; r.vz += dir[2] * push;
+  } else if (t.kind === 'suspect') { g.bus?.emit('ped:struck', { agent: r, vel: [dir[0] * Math.min(push, 6), 2.5, dir[2] * Math.min(push, 6)] }); }
+  else if (t.kind === 'car') { r.bound = true; r.stopT = 1e9; r.speed = 0; r.target = 0; }
+}
+
+/** Puts out burning buildings whose centre is within r of p (optionally only in a cone). Returns how many. */
+export function douse(g, p, r, dir = null, cosMin = -1) {
+  const B = g.buildings, D = g.damage; if (!B || !D) return 0; let n = 0;
+  for (const i of [...D.burning]) {
+    const cx = (B.bb[4 * i] + B.bb[4 * i + 2]) / 2, cz = (B.bb[4 * i + 1] + B.bb[4 * i + 3]) / 2, ty = B.top[i];
+    const ox = cx - p[0], oy = Math.min(0, ty - p[1]), oz = cz - p[2], d = hyp(ox, oy, oz);
+    if (d > r || (dir && (ox * dir[0] + oz * dir[2]) / Math.max(1e-6, hyp(ox, oz)) < cosMin)) continue;
+    D.burning.delete(i); D.hp.set(i, Math.max(D.hpOf(i), D.maxHp(i) * 0.55)); g.bus?.emit('fire:extinguished', { id: i }); n++;
+    g.fx?.emit('smoke', [cx, ty, cz], 10, [0, 6, 0], 6);
+  }
+  return n;
+}
+
+/** Damages buildings around p (a giant's blow, a fireball): the damage model handles cracks, fire and collapse. */
+export function batter(g, p, r, amount) {
+  const B = g.buildings; if (!B?.queryRadius) return 0; let n = 0;
+  B.queryRadius(p[0], p[2], r, (i) => { if (!B.alive[i] || B.top[i] < p[1] - r) return; g.damage?.damage(i, amount, p); n++; });
+  return n;
+}
+
+export class Abilities {
+  constructor(game) { this.g = game; this.shots = []; this.fields = []; this.cd = 0; this.cd2 = 0; this.whirl = 0; this.prev = {}; }
+
+  reset() { this.shots.length = 0; this.fields.length = 0; this.cd = this.cd2 = 0; this.whirl = 0; }
+
+  _spend(n) { const h = this.g.state.hero; if (h.energy < n) { if (!this._warnT) { this.g.ui?.toast?.('Not enough energy: rest, or soak up some sun', 1.5); this._warnT = 2; } return false; } h.energy -= n; return true; }
+
+  _shoot(kind, eye, dir, speed, range, onHit, trail) { this.shots.push({ kind, p: [...eye], v: dir.map((d) => d * speed), left: range / speed, onHit, trail }); }
+
+  /** Per frame. a = the archetype; inp = this frame's input; aim gives yaw/pitch. */
+  update(dt, inp, a) {
+    const g = this.g, fs = g.fs, P = (k) => !!inp[k] && !this.prev[k];
+    this._warnT = Math.max(0, (this._warnT || 0) - dt); this.cd = Math.max(0, this.cd - dt); this.cd2 = Math.max(0, this.cd2 - dt);
+    const cp = Math.cos(g.aim.pitch), dir = [Math.sin(g.aim.yaw) * cp, Math.sin(g.aim.pitch), -Math.cos(g.aim.yaw) * cp], eye = [fs.x, fs.y + 0.55 * (a.scale || 1), fs.z];
+    const busy = g.state.life.civilian || g.driving || g.interior?.active || g.creator?.open;
+    if (!busy) {
+      const fn = this[a.id]; if (fn) fn.call(this, dt, inp, dir, eye, P, a);
+    }
+    this.prev = { fire1: !!inp.fire1, fire2: !!inp.fire2 };
+    this._stepShots(dt); this._stepFields(dt);
+  }
+
+  // ---------- Velocity: lightning-dash punches, whirlwind vortex, wall running ----------
+  velocity(dt, inp, dir, eye) {
+    const g = this.g, fs = g.fs;
+    if (inp.fire1 && this.cd <= 0) {
+      const t = aimTarget(g, eye, dir, 45, 0.82);
+      if (t && this._spend(1.5)) {
+        if (t.d > 3) { // cross the gap faster than the eye can follow, leaving a streak
+          const k = (t.d - 2) / t.d, from = [fs.x, fs.y, fs.z];
+          fs.x += (t.x - fs.x) * k; fs.z += (t.z - fs.z) * k; fs.y = Math.max(fs.y, t.y - 1);
+          for (let s = 0; s < 1; s += 0.08) g.fx?.emit('spark', [from[0] + (fs.x - from[0]) * s, from[1] + (fs.y - from[1]) * s, from[2] + (fs.z - from[2]) * s], 1, [0, 0, 0], 0.4);
+        }
+        if (t.kind === 'suspect') bind(g, t); else strike(g, t, 35, dir, { push: 8 }); // a hundred light hits: a thief is disarmed before they fall, a drone is knocked apart
+        g.avatar?.act?.('punch'); g.fx?.emit('spark', [t.x, t.y, t.z], 6, [0, 2, 0], 1.2); this.cd = 0.12;
+      } else if (!t) {
+        const hit = g.powers?.castRay?.(eye, dir, 4);
+        if (hit?.kind === 'building' && this._spend(0.5)) { g.damage?.damage(hit.id, 25, hit.point); g.fx?.emit('dust', hit.point, 4, [0, 2, 0], 1); g.avatar?.act?.('punch'); }
+        this.cd = 0.12;
+      }
+    }
+    if (inp.fire2 && this._spend(7 * dt)) { // whirlwind: run circles so fast the air spins: fires starve, smoke clears, light things lift
+      this.whirl += dt * 14; const R = 35, c = [fs.x, fs.y, fs.z];
+      douse(g, c, R);
+      for (const t of targetsNear(g, c, R)) if (t.kind === 'debris' || t.kind === 'threat') { const r = t.ref, ox = r.x - c[0], oz = r.z - c[2], d = hyp(ox, oz) || 1; r.asleep = false; r.pinned = false; r.vx += (-oz / d * 18 - ox / d * 4) * dt * 3; r.vz += (ox / d * 18 - oz / d * 4) * dt * 3; r.vy += 9 * dt; }
+      for (let k = 0; k < 3; k++) { const an = this.whirl + k * 2.1; g.fx?.emit('dust', [c[0] + Math.cos(an) * R * 0.5, c[1] - 0.5 + k, c[2] + Math.sin(an) * R * 0.5], 1, [-Math.sin(an) * 20, 3, Math.cos(an) * 20], 2); }
+      fs.yaw += dt * 25; g.avatar?.act?.('spin');
+    }
+    // wall running: fast into a wall, the speed carries you straight up it
+    if (fs.mode !== 'fly' && fs.hSpeed > 35 && inp.throttle > 0) {
+      const h = hyp(dir[0], dir[2]) || 1, hit = g.powers?.castRay?.([fs.x, fs.y, fs.z], [dir[0] / h, 0, dir[2] / h], 3 + fs.hSpeed * dt * 2);
+      if (hit?.kind === 'building') { fs.vy = Math.max(fs.vy, fs.hSpeed * 0.7); fs.wallRun = 0.3; g.fx?.emit('spark', [fs.x, fs.y - 0.8, fs.z], 1, [0, -3, 0], 0.5); }
+    }
+  }
+
+  // ---------- Tidecaller: water jet is his beam (powers.js); the wave is his own ----------
+  tidecaller(dt, inp, dir, eye, P) {
+    const g = this.g, fs = g.fs;
+    if (P('fire2') && this.cd2 <= 0 && this._spend(15)) {
+      const h = hyp(dir[0], dir[2]) || 1, d = [dir[0] / h, 0, dir[2] / h];
+      this.fields.push({ kind: 'wave', p: [fs.x + d[0] * 6, fs.y, fs.z + d[2] * 6], d, left: 3.2, hit: new Set() });
+      g.avatar?.act?.('push'); this.cd2 = 1.2;
+    }
+  }
+
+  // ---------- Weaver: webs that bind ----------
+  weaver(dt, inp, dir, eye, P) {
+    const g = this.g;
+    if (inp.fire1 && this.cd <= 0) {
+      this.cd = 0.3; g.avatar?.act?.('shoot');
+      this._shoot('web', eye, dir, 150, 140, (t, p) => { if (t) bind(g, t, 12); g.fx?.emit('web', p, 10, [0, 0, 0], 1); }, 'web');
+    }
+    if (P('fire2') && this.cd2 <= 0 && this._spend(8)) {
+      this.cd2 = 1; g.avatar?.act?.('shoot');
+      this._shoot('net', eye, dir, 90, 60, (t, p) => this._net(p), 'web');
+    }
+  }
+  _net(p) { // a net opens where it lands: falling people and debris are caught, anyone fleeing inside is wrapped up
+    const g = this.g; g.fx?.emit('web', p, 40, [0, 0, 0], 6);
+    for (const t of targetsNear(g, p, 12)) bind(g, t, 15);
+    for (const a of g.traffic?.peds || []) if (a.rag && hyp(a.x - p[0], (a.y || 0) - p[1], a.z - p[2]) < 12 && a.rag.vy) a.rag.vy = Math.max(a.rag.vy, -1);
+    this.fields.push({ kind: 'net', p: [...p], left: 6 });
+  }
+
+  // ---------- Colossus: smash and thunderclap ----------
+  colossus(dt, inp, dir, eye, P) {
+    const g = this.g, fs = g.fs, s = 2.1;
+    if (P('fire1') && this.cd <= 0 && this._spend(3)) {
+      this.cd = 0.55; g.avatar?.act?.('smash');
+      const c = [fs.x + dir[0] * 6, fs.y + dir[1] * 6, fs.z + dir[2] * 6];
+      batter(g, c, 9, 900);
+      for (const t of targetsNear(g, c, 12)) strike(g, t, 220, dir, { push: 45 });
+      g.fx?.emit('dust', c, 30, [dir[0] * 10, 6, dir[2] * 10], 8 * s / 2); if (g.heroics) g.heroics.shake = Math.max(g.heroics.shake, 0.6);
+      g.bus?.emit('hero:impact', { point: c, energy: 900 });
+    }
+    if (P('fire2') && this.cd2 <= 0 && this._spend(20)) { // two hands together: a ring of pressure that blows fires out and knocks everything flat
+      this.cd2 = 2; g.avatar?.act?.('clap');
+      const c = [fs.x, fs.y, fs.z], R = 70; douse(g, c, R);
+      for (const t of targetsNear(g, c, R)) { const ox = t.x - c[0], oy = t.y - c[1], oz = t.z - c[2], d = hyp(ox, oy, oz) || 1; strike(g, t, 70 * (1 - d / R), [ox / d, Math.max(0.2, oy / d), oz / d], { push: 30 * (1 - d / R) + 5 }); }
+      this.fields.push({ kind: 'ring', p: c, r: 0, R, left: 0.8 }); if (g.heroics) g.heroics.shake = Math.max(g.heroics.shake, 1); g.bus?.emit('hero:impact', { point: c, energy: 400 });
+    }
+  }
+
+  // ---------- Arcanist: homing bolts, the ward ----------
+  arcanist(dt, inp, dir, eye, P) {
+    const g = this.g, fs = g.fs;
+    if (inp.fire1 && this.cd <= 0 && this._spend(3)) {
+      this.cd = 0.4; g.avatar?.act?.('cast');
+      const lock = aimTarget(g, eye, dir, 400, 0.6);
+      const s = { kind: 'bolt', p: [...eye], v: dir.map((d) => d * 110), left: 5, lock, trail: 'magic' };
+      s.onHit = (t, p) => { if (t?.kind === 'suspect') bind(g, t); else if (t) strike(g, t, 120, s.v.map((v) => v / 110), { energy: true, push: 10 }); else { const h = g.powers?.castRay?.(p, s.v.map((v) => v / 110), 3); if (h?.kind === 'building') g.damage?.damage(h.id, 60, p); } g.fx?.emit('magic', p, 20, [0, 2, 0], 3); };
+      this.shots.push(s);
+    }
+    if (P('fire2') && this.cd2 <= 0 && this._spend(18)) {
+      this.cd2 = 3; g.avatar?.act?.('cast');
+      this.fields.push({ kind: 'ward', p: [fs.x, fs.y, fs.z], R: 30, left: 10 });
+    }
+  }
+
+  // ---------- Blink: a blink onto a threat is a strike (the move itself is in kits.js) ----------
+  blink(dt, inp, dir, eye) {}
+  /** Called by kits.js before an aimed blink: if a threat is lined up, blink to it and hit it. Returns true if it struck. */
+  blinkStrike(eye, dir) {
+    const g = this.g, fs = g.fs, t = aimTarget(g, eye, dir, 300, 0.985); if (!t) return false;
+    const d = hyp(t.x - fs.x, t.z - fs.z) || 1;
+    g.fx?.emit('magic', [fs.x, fs.y, fs.z], 25, [0, 2, 0], 2);
+    fs.x = t.x - (t.x - fs.x) / d * 1.8; fs.z = t.z - (t.z - fs.z) / d * 1.8; fs.y = Math.max(t.y - 0.5, (g.env?.groundAt?.(fs.x, fs.z) ?? 0) + 1.2); fs.vx = fs.vy = fs.vz = 0;
+    if (t.kind === 'suspect') bind(g, t); else strike(g, t, 150, dir, { push: 14 });
+    g.fx?.emit('magic', [t.x, t.y, t.z], 25, [0, 2, 0], 2); g.avatar?.act?.('punch'); return true;
+  }
+
+  // ---------- Kinetic: force push, stasis bubble ----------
+  kinetic(dt, inp, dir, eye, P) {
+    const g = this.g;
+    if (P('fire1') && this.cd <= 0 && this._spend(6)) {
+      this.cd = 0.45; g.avatar?.act?.('push');
+      for (const t of targetsNear(g, eye, 80)) {
+        const ox = t.x - eye[0], oy = t.y - eye[1], oz = t.z - eye[2], d = hyp(ox, oy, oz) || 1;
+        if ((ox * dir[0] + oy * dir[1] + oz * dir[2]) / d < 0.82) continue;
+        strike(g, t, 30, dir, { push: 40 * (1 - d / 100) });
+      }
+      for (const b of g.physics?.bodies || []) { if (b === g.powers?.held || b.kind === 'threat' || b.kind === 'debris') continue; const ox = b.x - eye[0], oy = b.y - eye[1], oz = b.z - eye[2], d = hyp(ox, oy, oz) || 1; if (d < 80 && (ox * dir[0] + oy * dir[1] + oz * dir[2]) / d > 0.82) { b.asleep = false; b.pinned = false; b.vx += dir[0] * 25; b.vy += dir[1] * 25 + 5; b.vz += dir[2] * 25; } }
+      for (let k = 0; k < 14; k++) g.fx?.emit('magic', [eye[0] + dir[0] * k * 5, eye[1] + dir[1] * k * 5, eye[2] + dir[2] * k * 5], 1, [dir[0] * 30, dir[1] * 30, dir[2] * 30], 1 + k * 0.3);
+    }
+    if (inp.fire2 && this._spend(9 * dt)) { // hold: everything inside the bubble stops where it is
+      const lock = aimTarget(g, eye, dir, 120, 0.95), h = !lock && g.powers?.castRay?.(eye, dir, 120); // the bubble settles on whatever you are looking at
+      const c = lock ? [lock.x, lock.y, lock.z] : h ? h.point : [eye[0] + dir[0] * 60, eye[1] + dir[1] * 60, eye[2] + dir[2] * 60];
+      let f = this.fields.find((x) => x.kind === 'stasis'); if (!f) { f = { kind: 'stasis', p: c, R: 18, left: 0.2 }; this.fields.push(f); }
+      f.p = c; f.left = 0.2; f.held = (f.held || 0) + dt; g.avatar?.act?.('hold');
+    }
+  }
+
+  // ---------- Pyre: fireballs, absorb ----------
+  pyre(dt, inp, dir, eye, P) {
+    const g = this.g, fs = g.fs;
+    if (inp.fire1 && this.cd <= 0 && this._spend(2.5)) {
+      this.cd = 0.25; g.avatar?.act?.('shoot');
+      this._shoot('fireball', eye, dir, 120, 500, (t, p) => {
+        g.fx?.emit('fire', p, 25, [0, 4, 0], 5); g.fx?.emit('smoke', p, 6, [0, 3, 0], 4);
+        for (const u of targetsNear(g, p, 8)) strike(g, u, u === t ? 90 : 40, dir, { energy: true, push: 8 });
+        batter(g, p, 4, 120);
+      }, 'fire');
+    }
+    if (inp.fire2) { // draw nearby fires into the body: they go out, and the flame grows stronger
+      const before = g.state.hero.energy, n = douse(g, [fs.x, fs.y, fs.z], 70, [dir[0], 0, dir[2]], 0.5);
+      g.state.hero.energy = Math.min(g.powers?.maxEnergy ?? 100, before + n * 15);
+      for (let k = 0; k < 3; k++) { const r = 10 + Math.random() * 40; g.fx?.emit('fire', [fs.x + dir[0] * r, fs.y + dir[1] * r, fs.z + dir[2] * r], 1, [-dir[0] * r, -dir[1] * r, -dir[2] * r], 1); }
+      g.avatar?.act?.('hold');
+    }
+  }
+
+  // ---------- shared machinery: projectiles and lasting fields ----------
+  _stepShots(dt) {
+    const g = this.g;
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i];
+      if (s.lock) { // homing: steer toward the locked target
+        const r = s.lock.ref, tx = r.x, ty = (r.y || 0) + (s.lock.kind === 'threat' ? 0 : 1), tz = r.z, sp = hyp(...s.v), ox = tx - s.p[0], oy = ty - s.p[1], oz = tz - s.p[2], d = hyp(ox, oy, oz) || 1;
+        const k = Math.min(1, dt * 6); s.v = [s.v[0] + (ox / d * sp - s.v[0]) * k, s.v[1] + (oy / d * sp - s.v[1]) * k, s.v[2] + (oz / d * sp - s.v[2]) * k];
+      }
+      const step = hyp(...s.v) * dt, d = s.v.map((v) => v * dt / Math.max(step, 1e-6));
+      let t = null, best = step + 1.5;
+      for (const u of targetsNear(g, s.p, step + 3)) { if (u.kind === 'debris') continue; const ox = u.x - s.p[0], oy = u.y - s.p[1], oz = u.z - s.p[2], along = ox * d[0] + oy * d[1] + oz * d[2]; if (along < -1 || along > step + 1) continue; const off = hyp(ox - d[0] * along, oy - d[1] * along, oz - d[2] * along); if (off < (u.kind === 'car' ? 2.5 : 1.8) && along < best) { best = along; t = u; } }
+      const wall = !t && g.powers?.castRay?.(s.p, d, step);
+      if (t || (wall && wall.kind !== 'foliage' && wall.kind !== 'body') || (s.left -= dt) <= 0) {
+        const p = t ? [t.x, t.y, t.z] : wall ? wall.point : s.p;
+        s.onHit?.(t, p); this.shots.splice(i, 1); continue;
+      }
+      s.p = [s.p[0] + s.v[0] * dt, s.p[1] + s.v[1] * dt, s.p[2] + s.v[2] * dt];
+      g.fx?.emit(s.trail || 'spark', s.p, 1, [0, 0, 0], s.kind === 'fireball' ? 1.6 : 0.5);
+    }
+  }
+
+  _stepFields(dt) {
+    const g = this.g;
+    for (let i = this.fields.length - 1; i >= 0; i--) {
+      const f = this.fields[i]; f.left -= dt;
+      if (f.kind === 'wave') { // the wall of water rolls forward, putting out fires and sweeping threats away
+        const sp = 45; f.p[0] += f.d[0] * sp * dt; f.p[2] += f.d[2] * sp * dt; f.p[1] = (g.env?.groundAt?.(f.p[0], f.p[2]) ?? f.p[1]) + 1;
+        douse(g, f.p, 18);
+        for (const t of targetsNear(g, f.p, 14)) if (!f.hit.has(t.ref)) { f.hit.add(t.ref); if (t.kind === 'suspect') bind(g, t); else strike(g, t, 50, [f.d[0], 0.3, f.d[2]], { push: 25 }); }
+        for (let k = -3; k <= 3; k++) g.fx?.emit('spray', [f.p[0] - f.d[2] * k * 4, f.p[1] + 1, f.p[2] + f.d[0] * k * 4], 1, [f.d[0] * 20, 7, f.d[2] * 20], 2.5);
+      } else if (f.kind === 'ward') { // inside the dome: no fire, falling things float, threats are pushed out
+        douse(g, f.p, f.R);
+        for (const t of targetsNear(g, f.p, f.R)) { const r = t.ref; if (t.kind === 'threat') { const ox = r.x - f.p[0], oz = r.z - f.p[2], d = hyp(ox, oz) || 1; r.vx += ox / d * 30 * dt; r.vz += oz / d * 30 * dt; } else if (t.kind === 'debris' && r.vy < -2) r.vy = -2; }
+        if (Math.random() < dt * 20) { const an = Math.random() * 6.28; g.fx?.emit('magic', [f.p[0] + Math.cos(an) * f.R, f.p[1] + Math.random() * 10, f.p[2] + Math.sin(an) * f.R], 1, [0, 1, 0], 1.5); }
+      } else if (f.kind === 'stasis') {
+        for (const t of targetsNear(g, f.p, f.R)) { if (t.kind === 'suspect' && f.held > 0.8) bind(g, t); else if (t.kind !== 'suspect' && t.kind !== 'car') { const r = t.ref; r.vx = r.vy = r.vz = 0; r.frozen = Math.max(r.frozen || 0, 0.3); } else if (t.kind === 'car') bind(g, t); }
+        for (const b of g.physics?.bodies || []) if (b !== g.powers?.held && hyp(b.x - f.p[0], b.y - f.p[1], b.z - f.p[2]) < f.R) { b.vx *= 0.5; b.vy = Math.max(b.vy * 0.5, -0.5); b.vz *= 0.5; }
+        if (Math.random() < dt * 30) { const an = Math.random() * 6.28, el = Math.random() * 3.14 - 1.57; g.fx?.emit('magic', [f.p[0] + Math.cos(an) * Math.cos(el) * f.R, f.p[1] + Math.sin(el) * f.R, f.p[2] + Math.sin(an) * Math.cos(el) * f.R], 1, [0, 0, 0], 1.2); }
+      } else if (f.kind === 'ring') {
+        f.r += (f.R / 0.8) * dt; for (let k = 0; k < 10; k++) { const an = Math.random() * 6.28; g.fx?.emit('dust', [f.p[0] + Math.cos(an) * f.r, f.p[1] - 0.5, f.p[2] + Math.sin(an) * f.r], 1, [Math.cos(an) * 12, 2, Math.sin(an) * 12], 3); }
+      }
+      if (f.left <= 0) this.fields.splice(i, 1);
+    }
+  }
+}

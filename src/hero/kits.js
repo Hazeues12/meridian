@@ -2,6 +2,7 @@
 // two beam/cone powers are recoloured and retuned through powers.kit, and the moves that are not a beam or a cone
 // (blink, portal, swing, wall climb, bullet time, rescue snatch, water weakness) run here each frame.
 import { ARCHETYPE, ensureCharacter, padFor, hasSenses } from './archetypes.js';
+import { Abilities } from './abilities.js';
 
 const MACH = 343;
 // speedster top speed per speed tier (the same 1–5 keys as flight): jog, highway, race car, past sound, Mach 3
@@ -9,7 +10,7 @@ export const RUN_SPEEDS = [12, 45, 120, 2 * MACH, 3 * MACH];
 
 /** Movement settings for fs.kit, from an archetype. Pure, for tests. */
 export function movementFor(a) {
-  const k = { flyMul: a.flyMul || 1, swimMul: a.swimMul || 1 };
+  const k = { flyMul: a.flyMul || 1, swimMul: a.swimMul || 1, flyCap: a.flyCap };
   if (a.move !== 'fly') k.noFly = true;
   if (a.move === 'run') { k.runSpeed = (tier) => RUN_SPEEDS[Math.max(0, Math.min(4, tier | 0))]; k.waterRun = true; }
   if (a.jump) k.jump = a.jump;
@@ -37,7 +38,7 @@ export function swingStep(s, anchor, L, dt) {
 }
 
 export class Kits {
-  constructor(game) { this.g = game; this.a = ARCHETYPE.paragon; this._shift = false; this._fire = false; this.swing = null; this.slow = false; }
+  constructor(game) { this.g = game; this.abilities = new Abilities(game); this.a = ARCHETYPE.paragon; this._shift = false; this._fire = false; this.swing = null; this.slow = false; }
 
   /** Applies a saved character: movement, powers, look. */
   apply(c) {
@@ -45,7 +46,8 @@ export class Kits {
     this.a = a; this.char = ch; g.state.character = ch;
     g.fs.kit = movementFor(a);
     if (a.move !== 'fly' && g.fs.mode === 'fly' && !g.fs.depth) g.fs.mode = 'ground';
-    if (g.powers) g.powers.kit = { beam: a.beam, cone: a.cone, grabRange: a.grabRange, strength: a.strength || 1, noPrimary: a.move === 'blink', noSenses: !hasSenses(a) };
+    if (g.powers) g.powers.kit = { beam: a.beam, cone: a.cone, grabRange: a.grabRange, strength: a.strength || 1, noPrimary: a.id !== 'paragon' && a.id !== 'tidecaller', noSecondary: a.id !== 'paragon', noSenses: !hasSenses(a) }; // only the Paragon's powers use the heat/freeze machinery; the Tidecaller keeps the beam for his water jet
+    this.abilities.reset(); if (g.avatar) g.avatar.style = a.style; if (g.chase) g.chase.scale = a.scale || 1;
     if (g.beam?.mesh) g.beam.mesh.material.color.setHex(a.beam.color);
     g.avatar?.setLook?.(ch, a);
     g.ui?.setKit?.(a);
@@ -74,7 +76,7 @@ export class Kits {
       g.bus?.emit('hero:blink', { d: t.d, kind: a.id });
     };
     if (a.id === 'blink') {
-      if (fireEdge) jump(a.beam.range, 4, 'magic');
+      if (fireEdge && !(g.state.hero.energy >= 5 && this.abilities.blinkStrike(eye, dir) && (g.state.hero.energy -= 5, true))) jump(a.beam.range, 4, 'magic');
       if (shiftEdge) jump(3000, 18, 'magic');
       if (fire2Edge) this.snatch();
     }
@@ -90,6 +92,7 @@ export class Kits {
       g.fx?.emit('dust', [fs.x, fs.y, fs.z], 40, [0, 6, 0], 12);
     }
     this._air = !fs.grounded && fs.mode !== 'fly'; this._airVy = fs.vy;
+    this.abilities.update(dt, inp, a);
     if (a.id === 'velocity' && fs.grounded && fs.hSpeed > 40 && Math.random() < dt * 20) g.fx?.emit('spark', [fs.x, fs.y - 0.6, fs.z], 2, [-fs.vx * 0.05, 2, -fs.vz * 0.05], 1);
   }
 
@@ -110,10 +113,10 @@ export class Kits {
         if (hit) { this.swing = { anchor: hit.point, L: Math.hypot(hit.point[0] - fs.x, hit.point[1] - fs.y, hit.point[2] - fs.z) * 0.92 }; g.bus?.emit('hero:swing', {}); }
       }
       if (this.swing) {
-        swingStep(fs, this.swing.anchor, this.swing.L, dt);
+        swingStep(fs, this.swing.anchor, this.swing.L, dt); fs.swinging = true;
         if (Math.random() < dt * 40) g.fx?.emit('web', this.swing.anchor, 1, [0, 0, 0], 0.2);
       }
-    } else if (this.swing) { fs.vy += 6; this.swing = null; } // letting go flings you up and on
+    } else if (this.swing) { fs.vy += 6; this.swing = null; fs.swinging = false; } // letting go flings you up and on
   }
 
   /** Blink: grabs the nearest person in an open incident and drops them somewhere safe. */

@@ -24,7 +24,8 @@ export class ChaseCamera {
     const f = forwardOf(aim.yaw, clamp(aim.pitch, -1.35, 1.35));
     const rx = Math.cos(aim.yaw), rz = Math.sin(aim.yaw);
     const shoulder = car ? 0 : fly ? 0.6 : 0.5, lift = car ? 2.2 + car * 0.35 : fly ? 1.8 : 1.9;
-    const want = [-f[0] * wantDist + rx * shoulder, -f[1] * wantDist + lift, -f[2] * wantDist + rz * shoulder];
+    const sc = car ? 1 : this.scale || 1; // a giant hero gets a camera pulled back to match
+    const want = [(-f[0] * wantDist + rx * shoulder) * sc, (-f[1] * wantDist + lift) * sc, (-f[2] * wantDist + rz * shoulder) * sc];
     if (!this.ready) { this.off = want.slice(); this.ready = true; this.pull = 1; }
     const k = 1 - Math.exp(-9 * dt); // a touch softer than before: steady, but no lag at speed because we smooth the offset
     for (let i = 0; i < 3; i++) this.off[i] += (want[i] - this.off[i]) * k;

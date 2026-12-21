@@ -85,7 +85,7 @@ export class Powers {
     } else this.beam?.set([0, 0, 0], [0, 1, 0], false);
 
     // freeze breath: cone in front of the hero
-    const wantFreeze = !!inp.fire2 && !this.exhausted;
+    const wantFreeze = !!inp.fire2 && !K.noSecondary && !this.exhausted; // other hero types have their own second power (hero/abilities.js)
     this.freeze.on = wantFreeze && this._spend(COST.freeze * dt);
     if (wantFreeze && !this.freeze.on) this.exhausted = true;
     if (this.freeze.on) {
