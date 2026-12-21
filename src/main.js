@@ -1,3 +1,5 @@
+import {chicagoRiverLevel} from './world/chicago-water.js';
+import {CHICAGO_RUN,rescueDeckAt} from './sim/chicago-run.js';
 import {StreetKit} from './world/street-kit.js';
 import {miamiCauseway} from './world/miami-causeways.js';
 import { Bathymetry,loadBathymetry } from './data/bathymetry.js';
@@ -212,13 +214,17 @@ export class Game {
         }
         const ocean=this.hf.oceanColumn(ll.lat,ll.lon);
         if(ocean)return ocean;
-        return riverMap??lookup();
+        const mapped=riverMap??lookup();
+        const nominalRiver=mapped?.type==='river'?chicagoRiverLevel(ll.lat,ll.lon):null;
+        if(nominalRiver!=null)return {...mapped,surface:nominalRiver,bed:nominalRiver-(mapped.surface-mapped.bed)};
+        return mapped;
       },
       waterDrift: () => [this.weather?.wind.x*.048||0,this.weather?.wind.z*.048||0],
-      groundAt: (x, z) => this.terrain.groundAt(x, z), roadDeckAt: (...p) => this.traffic?.deckAt(...p), buildings: this.buildings, buildingsActive: true,
+      groundAt: (x, z) => this.terrain.groundAt(x, z), heroDeckAt:(...p)=>rescueDeckAt(this._bridgeSite,...p), roadDeckAt: (...p) => this.traffic?.deckAt(...p), buildings: this.buildings, buildingsActive: true,
       wallResist: (i) => wallResistance(this.buildings.top[i] - this.buildings.base[i], footprintArea(this.buildings, i)),
       holeAt: (x, y, z) => this.city.holeAt(x, y, z), // a hole you already made: fly back through it freely
     };
+    this.city.riverSurfaceAt=(x,z)=>{const ll=this.frame.toLL(x,z);return chicagoRiverLevel(ll.lat,ll.lon);};
     this.city.bridgeBedAt=(x,z)=>this.env.waterColumn(x,z)?.bed;
     this.coastal=new CoastalResponse(groundAt,(x,z)=>this.env.oceanBed(x,z)!=null,LOW_POWER?41:51);
     this.coastalView=new CoastalView(this.scene,this.sky.uniforms.uNight);
@@ -300,7 +306,7 @@ export class Game {
     this.armor = new ArmorColumn({ scene: this.scene, physics: this.physics, buildings: this.buildings, damage: this.damage, fx: this.fx, bus: this.bus, groundAt }); // runaway armor columns
     this.audio = new GameAudio(this); this.audio.restoreCatalog?.();
     const pushNews = (text) => { this.news.unshift({ t: this.clock.t, text }); if (this.news.length > 8) this.news.length = 8; };
-    this.bus.on('incident:start', ({ incident: i }) => pushNews(i.tier && i.tier !== 3 && i.tier !== 4 ? `${i.tier <= 2 ? 'POLICE BLOTTER' : 'BREAKING'}: ${(INCIDENT_TYPES[i.type]?.label || 'trouble').toLowerCase()} near ${i.place}` : `BREAKING: ${i.type === 'armored' ? 'armored truck on the run' : i.type === 'villain' ? 'machine rampaging' : i.type === 'hostage' ? 'hostage situation' : i.type === 'storm' ? 'storm surge' : i.type === 'flood' ? 'water main burst' : i.type === 'crash' ? 'multi-car pileup' : i.type === 'collapse' ? 'building failing' : 'tower on fire'} near ${i.place}`));
+    this.bus.on('incident:start', ({ incident: i }) => pushNews(i.type==='bridge' ? 'CHICAGO DISPATCH: Four people stranded on DuSable Bridge.' : i.tier && i.tier !== 3 && i.tier !== 4 ? `${i.tier <= 2 ? 'POLICE BLOTTER' : 'BREAKING'}: ${(INCIDENT_TYPES[i.type]?.label || 'trouble').toLowerCase()} near ${i.place}` : `BREAKING: ${i.type === 'armored' ? 'armored truck on the run' : i.type === 'villain' ? 'machine rampaging' : i.type === 'hostage' ? 'hostage situation' : i.type === 'storm' ? 'storm surge' : i.type === 'flood' ? 'water main burst' : i.type === 'crash' ? 'multi-car pileup' : i.type === 'collapse' ? 'building failing' : 'tower on fire'} near ${i.place}`));
     this.bus.on('incident:end', ({ headline }) => pushNews(headline));
     this.bus.on('incident:rep', (e) => this.rep.record({ ...e, t: this.clock.t }));
     const dist = (x, z) => { const ll = this.frame.toLL(x, z); return districtLL(ll.lat, ll.lon); };
@@ -353,6 +359,7 @@ export class Game {
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
+    this._chicagoRun=null;this._bridgeSite=null;
     this.director.reset(); // incident actors live in the old frame's coordinates, so they end here
     this.powers.held=null;this.powers.heldBuilding=null;
     this.physics.bodies.length = 0; this.fx.age.fill(1e9); // bodies and particles live in the old frame's coordinates
@@ -368,6 +375,39 @@ export class Game {
     if(this.ui){this.ui.placeT=0;this.ui._wxT=0;}
     this.elev.update(lat, lon); this.terrain.prime(this.fs.x, this.fs.z); // fill detail within the normal per-frame budget
     this.save(); return true;
+  }
+  startChicagoRun() {
+    if(this.state.life.civilian||this.kits?.a?.move&&this.kits.a.move!=='fly')return false;
+    const r=CHICAGO_RUN;
+    this.teleport(...r.start,r.startAlt);
+    this._chicagoRun={wait:18,again:0};
+    this.fs.tier=0;this.fs.yaw=this.aim.yaw=this.state.hero.yaw=1.17;this.aim.pitch=-.10;
+    this.ui?.toast('Chicago Dispatch · Loading the river crossing…',4);
+    return true;
+  }
+  _tickChicagoRun(dt){
+    const r=this._chicagoRun;
+    if(!r)return false;
+    if(r.id!=null){
+      const call=this.director.active().find(i=>i.id===r.id);
+      if(call&&(call.status==='open'||(call.after??0)<7))return true;
+      this._chicagoRun=null;
+      return false;
+    }
+    r.again-=dt;r.wait-=dt;
+    if(r.again>0)return true;
+    r.again=.5;
+    const p=CHICAGO_RUN.target;
+    const call=this.director.spawn('bridge',...p);
+    if(call){
+      r.id=call.id;this._bridgeSite=this.director.siteOf(call.id);
+      this.ui.trackedRescue=call.id;
+      this.ui.toast('Dispatch: four people stranded on DuSable Bridge. Follow the river east.',6);
+    }else if(r.wait<=0){
+      this._chicagoRun=null;
+      this.ui.toast('Couldn’t load the Chicago bridge. Reopen Rescue Dispatch to retry.',5);
+    }
+    return !!this._chicagoRun;
   }
   startBreakYard() {
     this.teleport(BREAK_YARD.lat,BREAK_YARD.lon,5.4);
@@ -530,7 +570,8 @@ export class Game {
     this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.update(dt, fs);
     this.breakables.update(dt,fs,hero.lat,this.weather.wind,this.clock.winter(hero.lat));
     this.wildlife.update(dt, hero); this.aviation.update(dt, hero);
-    this.director.update(dt, fs, inp); this.rep.tick(dt); this.crises.tick(dt);
+    const quietDispatch=this._tickChicagoRun(dt);
+    this.director.update(dt, fs, inp,{quiet:quietDispatch}); this.rep.tick(dt); this.crises.tick(dt);
     for (const c of this.crises.missionTick(dt, this.state.hero.lat, this.state.hero.lon, this.state.hero.alt ?? this.fs.y)) { this.ui?.toast(`Done in ${c.a}. ${c.resolved ? 'The crisis is defused.' : `Tension there is down to ${Math.round(c.tension)}.`}`, 5); this.news?.unshift?.({ t: this.clock.t, text: `${c.a} / ${c.b}: the hero stepped in` }); }
     { // the fortress: bonuses always; at home, energy refills fast and the companion comes out to meet you
       const b = this.fortress.bonuses(); this.powers.regenMul = b.regen; this.powers.costMul = b.cost;

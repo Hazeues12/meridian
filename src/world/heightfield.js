@@ -1,3 +1,5 @@
+import {chicagoRiverLevel} from './chicago-water.js';
+import {WATER} from '../data/water-types.js';
 import {miamiCauseway} from './miami-causeways.js';
 // Height sampling (no meshes). Order: the baked high-res New York grid, then streamed real elevation (ElevationStream), then the baked 0.2-degree world grid.
 import { wrapLon, clampLat } from '../core/geo.js';
@@ -75,6 +77,8 @@ export class HeightField {
   }
 
   heightAt(lat, lon) {
+    const river=chicagoRiverLevel(lat,lon);
+    if(river!=null&&this.mapWater?.(lat,lon)===WATER.RIVER)return river-.19;
     // Coarse global elevation can place positive-height land in narrow coastal
     // basins. Keep mapped harbor water below sea level even before tiles arrive.
     const coast=miamiSeaAt(lat,lon);

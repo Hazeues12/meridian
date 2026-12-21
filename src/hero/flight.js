@@ -95,6 +95,11 @@ function swimSubstep(s,h,env,events) {
   const old={x:s.x,y:s.y,z:s.z}, from=waterColumn(env,old.x,old.z);
   const below=immersed(from,old.y), speed=Math.hypot(s.vx,s.vy,s.vz),down=-s.vy;
   moveWithCollision(s,h,env,events,false);
+  const deck=!below&&s.vy<=0?env.heroDeckAt?.(s.x,s.z,old.y,s.y):null;
+  if(Number.isFinite(deck)){
+    if(down>18)events.push({kind:'ground',speed:down,point:[s.x,deck,s.z],normal:[0,1,0]});
+    s.y=deck+R;s.vy=0;s.grounded=true;return;
+  }
   let to=from||s.y<old.y||s.y<2?waterColumn(env,s.x,s.z):null;
   if (!immersed(from,old.y,0)&&immersed(to,s.y,0)&&down>0) {
     const t=clamp((old.y-to.surface)/(old.y-s.y),0,1);
@@ -151,6 +156,13 @@ export function stepFlight(s, inp, dtRaw, env) {
     const m = Math.hypot(tx, ty, tz);
     if (m > 1) { tx /= m; ty /= m; tz /= m; }
     tx *= cap; ty *= cap; tz *= cap;
+    // A deliberate vertical descent eases into a landing on dry ground.
+    // Forward dives, boost, and water entry keep their original physics.
+    const dry=!column||s.y>column.surface+10&&env.groundAt(s.x,s.z)>column.surface+.5;
+    if(lift<0&&!submerged&&!inp.boost&&Math.abs(thr)+Math.abs(str)<.12&&dry){
+      const clearance=s.y-env.groundAt(s.x,s.z)-R;
+      if(clearance<16&&clearance>=0)ty=Math.max(ty,-(2.2+clearance*.90));
+    }
     if(submerged){ty+=.72;const drift=column.flow?column.flow.map(v=>v*.6):env.waterDrift?.(s.x,s.z)??[0,0];tx+=drift[0];tz+=drift[1];}
     const idle = thr === 0 && str === 0 && lift === 0;
     // reach cruising speeds in about a third of a second; the top tiers still wind up so warp doesn't feel like a teleport
@@ -166,7 +178,7 @@ export function stepFlight(s, inp, dtRaw, env) {
     for (let i = 0; i < n; i++) {
       swimSubstep(s,h,env,events);
     }
-    if (s.grounded && !submerged && s.y >= 0 && idle && Math.hypot(s.vx, s.vy, s.vz) < 8) s.mode = 'ground';
+    if (s.grounded && !submerged && s.y >= 0 && (idle||lift<0&&Math.abs(thr)+Math.abs(str)<.12)&&Math.hypot(s.vx,s.vy,s.vz)<8) s.mode='ground';
   } else {
     const kf = 1 - Math.exp(-12 * dt);
     const flood=env.coastalAt?.(s.x,s.z);
@@ -192,8 +204,10 @@ export function stepFlight(s, inp, dtRaw, env) {
     s.vy -= GRAVITY * dt;
     const n = clamp(Math.ceil((Math.hypot(s.vx, s.vy, s.vz) * dt) / 2), 1, 40), h = dt / n;
     for (let i = 0; i < n; i++) {
+      const wasY=s.y;
       moveWithCollision(s, h, env, events, true);
-      const fl = floorAt(s, env);
+      const deck=s.vy<=0?env.heroDeckAt?.(s.x,s.z,wasY,s.y):null;
+      const fl = Math.max(floorAt(s, env),Number.isFinite(deck)?deck:-Infinity);
       if (s.y - R <= fl) {
         if (s.vy < -18) events.push({ kind: 'ground', speed: -s.vy, point: [s.x, fl, s.z], normal: [0, 1, 0] });
         s.y = fl + R; if (s.vy < 0) s.vy = 0; s.grounded = true;

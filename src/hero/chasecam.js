@@ -39,7 +39,9 @@ export class ChaseCamera {
       if (hit) { clear = clamp(hit.t * 1.08 - 0.06, 0.15, 1); this.hit = true; }
     }
     this.pull += (clear - this.pull) * (1 - Math.exp(-(clear < this.pull ? 25 : 2.5) * dt));
-    let cx = hx + this.off[0] * this.pull, cy = hy + this.off[1] * this.pull + (1 - this.pull) * 0.8, cz = hz + this.off[2] * this.pull;
+    // Ease out after clearing a wall, but never ease through the wall itself.
+    const safePull=Math.min(clear,this.pull);
+    let cx = hx + this.off[0] * safePull, cy = hy + this.off[1] * safePull + (1-safePull)*.8, cz = hz + this.off[2] * safePull;
     const w0=waterColumn(env,hx,hz);
     const d=w0?w0.surface-hero.y:-100;
     const byDepth=ease01((d+.12)/Math.max(.26,Math.min(.88,(w0?(w0.surface-w0.bed)*.55:1))));

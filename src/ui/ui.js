@@ -1,3 +1,4 @@
+import { CHICAGO_RUN } from '../sim/chicago-run.js';
 import { SURGE_DEMO } from '../sim/coastal.js';
 import { INLAND_DIVE_SITES } from '../world/water-column.js';
 import { FLIGHT_DIVE_SITES } from '../world/underwater.js';
@@ -338,7 +339,14 @@ export class UI {
     const interact = TOUCH ? 'Rescue' : 'E';
     const near = rescue?.canRescue || rescue?.distance < 45;
     let goal = TOUCH ? touchGoal(kitWords(T.goal, this.kit, true),i.type) : this.words(T.goal);
-    if (near && rescue?.remaining) {
+    if(i.type==='bridge'){
+      if(!near)goal='Follow the river east to the orange beacon.';
+      else if(!rescue.atAltitude)goal=rescue.height>0?'Descend to the bridge deck.':'Climb to the bridge deck.';
+      else if(rescue.distance>=13)goal='Move closer to the stranded vehicles.';
+      else if(!rescue.steady)goal='Slow down to steady the stranded vehicles.';
+      else if(i.hazard>0)goal=`Hold ${interact} to secure the vehicles.`;
+      else goal=`Keep holding ${interact} to evacuate the four people.`;
+    } else if (near && rescue?.remaining) {
       if (!rescue.atAltitude) goal = rescue.height > 0 ? 'Descend to street level to reach the rescue zone.' : 'Climb to the rescue zone.';
       else if (rescue.canBrace) goal = `Hold ${interact} to brace the structure.`;
       else if (rescue.canRescue) goal = `Hold ${interact} to ${rescue.verb || 'evacuate people'}${rescue.batch > 1 ? ` (${rescue.batch} at a time)` : ''}.`;
@@ -416,6 +424,12 @@ export class UI {
         h('div', { class: 'muted' }, `${Math.round(r.distance)} m away · ${fmtTime(i.timer)} left${i.civilians ? ` · ${i.saved}/${i.civilians} saved` : ''}`),
         h('button', { 'data-track-call': i.id, onclick: () => track(i) }, this.trackedRescue === i.id ? 'Resume tracking' : 'Track call')));
     }
+    const chicagoNote=h('p',{class:'muted',role:'status'},'Fly the Chicago River and rescue four people on the Michigan Avenue bridge.');
+    b.append(h('div',{class:'card'},h('b',{},CHICAGO_RUN.title),chicagoNote,
+      h('button',{id:'chicago-rescue',onclick:()=>{
+        if(g.startChicagoRun())this.setOpen(null);
+        else chicagoNote.textContent='Start this flight route as a flying hero, not in civilian mode.';
+      }},'Start Chicago River Rescue')));
     b.append(h('button', { id: 'request-rescue', onclick: () => {
       const call = g.director.dispatchRescue(g.fs);
       if (call) track(call);

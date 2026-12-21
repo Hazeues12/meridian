@@ -7,6 +7,7 @@ import { LEVEL, tierOfType } from './threats.js';
 import { VILLAINS } from '../data/villains.js';
 
 export const INCIDENT_TYPES = {
+  bridge: { label:'River Rescue', timer:[210,210], civ:[4,4], weak:'brace', site:'chicagoBridge', status:'live', tier:3, goal:'Follow the river to DuSable Bridge. Slow down and descend to the deck.' },
   fire:     { label: 'Tower fire',          timer: [130, 180], civ: [4, 12], weak: 'freeze', site: 'building', status: 'live',    goal: 'Put the fire out with freeze breath (right mouse), then hold E near the tower to evacuate people.' },
   crash:    { label: 'Highway pileup',      timer: [120, 180], civ: [3, 8],  weak: 'freeze', site: 'road',     status: 'live',    goal: 'Freeze the burning wrecks (right mouse), then hold E beside them to pull people out.' },
   collapse: { label: 'Structural collapse', timer: [110, 160], civ: [5, 14], weak: 'brace',  site: 'building', status: 'live',    goal: 'Hold E next to the building to brace it, and keep holding E to carry people out.' },
@@ -26,7 +27,7 @@ export const INCIDENT_TYPES = {
 };
 for (const V of VILLAINS) INCIDENT_TYPES[`v_${V.id}`] = { label: `${V.name} attacks`, timer: [480, 600], civ: [6, 14], weak: V.weak === 'freeze' ? 'freeze' : 'heat', site: 'land', status: 'live', threat: true, villain: V.id, tier: 5, goal: V.tactic };
 for (const [id, T] of Object.entries(INCIDENT_TYPES)) T.tier ??= tierOfType(id);
-const TYPE_IDS = Object.keys(INCIDENT_TYPES).filter((id) => INCIDENT_TYPES[id].tier <= 4 && !['snatch', 'joyride', 'mugging', 'carjack', 'brawl', 'falling'].includes(id)); // the old random mix (no ladder)
+const TYPE_IDS = Object.keys(INCIDENT_TYPES).filter((id) => INCIDENT_TYPES[id].tier <= 4 && !['bridge', 'snatch', 'joyride', 'mugging', 'carjack', 'brawl', 'falling'].includes(id)); // the old random mix (no ladder)
 const RESCUE_RANGE = 45, RESCUE_SECONDS = 1.4, FREEZE_RATE = 24, BRACE_RATE = 14, RESCUE_HAZARD = 45;
 
 // Keep the on-screen instructions and the simulation on the same range rules.
@@ -35,11 +36,12 @@ export function rescueState(incident, site, hero, progress = 0) {
   const distance = Math.hypot(hero.x - point.x, hero.z - point.z);
   const height = hero.y - point.y;
   const M = hero.kit?.rescue || {}; // each hero type saves people its own way (hero/archetypes.js): reach, height, speed
-  const atAltitude = Math.abs(height) <= (M.alt || 16);
+  const atAltitude = incident.type==='bridge' ? height>=.5&&height<=3.25 : Math.abs(height)<=(M.alt||16);
   const remaining = Math.max(0, incident.civilians - incident.saved - incident.lost);
-  const canBrace = INCIDENT_TYPES[incident.type]?.weak === 'brace' && incident.hazard > 0 && distance < 40 && atAltitude;
-  const canRescue = remaining > 0 && incident.hazard <= RESCUE_HAZARD && distance < (M.range || RESCUE_RANGE) && atAltitude;
-  return { point, distance, height, atAltitude, remaining, canBrace, canRescue, secs: M.secs || RESCUE_SECONDS, batch: M.batch || 1, verb: M.verb, progress: canRescue ? Math.min(1, progress / (M.secs || RESCUE_SECONDS)) : 0 };
+  const steady = incident.type!=='bridge' || Math.hypot(hero.vx||0,hero.vy||0,hero.vz||0)<=8;
+  const canBrace = steady && INCIDENT_TYPES[incident.type]?.weak === 'brace' && incident.hazard > 0 && distance < (incident.type==='bridge'?13:40) && atAltitude;
+  const canRescue = steady && remaining > 0 && incident.hazard <= (incident.type==='bridge'?0:RESCUE_HAZARD) && distance < (incident.type==='bridge'?13:(M.range||RESCUE_RANGE)) && atAltitude;
+  return { point, distance, height, atAltitude, steady, remaining, canBrace, canRescue, secs: M.secs || RESCUE_SECONDS, batch: M.batch || 1, verb: M.verb, progress: canRescue ? Math.min(1, progress / (M.secs || RESCUE_SECONDS)) : 0 };
 }
 
 export class Director {
@@ -73,7 +75,7 @@ export class Director {
     const rng = this.rng, id = this.state.incidents.seq++;
     const ll = this.toLL(site.x, site.z);
     const civ = T.civ[0] + Math.floor(rng() * (T.civ[1] - T.civ[0] + 1));
-    const inc = { id, type: typeId, dispatched, lat: ll.lat, lon: ll.lon, phase: 'recon', t: 0, timer: T.timer[0] + rng() * (T.timer[1] - T.timer[0]), civilians: civ, saved: 0, lost: 0, hazard: 100, status: 'open', district: districtLL(ll.lat, ll.lon), place: this.adapter.nameOf(site.x, site.z), tier: T.tier };
+    const inc = { id, type: typeId, dispatched, lat: ll.lat, lon: ll.lon, phase: 'recon', t: 0, timer: T.timer[0] + rng() * (T.timer[1] - T.timer[0]), civilians: civ, saved: 0, lost: 0, hazard: 100, status: 'open', district: districtLL(ll.lat, ll.lon), place: site.place ?? this.adapter.nameOf(site.x, site.z), tier: T.tier };
     if (training) inc.training = true; if (power) inc.power = power;
     const rt = { site, buildingId: site.id ?? null, rescueAcc: 0, objects: [] };
     this.rt.set(id, rt); this.state.incidents.active.push(inc);
@@ -118,12 +120,12 @@ export class Director {
     }
   }
 
-  update(dtRaw, hero, input = {}) {
+  update(dtRaw, hero, input = {}, {quiet=false}={}) {
     const dt = Math.min(Math.max(Number.isFinite(dtRaw) ? dtRaw : 0, 0), 0.25); this.time += dt;
     const s = this.state, act = s.incidents.active;
     // spawning: the threat ladder decides what size of trouble comes next (see sim/threats.js)
-    if (this.ladder) { for (const e of this.ladder.tick(dt, this.ladderCtx?.() ?? {})) { if (e.tier <= 4) this.spawnTier(e.tier, hero, { wave: e.wave }); else this.onBigTier?.(e); } }
-    else if ((this.nextSpawn -= dt) <= 0) {
+    if (!quiet && this.ladder) { for (const e of this.ladder.tick(dt, this.ladderCtx?.() ?? {})) { if (e.tier <= 4) this.spawnTier(e.tier, hero, { wave: e.wave }); else this.onBigTier?.(e); } }
+    else if (!quiet && (this.nextSpawn -= dt) <= 0) {
       const tension = s.world.tension ?? 20;
       this.nextSpawn = 90 - (tension / 100) * 55 + this.rng() * 30;
       if (act.length < 2 + (tension > 60 ? 1 : 0)) this._spawnNear(hero);
@@ -174,7 +176,7 @@ export class Director {
     if (T.weak === 'heat' || T.threat) i.hazard = Math.min(i.hazard, this.adapter.threatHazard(i, rt));
     // rescue: hold interact within range once the hazard is mostly contained
     const RS = rescueState(i, site, hero);
-    if (input.interactHeld && RS.canRescue) {
+    if (input.interactHeld && RS.canRescue && (i.type!=='bridge' || i.hazard===0)) {
       rt.rescueAcc += dt;
       if (rt.rescueAcc >= RS.secs) { rt.rescueAcc = 0; const n = Math.min(RS.batch, RS.remaining); for (let k = 0; k < n; k++) { i.saved++; this.adapter.rescued(i, rt); this.bus.emit('incident:rescued', { incident: i, how: RS.verb }); } }
     } else rt.rescueAcc = 0;
@@ -207,7 +209,7 @@ export class Director {
       if (i.lost > 0) this.bus.emit('incident:rep', { kind: 'miss', district: i.district, weight: i.lost * tw });
     }
     if (!i.training) { this.state.stats.saved += i.saved; if (!fled) this.state.stats.incidentsDone++; }
-    const headline = makeHeadline({ outcome, type: i.type, saved: i.saved, lost: i.lost, place: i.place }, this.rng);
+    const headline = i.type==='bridge'&&outcome==='success' ? 'River Rescue complete: all four people are safe. Crews are reopening DuSable Bridge.' : makeHeadline({ outcome, type: i.type, saved: i.saved, lost: i.lost, place: i.place }, this.rng);
     this.bus.emit('incident:end', { incident: i, outcome, headline });
     this.adapter.end(i, rt);
   }

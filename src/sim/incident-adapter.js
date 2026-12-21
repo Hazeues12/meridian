@@ -1,4 +1,5 @@
 // Connects the Director's rules to the live world (buildings, traffic, physics, effects). Kept thin on purpose: all rules live in incidents.js.
+import { chicagoBridgeSite } from './chicago-run.js';
 import { INCIDENT_TYPES } from './incidents.js';
 import { makeCrimeAdapter } from './crime-adapter.js';
 
@@ -61,6 +62,7 @@ export function makeIncidentAdapter(game) {
   return {
     crime,
     findSite(kind, x, z) {
+      if(kind==='chicagoBridge')return chicagoBridgeSite(game.traffic,x,z);
       if (kind === 'building' || kind === 'road') { // these need streamed buildings and roads near the spot
         if (!city(x, z)) return null;
         if (kind === 'building') {
@@ -91,6 +93,17 @@ export function makeIncidentAdapter(game) {
       if (C(inc)) { crime.begin(inc, rt, T); fx.emit('spark', [rt.site.x, rt.site.y, rt.site.z], 6, [0, 6, 0], 2); return; }
       const s = rt.site, rng = game.rng;
       switch (inc.type) {
+        case 'bridge': {
+          // Two stationary traffic actors at different points on the mapped deck.
+          const T=game.traffic;
+          for(const [off,dir] of [[0,s.dir],[.17,-s.dir]]){
+            const a=T.spawn('car',s.v);
+            T._place(a,s.v,clamp(s.u+off,.17,.86),dir);
+            Object.assign(a,{incident:inc.id,bridgeHold:true,stopT:10000,speed:0,occupants:2});
+            T.cars.push(a);rt.objects.push(a);
+          }
+          break;
+        }
         case 'fire': D.damage(s.id, D.maxHp(s.id) * 0.55); bus.emit('building:burning', { id: s.id }); break;
         case 'collapse': rt.maxHpBefore = D.maxHp(s.id); D.hp.set(s.id, rt.maxHpBefore * 0.3); break; // cracked, not burning
         case 'crash': {
@@ -117,6 +130,11 @@ export function makeIncidentAdapter(game) {
       if (rt.coastal) game.coastal.hold(Math.max(0.8, rt.amp * (inc.status === 'open' ? Math.max(0.15, inc.hazard / 100) : 0.15))); // freezing it back lowers the water
       if (C(inc)) return crime.tick(inc, rt, dt, hero, input);
       const s = rt.site, t = inc.t;
+      if(inc.type==='bridge'){
+        if(inc.hazard>0&&!rt.secured&&Math.floor(t*2)!==Math.floor((t-dt)*2))fx.emit('spark',[s.x,s.y+.2,s.z],2,[0,1,0],.36);
+        if(inc.hazard<=0&&!rt.secured){rt.secured=true;game.ui?.toast('Vehicles secured. Keep holding Rescue to get everyone out.',3);}
+        return;
+      }
       switch (inc.type) {
         case 'crash':
           for (const a of rt.objects) if (Math.random() < dt * 3) { fx.emit('fire', [a.x, a.y + 1, a.z], 1, [0, 4, 0], 1); fx.emit('smoke', [a.x, a.y + 2, a.z], 1, [0, 5, 0], 1.5); }
@@ -157,7 +175,7 @@ export function makeIncidentAdapter(game) {
       if (inc.type === 'tanks') return game.armor.threat(inc.id);
       return inc.hazard;
     },
-    rescued(inc, rt) { if (C(inc)) crime.rescued(inc, rt); const s = rt.site; fx.emit('spark', [s.x, s.y, s.z], 10, [0, 8, 0], 2); },
+    rescued(inc, rt) { if(inc.type==='bridge'){const a=rt.objects.find(o=>o.occupants>0);if(a)a.occupants--;} if (C(inc)) crime.rescued(inc, rt); const s = rt.site; fx.emit('spark', [s.x, s.y, s.z], 10, [0, 8, 0], 2); },
     failed(inc, rt) {
       if (C(inc)) return crime.failed(inc, rt);
       if ((inc.type === 'fire' || inc.type === 'collapse') && rt.buildingId != null && D.collapsed.has(rt.buildingId)) { inc.hazard = Math.max(inc.hazard, 1); return true; }
@@ -177,7 +195,7 @@ export function makeIncidentAdapter(game) {
       if (inc.type === 'tanks') { const keep = game.armor.driving; for (const u of rt.objects) if (u !== keep) game.armor.remove(u); rt.objects = []; return; }
       for (const o of rt.objects) {
         if (o.kind === 'threat') { P.remove(o); continue; }
-        if (o.kind === 'car') { o.incident = null; o.stopT = 0; o.armored = false; } // wrecks time out and leave; the truck just drives on as traffic
+        if (o.kind === 'car') { o.incident = null; o.bridgeHold=false; o.stopT = 0; o.armored = false; } // wrecks time out and leave; the truck just drives on as traffic
       }
       if ((inc.type === 'collapse' || inc.type === 'fire') && rt.buildingId != null && !D.collapsed.has(rt.buildingId)) D.hp.set(rt.buildingId, Math.max(D.hpOf(rt.buildingId), (rt.maxHpBefore ?? D.maxHp(rt.buildingId)) * 0.6));
     },

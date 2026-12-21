@@ -382,7 +382,7 @@ export class Traffic {
     for (const a of this.cars) { const k = Math.floor(a.x / cell) * 65537 + Math.floor(a.z / cell); let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(a); }
     for (const a of this.cars) {
       if (a.detached||a.yard) continue;
-      if (a.dead || a.frozenT > 0 || a.stopT > 0) { a.target = 0; a.frozenT = Math.max(0, a.frozenT - dt); a.stopT = Math.max(0, a.stopT - dt); }
+      if (a.dead || a.bridgeHold || a.frozenT > 0 || a.stopT > 0) { a.target = 0; a.frozenT = Math.max(0, a.frozenT - dt); a.stopT = Math.max(0, a.stopT - dt); }
       else {
         const here=this.coastalAt?.(a.x,a.z), aheadWater=this.coastalAt?.(a.x+a.hx*11,a.z+a.hz*11);
         const depth=Math.max(here&&here.level>a.y-.72?here.depth:0,aheadWater&&aheadWater.level>a.y-.72?aheadWater.depth:0);

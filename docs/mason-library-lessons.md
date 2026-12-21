@@ -213,3 +213,9 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
 ### Map streaming under pressure
 - Evict the old texture, material and bitmap together, even when a replacement is in flight. Reject callbacks that no longer own the chunk slot, including when a returning player reuses the same chunk key.
 - Cap shared aerial decoding, draw and close tiles as they complete, and give roof photos a separate, small job budget. On phones use 512px roof photos and at most two active terrain paint jobs. This fixes observed resource-lifetime bugs; it does not identify the cause of a specific device crash without reproducing it.
+
+### Authored Chicago rescue route
+- Use a known real-world anchor and require a compatible mapped span. Use its rendered deck height for the rescue and landing rather than guessing from ground or water.
+- Introduce a clear dispatch, approach at playable altitude, use real controls to get within arm's reach, then report the outcome through the existing rescue ledger and news.
+- Keep the route opt-in, the incident fictional, and the standard global sandbox intact. Acceptance needs flight, land, hold-to-rescue and the resulting headline in a touch browser, not just direct calls to finish the mission.
+- If a surface elevation sample traces a bridge superstructure, it must not set the water level. In mapped downtown Chicago River cells, the water mesh, flight immersion and terrain use one nominal regulated height, not live gauge data. Local geography: [Chicago Riverwalk](https://chicago.gov/city/en/sites/chicagoriverwalk/home/learn.html); water level context: [USACE Chicago waterway manual](https://water.usace.army.mil/cda/documents/wc/3364/OBrien%20WCM%202024_Redacted.pdf).

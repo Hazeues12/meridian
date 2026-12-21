@@ -416,7 +416,7 @@ export class City {
     if (ww.length) {
       const waterAt = this.matWater ? (type, x, z, eastWest) => {
         if (!type) return this.legacyWater?.(x, z) ?? {type: WATER.LAKE};
-        return { type, flow: type === WATER.RIVER ? nearestFlow(a.w_line, x, z) ?? (eastWest ? [1,0] : [0,1]) : null };
+        return { type, surfaceAt:type===WATER.RIVER?this.riverSurfaceAt:null, flow: type === WATER.RIVER ? nearestFlow(a.w_line, x, z) ?? (eastWest ? [1,0] : [0,1]) : null };
       } : null;
       const wg = buildFlatPolys(a, 'w', ww, { cx, cz, x0, z0, x1, z1, groundAt: this.groundAt, lift: 0.19, maxEdge: detail === 0 ? 55 : 140, flat: false, waterAt,surfaceStep:detail===0?NEAR_SURFACE_STEP:0 });
       if (wg.pos.length) cell.waterMesh = mk(wg, this.matWater ?? this.matF, false);

@@ -453,7 +453,7 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
 }
 
 // Unlike a river, a mapped ocean does not climb the elevation raster at the coast.
-const polyHeight=(flat,wet,lift,ground)=>flat||wet?.type===WATER.OCEAN?lift:Math.max(0,ground())+lift;
+const polyHeight=(flat,wet,lift,ground,x,z)=>flat||wet?.type===WATER.OCEAN?lift:((wet?.surfaceAt?.(x,z))??(Math.max(0,ground())+lift));
 
 /** Clip mapped water and land-use polygons; preserve interior rings. */
 export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, groundAt, lift, maxEdge, flat, waterAt, surfaceStep=0 }) {
@@ -477,7 +477,7 @@ export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, gr
       for(let i=0;i<tri.length;i+=3){
        const q=[tri[i],tri[i+1],tri[i+2]].map(v=>[ring[2*v],ring[2*v+1]]);
        surfaceTriangles(rectClip(q,x0,z0,x1,z1),surfaceStep,(...t)=>{for(const [x,z] of t){
-        pos.push(x-cx,polyHeight(flat,wet,lift,()=>terrain(x,z))+(prefix==='p'?.009*Math.min(4,cls[k]):0),z-cz);col.push(...rgb);
+        pos.push(x-cx,polyHeight(flat,wet,lift,()=>terrain(x,z),x,z)+(prefix==='p'?.009*Math.min(4,cls[k]):0),z-cz);col.push(...rgb);
         if(water)water.push(wet?.type??2,wet?.flow?.[0]??0,wet?.flow?.[1]??1);
        } });
       }
@@ -511,7 +511,7 @@ export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, gr
       let a = [tess[t], tess[t + 1]], b = [tess[t + 2], tess[t + 3]], d = [tess[t + 4], tess[t + 5]];
       if ((b[1] - a[1]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[1] - a[1]) < 0) { const tmp = b; b = d; d = tmp; }
       for (const q of [a, b, d]) {
-        pos.push(q[0] - cx, polyHeight(flat,wet,lift,()=>groundAt(q[0],q[1])), q[1] - cz);
+        pos.push(q[0] - cx, polyHeight(flat,wet,lift,()=>groundAt(q[0],q[1]),q[0],q[1]), q[1] - cz);
         col.push(rgb[0], rgb[1], rgb[2]);
         if (wet) water.push(wet.type, wet.flow?.[0] ?? 0., wet.flow?.[1] ?? 1.);
       }
