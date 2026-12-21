@@ -19,6 +19,12 @@ export function oceanSwell(x, z, t, rough = .3) {
   return { height, dx, dz };
 }
 
+// Shared with the underside of the surface. Long waves keep their phase through a dive.
+export const SURFACE_SWELL_GLSL=`
+ float surfaceSwell(vec2 p,float t,float r){
+  return (.28+1.35*r)*(${SWELLS.map(w=>`sin(dot(p,vec2(${w.x},${w.z}))*${w.wave}-t*${w.rate})*${w.amp}`).join('+')});
+ }
+`;
 export const waterRoughness = (windSpeed, wet) => Math.min(1, Math.max(0, windSpeed / 19 + wet * .44));
 
 export class WaterSurface {
@@ -109,6 +115,7 @@ export function animateWater(material, ocean = false, lowPower = false) {
       attribute vec3 aWater;
       ${ocean ? 'attribute float aBed;' : ''}
       ${RESPONSE_GLSL}
+      ${SURFACE_SWELL_GLSL}
       uniform float uWaterTime, uWaterRough;
       varying vec3 vWater; varying vec3 vWaterPos;`);
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
@@ -116,7 +123,7 @@ export function animateWater(material, ocean = false, lowPower = false) {
       ${ocean ? `if (aWater.y > .01) {
         vec2 seaP = (modelMatrix * vec4(transformed, 1.0)).xz;
         if(uSubmerged < .5){
-          float baseSea=sin(dot(seaP,vec2(.8,.6))*.096-uWaterTime*1.12)*.33*(.28+1.35*uWaterRough);
+          float baseSea=surfaceSwell(seaP,uWaterTime,uWaterRough);
           if(length(cameraPosition.xz-seaP)<2300.)baseSea+=impactWaves(seaP).x-.9*surfaceWake(seaP).x;
           transformed.y+=baseSea*aWater.y;
         }
@@ -172,11 +179,16 @@ export function animateWater(material, ocean = false, lowPower = false) {
         }
         float antiAlias = 1.-smoothstep(.34,1.46,max(fwidth(p.x),fwidth(p.y)));
         float fine = (.10+rough*.19)*distanceFade*antiAlias;
-        vec2 nudge = vec2(cos(p.x*2.4+p.y*.8-clocks*3.1),sin(p.y*2.1-p.x*.65+clocks*2.2));
+        vec2 warp=vec2(sin(p.y*.63+p.x*.23-clocks*1.27),cos(p.x*.78-p.y*.22+clocks*.91));
+        vec2 nudge=vec2(cos(p.x*2.4+p.y*.8-clocks*3.1+warp.x*1.85),
+                        sin(p.y*2.1-p.x*.65+clocks*2.2+warp.y*1.62));
         vec3 N = normalize(vec3(-a.y*1.64+nudge.x*fine*.45,1.,-a.z*1.64+nudge.y*fine*.45));
-        float fresnel = .08+.78*pow(1.-max(0.,dot(V,N)),4.);
+        float fresnel = .026+.91*pow(1.-max(0.,dot(V,N)),4.7);
+        float foamShape=.57+.43*sin(dot(p,vec2(1.8,2.6))+sin(p.y*1.43+clocks*1.3)*1.35);
+        flecks*=.63+.67*foamShape;
+        base*=.91+.12*sin(dot(p,vec2(.46,.39))+clocks*.84)+fine*sin(dot(p,vec2(4.2,3.7)))*.16;
         vec3 sky = mix(uWaterHorizon,uWaterSky,smoothstep(.0,.8,reflect(-V,N).y));
-        float sun = pow(max(0.,dot(N,normalize(uWaterSun+V))),mix(123.,35.,rough))*(1.-uWaterNight)*max(0.,uWaterSun.y)*.55;
+        float sun = pow(max(0.,dot(N,normalize(uWaterSun+V))),mix(165.,37.,rough))*(1.-uWaterNight)*max(0.,uWaterSun.y)*.81;
         float rain = 0.;
         if (uWaterRain > .03 && distanceFade > .1) {
           vec2 gridP = p*.78, cell = floor(gridP);

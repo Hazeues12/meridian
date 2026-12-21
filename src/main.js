@@ -3,6 +3,7 @@ import { CoastalResponse } from './sim/coastal.js';
 import { CoastalView } from './world/coastal-view.js';
 import { WaterResponse } from './sim/water-response.js';
 import { mappedColumn } from './world/water-column.js';
+import { ease01 } from './world/dive-transition.js';
 import { UnderwaterWorld } from './world/underwater.js';
 import { MarineView } from './world/marine.js';
 import { WaterSurface } from './world/water.js';
@@ -139,6 +140,7 @@ export class Game {
     this.underwater=new UnderwaterWorld(this.scene,this.sky,this.frame,LOW_POWER);
     if (!Number.isInteger(state.flags.quality)) state.flags.quality = LOW_POWER ? 0 : 1; // phones start on Low, computers on Medium
     this.gfx = new Renderer(this.renderer, this.scene, this.camera, this.sky, state.flags.quality);
+    this.gfx.waterTransition=this.underwater.transition;
     this.terrain = new Terrain(this.scene, this.hf, this.frame, this.water);
     this.terrain.drape = new DrapeClient(); // paints the real map (roads, towns, land use, water) onto the ground at every distance
     this.terrain.drape.aerial = state.flags.aerial !== false; // US aerial photos underneath, unless switched off in Options
@@ -472,20 +474,23 @@ export class Game {
     }
     this.floodView.update(dt, this.director.active().filter((i) => i.type === 'flood' || i.type === 'storm').map((i) => ({ incident: i, site: this.director.rt.get(i.id)?.site })));
     for (const s of this.systems) s.update(dt, this);
+    const diveWater=fs.depth>0||this.diveEyes?this.env.waterColumn(fs.x,fs.z):null;
+    const diveHeight=diveWater?fs.y-diveWater.surface:Infinity;
     if(inp.camera){
       if(this.driving){this.cockpit=!this.cockpit;this.ui?.toast(this.cockpit?"Driver's seat":'Chase view',1.5);}
-      else if(fs.depth>.075&&!this.armor?.driving){this.diveEyes=!this.diveEyes;this.ui?.toast(this.diveEyes?'Diver view':'Underwater chase view',1.2);}
+      else if((fs.depth>.075||this.diveEyes&&diveHeight<5)&&!this.armor?.driving){this.diveEyes=!this.diveEyes;this.ui?.toast(this.diveEyes?'Diver view':'Underwater chase view',1.2);}
       else{this.chase.far=!this.chase.far;this.ui?.toast(this.chase.far?'Camera: far':'Camera: near',1.2);}
     }
     this.chase.update(dt, fs, this.aim, this.env);
-    const diver=!!this.diveEyes&&fs.depth>.075&&!this.driving&&!this.armor?.driving&&!this.interior.active;
-    if(diver){
-      const w=this.env.waterColumn(fs.x,fs.z),{pitch,yaw}=this.aim;
-      if(w){
-        const eye=Math.max(w.bed+.07,Math.min(w.surface-.085,fs.y+.27));
-        this.camera.position.set(fs.x,eye,fs.z);
-        this.camera.lookAt(fs.x+Math.sin(yaw)*Math.cos(pitch),eye+Math.sin(pitch),fs.z-Math.cos(yaw)*Math.cos(pitch));
-      }
+    const diveCamMix=this.diveEyes&&diveWater&&!this.driving&&!this.armor?.driving&&!this.interior.active
+      ?1-ease01((diveHeight-.75)/4.25):0;
+    const diver=diveCamMix>.6;
+    if(diveCamMix>.002){
+      const {pitch,yaw}=this.aim, w=diveWater;
+      const eye=Math.max(w.bed+.07,fs.y+(diveHeight<0?Math.min(.27,-diveHeight*.37):.22));
+      const p=this.camera.position;
+      p.set(p.x+(fs.x-p.x)*diveCamMix,p.y+(eye-p.y)*diveCamMix,p.z+(fs.z-p.z)*diveCamMix);
+      if(diver)this.camera.lookAt(p.x+Math.sin(yaw)*Math.cos(pitch),p.y+Math.sin(pitch),p.z-Math.cos(yaw)*Math.cos(pitch));
     }
     const inCar = this.driving && this.cockpit; this.carInterior ||= new CarInterior(this.scene); this.carInterior.group.visible = !!inCar; if (this.driving) this.driving.agent.hidden = !!inCar; // from the driver's seat, the interior replaces the car's outside
     if (inCar) { const v = this.driving.veh, w = this.driving.agent.car?.model?.w || 1.85, side=this.driving.agent.driverSide??-1, e = this.carInterior.eye(v, w, side); this.carInterior.update(v, w, this.driving.agent.car?.paint,side); this.camera.position.set(...e.p); this.camera.lookAt(...e.look); if (this.camera.near !== 0.05) { this._near0 ??= this.camera.near; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); } /* the dash is closer than a metre */ if (Math.abs(this.camera.fov - 72) > 0.05) { this.camera.fov = 72; this.camera.updateProjectionMatrix(); } }
@@ -499,17 +504,18 @@ export class Game {
       if (this.camera.near !== 0.05) { this._near0 ??= this.camera.near; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
       if (this.avatar.root) this.avatar.root.visible = false; this._hidHero = true;
     } else if (this._hidHero && !this.driving) { if (this.avatar.root) this.avatar.root.visible = true; this._hidHero = false; }
-    if(fs.depth>.075&&!inCar&&!this.interior.active&&this.camera.near!==.075){
+    if((diver||fs.depth>.075)&&!inCar&&!this.interior.active&&this.camera.near!==.075){
       this._near0??=this.camera.near;this.camera.near=.075;this.camera.updateProjectionMatrix();
     }
-    if (fs.depth<=.075 && !inCar && !this.interior.active && this._near0 != null && this.camera.near !== this._near0) { this.camera.near = this._near0; this.camera.updateProjectionMatrix(); }
+    if (!diver && fs.depth<=.075 && !inCar && !this.interior.active && this._near0 != null && this.camera.near !== this._near0) { this.camera.near = this._near0; this.camera.updateProjectionMatrix(); }
     if(this.avatar.root){
-      if(diver){this._diveHidHero=true;this.avatar.root.visible=false;}
+      if(diver){this._diveHidHero=true;this.avatar.setVisible(false);}
       else if(this._diveHidHero){
         this._diveHidHero=false;
-        if(!this.interior.active&&!this.driving&&!this.armor?.driving)this.avatar.root.visible=true;
+        if(!this.interior.active&&!this.driving&&!this.armor?.driving)this.avatar.setVisible(true);
       }
     }
+    fs.wetColumn=fs.depth>.06?diveWater:null;
     fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
     this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.update(dt);
     this.city.xray.value.set(fs.x, fs.y, fs.z, this.powers.xray ? 70 : 0);
@@ -531,11 +537,11 @@ export class Game {
     this.markers.update(this.camera.position, performance.now() * 0.001);
     this._weather(dt);
     this.water.update(dt, this.weather, hero);
-    if(!this.underwater.active){this.sky.hemi.color.setHex(0xc4d6ee);this.sky.hemi.groundColor.setHex(0x6b6253);}
+    this.sky.hemi.color.setHex(0xc4d6ee);this.sky.hemi.groundColor.setHex(0x6b6253);
     this.underwater.update(dt,this.camera,hero,fs,this.water,this.env,this.waterAction,
       {xray:this.powers.xray,wet:this.weather.wet,night:this.sky.uniforms.uNight.value,month:new Date(this.clock.utcMs).getUTCMonth()+1});
     this.terrain.group.visible=!(this.underwater.active&&(this.underwater.column.type!=='sea'||this.underwater.column.estimated));
-    if (this.underwater.active) {
+    if (this.underwater.transition.blend>.45) {
       this.clouds.mesh.visible=false;this.rain.mesh.visible=false;this.snowView.mesh.visible=false;
     }
     this.shipping.update(dt, hero); this.marine.updateSurface(dt,hero,this.water);
@@ -707,8 +713,10 @@ export class Game {
     }, dt, this.env);
     for (const e of this.impacts) { // impacts: energy-based (sim/impact.js). Breaking through leaves a hole; only big hits bring a building down
       if (e.kind === 'water-enter' || e.kind === 'water-exit') {
+        this.bus.emit('water:surface',e);
         const pulse=e.water&&e.water!=='sea'?null:this.waterAction.impact(e);
         this.fx.emit('spray',e.point,pulse?.big?64:16,[0,pulse?.big?17:6,0],pulse?.big?13:3);
+        if(e.kind==='water-enter')this.fx.emit('bubble',[e.point[0],e.point[1]-.28,e.point[2]],12,[fs.vx*.055,-Math.min(4,e.speed*.065),fs.vz*.055],.68);
         if(pulse?.big){
           const built = this.coastal.start(pulse.x,pulse.z,pulse.amp*.76);
           this.ui.toast(built?'Ocean shockwave · coastal surge spreading':'Ocean shockwave',2.8);

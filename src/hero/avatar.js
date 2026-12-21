@@ -66,7 +66,7 @@ export class Avatar {
     this.armL = mkArm(-1); this.armR = mkArm(1); this.legL = mkLeg(-1); this.legR = mkLeg(1);
     this.root.traverse((o) => { if (o.isMesh && o.material !== this.outlineMat) o.castShadow = true; });
     scene.add(this.root);
-    this._fly = 0; this._phase = 0;
+    this._fly = 0; this._phase = 0; this._swim=0;this._kick=0;this._swimPitch=0;
     this._initCape(scene);
   }
 
@@ -101,7 +101,7 @@ export class Avatar {
   }
 
   /** Forget the cape's history (teleports, frame re-anchors). */
-  reset() { this.cape.ready = false; }
+  reset() { this.cape.ready = false;this._swim=0;this._kick=0;this._swimPitch=0; }
 
   /** body: world-space collision spheres [[x,y,z,r], ...]; wind: real wind [x,z] m/s. */
   _stepCape(dt, s, anchorL, anchorR, body, wind) {
@@ -114,7 +114,7 @@ export class Avatar {
       }
       C.ready = true; C.acc = 0; C.prev = null;
     }
-    const H = 1 / 90, RHO = 1.2, CD = 1.2, m = C.mass, A = C.area;
+    const H=1/90, wet=this._swim??0, RHO=1.2+wet*3.5, CD=1.2,m=C.mass,A=C.area;
     // carry the cloth with the body (simulate in the hero's moving frame): shift every particle by the anchors' motion
     const mx = (anchorL[0] + anchorR[0]) / 2, my = (anchorL[1] + anchorR[1]) / 2, mz = (anchorL[2] + anchorR[2]) / 2;
     if (C.prev) { const dx = mx - C.prev[0], dy = my - C.prev[1], dz = mz - C.prev[2]; if (Math.hypot(dx, dy, dz) < 500) for (let i = 0; i < N * 3; i += 3) { p[i] += dx; p[i + 1] += dy; p[i + 2] += dz; q[i] += dx; q[i + 1] += dy; q[i + 2] += dz; } }
@@ -130,17 +130,17 @@ export class Avatar {
         const i = k * 3, r = (k / COLS) | 0;
         // particle velocity (m/s) and air relative to it
         const vx = (p[i] - q[i]) / H, vy = (p[i + 1] - q[i + 1]) / H, vz = (p[i + 2] - q[i + 2]) / H;
-        let rx = (wind?.[0] || 0) - s.vx - vx, ry = -s.vy - vy, rz = (wind?.[1] || 0) - s.vz - vz; // the real wind, minus the hero's speed, minus this patch's own motion
-        const rl0 = Math.hypot(rx, ry, rz); if (rl0 > 90) { const c = 90 / rl0; rx *= c; ry *= c; rz *= c; } // past ~90 m/s it just streams
+        let rx = (wind?.[0] || 0)*(1-wet*.86) - s.vx - vx, ry = -s.vy - vy, rz = (wind?.[1] || 0)*(1-wet*.86) - s.vz - vz; // the real wind, minus the hero's speed, minus this patch's own motion
+        const limit=90-70*wet,rl0 = Math.hypot(rx, ry, rz); if (rl0 > limit) { const c = limit / rl0; rx *= c; ry *= c; rz *= c; } // past ~90 m/s it just streams
         // pressure on the cloth: along its normal, 1/2 rho Cd A (v.n)|v.n|; a little skin friction along it
         let fx = 0, fy = 0, fz = 0;
         if (nrm) { const nx = nrm[i], ny = nrm[i + 1], nz = nrm[i + 2], vn = rx * nx + ry * ny + rz * nz, f = 0.5 * RHO * CD * A * vn * Math.abs(vn); fx = nx * f; fy = ny * f; fz = nz * f; }
         const rl = Math.hypot(rx, ry, rz), skin = 0.5 * RHO * 0.05 * A * rl; fx += rx * skin; fy += ry * skin; fz += rz * skin;
         // vortex shedding: the flapping a real cape does, faster and stronger with speed, larger toward the hem
-        const fl = Math.min(1, rl / 25) * (r / ROWS), w = 6 + Math.min(rl, 60) * 0.35, fx2 = Math.sin(t * w + r * 0.7 + (k % COLS) * 0.45) * fl * 0.9;
-        const ox = vx * H * 0.992, oy = vy * H * 0.992, oz = vz * H * 0.992;
+        const fl = Math.min(1, rl / 25) * (r / ROWS)*(1-.73*wet), w = 6 + Math.min(rl, 60) * (0.35-.24*wet), fx2 = Math.sin(t * w + r * 0.7 + (k % COLS) * 0.45) * fl * 0.9;
+        const ox = vx * H * (.992-.087*wet), oy = vy * H * (.992-.087*wet), oz = vz * H * (.992-.087*wet);
         q[i] = p[i]; q[i + 1] = p[i + 1]; q[i + 2] = p[i + 2];
-        p[i] += ox + (fx / m) * H * H; p[i + 1] += oy + (fy / m - 9.81) * H * H + fx2 * H * H * 9.81 * 0.5; p[i + 2] += oz + (fz / m) * H * H;
+        p[i] += ox + (fx / m) * H * H; p[i + 1] += oy + (fy / m - 9.81 + wet*8.8) * H * H + fx2 * H * H * 9.81 * 0.5; p[i + 2] += oz + (fz / m) * H * H;
       }
       for (let it = 0; it < 4; it++) {
         for (let c = 0; c < COLS; c++) pin(c);
@@ -163,7 +163,7 @@ export class Avatar {
     }
     const pos = this.capeMesh.geometry.attributes.position.array, bs = this.buildings;
     for (let k = 0; k < N; k++) {
-      const i = k * 3, gy = this.groundAt(p[i], p[i + 2]) + 0.03;
+      const i=k*3,gy=(s.wetColumn&&wet>.12?s.wetColumn.bed:this.groundAt(p[i],p[i+2]))+.03;
       if (bs && k >= COLS && bs.containsAt(p[i], p[i + 1], p[i + 2]) >= 0) { p[i] = q[i]; p[i + 1] = q[i + 1]; p[i + 2] = q[i + 2]; } // walls and roofs push the cloth back out
       if (p[i + 1] < gy) { p[i + 1] = gy; q[i] += (p[i] - q[i]) * 0.5; q[i + 1] = gy; q[i + 2] += (p[i + 2] - q[i + 2]) * 0.5; } // drags on the ground with friction
       pos[i] = p[i]; pos[i + 1] = p[i + 1]; pos[i + 2] = p[i + 2];
@@ -200,6 +200,32 @@ export class Avatar {
     this.armR.userData.elbow.rotation.x = 0.35 * (1 - f) + Math.max(0, -swing) * 0.5;
     this.legL.rotation.x = -swing * 0.8 + 0.18 * f; this.legR.rotation.x = swing * 0.8 + 0.06 * f;
     this.legL.userData.knee.rotation.x = -(Math.max(0, swing) * 0.9 + 0.25 * f); this.legR.userData.knee.rotation.x = -(Math.max(0, -swing) * 0.9 + 0.1 * f);
+    const swimTarget=s.wetColumn?Math.min(1,(s.depth+.04)*2.5):0;
+    this._swim+=(swimTarget-this._swim)*(1-Math.exp(-dt*(swimTarget>this._swim?9:5.5)));
+    const w=this._swim;
+    if(w>.003){
+      const speed=Math.hypot(s.vx,s.vy,s.vz), thrust=Math.min(1,speed/17);
+      this._kick+=dt*(3.2+5.9*thrust);
+      const cross=Math.sin(this._kick), lean=Math.max(-1.2,Math.min(1.2,Math.atan2(s.vy,s.hSpeed+1.9)));
+      this._swimPitch+=(lean-this._swimPitch)*(1-Math.exp(-dt*6.6));
+      // Long glide ahead, slight torso roll, alternating soft knees and a slower scull when hovering.
+      const pitch=-1.28+this._swimPitch*.91+.064*Math.sin(this._kick*2);
+      this.root.rotation.x+=(pitch-this.root.rotation.x)*w;
+      this.bank.rotation.z=w*.083*cross*thrust;
+      const left=1.2+1.55*thrust+.17*Math.sin(this._kick*.54);
+      const right=1.2+1.55*thrust+.17*Math.sin(this._kick*.54+.94);
+      this.armL.rotation.x+=(left-this.armL.rotation.x)*w;
+      this.armR.rotation.x+=(right-this.armR.rotation.x)*w;
+      this.armL.rotation.z+=(.26-.17*thrust-this.armL.rotation.z)*w;
+      this.armR.rotation.z+=(-.26+.17*thrust-this.armR.rotation.z)*w;
+      this.armL.userData.elbow.rotation.x+=(.40-.18*thrust-this.armL.userData.elbow.rotation.x)*w;
+      this.armR.userData.elbow.rotation.x+=(.40-.18*thrust-this.armR.userData.elbow.rotation.x)*w;
+      const amp=.11+.22*thrust;
+      this.legL.rotation.x+=(.04+amp*cross-this.legL.rotation.x)*w;
+      this.legR.rotation.x+=(.04-amp*cross-this.legR.rotation.x)*w;
+      this.legL.userData.knee.rotation.x+=(-.16-Math.max(0,-cross)*amp-this.legL.userData.knee.rotation.x)*w;
+      this.legR.userData.knee.rotation.x+=(-.16-Math.max(0,cross)*amp-this.legR.userData.knee.rotation.x)*w;
+    }else this.bank.rotation.z=0;
     this.root.updateMatrixWorld(true);
     const a = new THREE.Vector3(-0.26, 0.55, 0.19), b = new THREE.Vector3(0.26, 0.55, 0.19); // cape pins just behind the shoulders
     this.bank.localToWorld(a); this.bank.localToWorld(b);

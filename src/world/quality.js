@@ -1,5 +1,6 @@
 // Rendering quality. Low keeps phones fast; Medium adds sun shadows near the hero, filmic tone mapping and sky reflections;
 // High adds sharper, farther shadows, full-resolution rendering and bloom so lit windows glow at night.
+import { WaterLens } from './water-lens.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -23,6 +24,7 @@ export class Renderer {
       vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: 'uniform vec3 top, hor, gnd; varying vec3 d; void main(){ float y = normalize(d).y; gl_FragColor = vec4(y > 0.0 ? mix(hor, top, pow(y, 0.6)) : mix(hor, gnd, min(1.0, -y * 4.0)), 1.0); }' });
     this.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 24, 12), this.envMat));
+    this.waterLens=new WaterLens();
     this.envT = 1e9; this.env = null;
     this.set(level);
   }
@@ -69,5 +71,6 @@ export class Renderer {
 
   render(night) {
     if (this.composer && night > 0.25) { this.bloom.strength = 0.1 + 0.3 * night; this.composer.render(); } else this.renderer.render(this.scene, this.camera);
+    this.waterLens.render(this.renderer,this.camera,this.waterTransition);
   }
 }

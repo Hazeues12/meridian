@@ -1,4 +1,5 @@
 // Third-person camera: orbits the hero along the player's aim, widens FOV with speed, never ends up inside terrain or a building.
+import { ease01 } from '../world/dive-transition.js';
 import { waterColumn } from '../world/water-column.js';
 import { forwardOf } from './flight.js';
 
@@ -12,7 +13,7 @@ export class ChaseCamera {
     this.through = -1; this.throughT = 0;
     this.pull = 1;           // 0..1 share of the wanted distance the camera may use (shrinks when a building is in the way)
   }
-  reset() { this.ready = false; this.pull = 1; }
+  reset() { this.ready = false; this.pull = 1; this.submersion=0; }
 
   /** hero: flight state; aim: {yaw,pitch}; env: {groundAt, buildings, buildingsActive}. */
   update(dt, hero, aim, env) {
@@ -38,21 +39,27 @@ export class ChaseCamera {
     }
     this.pull += (clear - this.pull) * (1 - Math.exp(-(clear < this.pull ? 25 : 2.5) * dt));
     let cx = hx + this.off[0] * this.pull, cy = hy + this.off[1] * this.pull + (1 - this.pull) * 0.8, cz = hz + this.off[2] * this.pull;
-    if(hero.depth>.075){
-      const here=waterColumn(env,hx,hz);
-      if(here){
-        const shallow=clamp(hero.depth/4,.30,1);
-        cx=hx+(cx-hx)*shallow;cz=hz+(cz-hz)*shallow;
-        let w=waterColumn(env,cx,cz);
-        if(!w||Math.abs(w.surface-here.surface)>1.5){cx=hx;cz=hz;w=here;}
-        const gap=w.surface-w.bed;
-        cy=clamp(cy,w.bed+Math.min(.8,gap*.32),w.surface-Math.min(.24,gap*.19));
-        if(gap<12)cy=clamp(Math.min(cy,hero.y+.38),w.bed+Math.min(.8,gap*.32),w.surface-Math.min(.24,gap*.19));
-      }
-    }else cy=Math.max(cy,env.groundAt(cx,cz)+1.2);
-    this.camera.position.set(cx, cy, cz);
-    // look a little ahead of the hero so they sit low-centre in frame
-    this.camera.lookAt(hx+f[0]*6, hero.depth>.075?hero.y+f[1]*5-.10:hy+f[1]*6+.9, hz+f[2]*6);
+    const w0=waterColumn(env,hx,hz);
+    const d=w0?w0.surface-hero.y:-100;
+    const byDepth=ease01((d+.12)/Math.max(.26,Math.min(.88,(w0?(w0.surface-w0.bed)*.55:1))));
+    if(!w0||d<-3)this.submersion=0;
+    else this.submersion=(this.submersion??0)+(byDepth-(this.submersion??0))*(1-Math.exp(-dt*16));
+    const dive=this.submersion??0;
+    let airY=Math.max(cy,env.groundAt(cx,cz)+1.2);
+    if(w0&&d> -9&&d<2.5){ // while approaching, lower the boom toward the water instead of cutting down to it
+      const lead=ease01((d+9)/9);
+      airY+=(Math.min(airY,w0.surface+.62+Math.max(0,-d)*1.24)-airY)*lead;
+    }
+    if(dive>.001&&w0){
+      const shallow=clamp(d/4,.31,1);
+      let wx=hx+(cx-hx)*shallow,wz=hz+(cz-hz)*shallow,w=waterColumn(env,wx,wz);
+      if(!w||Math.abs(w.surface-w0.surface)>1.5){wx=hx;wz=hz;w=w0;}
+      const gap=w.surface-w.bed, top=w.surface-Math.min(.21,gap*.17);
+      const wetY=clamp(Math.min(cy,hero.y+(gap<12?.38:2.4)),w.bed+Math.min(.76,gap*.30),top);
+      cx+=(wx-cx)*dive;cz+=(wz-cz)*dive;cy=airY+(wetY-airY)*dive;
+    }else cy=airY;
+    this.camera.position.set(cx,cy,cz);
+    this.camera.lookAt(hx+f[0]*6, hy+f[1]*6+.9-(1.4+f[1])*dive, hz+f[2]*6);
     const wantFov = 66 + 20 * (1 - Math.exp(-sp / 350)); // a sense of speed without fish-eye
     this.fov += (wantFov - this.fov) * (1 - Math.exp(-3 * dt));
     if (Math.abs(this.camera.fov - this.fov) > 0.05) { this.camera.fov = this.fov; this.camera.updateProjectionMatrix(); }

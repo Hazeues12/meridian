@@ -72,3 +72,28 @@ Primary sources: [NOAA ETOPO](https://www.ncei.noaa.gov/products/etopo-global-re
 The generator and manifest preserve source checksums and grid resolution.
 The smaller Claude build keeps regional data and the original offline world
 terrain fallback; it excludes only the additional global NOAA ocean layer.
+
+### Waterline and swimming presentation
+
+Use one long-wave phase on both sides of the surface; only the real
+water column controls flight and collision. Keep camera immersion,
+fog, particle visibility and the sound mix as presentation signals,
+with a short blend instead of tying them directly to the hero's depth
+flag. A submerged first-person camera now stays at the player's eyes
+as they break the surface; it blends back to the regular chase
+distance when they climb away. The film and droplets drain on the way
+out and never modify the physics or damage rules.
+
+Low and high graphics share the dive effects. The lens tint, animated
+waterline and droplets are a single blended screen quad with no
+framebuffer copy or second world render. The underside uses animated
+surface normals and a stylized refraction window, not a full fluid or
+ray-tracing simulation. Underwater movement layers a kick, sculling,
+torso pitch and cloth damping on top of the same avatar rig. The cape
+collides with the seabed while submerged, not the dry ground plane.
+
+Verification: exercise C / Space and touch Down / Up. Confirm
+multiple intermediate frames at the waterline, a dry view after the
+film drains, a moving swim pose, and retained inland/ocean/shore
+behavior. Use `tests/water-transition-e2e.mjs` and the existing water,
+coastal and dive-view checks.

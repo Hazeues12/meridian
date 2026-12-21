@@ -10,6 +10,8 @@ export class Sky {
       uSun: { value: new THREE.Vector3(0, 1, 0) },
       uZenith: { value: new THREE.Color(0.15, 0.38, 0.75) },
       uHorizon: { value: new THREE.Color(0.62, 0.78, 0.92) },
+      uWaterBlend: { value: 0 },
+      uWaterFog: { value: new THREE.Color(0x1a505d) },
       uNight: { value: 0 },
       uTime: { value: 0 },
     };
@@ -17,7 +19,7 @@ export class Sky {
       uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
       vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: `
-        varying vec3 vDir; uniform vec3 uSun; uniform vec3 uZenith; uniform vec3 uHorizon; uniform float uNight; uniform float uTime;
+        varying vec3 vDir; uniform vec3 uSun; uniform vec3 uZenith; uniform vec3 uHorizon; uniform float uNight; uniform float uTime; uniform float uWaterBlend; uniform vec3 uWaterFog;
         float hash(vec3 p){ p = fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
         void main(){
           vec3 d = normalize(vDir);
@@ -31,7 +33,7 @@ export class Sky {
             float dist = length(fract(g) - 0.5);
             col += vec3(step(0.992,h) * smoothstep(0.32, 0.05, dist)) * smoothstep(0.35, 1.0, uNight) * (0.5 + 0.5*sin(uTime*2.0+h*50.0));
           }
-          gl_FragColor = vec4(col, 1.0);
+          gl_FragColor = vec4(mix(col,linearToOutputTexel(vec4(uWaterFog,1.0)).rgb,uWaterBlend), 1.0);
         }`,
     });
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), mat);

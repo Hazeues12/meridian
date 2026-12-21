@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { localDiveFauna,waterPalette,AQUATIC_NAMES } from '../data/aquatic-habitats.js';
+import { DiveTransition } from './dive-transition.js';
+import { oceanSwell,SURFACE_SWELL_GLSL } from './water.js';
 import { waterColumn,immersed } from './water-column.js';
 import { diveOptics } from './dive-optics.js';
 import { aquaticAssets,makeAquaticRig,poseAquatic } from './aquatic-models.js';
@@ -15,31 +17,59 @@ export class UnderwaterWorld {
  constructor(scene,sky,frame,lowPower){
   this.scene=scene;this.sky=sky;this.frame=frame;this.lowPower=lowPower;this.active=false;this.t=0;
   this.group=new THREE.Group();scene.add(this.group);
-  this.group.visible=false;this.fog=new THREE.Color();
+  this.group.visible=false;this.fog=new THREE.Color();this.airFog=new THREE.Color();
+  this.fillAbove=new THREE.Color(0xc4d6ee);this.fillBelow=new THREE.Color(0x8bc9cd);
+  this.groundAbove=new THREE.Color(0x6b6253);this.groundBelow=new THREE.Color(0x64604b);
+  this.transition=new DiveTransition();this.transition.tint=new THREE.Color(0x72bbc1);
+  this.fogK=.02;
   const mat=new THREE.ShaderMaterial({
-   uniforms:{uT:{value:0},uSun:{value:1},uTint:{value:new THREE.Color(0x80e5e8)}},
+   uniforms:{uT:{value:0},uSunlight:{value:1},uTint:{value:new THREE.Color(0x80e5e8)},uRough:{value:.25},
+    uOcean:{value:1},uSky:sky.uniforms.uZenith,uHorizon:sky.uniforms.uHorizon,uSun:sky.uniforms.uSun,uOpacity:{value:1}},
    transparent:true,depthWrite:false,side:THREE.DoubleSide,
    vertexShader:`
-    varying vec2 uv0; varying vec2 worldXZ;
+    varying vec2 uv0; varying vec3 spot; uniform float uT,uRough,uOcean;
     #include <common>
     #include <logdepthbuf_pars_vertex>
-    void main(){uv0=uv;worldXZ=(modelMatrix*vec4(position,1.)).xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-      #include <logdepthbuf_vertex>
+    ${SURFACE_SWELL_GLSL}
+    void main(){
+     uv0=uv;spot=(modelMatrix*vec4(position,1.)).xyz;
+     vec2 p=spot.xz;
+     float g=surfaceSwell(p,uT,uRough);
+     float r=sin(dot(p,vec2(.77,.61))*1.14-uT*1.87)*.029;
+     spot.y+=mix(r,g,uOcean);
+     gl_Position=projectionMatrix*viewMatrix*vec4(spot,1.);
+     #include <logdepthbuf_vertex>
     }`,
-   fragmentShader:`varying vec2 uv0; varying vec2 worldXZ;uniform float uT,uSun;uniform vec3 uTint;
+   fragmentShader:`varying vec2 uv0; varying vec3 spot;uniform float uT,uSunlight,uOpacity,uOcean,uRough;
+    uniform vec3 uTint,uSky,uHorizon,uSun;
     #include <common>
     #include <logdepthbuf_pars_fragment>
+    ${SURFACE_SWELL_GLSL}
     void main(){
-    #include <logdepthbuf_fragment>
-    vec2 p=worldXZ;float f=length(uv0-.5);
-    float v=(sin(p.x*1.23+p.y*.64+sin(p.y*.88-uT*1.7)+uT*2.1)*.5+.5)
-           *(sin(p.y*1.84-p.x*.96+cos(p.x*.56+uT*1.13)-uT*.76)*.5+.5);
-    float glint=pow(v,6.)*.20;
-    gl_FragColor=vec4(uTint*(.36+.64*uSun+glint),(.24+.32*uSun+glint)*(1.-smoothstep(.19,.47,f)));
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-   }`});
-  this.ceiling=new THREE.Mesh(new THREE.PlaneGeometry(240,240),mat);this.ceiling.rotation.x=-Math.PI/2;
+     #include <logdepthbuf_fragment>
+     vec2 p=spot.xz;float dis=length(spot-cameraPosition);
+     float clip=1.-smoothstep(.27,.49,length(uv0-.5));
+     float rip=.08/(1.+dis*.055);
+     vec2 ripple=vec2(sin(p.x*1.32+p.y*.9-uT*2.1),cos(p.y*1.73-p.x*.71+uT*1.45))*rip;
+     float g=surfaceSwell(p,uT,uRough);
+     vec2 slope=vec2(surfaceSwell(p+vec2(.12,0.),uT,uRough)-g,surfaceSwell(p+vec2(0.,.12),uT,uRough)-g)/.12;
+     vec3 n=normalize(vec3(-ripple.x-slope.x*uOcean,1.,-ripple.y-slope.y*uOcean));
+     vec3 V=normalize(spot-cameraPosition);
+     vec3 above=refract(V,-n,1.333);
+     float window=smoothstep(.56,.74,dot(V,n));
+     float sheen=pow(max(0.,dot(normalize(above+vec3(0.,.001,0.)),uSun)),28.)*uSunlight;
+     float pattern=sin(dot(p,vec2(1.46,1.17))+sin(dot(p,vec2(.38,1.28))-uT*1.7)*1.78+uT*1.2);
+     float choppy=cos(dot(p,vec2(.98,-1.25))+cos(dot(p,vec2(.52,.68))+uT*1.4)*1.56-uT*.54);
+     float veins=pow(clamp(.5+.36*pattern+.19*choppy,0.,1.),8.);
+     vec3 sky=mix(uHorizon,uSky,smoothstep(0.,.82,above.y));
+     vec3 col=mix(uTint*(.26+.31*uSunlight),sky,window*.76*uSunlight);
+     col+=vec3(.77,.88,.77)*(sheen*.9+veins*.10*uSunlight);
+     gl_FragColor=vec4(col,(.36+window*.36+veins*.13)*clip*uOpacity);
+     #include <tonemapping_fragment>
+     #include <colorspace_fragment>
+     gl_FragColor.rgb=mix(gl_FragColor.rgb,linearToOutputTexel(vec4(uFog,1.)).rgb,fog*(1.-lamp*.65));
+    }`});
+  this.ceiling=new THREE.Mesh(new THREE.PlaneGeometry(156,156,34,34),mat);this.ceiling.rotation.x=-Math.PI/2;
   this.group.add(this.ceiling);
   this.fishGroup=new THREE.Group();this.group.add(this.fishGroup);
   this.agents=[];this.site=null;this.zone='';this.nearby=[];
@@ -68,7 +98,9 @@ export class UnderwaterWorld {
     void main(){
      #include <logdepthbuf_fragment>
      vec2 p=spot.xz;
-     float grit=.77+.14*sin(p.x*2.6+cos(p.y*1.8))+.09*cos(p.y*4.2+p.x*.65);
+     float grit=.61+.20*sin(p.x*2.6+cos(p.y*1.8))+.12*cos(p.y*4.2+p.x*.65);
+     float ripples=.5+.5*sin(dot(p,vec2(.7,1.4))+sin(dot(p,vec2(.3,-.25)))*1.9);
+     grit+=pow(ripples,4.)*.16;
      float a=sin(p.x*.88+sin(p.y*.67-uT*.75)+uT*.84);
      float b=sin(p.y*.95+cos(p.x*.61+uT*.5)-uT*.68);
      float glints=pow(max(0.,a*b),5.)*exp(-max(0.,uSurface-spot.y)*.18)*uSun;
@@ -76,22 +108,39 @@ export class UnderwaterWorld {
      float contour=1.-smoothstep(.025,.115,abs(fract(spot.y*1.2+.5)-.5));
      float ring=1.-smoothstep(.12,.65,abs(length(cameraPosition.xz-p)-fract(uT*.53)*uRange));
      contour=max(contour,ring*.52);
-     vec3 bed=uBed*(.27+.62*uSun+grit*.35+glints*.85)+lamp*(vec3(.045,.13,.13)+contour*vec3(.025,.11,.085));
+     vec3 bed=uBed*(.14+.52*uSun+grit*.46+glints*1.2)+lamp*(vec3(.045,.13,.13)+contour*vec3(.025,.11,.085));
      float fog=1.-exp(-pow(dist*uFogK,2.));
-     gl_FragColor=vec4(mix(bed,uFog,fog*(1.-lamp*.65)),1.);
+     gl_FragColor=vec4(bed,1.);
      #include <tonemapping_fragment>
      #include <colorspace_fragment>
+     gl_FragColor.rgb=mix(gl_FragColor.rgb,linearToOutputTexel(vec4(uFog,1.)).rgb,fog*(1.-lamp*.65));
     }`
   }));
   this.floorProps=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,1),new THREE.MeshStandardMaterial({color:0xffffff,roughness:.92}),lowPower?28:50);
-  this.vegetation=new THREE.InstancedMesh(new THREE.ConeGeometry(1,2,5),new THREE.MeshStandardMaterial({color:0xffffff,roughness:.90}),lowPower?34:78);
+  const frond=new THREE.ConeGeometry(1,2,6,4);
+  this.plantT={value:0};this.plantCurrent={value:new THREE.Vector2(.7,.27)};
+  const green=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.90});
+  green.onBeforeCompile=shader=>{
+   shader.uniforms.uPlantT=this.plantT;shader.uniforms.uPlantCurrent=this.plantCurrent;
+   shader.vertexShader=shader.vertexShader.replace('#include <common>',
+    '#include <common>\nuniform float uPlantT; uniform vec2 uPlantCurrent;');
+   shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    float t=clamp((position.y+1.)*.5,0.,1.);
+    vec3 root=instanceMatrix[3].xyz;
+    float beat=dot(root.xz,vec2(.91,.47));
+    float sway=(.28+.23*sin(uPlantT*1.85-beat)+.07*sin(uPlantT*3.8+beat*.56))*t*t;
+    transformed.xz+=uPlantCurrent*sway*2.4;
+   `);
+  };
+  this.vegetation=new THREE.InstancedMesh(frond,green,lowPower?38:86);
   for(const m of [this.floorProps,this.vegetation]){m.count=0;m.frustumCulled=false;this.group.add(m);}
   this.tmp=new THREE.Object3D();this.paint=new THREE.Color();
   this.bottom.frustumCulled=false;this.group.add(this.bottom);this.lastBottom='';
  }
  reset(frame){
   this.frame=frame;this.group.visible=false;this.active=false;this.zone='';this.lastBottom='';this.propsKey='';
-  this.nearby=[];this._site(null);
+  this.nearby=[];this.transition.reset();this._site(null);
  }
  _site(site) {
   for(const a of this.agents)this.fishGroup.remove(a.rig.root);
@@ -103,7 +152,7 @@ export class UnderwaterWorld {
     ['turtle','seal','penguin','dusky'].includes(id)?(this.lowPower?1:2):(this.lowPower?4:7);
    for(let i=0;i<count;i++){
     const rig=makeAquaticRig(id,this.assets);this.fishGroup.add(rig.root);
-    this.agents.push({rig,id,phase:i*.55+this.agents.length*.23,index:i});
+    this.agents.push({rig,id,phase:i*.55+this.agents.length*.23,index:i,panic:0});
    }
   }
  }
@@ -163,31 +212,50 @@ export class UnderwaterWorld {
   const cam=camera.position??camera;
   this.t+=dt;
   const w=waterColumn(env,cam.x,cam.z);
+  const wave=w?.type==='sea'?oceanSwell(cam.x,cam.z,water.time,water.roughness).height*.80:0;
+  const d=w?w.surface+wave-cam.y:0;
+  this.transition.step(dt,{signedDepth:w?d:null,force:fs.vy});
+  const blend=this.transition.blend;
   this.active=immersed(w,cam.y,.055);this.column=this.active?w:null;this.group.visible=this.active;
-  this.sky.dome.visible=!this.active;
-  this.scene.background=this.active?this.fog:null;
+  this.sky.dome.visible=true;
+  this.scene.background=null;
   water.playerResponse(power,this.active);
   this.nearby=[];
-  if(!this.active){this.sensor=false;return;}
-  const d=w.surface-cam.y,palette=waterPalette(hero.lat,hero.lon,w.type);
+  this.airFog.copy(this.scene.fog.color);
+  const airK=this.scene.fog.density;
+  this.sky.uniforms.uWaterBlend.value=blend;
+  if(!this.active){
+   this.sensor=false;this.lamp.intensity=0;
+   if(blend>0){this.scene.fog.color.lerp(this.fog,blend);this.scene.fog.density=airK+(this.fogK-airK)*blend*.68;}
+   return;
+  }
+  const depth=Math.max(0,d),palette=waterPalette(hero.lat,hero.lon,w.type);
   const habitat=localDiveFauna(hero.lat,hero.lon,w.type);
-  const optics=diveOptics(w.type,habitat?.id??palette.id,d,night,wet,fs.hSpeed/90,xray);
+  const optics=diveOptics(w.type,habitat?.id??palette.id,depth,night,wet,fs.hSpeed/90,xray);
   this.sensor=optics.sensor;this.range=optics.sensor?optics.reach:optics.range;
   water.uniforms?.uDiveLight.value.set(optics.sun,+optics.sensor,optics.reach);
   this._detail(env,cam,w,habitat);
-  this.fog.setHex(palette.deep).multiplyScalar(.15+.90*optics.sun);
-  if(w.type==='river'||w.type==='pond')this.fog.setHex(habitat?.mist??0x526354).multiplyScalar(.21+.79*optics.sun);
-  if(optics.sensor)this.fog.lerp(this.lamp.color,.055);
-  this.scene.fog.color.copy(this.fog);
-  this.scene.fog.density=.78/this.range;
-  this.sky.hemi.color.setHex(0x91d6d5);this.sky.hemi.groundColor.setHex(0x62614d);
-  this.sky.hemi.intensity=(.12+optics.sun*1.15+(optics.sensor?.25:0));
-  this.sky.sun.intensity*=optics.sun;
+  this.plantT.value=this.t;this.plantCurrent.value.set(...(w.flow??[.73,.36]));
+  this.fog.setHex(palette.deep).multiplyScalar(.065+.76*optics.sun);
+  if(w.type==='river'||w.type==='pond')this.fog.setHex(habitat?.mist??0x526354).multiplyScalar(.16+.67*optics.sun);
+  if(optics.sensor)this.fog.lerp(this.lamp.color,.045);
+  this.transition.tint.copy(this.fog).lerp(this.lamp.color,.22);
+  this.sky.uniforms.uWaterFog.value.copy(this.fog);
+  this.fogK=.80/this.range;
+  this.scene.fog.color.copy(this.airFog).lerp(this.fog,blend);
+  this.scene.fog.density=airK+(this.fogK-airK)*blend;
+  this.sky.hemi.color.copy(this.fillAbove).lerp(this.fillBelow,blend);
+  this.sky.hemi.groundColor.copy(this.groundAbove).lerp(this.groundBelow,blend);
+  this.sky.hemi.intensity+=(.12+optics.sun*.98+(optics.sensor?.23:0)-this.sky.hemi.intensity)*blend;
+  this.sky.sun.intensity*=1+(optics.sun-1)*blend;
   this.lamp.position.copy(cam);this.lamp.position.y-=.13;
-  this.lamp.intensity=optics.sensor?36:0;this.lamp.distance=optics.reach;
-  this.ceiling.visible=d<this.range*2;
-  this.ceiling.position.set(cam.x,w.surface+.016,cam.z);
-  const s=this.ceiling.material.uniforms;s.uT.value=this.t;s.uSun.value=optics.sun;s.uTint.value.setHex(palette.tint).lerp(this.lamp.color,.36);
+  this.lamp.intensity=optics.sensor?32*blend:0;this.lamp.distance=optics.reach;
+  this.ceiling.visible=depth<this.range*2;
+  this.ceiling.position.set(cam.x,w.surface+.03,cam.z);
+  this.ceiling.scale.setScalar(w.type==='sea'?1:w.type==='river'?.48:.72);
+  const s=this.ceiling.material.uniforms;
+  s.uT.value=water.time;s.uRough.value=water.roughness;s.uSunlight.value=optics.sun;
+  s.uTint.value.setHex(palette.tint);s.uOcean.value=+(w.type==='sea');s.uOpacity.value=.45+.55*blend;
   this.bottom.visible=w.type!=='sea'||w.estimated;
   if(this.bottom.visible){
    this._bed(env,cam,w);
@@ -221,8 +289,9 @@ export class UnderwaterWorld {
    const phase=this.t*(a.id==='eel'?.51:.27)+a.phase,win=w.type==='sea'?13:4.3;
    let x=geometry[0]+Math.cos(phase)*win+a.index*.65,z=geometry[1]+Math.sin(phase)*win*.85+a.index*.49;
    const delta=Math.hypot(fs.x-x,fs.z-z),near=delta<12&&fs.hSpeed>15;
-   if(near){
-    const k=(12-delta)*.33,qx=x+(x-fs.x)/Math.max(.01,delta)*k,qz=z+(z-fs.z)/Math.max(.01,delta)*k;
+   a.panic+=(+(near)-a.panic)*(1-Math.exp(-dt*(near?6:2.1)));
+   if(a.panic>.02&&delta<16){
+    const k=(16-delta)*.30*a.panic,qx=x+(x-fs.x)/Math.max(.01,delta)*k,qz=z+(z-fs.z)/Math.max(.01,delta)*k;
     const other=waterColumn(env,qx,qz);if(other?.type===w.type){x=qx;z=qz;}
    }
    const c=waterColumn(env,x,z);
@@ -232,8 +301,12 @@ export class UnderwaterWorld {
    const y=Math.min((c?.surface??w.surface)-.2,Math.max((c?.bed??w.bed)+.22,wanted));
    root.visible=c?.type===w.type&&c.surface-y>.15&&Math.abs(y-cam.y)<this.range*1.4;
    if(!root.visible)continue;
-   root.position.set(x,y,z);root.rotation.y=Math.atan2(-Math.sin(phase),Math.cos(phase));
-   poseAquatic(a.rig,this.t*(near?1.5:1),a.phase);
+   const heading=Math.atan2(-Math.sin(phase),Math.cos(phase));
+   const flees=Math.atan2(x-fs.x,z-fs.z),turn=Math.atan2(Math.sin(flees-heading),Math.cos(flees-heading));
+   root.position.set(x,y,z);root.rotation.y=heading+turn*a.panic*.63;
+   root.rotation.z=.12*Math.cos(phase*1.14)-turn*a.panic*.055;
+   a.stroke=(a.stroke??this.t)+dt*(1+.5*a.panic);
+   poseAquatic(a.rig,a.stroke,a.phase);
    if(Math.hypot(x-cam.x,y-cam.y,z-cam.z)<this.range&&this.nearby.indexOf(AQUATIC_NAMES[a.id])<0)this.nearby.push(AQUATIC_NAMES[a.id]);
   }
  }

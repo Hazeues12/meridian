@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 
 export const KINDS = {
-  spray: {life:[.42,1.65],size:[.5,2.6],grow:.21,drag:1.1,g:18,c0:[.87,.98,.99],c1:[.46,.78,.89],a:.85,add:0},
-  bubble:{life:[.58,2.35],size:[.16,.56],grow:.12,drag:2.2,g:-2.8,c0:[.70,.91,.95],c1:[.5,.82,.88],a:.62,add:0},
+  spray: {life:[.36,1.40],size:[.17,1.02],grow:.21,drag:1.1,g:18,c0:[.87,.98,.99],c1:[.46,.78,.89],a:.85,add:0},
+  bubble:{life:[.58,2.35],size:[.11,.39],grow:.12,drag:2.2,g:-2.8,c0:[.70,.91,.95],c1:[.5,.82,.88],a:.62,add:0},
   //          life      size       grow   drag  gravity  color0            color1            alpha  additive
   fire:  { life: [0.5, 1.2], size: [3, 6],  grow: 1.6, drag: 0.8, g: -6,  c0: [1.0, 0.75, 0.25], c1: [0.8, 0.12, 0.02], a: 0.95, add: 1 },
   smoke: { life: [2.5, 5],   size: [5, 9],  grow: 2.4, drag: 0.6, g: -1.8, c0: [0.22, 0.22, 0.23], c1: [0.45, 0.45, 0.47], a: 0.55, add: 0 },
@@ -15,27 +15,38 @@ export const KINDS = {
 const KIND_LIST = Object.keys(KINDS);
 
 const vert = `
-attribute float aSize; attribute vec4 aColor;
-varying vec4 vColor;
+attribute float aSize; attribute vec4 aColor; attribute float aWater;
+varying vec4 vColor; varying float vWater;
 uniform float uScale;
 #include <common>
 #include <logdepthbuf_pars_vertex>
 void main() {
-  vColor = aColor;
+  vColor = aColor; vWater=aWater;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = clamp(aSize * uScale / max(1.0, -mv.z), 0.0, 220.0);
   #include <logdepthbuf_vertex>
 }`;
 const frag = `
-varying vec4 vColor;
+varying vec4 vColor; varying float vWater;
 #include <common>
 #include <logdepthbuf_pars_fragment>
 void main() {
   #include <logdepthbuf_fragment>
   vec2 c = gl_PointCoord - 0.5; float d = dot(c, c) * 4.0;
   if (d > 1.0) discard;
-  gl_FragColor = vec4(vColor.rgb, vColor.a * (1.0 - d) * (1.0 - d));
+  float shape=(1.-d)*(1.-d);
+  vec3 color=vColor.rgb;
+  if(vWater>1.5){
+    float ring=smoothstep(.27,.70,d)*(1.-smoothstep(.77,1.,d));
+    float glint=exp(-dot(c-vec2(-.19,.22),c-vec2(-.19,.22))*92.);
+    shape=.09*(1.-d)+ring*.63+glint*.63;
+    color=mix(color,vec3(.94,1.,1.),glint);
+  }else if(vWater>.5){
+    float drop=dot(c*vec2(1.29,.86),c*vec2(1.29,.86))*4.;
+    shape=1.-smoothstep(.18,.98,drop);
+  }
+  gl_FragColor=vec4(color,vColor.a*shape);
 }`;
 
 export class Particles {
@@ -44,10 +55,11 @@ export class Particles {
     this.pos = new Float32Array(capacity * 3); this.vel = new Float32Array(capacity * 3);
     this.age = new Float32Array(capacity).fill(1e9); this.life = new Float32Array(capacity).fill(1);
     this.kind = new Uint8Array(capacity); this.size0 = new Float32Array(capacity);
-    this.aSize = new Float32Array(capacity); this.aColor = new Float32Array(capacity * 4);
+    this.aSize = new Float32Array(capacity); this.aWater=new Float32Array(capacity); this.aColor = new Float32Array(capacity * 4);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aSize', new THREE.BufferAttribute(this.aSize, 1).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aWater',new THREE.BufferAttribute(this.aWater,1).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aColor', new THREE.BufferAttribute(this.aColor, 4).setUsage(THREE.DynamicDrawUsage));
     this.uniforms = { uScale: { value: 600 } };
     const mk = (additive) => new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, uniforms: this.uniforms, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
@@ -58,6 +70,7 @@ export class Particles {
     this.aColorN = new Float32Array(capacity * 4);
     const geoN = new THREE.BufferGeometry();
     geoN.setAttribute('position', geo.getAttribute('position')); geoN.setAttribute('aSize', geo.getAttribute('aSize'));
+    geoN.setAttribute('aWater',geo.getAttribute('aWater'));
     geoN.setAttribute('aColor', new THREE.BufferAttribute(this.aColorN, 4).setUsage(THREE.DynamicDrawUsage));
     this.pointsN = new THREE.Points(geoN, mk(false)); this.pointsN.frustumCulled = false; scene.add(this.pointsN);
     this.rand = Math.random;
@@ -76,7 +89,7 @@ export class Particles {
       const sp = kind === 'spark' ? 18 : kind === 'boom' ? 6 : 3;
       this.vel[3 * i] = v[0] + (r() - 0.5) * sp * spread; this.vel[3 * i + 1] = v[1] + (r() - 0.2) * sp * spread; this.vel[3 * i + 2] = v[2] + (r() - 0.5) * sp * spread;
       this.age[i] = 0; this.life[i] = K.life[0] + r() * (K.life[1] - K.life[0]);
-      this.kind[i] = ki; this.size0[i] = K.size[0] + r() * (K.size[1] - K.size[0]);
+      this.aWater[i]=kind==='bubble'?2:kind==='spray'?1:0; this.kind[i] = ki; this.size0[i] = K.size[0] + r() * (K.size[1] - K.size[0]);
     }
   }
 
@@ -98,7 +111,7 @@ export class Particles {
       this.aSize[i] = this.size0[i] * (1 + K.grow * t);
     }
     this.geoAdd.getAttribute('position').needsUpdate = true; this.geoAdd.getAttribute('aSize').needsUpdate = true;
-    this.geoAdd.getAttribute('aColor').needsUpdate = true; this.pointsN.geometry.getAttribute('aColor').needsUpdate = true;
+    this.geoAdd.getAttribute('aWater').needsUpdate=true;this.geoAdd.getAttribute('aColor').needsUpdate = true; this.pointsN.geometry.getAttribute('aColor').needsUpdate = true;
   }
 
   /** Shift every live particle (local-frame re-anchor). */
