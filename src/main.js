@@ -1,3 +1,4 @@
+import {miamiCauseway} from './world/miami-causeways.js';
 import { Bathymetry,loadBathymetry } from './data/bathymetry.js';
 import { CoastalResponse } from './sim/coastal.js';
 import { CoastalView } from './world/coastal-view.js';
@@ -154,6 +155,7 @@ export class Game {
     this.terrain.drape.aerial = state.flags.aerial !== false; // US aerial photos underneath, unless switched off in Options
     onProgress('Preparing the map…');
     const groundAt = (x, z) => this.terrain.groundAt(x, z);
+    groundAt.geo=(x,z)=>{const {lat,lon}=this.frame.toLL(x,z);return {lon,route:miamiCauseway(lat,lon)};};
     this.buildings = new BuildingIndex();
     this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight, this.water); this.city.lat = this.frame.lat0; // roof materials depend on the region
     this.city.legacyWater = (x, z) => { const {lat,lon} = this.frame.toLL(x,z); return legacyWater(lat,lon,groundAt(x,z)); };

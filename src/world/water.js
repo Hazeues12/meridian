@@ -148,6 +148,10 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
         if(min(k.x,k.y)<0.||max(k.x,k.y)>=1.)return -1.;
         return texture2D(uCoastMask,k).r;
       }
+      float coastAuthority(vec2 p){
+        vec2 k=(p-uCoastRect.xy)*uCoastRect.zw;
+        return smoothstep(.004,.11,min(min(k.x,k.y),min(1.-k.x,1.-k.y)));
+      }
       bool shelfCovers(vec2 p){
         if(uShelfBox.w<.5||uSubmerged>.5)return false;
         vec2 k=(p-uShelfBox.xy)*uShelfBox.z;
@@ -210,7 +214,8 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
         flecks*=.63+.67*foamShape;
         float wash=sin(dot(p,vec2(.115,.084))+clocks*.57+1.25*sin(p.y*.043-p.x*.063));
         float crossWash=sin(dot(p,vec2(-.092,.154))-clocks*.44+.92*cos(p.x*.036+p.y*.038));
-        base*=.96+.045*wash+.035*crossWash+fine*sin(dot(p,vec2(4.2,3.7)))*.13;
+        float washAA=1.-smoothstep(1.4,11.,max(length(dFdx(p)),length(dFdy(p))));
+        base*=.99+(.022*wash+.017*crossWash)*washAA+fine*sin(dot(p,vec2(4.2,3.7)))*.075;
         vec3 sky = mix(uWaterHorizon,uWaterSky,smoothstep(.0,.8,reflect(-V,N).y))*(1.-.41*uWaterRain);
         float sun = pow(max(0.,dot(N,normalize(uWaterSun+V))),mix(165.,37.,rough))*(1.-uWaterNight)*max(0.,uWaterSun.y)*.43;
         float rain = 0.;
@@ -226,9 +231,19 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
       }`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
       float shoreMask=coastAt(vWaterPos.xz);
-      ${precise?'if(shoreMask<.5)discard;':ocean?'if(shoreMask>=.5)discard;':'if(vWater.x<1.5 && shoreMask>=0.)discard;'}
+      ${precise?'if(shoreMask<.5)discard; diffuseColor.a*=coastAuthority(vWaterPos.xz);':ocean?'if(shoreMask>=.5 && coastAuthority(vWaterPos.xz)>.999)discard;':'if(vWater.x<1.5 && shoreMask>=0. && coastAuthority(vWaterPos.xz)>.999)discard;'}
+      ${ocean&&!precise ? `if(shoreMask>=0. && shoreMask<.5 && vWater.z<.5){
+        // A coarse mesh can have an all-water vertex colour over real mapped land.
+        // Do not tint valid aerial/vector paint; only repair the unpainted fallback.
+        float missingPaint=1.;
+        #ifdef USE_MAP
+          missingPaint=1.-texture2D(map,vMapUv).a;
+        #endif
+        float replaceLand=smoothstep(.50,.93,vWater.x)*missingPaint*coastAuthority(vWaterPos.xz);
+        outgoingLight=mix(outgoingLight,vec3(.21,.25,.15),replaceLand);
+      }` : ''}
       ${ocean ? 'if(vWater.x>.54 && shelfCovers(vWaterPos.xz))discard;' : 'if(shelfCovers(vWaterPos.xz))discard;'}
-      ${ocean ? 'if (vWater.x > .54 && (shoreMask<0. || shoreMask>=.5 || vWater.z>.5)) { if(uSubmerged>.5){ vec2 p=vWaterPos.xz; float fines=sin(p.x*2.4+cos(p.y*2.1))*.08; float a=sin(p.x*.81+sin(p.y*.75+uWaterTime*.56)+uWaterTime*.9), b=sin(p.y*.95+cos(p.x*.61+uWaterTime*.5)-uWaterTime*.68); float caustic=pow(max(0.,a*b),5.)*exp(min(0.,vWaterPos.y)*.054); float lamp=uDiveLight.y*(1.-smoothstep(.8,max(2.,uDiveLight.z),length(cameraPosition-vWaterPos))); float contour=1.-smoothstep(.025,.12,abs(fract(vWaterPos.y*.9+.5)-.5)); vec3 sand=mix(vec3(.24,.26,.14),uMarineColor,.17); outgoingLight=sand*(.11+uDiveLight.x*(.66+caustic*.54)+fines)+lamp*(vec3(.06,.15,.15)+contour*vec3(.02,.045,.04)); } else outgoingLight = mix(outgoingLight,shadeWater(outgoingLight,vWater.z>.5?3.0:1.0),smoothstep(.54,.96,vWater.x)); }' :
+      ${ocean ? 'if (vWater.x > .54 && (shoreMask<0. || shoreMask>=.5 || vWater.z>.5)) { if(uSubmerged>.5){ vec2 p=vWaterPos.xz; float fines=sin(p.x*2.4+cos(p.y*2.1))*.08; float a=sin(p.x*.81+sin(p.y*.75+uWaterTime*.56)+uWaterTime*.9), b=sin(p.y*.95+cos(p.x*.61+uWaterTime*.5)-uWaterTime*.68); float caustic=pow(max(0.,a*b),5.)*exp(min(0.,vWaterPos.y)*.054); float lamp=uDiveLight.y*(1.-smoothstep(.8,max(2.,uDiveLight.z),length(cameraPosition-vWaterPos))); float contour=1.-smoothstep(.025,.12,abs(fract(vWaterPos.y*.9+.5)-.5)); vec3 sand=mix(vec3(.24,.26,.14),uMarineColor,.17); outgoingLight=sand*(.11+uDiveLight.x*(.66+caustic*.54)+fines)+lamp*(vec3(.06,.15,.15)+contour*vec3(.02,.045,.04)); } else outgoingLight = mix(outgoingLight,shadeWater(outgoingLight,vWater.z>.5?3.0:1.0),(shoreMask>=.5&&vWater.z<.5)?1.:smoothstep(.54,.96,vWater.x)); }' :
       'outgoingLight = shadeWater(outgoingLight,vWater.x);'}
       #include <opaque_fragment>`);
   };

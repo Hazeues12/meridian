@@ -43,10 +43,10 @@ export class PreciseCoast {
       for(let i=0;i<n;i++)data[3*i]=1;
       geo.setAttribute('aWater',new THREE.BufferAttribute(data,3));
       geo.setAttribute('aBed',new THREE.BufferAttribute(new Float32Array(n),1));
-      const material=this.curvature(new THREE.MeshLambertMaterial({color:0x173f5b}));
+      const material=this.curvature(new THREE.MeshLambertMaterial({color:0x173f5b,transparent:true,depthWrite:false}));
       material.userData.water=this.water;
       animateWater(material,true,this.water.lowPower,true);
-      this.mesh=new THREE.Mesh(geo,material);this.mesh.name='precise Miami coast';this.mesh.frustumCulled=false;
+      this.mesh=new THREE.Mesh(geo,material);this.mesh.name='precise Miami coast';this.mesh.frustumCulled=false;this.mesh.renderOrder=1;
       this.group.add(this.mesh);
     }
     if(this.meshFrame!==this.frame){

@@ -21,6 +21,9 @@ try{
  await p.evaluate(tiles=>{const g=__meridian;Object.assign(window.__MERIDIAN_INLINE_MAP__,tiles);g.net.get=g.net.getInline.bind(g.net);g.terrain.drape.aerial=false;g.elev.ready=async()=>{};},tiles);
  await p.waitForFunction(()=>{const g=__meridian; g.step(.033);return g.elev.stats.loaded>3&&[...g.city.recs.values()].filter(r=>r.cell?.roads).length>=2;},{timeout:100000,polling:100});
  for(const [name,eye,target] of [
+   ['bay-hover',[25.785,-80.173,165],[25.784,-80.142,8]],
+   ['coast-8km',[25.794,-80.115,8427],[25.869,-80.110,5]],
+   ['coast-20km',[25.851,-80.127,20503],[25.872,-80.13,0]],
    ['causeway',[25.780,-80.180,274],[25.783,-80.163,0]],
    ['port',[25.767,-80.177,274],[25.773,-80.151,0]],
    ['shoreline',[25.805,-80.119,110],[25.884,-80.121,0]],
@@ -30,10 +33,10 @@ try{
   await p.waitForFunction(()=>{const g=__meridian;g.step(.033);return [...g.city.recs.values()].filter(r=>r.cell?.roads).length>=2;},{timeout:60000,polling:100});
   const r=await p.evaluate((eye,target)=>{
    const g=__meridian;
-   for(let i=0;i<43;i++)g.step(.033);
+   for(let i=0;i<55;i++)g.step(.033);
    const a=g.frame.toLocal(...eye),b=g.frame.toLocal(...target);
    g.camera.position.set(a.x,eye[2],a.z);g.camera.lookAt(b.x,target[2],b.z);
-   g.ui.toastEl.style.opacity=0;g.ui.hintEl.style.opacity=0;
+   g.ui.toastEl.style.opacity=0;g.ui.hintEl.style.opacity=0;g.ui.placeEl.style.opacity=0;
    let fight=null;
    if(eye[2]===44){
     // Seed only the HUD state to keep the copy test independent of random road dispatch.
@@ -47,10 +50,10 @@ try{
    g.gfx.render(g.sky.uniforms.uNight.value);
    const goal=document.querySelector('#mhud .goal');
    return {elevation:g.elev.stats.loaded,tiles:[...g.city.recs.values()].filter(r=>r.cell?.roads).length,
-    fight,coast:g.terrain.coast?.mesh?.visible&&g.water.uniforms.uCoastEnabled.value===1,goal:goal?.textContent,goalFits:goal?.scrollHeight<=goal?.clientHeight+1, goalSize:[goal?.scrollHeight,goal?.clientHeight,getComputedStyle(goal).webkitLineClamp]};
+    fight,pose:g.avatar.root.rotation.x,hudSelectable:getComputedStyle(document.querySelector('#mhud .attr')).userSelect,coast:g.terrain.coast?.mesh?.visible&&g.water.uniforms.uCoastEnabled.value===1,goal:goal?.textContent,goalFits:goal?.scrollHeight<=goal?.clientHeight+1, goalSize:[goal?.scrollHeight,goal?.clientHeight,getComputedStyle(goal).webkitLineClamp]};
   },eye,target);
   console.log(name,r);
-  if(!process.argv.includes('--baseline'))assert.equal(r.coast,true,'precision water mesh must be active');
+  if(!process.argv.includes('--baseline')){assert.equal(r.coast,true,'precision water mesh must be active');assert.equal(r.hudSelectable,'none','mobile attribution should not initiate native text selection');if(name==='bay-hover')assert.ok(Math.abs(r.pose)<.23,'hero settles into an upright hover');}
   if(!process.argv.includes('--baseline')&&name==='street'){assert.match(r.fight,/Hold Rescue to send people home/);assert.match(r.goal,/Heat hurts the driver/);assert.ok(r.goalFits||r.goalSize[2]==='none'&&r.goalSize[0]-r.goalSize[1]<=3,JSON.stringify(r));}
   await p.screenshot({path:dir+'/'+name+'.png'});
  }

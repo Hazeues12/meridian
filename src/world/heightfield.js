@@ -1,3 +1,4 @@
+import {miamiCauseway} from './miami-causeways.js';
 // Height sampling (no meshes). Order: the baked high-res New York grid, then streamed real elevation (ElevationStream), then the baked 0.2-degree world grid.
 import { wrapLon, clampLat } from '../core/geo.js';
 import harborWater from '../data/harbor-water.json' with {type:'json'};
@@ -75,11 +76,21 @@ export class HeightField {
   heightAt(lat, lon) {
     // Coarse global elevation can place positive-height land in narrow coastal
     // basins. Keep mapped harbor water below sea level even before tiles arrive.
-    if(mappedHarborWater(lat,lon)||miamiSeaAt(lat,lon)===true)return Math.min(-2,this._outside(lat,lon));
+    const coast=miamiSeaAt(lat,lon);
+    if(mappedHarborWater(lat,lon)||coast===true)return Math.min(-2,this._outside(lat,lon));
     const k = this.nycBlend(lat, lon);
     if (k === 1) return this._nyc(lat, lon);
     const w = this._outside(lat, lon);
     const h = k === 0 ? w : w + (this._nyc(lat, lon) - w) * k;
+    // Low bay islands and embankments can receive spurious tall cells from
+    // mixed coastal surveys. Keep isolated high samples from forming spikes.
+    if(coast===false && h>8 && miamiCauseway(lat,lon)){
+      const samples=[[-.00032,0],[.00032,0],[0,-.00035],[0,.00035],
+       [-.00032,-.00035],[.00032,.00035],[.00032,-.00035],[-.00032,.00035]].map(([dy,dx])=>
+        miamiSeaAt(lat+dy,lon+dx)===true ? 0 : this._outside(lat+dy,lon+dx)).sort((a,b)=>a-b);
+      if(samples[4]<h-4)return Math.max(.6,(samples[3]+samples[4])*.5+2);
+    }
+    if(coast===false&&h>-.35&&h<.6)return .6;
     // Low coasts (Miami, the Keys, the Gulf, the Outer Banks): elevation grids are noisy near zero and dip under the sea.
     // Where the street map says land, keep it just above the water; real below-sea basins far inland are untouched.
     if (h > -4 && h < 0.6 && this.mapWater?.(lat, lon) === 0) return 0.6;

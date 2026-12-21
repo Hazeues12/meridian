@@ -51,6 +51,9 @@ const CSS = `
 #marine-observer .marine-tip{position:absolute;bottom:max(18px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);white-space:nowrap;background:#10262de6;border-radius:18px;padding:7px 13px}
 body.meridian-dive #mhud{display:none}body.meridian-dive #game{touch-action:none}
 
+/* Leave menus and searchable text selectable. Gameplay gestures must not
+   summon the native iOS selection or link callout over the canvas. */
+#game,#mhud,#mtouch,#mtouch *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #mhud{position:fixed;inset:0;pointer-events:none;font:13px/1.35 system-ui,sans-serif;color:#f2f6ff;text-shadow:0 1px 3px #000c;z-index:50;transition:opacity .3s}
 #mhud.off>*:not(.toast):not(.attr){display:none!important}
 #mhud .box{position:absolute;background:rgba(8,13,24,.5);border-radius:12px;padding:8px 12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
@@ -77,7 +80,7 @@ body.meridian-dive #mhud{display:none}body.meridian-dive #game{touch-action:none
 #mhud.touch .top{top:calc(max(2px,env(safe-area-inset-top)) + 74px);right:8px;width:calc(50% - 30px);padding:6px 9px;font-size:11px}
 #mhud.touch .top .goal{display:block;line-height:1.25;overflow-wrap:break-word}
 #mhud.touch .place{position:absolute;top:33%;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
-#mhud.touch .toast{bottom:auto;top:36%;max-width:86vw;padding:5px 9px}
+#mhud.touch .toast{bottom:auto;top:30%;width:max-content;max-width:min(86vw,330px);padding:5px 9px;font-size:11px;background:rgba(8,13,24,.7)}
 #mhud.touch .hint{top:50%;margin-top:0;max-width:86vw;font-size:11px;padding:5px 10px}
 }
 .mov{position:fixed;inset:0;background:rgba(5,9,18,.88);z-index:80;display:none;color:#dfe8f8;font:14px/1.45 system-ui,sans-serif;overflow:auto}
@@ -265,7 +268,7 @@ export class UI {
     const tr = Math.round(rep.trust(dist)), fe = Math.round(rep.fear(dist)), key = `${dist}|${tr}|${fe}`;
     if (this._repSeen !== null && key !== this._repSeen && this._repSeen.split('|')[0] === dist) this.repShowT = 6;
     this._repSeen = key; this.repShowT -= dt;
-    this.repEl.textContent = `Trust ${tr > 0 ? '+' : ''}${tr} · Fear ${fe}`; this.repEl.style.opacity = this.repShowT > 0 ? 1 : 0;
+    this.repEl.textContent = `Trust ${tr > 0 ? '+' : ''}${tr} · Fear ${fe}`; this.repEl.style.opacity = this.repShowT > 0 ? 1 : 0; this.repEl.hidden = TOUCH && this.repShowT <= 0;
     this.placeT -= dt;
     if (this.placeT <= 0) {
       this.placeT = 1;

@@ -190,21 +190,23 @@ export class Avatar {
     this.root.position.set(s.x, s.y, s.z);
     this.root.rotation.y = -s.yaw;
     // hovering (barely moving) the hero stands upright in the air; flying, they lie along the flight direction
-    const sp3 = Math.hypot(s.hSpeed || 0, s.vy || 0), want = 1 - Math.max(0, Math.min(1, (sp3 - 3) / 11));
+    // Keep an upright silhouette on a vertical ascent or while hovering.
+    // Only forward movement (or a dive) should pitch the body into flight.
+    const sp3 = Math.hypot(s.hSpeed || 0, Math.min(0,s.vy || 0)*.65), want = 1 - Math.max(0, Math.min(1, (sp3 - 3) / 11));
     this._hover = (this._hover ?? 0) + (want - (this._hover ?? 0)) * (1 - Math.exp(-4 * dt));
-    this.root.rotation.x = -(Math.PI / 2 - s.pitch) * f * (1 - this._hover * 0.88);
+    this.root.rotation.x = -(Math.PI / 2 - s.pitch) * f * (1 - this._hover * 0.98);
     this.bank.rotation.y = -s.roll * f * 0.9;
     // pose. Flying fast: both arms out ahead. Flying slowly: one fist forward, the other arm along the body. Walking: counter-swing with bent elbows and knees.
     const swing = Math.sin(this._phase * 3.2) * Math.min(1, s.hSpeed / 8) * (1 - f);
     const both = Math.min(1, Math.max(0, (Math.hypot(s.vx, s.vy, s.vz) - 40) / 60)); // 0 at 40 m/s, 1 at 100 m/s
-    const fa = f * (1 - this._hover * 0.85); // hovering: arms rest by the sides instead of reaching ahead
+    const fa = f * (1 - this._hover * 0.96); // hovering: arms rest by the sides instead of reaching ahead
     const rx = Math.PI * 0.97 * fa, lx = Math.PI * 0.97 * fa * both + 0.25 * fa * (1 - both);
     this.armR.rotation.x = rx - swing * 0.9; this.armL.rotation.x = lx + swing * 0.9;
     this.armL.rotation.z = 0.08 * (1 - f) + 0.08 * f; this.armR.rotation.z = -0.08 * (1 - f) - 0.08 * f;
-    this.armL.userData.elbow.rotation.x = 0.35 * (1 - f) + Math.max(0, swing) * 0.5 + 0.3 * f * (1 - both);
+    this.armL.userData.elbow.rotation.x = 0.35 * (1 - f) + Math.max(0, swing) * 0.5 + 0.3 * fa * (1 - both);
     this.armR.userData.elbow.rotation.x = 0.35 * (1 - f) + Math.max(0, -swing) * 0.5;
-    this.legL.rotation.x = -swing * 0.8 + 0.18 * f; this.legR.rotation.x = swing * 0.8 + 0.06 * f;
-    this.legL.userData.knee.rotation.x = -(Math.max(0, swing) * 0.9 + 0.25 * f); this.legR.userData.knee.rotation.x = -(Math.max(0, -swing) * 0.9 + 0.1 * f);
+    this.legL.rotation.x = -swing * 0.8 + 0.18 * fa; this.legR.rotation.x = swing * 0.8 + 0.06 * fa;
+    this.legL.userData.knee.rotation.x = -(Math.max(0, swing) * 0.9 + 0.25 * fa); this.legR.userData.knee.rotation.x = -(Math.max(0, -swing) * 0.9 + 0.1 * fa);
     const swimTarget=s.wetColumn?Math.min(1,(s.depth+.04)*2.5):0;
     this._swim+=(swimTarget-this._swim)*(1-Math.exp(-dt*(swimTarget>this._swim?9:5.5)));
     const w=this._swim;

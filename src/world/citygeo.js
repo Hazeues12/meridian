@@ -1,3 +1,4 @@
+import {causewayLift} from './miami-causeways.js';
 import { WATER } from '../data/water-types.js';
 // Pure geometry builders for the city (typed arrays out, no THREE): buildings, road ribbons, draped polygons.
 // All positions are written relative to a cell center (cx, cz) so Float32 stays precise far from the origin.
@@ -254,11 +255,14 @@ export function bridgeProfile(chain, groundAt) {
   const y = new Float32Array(n);
   const L = Math.max(chain.len, 1);
   const g = (k) => Math.max(0, groundAt(chain.xz[2 * k], chain.xz[2 * k + 1])) + 0.22;
+  const first = groundAt.geo?.(chain.xz[0],chain.xz[1]);
+  const last = groundAt.geo?.(chain.xz[2*n-2],chain.xz[2*n-1]);
+  const route = first?.route && first.route===last?.route ? first.route : null;
   const y0 = g(0), y1 = g(n - 1);
   const peak = Math.min(45, Math.max(4, L * 0.03));
   for (let k = 0; k < n; k++) {
     const u = chain.s[k] / L;
-    y[k] = y0 + (y1 - y0) * u + peak * Math.pow(Math.max(0, Math.sin(Math.PI * u)), 0.8);
+    y[k] = y0 + (y1 - y0) * u + (route ? causewayLift(route,L,Math.min(chain.s[k],L-chain.s[k]),(first.lon+last.lon)/2) : peak * Math.pow(Math.max(0, Math.sin(Math.PI * u)), 0.8));
   }
   return y;
 }
