@@ -8,11 +8,13 @@ await p.goto('file://' + path.resolve(html)); await p.waitForFunction('window.__
 const r = await p.evaluate(async (lat, lon, alt) => {
   const g = window.__meridian; cancelAnimationFrame(g._raf); g.skipRender = true; g.weather.useLive = false;
   g.teleport(lat, lon, alt); g.clock.lon = lon; g.clock.setLocalHour(13);
-  for (let i = 0; i < 400; i++) { g.fs.vx = g.fs.vy = g.fs.vz = 0; g.aim.pitch = -0.35; g.step(1 / 30); await new Promise((r) => setTimeout(r, 60)); if (i > 120 && g.terrain.stats.drapes > 25 && !g.terrain.drapeInflight) break; }
+  for (let i = 0; i < 400; i++) { g.fs.vx = g.fs.vy = g.fs.vz = 0; g.aim.pitch = -0.35; g.step(1 / 30); await new Promise((r) => setTimeout(r, 60)); if (i > 160 && g.terrain.stats.drapes > 25 && !g.terrain.drapeInflight && [...g.city.recs.values()].some((r) => r.cell?.roofTex)) break; }
   g.skipRender = false; g.gfx.render(g.sky.uniforms.uNight.value);
-  return { aerial: g.terrain.drape.aerialState, drapes: g.terrain.stats.drapes, failed: g.terrain.stats.drapeFailed };
+  for (let i = 0; i < 40; i++) g.step(1 / 30); return { roofs: [...g.city.recs.values()].filter((r) => r.cell?.roofTex).length, aerial: g.terrain.drape.aerialState, drapes: g.terrain.stats.drapes, failed: g.terrain.stats.drapeFailed };
 }, +lat, +lon, +alt);
 console.log(JSON.stringify(r)); await p.screenshot({ path: `${prefix}_view.png` });
 await p.evaluate(() => { const g = window.__meridian, c = g.camera; c.position.set(g.fs.x, 1400, g.fs.z); c.lookAt(g.fs.x, 0, g.fs.z - 1); c.updateMatrixWorld(); g.gfx.render(g.sky.uniforms.uNight.value); });
 await p.screenshot({ path: `${prefix}_top.png` });
+await p.evaluate(() => { const g = window.__meridian, c = g.camera, gy = g.terrain.groundAt(g.fs.x, g.fs.z); c.position.set(g.fs.x + 150, gy + 160, g.fs.z + 150); c.lookAt(g.fs.x - 40, gy, g.fs.z - 40); c.updateMatrixWorld(); g.gfx.render(g.sky.uniforms.uNight.value); });
+await p.screenshot({ path: `${prefix}_close.png` });
 console.log(errs.length ? 'ERRORS ' + errs[0] : 'no page errors'); await b.close();

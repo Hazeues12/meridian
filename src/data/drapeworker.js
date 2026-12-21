@@ -78,9 +78,9 @@ async function farBuildings({ id, origin, x, y, minH, minArea, cap, base }) {
 }
 
 let aerialDown = 0; // consecutive patches where no photo loaded (blocked or offline): stop asking for a while
-async function paintAerial(ctx, B, frame, x0, z0, S, px) {
+async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64) {
   if (aerialDown >= 4 && Date.now() < aerialRetry) return 'fail';
-  const k = px / S, z = aerialZoom(B, S / px), list = tilesFor(z, B);
+  const k = px / S, z = aerialZoom(B, S / px, maxTiles), list = tilesFor(z, B);
   const got = await Promise.all(list.map(async (t) => {
     try {
       const r = await fetch(AERIAL_URL(z, t.x, t.y), { signal: AbortSignal.timeout(10000) });
@@ -110,6 +110,12 @@ self.onmessage = async (e) => {
     const c = [frame.toLL(x0, z0), frame.toLL(x0 + S, z0), frame.toLL(x0, z0 + S), frame.toLL(x0 + S, z0 + S)];
     const near=frame.toLL(x0+S/2,z0+S/2).lon, lons=c.map(q=>unwrapNear(q.lon,near));
     const B={north:Math.max(...c.map(q=>q.lat)),south:Math.min(...c.map(q=>q.lat)),west:Math.min(...lons),east:Math.max(...lons)};
+    if (e.data.photoOnly) { // roof photos: the aerial picture alone, no map drawn over it
+      const canvas = new OffscreenCanvas(px, px), ctx = canvas.getContext('2d');
+      const aerial = inAerialCoverage(B) ? await paintAerial(ctx, B, frame, x0, z0, S, px, 160) : 'none';
+      if (aerial !== 'ok') throw Error('no aerial photo here');
+      const bitmap = canvas.transferToImageBitmap(); self.postMessage({ id, bitmap, aerial }, [bitmap]); return;
+    }
     const want = tilesFor(zoom, B).slice(0, 36);
     const {tiles, missing}=await drapeCoverage(zoom,want,(z,x,y)=>getTile(z,x,y,base),(z,x,y)=>cachedTile(z,x,y,base));
     if(missing && !tiles.length && missing===want.length) throw Error('map tiles unreachable');

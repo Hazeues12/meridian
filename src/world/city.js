@@ -37,7 +37,7 @@ export const NEAR = LOW_POWER ? 1300 : 2200, FAR = LOW_POWER ? 4000 : 7000; // d
 
 const WINDOWS_VERT_DECL = 'varying vec3 vWPos; attribute vec3 aBH; varying vec3 vBH;';
 export const MAX_HOLES = 24;
-const WINDOWS_FRAG_DECL = `varying vec3 vWPos; varying vec3 vBH; uniform float uNight; uniform vec4 uXray; uniform vec4 uHoles[${MAX_HOLES}];
+const WINDOWS_FRAG_DECL = `varying vec3 vWPos; varying vec3 vBH; uniform float uNight; uniform vec4 uXray; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }`;
 const WINDOWS_FRAG_BODY = `
 {
@@ -65,6 +65,14 @@ const WINDOWS_FRAG_BODY = `
   } else if (gl_FrontFacing && wn.y >= 0.97) { // flat roofs: gravel, with darker plant rooms and water tanks here and there
     vec2 rc = floor(vWPos.xz / 6.0); float unit = step(0.82, h21(rc + 3.7)) * step(0.15, fract(vWPos.x / 6.0)) * step(fract(vWPos.x / 6.0), 0.75) * step(0.2, fract(vWPos.z / 6.0)) * step(fract(vWPos.z / 6.0), 0.7);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.43, 0.42, 0.4) * (0.92 + 0.16 * h21(floor(vWPos.xz * 0.8))), 0.65) * (1.0 - 0.35 * unit);
+  }
+  // the real roof from the aerial photo, on low buildings only: a tall tower leans in the photo, so its roof would land beside it
+  if (gl_FrontFacing && wn.y > 0.6 && uRoofBox.w > 0.0 && vBH.y > 0.0 && vBH.y < 40.0) {
+    vec2 ruv = (vWPos.xz - uRoofBox.xy) / uRoofBox.z;
+    if (ruv.x > 0.0 && ruv.x < 1.0 && ruv.y > 0.0 && ruv.y < 1.0) { vec4 ph = texture2D(uRoof, ruv);
+      float grain = clamp(dot(diffuseColor.rgb, vec3(0.3333)) / 0.42, 0.75, 1.25);        // keep the drawn roof's fine detail (gravel, plant rooms, shingle courses)
+      float far = 0.35 + 0.65 * smoothstep(40.0, 220.0, length(vWPos - cameraPosition)); // the photo is ~2 m a pixel: real colours always, its blur only at a distance
+      diffuseColor.rgb = mix(diffuseColor.rgb, ph.rgb * 1.05 * grain, ph.a * uRoofBox.w * far * 0.85); }
   }
   if (wall > 0.0) {
     vec3 tng = normalize(vec3(-wn.z, 0.0, wn.x));
@@ -144,13 +152,17 @@ const WINDOWS_FRAG_BODY = `
 }`;
 
 
+// Roof photo for the cell being drawn: each near cell's mesh swaps these in just before it draws (onBeforeRender)
+const ROOF_TEX = { value: new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1) }, ROOF_BOX = { value: new THREE.Vector4(0, 0, 1, 0) }; // box: x0, z0, size, strength (0 = none)
+ROOF_TEX.value.needsUpdate = true;
+
 function buildingMaterial(night, xray, holes) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }); // double-sided so a hole shows the inside, not the sky
   applyCurvature(m);
   const curv = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     curv(shader, r);
-    shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes;
+    shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes; shader.uniforms.uRoof = ROOF_TEX; shader.uniforms.uRoofBox = ROOF_BOX;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_VERT_DECL)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vBH = aBH;');
@@ -347,8 +359,22 @@ export class City {
     return cell;
   }
 
+  /** Near cells in aerial-photo coverage: fetch the photo of the cell and lay it on the roofs of its low buildings. */
+  _roofPhoto(rec) {
+    const c = rec.cell; if (!c?.bMesh || c.detail !== 0 || !this.roofJob || !this.aerialAt?.(rec.b.cx, rec.b.cz)) return;
+    const { x0, z0, x1, z1 } = rec.b, S = Math.max(x1 - x0, z1 - z0);
+    this.roofJob(x0, z0, S).then((bitmap) => {
+      if (rec.cell !== c) { bitmap.close?.(); return; }
+      const tex = new THREE.Texture(bitmap); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
+      c.roofTex = tex; c.roofFade = 0;
+      c.bMesh.onBeforeRender = () => { c.roofFade = Math.min(1, c.roofFade + 0.04); ROOF_TEX.value = tex; ROOF_BOX.value.set(x0, z0, S, c.roofFade); c.bMesh.material.uniformsNeedUpdate = true; };
+      c.bMesh.onAfterRender = () => { ROOF_BOX.value.w = 0; c.bMesh.material.uniformsNeedUpdate = true; }; // the next mesh with this material gets no photo unless it sets its own
+    }).catch(() => { /* no photo: the drawn roofs stay */ });
+  }
+
   _dropCell(rec) {
     const c = rec.cell; if (!c) return;
+    if (c.roofTex) { c.roofTex.image?.close?.(); c.roofTex.dispose(); }
     this.group.remove(c.group);
     c.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     rec.cell = null;
@@ -376,7 +402,7 @@ export class City {
         const r2 = rec.task.gen.next();
         if (r2.done) {
           this._dropCell(rec);
-          rec.cell = r2.value; this.group.add(rec.cell.group); rec.task = null;
+          rec.cell = r2.value; this.group.add(rec.cell.group); rec.task = null; this._roofPhoto(rec);
           for (const id of rec.cell.slot ? rec.cell.slot.keys() : []) if (!this.index.alive[id]) { this._hideIn(rec.cell, id); if (!this.falling.some((f) => f.i === id)) this.addRubble(id); } // destroyed earlier: rubble stays
           break;
         }

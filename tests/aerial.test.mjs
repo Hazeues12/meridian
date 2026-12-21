@@ -10,8 +10,8 @@ test('aerial photos cover the US and nowhere else', () => {
 
 test('photo zoom gives about one photo pixel per ground pixel, capped at 64 tiles', () => {
   const B = (lat, d) => ({ north: lat + d, south: lat - d, west: -74 - d, east: -74 + d });
-  assert.equal(aerialZoom(B(40.75, 0.004), 1), 17); // ~1 m per pixel at 40.75°N is zoom 17
-  assert.ok(aerialZoom(B(40.75, 0.004), 0.1) <= 18);
+  assert.equal(aerialZoom(B(40.75, 0.004), 1), 16); // the USGS cache stops at zoom 16
+  assert.ok(aerialZoom(B(40.75, 0.004), 0.1) <= 16);
   for (const d of [0.01, 0.1, 1, 3]) { const z = aerialZoom(B(40, d), (d * 222000) / 512); assert.ok(tilesFor(z, B(40, d)).length <= 64, `d=${d} z=${z}`); }
 });
 

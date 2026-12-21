@@ -109,11 +109,11 @@ export const AERIAL_URL = (z, x, y) => `https://basemap.nationalmap.gov/arcgis/r
 const US_BOXES = [[24.4, 49.5, -125, -66.8], [51, 71.6, -180, -129], [18.8, 22.4, -160.6, -154.6], [17.8, 18.6, -67.4, -65.1]]; // lower 48, Alaska, Hawaii, Puerto Rico
 /** Does a lat/lon box fall in the US aerial-photo coverage? */
 export function inAerialCoverage(B) { return US_BOXES.some(([s, n, w, e]) => B.south < n && B.north > s && B.west < e && B.east > w); }
-/** Photo zoom for a patch: about one photo pixel per canvas pixel, at most 64 photo tiles, never finer than z18. */
-export function aerialZoom(B, mpp) {
+/** Photo zoom for a patch: about one photo pixel per canvas pixel, at most maxTiles photo tiles, never finer than z16, the finest level the USGS cache has (about 1.6–2.2 m per pixel). */
+export function aerialZoom(B, mpp, maxTiles = 64) {
   const lat = (B.north + B.south) / 2;
-  let z = Math.max(3, Math.min(18, Math.round(Math.log2((156543.034 * Math.cos((lat * Math.PI) / 180)) / Math.max(mpp, 0.3)))));
-  while (z > 3 && tilesFor(z, B).length > 64) z--;
+  let z = Math.max(3, Math.min(16, Math.round(Math.log2((156543.034 * Math.cos((lat * Math.PI) / 180)) / Math.max(mpp, 0.3)))));
+  while (z > 3 && tilesFor(z, B).length > maxTiles) z--;
   return z;
 }
 /** Lat/lon of a web-map tile's corner (x, y may be fractional). */
