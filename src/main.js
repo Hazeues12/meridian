@@ -164,7 +164,14 @@ export class Game {
     this.streetKit=new StreetKit(this.scene,this.sky.uniforms.uNight,{lowPower:LOW_POWER});
     this.city.legacyWater = (x, z) => { const {lat,lon} = this.frame.toLL(x,z); return legacyWater(lat,lon,groundAt(x,z)); };
     this.city.hasAerial=(x,z)=>this.terrain.hasAerial(x,z);
-    this.city.roofJob = (x0, z0, S) => this.terrain.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0, z0, S, px: LOW_POWER ? 1024 : 2048, zoom: 14, photoOnly: true }).then((r) => r.bitmap);
+    let roofPending=0;
+    this.city.roofJob = async (x0,z0,S) => {
+      if(roofPending >= (LOW_POWER?1:2)) return null; // keep decorative roof work from queuing behind a long flight
+      roofPending++;
+      try{return (await this.terrain.drape.paint({origin:{lat:this.frame.lat0,lon:this.frame.lon0},
+        x0,z0,S,px:LOW_POWER?512:2048,zoom:14,photoOnly:true})).bitmap;}
+      finally{roofPending--;}
+    };
     this.city.aerialAt = (x, z) => { const d = this.terrain.drape; if (!d?.aerial || d.aerialState === 'fail') return false; const ll = this.frame.toLL(x, z); return inAerialCoverage({ north: ll.lat, south: ll.lat, west: ll.lon, east: ll.lon }); };
     this.baked = this.packs.nyc ? new BakedTiles(this.packs.nyc) : null; // New York works offline and inside the Claude artifact
     this.net = new TileClient(LOW_POWER ? 1 : 2);    // every other place streams from OpenFreeMap when online

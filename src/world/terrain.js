@@ -92,7 +92,7 @@ export class Terrain {
     this.dirty = new Set(); // chunks whose ground got finer data since they were built
     this.drape = null;      // DrapeClient (set by the game when map tiles can be fetched)
     this.drapes = new Map(); // chunk key -> { tex, mat, bitmap } or { failedAt }
-    this.drapeFrame = 0; this.drapeInflight = 0;
+    this.drapeInflight = 0;
     this.stats = { drapes: 0, drapeFailed: 0 };
   }
 
@@ -119,11 +119,10 @@ export class Terrain {
     for (const m of this.chunks.values()) { this.group.remove(m); m.geometry.dispose(); }
     this.chunks.clear(); this.queue.length = 0; this.dirty.clear();
     for (const key of [...this.drapes.keys()]) this._dropDrape(key);
-    this.drapeFrame++;
   }
   _dropDrape(key) {
     const d = this.drapes.get(key); if (!d) return;
-    if (d.tex) { d.tex.dispose(); d.mat.dispose(); d.bitmap?.close?.(); }
+    d.tex?.dispose(); d.mat?.dispose(); d.bitmap?.close?.();
     this.drapes.delete(key);
   }
   hasAerial(x,z){
@@ -146,20 +145,21 @@ export class Terrain {
     }
     todo.sort((a, b) => a.k - b.k || a.d - b.d);
     for (const w of todo) {
-      if (this.drapeInflight >= 3) break;
-      const key = w.key, L = LEVELS[w.k], D = DRAPE[w.k], fid = this.drapeFrame;
+      if (this.drapeInflight >= (LOW_POWER ? 2 : 3)) break;
+      const key = w.key, L = LEVELS[w.k], D = DRAPE[w.k];
       const previous=this.drapes.get(key);
-      this.drapes.set(key, { ...previous, loading: true }); this.drapeInflight++;
+      const job = { ...previous, loading: true };
+      this.drapes.set(key, job); this.drapeInflight++;
       this.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size, px: D.px, zoom: D.zoom, streetMeshes:w.k===0 })
         .then((res) => {
-          if (fid !== this.drapeFrame || !this.chunks.has(key)) { res.bitmap.close?.(); if (fid === this.drapeFrame) this.drapes.delete(key); return; }
+          if (this.drapes.get(key)!==job || !this.chunks.has(key)) { res.bitmap.close?.(); return; }
           const tex = new THREE.Texture(res.bitmap);
           tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
           const mat = this._withSea(drapeMaterial(tex));
           this._dropDrape(key);
           this.drapes.set(key, { tex, mat, bitmap: res.bitmap,aerial:res.aerial, retryAt: res.partial ? Date.now()+45000 : 0 }); this.chunks.get(key).material = mat; this.stats.drapes++;
         })
-        .catch(() => { if (fid === this.drapeFrame && this.chunks.has(key)) { this.drapes.set(key, { ...previous, retryAt: Date.now()+45000 }); this.stats.drapeFailed++; } })
+        .catch(() => { if (this.drapes.get(key)===job && this.chunks.has(key)) { this.drapes.set(key, { ...previous, retryAt: Date.now()+45000 }); this.stats.drapeFailed++; } })
         .finally(() => { this.drapeInflight--; });
     }
   }
@@ -200,7 +200,7 @@ export class Terrain {
   update(hx, hz) {
     this.coast?.update(hx,hz);
     const want = this._wanted(hx, hz);
-    for (const [key, m] of this.chunks) if (!want.has(key)) { this.group.remove(m); m.geometry.dispose(); this.chunks.delete(key); this.dirty.delete(key); if (!this.drapes.get(key)?.loading) this._dropDrape(key); }
+    for (const [key, m] of this.chunks) if (!want.has(key)) { this.group.remove(m); m.geometry.dispose(); this.chunks.delete(key); this.dirty.delete(key); this._dropDrape(key); }
     this.queue = [...want.values()].filter((w) => !this.chunks.has(`${w.k}:${w.ix}:${w.iz}`)).sort((a, b) => a.k - b.k || a.d - b.d);
     let built = 0;
     while (this.queue.length && built < this.budget) { const w = this.queue.shift(); this._build(w.k, w.ix, w.iz); built++; }

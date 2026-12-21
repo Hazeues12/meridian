@@ -429,6 +429,7 @@ export class City {
     const c = rec.cell; if (!c?.bMesh || c.detail !== 0 || !this.roofJob || !this.aerialAt?.(rec.b.cx, rec.b.cz)) return;
     const { x0, z0, x1, z1 } = rec.b, S = Math.max(x1 - x0, z1 - z0);
     this.roofJob(x0, z0, S).then((bitmap) => {
+      if (!bitmap) return;
       if (rec.cell !== c) { bitmap.close?.(); return; }
       const tex = new THREE.Texture(bitmap); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
       c.roofTex = tex; c.roofFade = 0;

@@ -209,3 +209,7 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
 - Six original meshes: cantilever street lamp, slatted bench, bike rack, lidded bin, planted concrete pot, and utility cabinet. Lamps have separate instanced lenses, with warm/neutral tints and a day/night fade; one batched at-night ground-spill pass, no point-light cost per pole.
 - Road side, mapped width where available, implied urban context and actual terrain determine the placement. Stay out of traffic lanes, bridge decks, building footprints and water. Fixture positions are generated, not exact street inventories.
 - Use one instanced batch per type plus lenses, hard-capped on phones. Shorter draw distance for small props and no street kit at high altitude or underwater. Cache the layout until its tile / elevation changes; first-party generated assets need no download.
+
+### Map streaming under pressure
+- Evict the old texture, material and bitmap together, even when a replacement is in flight. Reject callbacks that no longer own the chunk slot, including when a returning player reuses the same chunk key.
+- Cap shared aerial decoding, draw and close tiles as they complete, and give roof photos a separate, small job budget. On phones use 512px roof photos and at most two active terrain paint jobs. This fixes observed resource-lifetime bugs; it does not identify the cause of a specific device crash without reproducing it.

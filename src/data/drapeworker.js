@@ -1,3 +1,4 @@
+import { aerialBatch, paintBitmap } from './aerial-batch.js';
 import { drapeCoverage } from './drape-coverage.js';
 import {unwrapNear} from '../core/tiles.js';
 import { readCachedWorldTile, worldTile } from './world-tile-cache.js';
@@ -77,29 +78,29 @@ async function farBuildings({ id, origin, x, y, minH, minArea, cap, base }) {
   self.postMessage({ id, box, col }, [box.buffer, col.buffer]);
 }
 
+const aerialSlot=aerialBatch(6);
 let aerialDown = 0; // consecutive patches where no photo loaded (blocked or offline): stop asking for a while
 async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64) {
   if (aerialDown >= 4 && Date.now() < aerialRetry) return 'fail';
   let src = aerialSource(B), z = aerialZoom(B, S / px, maxTiles, src.max);
   if (src.max > 14 && z < 15) { src = { url: SAT_URL, max: 14 }; z = aerialZoom(B, S / px, maxTiles, 14); } // zoomed out: one consistent satellite mosaic everywhere (no colour seams between US photos and the rest)
   const k = px / S, list = tilesFor(z, B);
-  const got = await Promise.all(list.map(async (t) => {
-    try {
-      const r = await fetch(src.url(z, t.x, t.y), { signal: AbortSignal.timeout(10000) });
-      if (!r.ok) return null;
-      return { t, bmp: await createImageBitmap(await r.blob()) };
-    } catch { return null; }
-  }));
-  let ok = 0;
-  for (const g of got) {
-    if (!g) continue;
-    const a = tileCornerLL(z, g.t.x, g.t.y), b = tileCornerLL(z, g.t.x + 1, g.t.y + 1);
-    const p = frame.toLocal(a.lat, unwrapNear(a.lon, (B.west + B.east) / 2)), q = frame.toLocal(b.lat, unwrapNear(b.lon, (B.west + B.east) / 2));
-    const dx = (p.x - x0) * k, dy = (p.z - z0) * k, dw = (q.x - p.x) * k, dh = (q.z - p.z) * k;
-    ctx.drawImage(g.bmp, dx, dy, dw, dh);
-    if (src.url === SAT_URL) { ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 0.45; ctx.drawImage(g.bmp, dx, dy, dw, dh); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; } // the satellite mosaic is graded darker than the US aerials: lift it to match
-    g.bmp.close(); ok++;
-  }
+  const got=await Promise.all(list.map(t=>aerialSlot(()=>paintBitmap(async()=>{
+    const r=await fetch(src.url(z,t.x,t.y),{signal:AbortSignal.timeout(10000)});
+    if(!r.ok)return null;
+    return createImageBitmap(await r.blob());
+  },bmp=>{
+    const a=tileCornerLL(z,t.x,t.y), b=tileCornerLL(z,t.x+1,t.y+1);
+    const p=frame.toLocal(a.lat,unwrapNear(a.lon,(B.west+B.east)/2)), q=frame.toLocal(b.lat,unwrapNear(b.lon,(B.west+B.east)/2));
+    const dx=(p.x-x0)*k, dy=(p.z-z0)*k, dw=(q.x-p.x)*k, dh=(q.z-p.z)*k;
+    ctx.drawImage(bmp,dx,dy,dw,dh);
+    if(src.url===SAT_URL){
+      ctx.save();
+      try{ctx.globalCompositeOperation='screen';ctx.globalAlpha=.45;ctx.drawImage(bmp,dx,dy,dw,dh);}
+      finally{ctx.restore();}
+    }
+  }))));
+  const ok=got.filter(Boolean).length;
   if (!ok) { aerialDown++; if (aerialDown >= 4) aerialRetry = Date.now() + 120000; return 'fail'; }
   aerialDown = 0;
   return ok === list.length ? 'ok' : ok >= list.length * 0.7 ? 'ok' : 'partial';
