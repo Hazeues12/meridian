@@ -17,7 +17,7 @@ import { Vehicle } from './sim/vehicle.js';
 import { CarInterior } from './world/carinterior.js';
 import { Sky } from './world/sky.js';
 import { City, FAR, NEAR, GCUT } from './world/city.js';
-import { GoogleTiles, googleKey } from './world/googletiles.js';
+import { GoogleTiles } from './world/googletiles.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
 import { WorldStream, mergeRoads } from './world/stream.js';
@@ -180,7 +180,6 @@ export class Game {
     // low-detail skyline beyond the detailed city (scenery only), hidden tile by tile as the detailed city arrives
     this.farCity = new FarCity({ scene: this.scene, client: this.terrain.drape, frame: this.frame, groundAt, nearReady: (key) => this.stream.recs.get(key)?.state === 'ready' });
     this.google = new GoogleTiles({ scene: this.scene, camera: this.camera, renderer: this.renderer, frame: this.frame, groundAt, near: NEAR, onCredit: (t) => this.ui?.setGoogleCredit(t) });
-    this._googleWas = '';
     if (this.packs.nycLater) this.packs.nycLater.then((nyc) => this._nycArrived(nyc)).catch(() => { this.stream.bakedBox = null; }); // no pack: stream New York like anywhere else
     if (this.packs.nycLater) setTimeout(() => { this.stream.bakedBox = null; }, 8000); // slow connection: don't leave New York empty, stream it meanwhile
     this.powers = new Powers({ state, buildings: this.buildings, damage: this.damage, physics: this.physics, fx: this.fx, beam: this.beam, bus: this.bus, groundAt: this.env.groundAt, env: this.env });
@@ -268,14 +267,12 @@ export class Game {
     this.save(); return true;
   }
   /** Anchor the local frame exactly on the New York pack when near it so baked city coordinates line up. */
-  /** Google 3D city: on when the player saved a key and switched it on. Our breakable city is kept within NEAR, Google's beyond. */
+  /** Local fixture rendering only. The game never starts Google streaming from a saved key. */
   _tickGoogle(dt, hero) {
-    const g = this.google, F = this.state.flags, key = googleKey(), want = F.google && key ? key : '';
-    if (want !== this._googleWas) { this._googleWas = want; if (want) g.start({ key: want }); else g.stop(); }
+    const g = this.google;
     g.update(dt, hero.lat, hero.lon);
     const shown = g.state === 'on' && g.meshes.size > 0;
     GCUT.value = shown ? NEAR : 0; this.farCity.group.visible = !shown;
-    if (g.state === 'error' && this._googleErr !== g.error) { this._googleErr = g.error; this.ui?.toast(`Google 3D city didn't load: ${g.error.slice(0, 120)}. Check the key in Options.`, 8); }
   }
 
   _anchorFrame(lat, lon) {

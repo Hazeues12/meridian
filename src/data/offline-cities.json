@@ -1,0 +1,10 @@
+[
+  {"name":"Chicago","lat":41.8781,"lon":-87.6298,"radius":1},
+  {"name":"Los Angeles","lat":34.0522,"lon":-118.2437,"radius":1},
+  {"name":"Denver","lat":39.7392,"lon":-104.9903,"radius":0},
+  {"name":"London","lat":51.5074,"lon":-0.1278,"radius":0},
+  {"name":"Nairobi","lat":-1.286389,"lon":36.817223,"radius":0},
+  {"name":"São Paulo","lat":-23.55052,"lon":-46.633308,"radius":0},
+  {"name":"Tokyo","lat":35.68124,"lon":139.76714,"radius":0},
+  {"name":"Sydney","lat":-33.8688,"lon":151.2093,"radius":0}
+]

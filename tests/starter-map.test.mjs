@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import offlineCities from '../src/data/offline-cities.json' with {type:'json'};
 import { PNG } from 'pngjs';
 import { decodeTile } from '../src/data/tiledecode.js';
 import { lon2tx, lat2ty } from '../src/core/tiles.js';
@@ -17,14 +18,19 @@ test('downloaded starter packs decode as real populated tiles and terrain', () =
     if (kind === 'terrain') assert.equal(PNG.sync.read(raw).width,256);
     else decodeTile(raw,+x,+y,+z,{lat:40,lon:-90});
   }
-  for (const [lat,lon] of [[41.8781,-87.6298],[34.0522,-118.2437]]) {
+  assert.deepEqual(manifest.cities,offlineCities.map(c=>c.name));
+  for (const {name,lat,lon,radius} of offlineCities) {
     const x=lon2tx(lon,14), y=lat2ty(lat,14);
     const t=decodeTile(fs.readFileSync(new URL(`vector/14/${x}/${y}.pbf`, root)),x,y,14,{lat,lon});
-    assert.ok(t.stats.buildings > 100);
-    assert.ok(t.stats.roads > 0);
+    assert.ok(t.stats.buildings > 20,name+' buildings');
+    assert.ok(t.stats.roads > 0,name+' roads');
+    for(let dx=-radius;dx<=radius;dx++)for(let dy=-radius;dy<=radius;dy++)
+      assert.ok(manifest.entries.includes(`vector/14/${x+dx}/${y+dy}`),name+' detailed tile');
+    for(const tz of [12,9])
+      assert.ok(manifest.entries.includes(`terrain/${tz}/${lon2tx(lon,tz)}/${lat2ty(lat,tz)}`),name+' elevation');
   }
   assert.equal(bytes,manifest.bytes);
-  assert.ok(bytes<=8*1024*1024);
+  assert.ok(bytes<=13*1024*1024);
 });
 test('uses project-relative assets only for bundled tiles and tolerates missing assets',async t=>{
   globalThis.__STARTER_MAP_KEYS__ = {'vector/14/1/2':true};

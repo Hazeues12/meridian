@@ -1,8 +1,9 @@
-import {googleMapsPanel,openGoogleMapsViewer} from './google-maps-panel.js';
+import {googleMapsPanel} from './google-maps-panel.js';
 import { SHIPPING_ROUTES } from '../data/shipping-routes.js';
 import { CIRCUITS } from '../sim/aviation.js';
 import { WORLD_HUBS,regionAt } from '../data/world-regions.js';
 import { WILDLIFE_SITES } from '../data/wildlife-sites.js';
+import offlineCities from '../data/offline-cities.json';
 import ruralCorridors from '../data/rural-corridors.json';
 import { PLACE_COUNT, findPlaces, parseMapCoordinates } from '../data/place-search.js';
 import { saveCurrentArea } from '../offline/area.js';
@@ -95,7 +96,7 @@ const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: t
 
 export class UI {
   constructor(game) {
-    this.g = game; this.open = null; this.tab = 'status'; this.t = 0; this.toastT = 0; this.hintT = 30; this.mmT = 0; this.placeT = 0; this.place = ''; this.range = { shell: 'medium', veh: 'medium', zone: 'front', slope: 30, v: null, log: [] }; this.lifeLog = []; this._mapEmbedSession={key:''};
+    this.g = game; this.open = null; this.tab = 'status'; this.t = 0; this.toastT = 0; this.hintT = 30; this.mmT = 0; this.placeT = 0; this.place = ''; this.range = { shell: 'medium', veh: 'medium', zone: 'front', slope: 30, v: null, log: [] }; this.lifeLog = [];
     document.head.append(h('style', {}, CSS));
     this._hud(); this._menu(); this._mapUi();
     const b = game.bus;
@@ -158,7 +159,6 @@ export class UI {
   // ---------- per-frame ----------
   update(dt, inp) {
     const g = this.g; this.t += dt;
-    if(this._googleViewer){if(inp.menu||inp.map||inp.help)this._googleViewer();return;}
     if (inp.menu) this.setOpen('menu'); if (inp.map) this.setOpen('map'); if (inp.help) this.setOpen('help');
     if (inp.hud) { this.setHud(!this.hudOn); this.toast(this.hudOn ? 'HUD on' : 'HUD hidden (press U to bring it back)', 2.5); }
     if (inp.radio && g.audio) { g.audio.unlock(); g.audio.cycle(); }
@@ -344,12 +344,9 @@ export class UI {
       row(h('button', { class: F.invertY ? 'on' : '', onclick: () => { F.invertY = !F.invertY; this._again(); } }, F.invertY ? 'Invert vertical look: on' : 'Invert vertical look: off'), h('span', { class: 'muted' }, 'Off: moving the mouse up looks up.')),
       slider('sens', 0.3, 2.5, 0.05, 'Mouse / touch look speed'), slider('turn', 0.4, 2, 0.05, 'Arrow-key turn speed'),
       h('h3', {}, 'Graphics'), row(...QUALITY.map((q, k) => h('button', { class: g.gfx.level === k ? 'on' : '', onclick: () => { F.quality = k; g.gfx.set(k); this._again(); } }, q.name)), h('span', { class: 'muted' }, 'Low for phones · Medium adds sun shadows and reflections · High adds sharper shadows and glowing windows at night.')),
-      h('h3', {}, 'Google 3D city'),
-      row(h('button', { class: F.google ? 'on' : '', onclick: () => { F.google = !F.google; this._again(); } }, F.google ? 'Google 3D city: on' : 'Google 3D city: off'),
-        h('span', { class: 'muted' }, g.google?.state === 'on' ? `Streaming · ${g.google.meshes.size} pieces loaded` : g.google?.state === 'error' ? `Not loading: ${g.google.error.slice(0, 90)}` : g.google?.state === 'loading' ? 'Connecting…' : '')),
-      row('Your Google Maps API key', h('input', { type: 'password', autocomplete: 'off', spellcheck: false, placeholder: googleKey() ? 'Saved — paste a new one to replace' : 'Paste key', style: 'min-width:220px', onchange: (e) => { setGoogleKey(e.target.value.trim()); e.target.value = ''; this.toast(googleKey() ? 'Key saved in this browser.' : 'Key removed.'); this._again(); } }),
-        googleKey() ? h('button', { onclick: () => { setGoogleKey(''); F.google = false; this._again(); } }, 'Remove key') : ''),
-      h('div', { class: 'muted' }, "Google's real scanned city fills the skyline beyond about 2 km; our breakable city stays around you. Needs the internet and a Google Maps Platform key with the Map Tiles API on. The key stays in this browser and is never saved to the repo or your save file. Google bills the key's owner past the free monthly allowance."),
+      h('h3', {}, 'Meridian maps'),
+      h('div', { class:'muted' }, 'The world and 3D city use open map data. No Google key is needed.'),
+      googleKey() ? h('button', { type:'button', onclick:()=>{setGoogleKey('');F.google=false;this._again();} }, 'Remove old Google 3D key') : null,
       h('h3', {}, 'Time and weather'),
       row(h('button', { class: g.clock.scale === 1 ? 'on' : '', onclick: () => { F.fastDay = false; g.clock.scale = 1; g.clock.syncNow(); this._again(); } }, 'Real time'),
         h('button', { class: g.clock.scale !== 1 ? 'on' : '', onclick: () => { F.fastDay = true; g.clock.scale = 30; this._again(); } }, 'Fast day (30×)'), h('span', { class: 'muted' }, 'Real time follows the actual date and local time wherever you are, so the sun and seasons match the real place.')),
@@ -410,15 +407,7 @@ export class UI {
       }
     };
     const live=googleMapsPanel(h,{lat:g.state.hero.lat,lon:g.state.hero.lon},{
-      onTargetChange:p=>{reference=p;draw();},
-      openViewer:location.protocol==='https:'?point=>{
-        if(this._googleViewer)return;
-        const returning=document.activeElement;
-        this.mapO.style.display='none'; // don't display the Google viewer and the game map together
-        this._googleViewer=openGoogleMapsViewer(h,point,this._mapEmbedSession,()=>{
-          this._googleViewer=null;this.mapO.style.display='block';returning?.focus();
-        });
-      }:null
+      onTargetChange:p=>{reference=p;draw();}
     });
     const go = (lat, lon, name) => { g.teleport(lat, lon, 700); this.toast(`Arrived: ${name}`, 3); this.setOpen(null); };
     const watch = (site) => {
@@ -524,6 +513,9 @@ export class UI {
       h('div', { class: 'muted' }, 'Tap anywhere to travel. Detailed buildings, roads and elevation stream where mapped; recently visited tiles may be kept on this device. The global overview is built in.'),
       this._offlineRow,
       h('h3', {}, 'Find a place'), h('div', {style:'margin:8px 0'},inp,h('button',{style:'margin-left:8px',onclick:()=>go(40.758,-73.9855,'Times Square, New York')},'Home: New York')),mapStatus,list,live.panel,cv,
+      h('h3', {}, 'Built-in city maps'),
+      h('p', {class:'muted'}, 'Real roads, buildings and elevation around these city centers. Included with the offline download. Detail beyond the bundled area may need internet.'),
+      h('div', {class:'gmap-actions'}, ...offlineCities.map(c=>h('button',{type:'button',onclick:()=>go(c.lat,c.lon,c.name)},c.name))),
       h('h3', {}, 'Explore regions'), regionalPanel,
       h('h3', {}, 'Rural routes'),
       h('div', { class: 'muted' }, 'Jump to a mapped highway approach. The bundled road detail covers the approach into town, not the whole region.'),
