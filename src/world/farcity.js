@@ -9,7 +9,7 @@ import { LOW_POWER } from '../core/device.js';
 import { applySeason } from './season.js';
 
 const Z = 14;
-export const FAR = LOW_POWER ? { r: 10000, cap: 900, inflight: 2 } : { r: 14000, cap: 2500, inflight: 3 };
+export const FAR = LOW_POWER ? { r: 10000, cap: 900, inflight: 2 } : { r: 18000, cap: 3400, inflight: 3 };
 const PALETTE = [0xc9c3b8, 0xb8b2a8, 0xa9a49d, 0xd3cdc2, 0xa88f7c, 0x9aa3ad, 0xbfc6cc, 0x8e959c];
 
 function farMaterial() {
@@ -21,7 +21,13 @@ function farMaterial() {
       { vec4 wp_ = modelMatrix * instanceMatrix * vec4(transformed, 1.0); vWP_ = wp_.xyz; vSide_ = 1.0 - abs(objectNormal.y);
         vec2 d_ = wp_.xz - cameraPosition.xz; transformed.y -= dot(d_, d_) * ${CURV.toExponential(4)} / max(length(instanceMatrix[1].xyz), 0.001); } // the drop is in metres; the box is scaled per building`);
     // lit windows at night: floors every 3.4 m, bays every 4 m, about half of them on
-    sh.fragmentShader = 'uniform float uNight; varying vec3 vWP_; varying float vSide_;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    sh.fragmentShader = 'uniform float uNight; varying vec3 vWP_; varying float vSide_;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      if (vSide_ > 0.5) { // by day: rows of windows, darker glass with a little sky in it, fading to an even tone far off
+        float fy = fract(vWP_.y / 3.4), bx = (vWP_.x + vWP_.z) / 4.0, fx = fract(bx);
+        float aa = 1.0 - smoothstep(0.15, 0.5, max(fwidth(bx), fwidth(vWP_.y / 3.4)));
+        float win = mix(0.35, step(0.32, fy) * step(fy, 0.82) * step(0.22, fx) * step(fx, 0.82), aa);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.4, 0.5), win * 0.55 * (1.0 - uNight));
+      }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       if (uNight > 0.01 && vSide_ > 0.5) {
         float fl = floor(vWP_.y / 3.4), fy = fract(vWP_.y / 3.4), bx = (vWP_.x + vWP_.z) / 4.0, fx = fract(bx);
         float aa = 1.0 - smoothstep(0.12, 0.42, max(fwidth(bx), fwidth(vWP_.y / 3.4))); // far away: the average glow, not static

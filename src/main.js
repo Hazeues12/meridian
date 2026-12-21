@@ -251,7 +251,7 @@ export class Game {
     this.fortressView = new FortressView(this.scene); // the base itself, once founded
     this.interior = new InteriorMode(this.scene, this.buildings); // walk inside buildings, storey by storey
     this.armor = new ArmorColumn({ scene: this.scene, physics: this.physics, buildings: this.buildings, damage: this.damage, fx: this.fx, bus: this.bus, groundAt }); // runaway armor columns
-    this.audio = new GameAudio(this);
+    this.audio = new GameAudio(this); this.audio.restoreCatalog?.();
     const pushNews = (text) => { this.news.unshift({ t: this.clock.t, text }); if (this.news.length > 8) this.news.length = 8; };
     this.bus.on('incident:start', ({ incident: i }) => pushNews(`BREAKING: ${i.type === 'armored' ? 'armored truck on the run' : i.type === 'villain' ? 'machine rampaging' : i.type === 'hostage' ? 'hostage situation' : i.type === 'storm' ? 'storm surge' : i.type === 'flood' ? 'water main burst' : i.type === 'crash' ? 'multi-car pileup' : i.type === 'collapse' ? 'building failing' : 'tower on fire'} near ${i.place}`));
     this.bus.on('incident:end', ({ headline }) => pushNews(headline));

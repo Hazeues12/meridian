@@ -118,9 +118,9 @@ export class GameAudio {
   siren() { if (!this.ctx) return; const t = this.ctx.currentTime; for (let i = 0; i < 4; i++) this._tone(i % 2 ? 660 : 880, t + i * 0.22, 0.2, 'square', 0.05, this.master, 2400); }
   chime(ok) { if (!this.ctx) return; const t = this.ctx.currentTime, n = ok ? [72, 76, 79, 84] : [67, 63, 60, 55]; n.forEach((m, i) => this._tone(midi(m), t + i * 0.13, 0.5, 'triangle', 0.09, this.master)); }
 
-  cycle() { this.setStation((this.station + 1) % (this.userUrl ? 5 : 4)); }
+  cycle() { this.setStation((this.station + 1) % (this.userUrl || this.playlist?.length ? 5 : 4)); }
   setStation(n) {
-    this.station = Math.max(0, Math.min(4, n | 0)); if (this.station === 4 && !this.userUrl) this.station = 0;
+    this.station = Math.max(0, Math.min(4, n | 0)); if (this.station === 4 && !this.userUrl) { if (this.playlist?.length && this.ctx) { this._playTrack(this.track || 0); return; } this.station = 0; } // a saved catalog starts on first use
     this.g.state.flags.radio = this.station; this.stationName = STATIONS[this.station]; this.stationShown = 3.5; this._applyStation();
   }
   _applyStation() {
@@ -129,6 +129,31 @@ export class GameAudio {
     this.nextT = this.ctx.currentTime + 0.1; this.step = 0;
   }
   /** Let the player play their own track (a File from an <input type=file>). It stays on this device and is not saved. */
+  /**
+   * Your catalog: load many tracks at once. They are kept in this browser (IndexedDB) so the station is there next time,
+   * play in order on station 5, and move to the next track when one ends. Nothing is uploaded anywhere.
+   */
+  async loadCatalog(files, keep = true) {
+    const list = [...files].filter((f) => /^audio\//.test(f.type) || /\.(mp3|m4a|aac|ogg|oga|wav|flac|opus)$/i.test(f.name));
+    if (!list.length) return 0;
+    this.playlist = list.map((f) => ({ name: f.name.replace(/\.[^.]+$/, ''), blob: f })); this.track = 0;
+    if (keep) try { await catalogPut(this.playlist); } catch { /* private mode or full: plays this visit only */ }
+    this._playTrack(0); return list.length;
+  }
+  /** Bring back a saved catalog (called once at startup). */
+  async restoreCatalog() { try { const pl = await catalogGet(); if (pl?.length) { this.playlist = pl; this.track = 0; return pl.length; } } catch { /* none */ } return 0; }
+  async clearCatalog() { this.playlist = null; try { await catalogPut([]); } catch { /* ignore */ } if (this.station === 4) this.setStation(0); this.userUrl = null; }
+  nextTrack(d = 1) { if (this.playlist?.length) this._playTrack((this.track + d + this.playlist.length) % this.playlist.length); }
+  get trackName() { return this.playlist?.[this.track]?.name || ''; }
+  _playTrack(k) {
+    if (!this.playlist?.length) return; this.track = k;
+    if (!this.ctx) this.unlock(); if (!this.ctx) return;
+    if (this.userUrl) URL.revokeObjectURL(this.userUrl);
+    this.userUrl = URL.createObjectURL(this.playlist[k].blob);
+    if (!this.userEl) { this.userEl = new Audio(); const src = this.ctx.createMediaElementSource(this.userEl); src.connect(this.radio); }
+    this.userEl.loop = this.playlist.length === 1; this.userEl.onended = () => this.nextTrack(1);
+    this.userEl.src = this.userUrl; this.userEl.muted = this.muted; this.stationName = this.playlist[k].name; this.setStation(4);
+  }
   loadUserFile(file) {
     if (!file || !this.ctx) { this.unlock(); if (!this.ctx) return false; }
     if (this.userUrl) URL.revokeObjectURL(this.userUrl);
@@ -163,3 +188,8 @@ export class GameAudio {
     }
   }
 }
+
+// ---- catalog storage: one IndexedDB record holding the playlist (names and audio blobs) ----
+function catalogDb() { return new Promise((res, rej) => { const r = indexedDB.open('meridian-music', 1); r.onupgradeneeded = () => r.result.createObjectStore('catalog'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function catalogPut(list) { const db = await catalogDb(); await new Promise((res, rej) => { const t = db.transaction('catalog', 'readwrite'); t.objectStore('catalog').put(list.map(({ name, blob }) => ({ name, blob })), 'tracks'); t.oncomplete = res; t.onerror = () => rej(t.error); }); db.close(); }
+async function catalogGet() { const db = await catalogDb(); const v = await new Promise((res, rej) => { const t = db.transaction('catalog'), q = t.objectStore('catalog').get('tracks'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); db.close(); return v; }
