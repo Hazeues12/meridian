@@ -51,7 +51,8 @@ export class FortressView {
   update(dt, state, hero, frame, groundAt, night) {
     this.t += dt;
     const site = state.site;
-    if (!site || !Number.isFinite(site.lat) || !Number.isFinite(site.lon)) { // none yet, or a damaged save this.group.visible = false; this.drone.visible = false; this.local = null; return { near: false, dist: Infinity }; }
+    // no fortress yet, or a damaged save
+    if (!site || !Number.isFinite(site.lat) || !Number.isFinite(site.lon)) { this.group.visible = false; this.drone.visible = false; this.local = null; return { near: false, dist: Infinity }; }
     const L = frame.toLocal(site.lat, site.lon), gy = groundAt(L.x, L.z);
     this.group.position.set(L.x, gy - 0.5, L.z); this.local = { x: L.x, y: gy + 4, z: L.z };
     const dist = Math.hypot(hero.x - L.x, hero.z - L.z), vdist = Math.hypot(dist, hero.y - (gy + 4));
