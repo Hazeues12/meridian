@@ -15,11 +15,12 @@ export function mappedHarborWater(lat,lon){
   return false;
 }
 
+import southFlorida from '../data/south-florida-coast.json' with {type:'json'};
 import miamiCoast from '../data/miami-coast.json' with {type:'json'};
 
 /** True/false only inside the covered Miami seam; null elsewhere. */
-export function miamiSeaAt(lat,lon){
-  const {north,west,east,step,rows}=miamiCoast;
+export function miamiSeaAt(lat,lon){return coastSeaAt(miamiCoast,lat,lon);}
+function coastSeaAt({north,west,east,step,rows},lat,lon){
   if(lon<west||lon>=east||lat>north||lat<=north-step*rows.length)return null;
   const row=rows[Math.floor((north-lat)/step)];
   if(!row)return null;
@@ -78,6 +79,7 @@ export class HeightField {
     // basins. Keep mapped harbor water below sea level even before tiles arrive.
     const coast=miamiSeaAt(lat,lon);
     if(mappedHarborWater(lat,lon)||coast===true)return Math.min(-2,this._outside(lat,lon));
+    if(coast===null&&coastSeaAt(southFlorida,lat,lon)===true&&this.mapWater?.(lat,lon)!==0)return Math.min(-1.1,this._outside(lat,lon));
     const k = this.nycBlend(lat, lon);
     if (k === 1) return this._nyc(lat, lon);
     const w = this._outside(lat, lon);
@@ -124,6 +126,8 @@ export class HeightField {
     if(sea!==null)return !sea;
     if(mappedHarborWater(lat,lon))return false;
     const m=this.mapWater?.(lat,lon); if(m!=null)return m===0;
+    const south=coastSeaAt(southFlorida,lat,lon);
+    if(south!==null)return !south;
     if (this.nycBlend(lat, lon) > 0.5) return this._nyc(lat, lon) > 0;
     const g = this.wh.land;
     lat = clampLat(lat); lon = wrapLon(lon);

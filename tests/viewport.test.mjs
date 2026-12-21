@@ -19,3 +19,12 @@ test('coastal sea pixels agree with gameplay bathymetry mask around land and pie
  for(let j=2;j<height-2;j+=7)for(let i=2;i<width-2;i+=11)
   assert.equal(Boolean(pixels[j*width+i]),miamiSeaAt(C.north-(j+.5)*C.step,C.west+(i+.5)*C.step));
 });
+
+test('regional ocean mask continues past the inner Miami tile edges',async()=>{
+ const {regionalCoastlineRaster:E,rasterPixels}=await import('../src/world/precise-coast.js');
+ const {pixels,width,height}=rasterPixels(E);
+ const sample=(lat,lon)=>pixels[Math.floor((E.north-lat)/E.step)*width+Math.floor((lon-E.west)/E.step)];
+ assert.ok(width<2048&&height<2048);
+ for(const [lat,lon] of [[25.80,-80.07],[25.80,-80.04],[26.24,-79.94],[25.43,-79.81]])assert.equal(sample(lat,lon),255);
+ for(const [lat,lon] of [[25.93,-80.29],[26.23,-80.32]])assert.equal(sample(lat,lon),0);
+});

@@ -20,7 +20,7 @@ try{
  await p.evaluate(()=>{const g=__meridian;cancelAnimationFrame(g._raf);g.skipRender=true;g.director.nextSpawn=1e9;g.teleport(25.774,-80.179,274);g.clock.setLocalHour(10.5);});
  await p.evaluate(tiles=>{const g=__meridian;Object.assign(window.__MERIDIAN_INLINE_MAP__,tiles);g.net.get=g.net.getInline.bind(g.net);g.terrain.drape.aerial=false;g.elev.ready=async()=>{};},tiles);
  await p.waitForFunction(()=>{const g=__meridian; g.step(.033);return g.elev.stats.loaded>3&&[...g.city.recs.values()].filter(r=>r.cell?.roads).length>=2;},{timeout:100000,polling:100});
- for(const [name,eye,target] of [
+ const views = [
    ['bay-hover',[25.785,-80.173,165],[25.784,-80.142,8]],
    ['coast-8km',[25.794,-80.115,8427],[25.869,-80.110,5]],
    ['coast-20km',[25.851,-80.127,20503],[25.872,-80.13,0]],
@@ -28,7 +28,8 @@ try{
    ['port',[25.767,-80.177,274],[25.773,-80.151,0]],
    ['shoreline',[25.805,-80.119,110],[25.884,-80.121,0]],
    ['street',[25.775,-80.190,44],[25.772,-80.197,3]],
- ]){
+ ];
+ for(const [name,eye,target] of process.argv.includes('--flight-only')?views.slice(0,3):views){
   await p.evaluate(eye=>__meridian.teleport(...eye),eye);
   await p.waitForFunction(()=>{const g=__meridian;g.step(.033);return [...g.city.recs.values()].filter(r=>r.cell?.roads).length>=2;},{timeout:60000,polling:100});
   const r=await p.evaluate((eye,target)=>{

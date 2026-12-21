@@ -34,7 +34,7 @@ export class WaterSurface {
     this.lowPower = lowPower;
     this.uniforms = {
       uShelfBox:{value:new THREE.Vector4()},uShelfMask:{value:null},
-      uCoastRect:{value:new THREE.Vector4()},uCoastMask:{value:null},uCoastEnabled:{value:0},
+      uCoastRect:{value:new THREE.Vector4()},uCoastMask:{value:null},uCoastEnabled:{value:0},uCoastDetail:{value:null},uCoastDetailRect:{value:new THREE.Vector4()},
       uWaterTime: { value: 0 }, uSubmerged:{value:0},uDiveLight:{value:new THREE.Vector3(1,0,0)}, uActionT:{value:0},
       uPulses:{value:Array.from({length:MAX_WATER_PULSES},()=>new THREE.Vector4())},
       uWakeA:{value:Array.from({length:8},()=>new THREE.Vector4())},
@@ -139,18 +139,23 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
       uniform float uWaterTime, uWaterRough, uWaterRain, uWaterNight;
       uniform vec2 uWaterWind;
       uniform vec4 uShelfBox;
-      uniform sampler2D uShelfMask,uCoastMask;
-      uniform vec4 uCoastRect;
+      uniform sampler2D uShelfMask,uCoastMask,uCoastDetail;
+      uniform vec4 uCoastRect,uCoastDetailRect;
       uniform float uCoastEnabled;
       float coastAt(vec2 p){
         if(uCoastEnabled<.5||uSubmerged>.5)return -1.;
         vec2 k=(p-uCoastRect.xy)*uCoastRect.zw;
         if(min(k.x,k.y)<0.||max(k.x,k.y)>=1.)return -1.;
-        return texture2D(uCoastMask,k).r;
+        float broad=texture2D(uCoastMask,k).r;
+        vec2 detail=(p-uCoastDetailRect.xy)*uCoastDetailRect.zw;
+        float d=min(min(detail.x,detail.y),min(1.-detail.x,1.-detail.y));
+        if(d<0.)return broad;
+        float local=texture2D(uCoastDetail,detail).r;
+        return mix(broad,local,smoothstep(0.,.04,d));
       }
       float coastAuthority(vec2 p){
         vec2 k=(p-uCoastRect.xy)*uCoastRect.zw;
-        return smoothstep(.004,.11,min(min(k.x,k.y),min(1.-k.x,1.-k.y)));
+        return smoothstep(.002,.09,min(min(k.x,k.y),min(1.-k.x,1.-k.y)));
       }
       bool shelfCovers(vec2 p){
         if(uShelfBox.w<.5||uSubmerged>.5)return false;
