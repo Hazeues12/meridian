@@ -158,7 +158,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
       const [lon, lat] = ft.toGeoJSON(x, y, z).geometry.coordinates;
       if (!inTile(lon, lat)) continue;
       const q = frame.toLocal(lat, lon);
-      places.push({ name: String(p['name:en'] || p.name), cls: p.class, rank, x: q.x, z: q.z, lat, lon });
+      places.push({ name: String(p['name:en'] || p.name), nativeName: String(p.name), cls: p.class, rank, x: q.x, z: q.z, lat, lon });
     }
   }
   const arrays = {

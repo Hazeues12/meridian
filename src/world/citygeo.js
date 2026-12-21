@@ -1,3 +1,4 @@
+import {markingCode} from '../data/road-local.js';
 import {causewayLift} from './miami-causeways.js';
 import { WATER } from '../data/water-types.js';
 // Pure geometry builders for the city (typed arrays out, no THREE): buildings, road ribbons, draped polygons.
@@ -321,7 +322,7 @@ function polyOf(vs, v) { // binary search: polyline containing global vertex v
 }
 
 /** Rounded joined road surfaces. At-grade vertices follow the terrain's actual triangles. */
-export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, surfaceStep=0, bounds=null, bridgeBedAt=null, yellowCenter=false }){
+export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, surfaceStep=0, bounds=null, bridgeBedAt=null, yellowCenter=false, countryId=0 }){
  const {r_class:cls,r_flag:flag,r_vstart:vs,r_v:rv}=arrays, pos=[],col=[],idx=[],paint=[],deckPos=[],deckCol=[],deckIdx=[];
  const at=(v)=>[rv[v*2],rv[v*2+1]], diff=(a,b)=>[b[0]-a[0],b[1]-a[1]];
  const dir=(a,b)=>{const d=diff(a,b),l=Math.hypot(...d);return l>.045?d.map(x=>x/l):null;};
@@ -380,7 +381,7 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
    const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/len2));
    return (roadY?.[v]??groundAt(...a))*(1-t)+(roadY?.[v+1]??groundAt(...b))*t+.03;
   }:(x,z)=>terrain(x,z)+roadLift(c);
-  const basePaint=surface===2||c>=5?0:form===3?4:oneWay&&c<=3?3:!oneWay?(yellowCenter?1:2):0;
+  const basePaint=markingCode({c,form,surface,lanes,oneWay,id:countryId,yellow:yellowCenter});
   const marks=detail===0&&basePaint>0,half=Math.max(.3,w);
   const n=[-d[1],d[0]],orientation=d[0]<-.02||Math.abs(d[0])<.02&&d[1]<0?-1:1;
   const style=marks?pt=>[(pt[0]-a[0])*n[0]+(pt[1]-a[1])*n[1],

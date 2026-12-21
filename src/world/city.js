@@ -216,10 +216,14 @@ function roadMaterial(){
     float stipple=1.-smoothstep(.23,.95,max(fwidth(grainGrid.x),fwidth(grainGrid.y)));
     float asphaltPatch=.96+.035*sin(streetXZ.x*.13+sin(streetXZ.y*.17))+.033*cos(streetXZ.y*.21);
     diffuseColor.rgb*=asphaltPatch+.15*grain*stipple;
-    float kind=floor(vRoadPaint.z+.0001), halfW=vRoadPaint.w, across=vRoadPaint.x;
+    float code=floor(vRoadPaint.z+.0001), halfW=vRoadPaint.w, across=vRoadPaint.x;
+    float family=floor(max(0.,code-1.)/4.);
+    float kind=code<.5?0.:mod(code-1.,4.)+1.;
     float footprint=max(.014,fwidth(across));
     float dashAA=clamp(fwidth(vRoadPaint.y),.01,2.);
-    float dash=1.-smoothstep(3.2-dashAA,3.2+dashAA,abs(mod(vRoadPaint.y,13.)-6.5));
+    float span=family==1.?6.:family==2.?12.:family==3.?10.:13.;
+    float size=family==1.?1.:family>=2.?1.5:3.2;
+    float dash=1.-smoothstep(size-dashAA,size+dashAA,abs(mod(vRoadPaint.y,span)-span*.5));
     float clarity=1.-smoothstep(.16,.72,footprint);
     float slots=max(2.,floor(fract(vRoadPaint.z+.0001)*10.+.25));
     float laneW=max(.8,(2.*halfW-1.7)/slots);
@@ -398,8 +402,8 @@ export class City {
     yield;
     if(rec.segs.length){
       const ll=rec.b.ll??{south:rec.tile.origin?.lat??0,north:rec.tile.origin?.lat??0,west:rec.tile.origin?.lon??0,east:rec.tile.origin?.lon??0};
-      const region=regionAt((ll.north+ll.south)/2,(ll.west+ll.east)/2),yellowCenter=region.id===840||region.id===124;
-      const rg=buildRibbons(a,rec.segs,{cx,cz,yellowCenter,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds:rec.b});
+      const region=regionAt((ll.north+ll.south)/2,(ll.west+ll.east)/2);
+      const rg=buildRibbons(a,rec.segs,{cx,cz,countryId:region.id,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds:rec.b});
       if(rg.idx.length)cell.roads=mk(rg,this.matRoad,true);
       if(rg.deck.idx.length)cell.bridgeWalls=mk(rg.deck,this.matF,true);
     }

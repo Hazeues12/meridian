@@ -1,3 +1,4 @@
+import {roadSpeed,placeLabel} from '../data/road-local.js';
 import { CHICAGO_RUN } from '../sim/chicago-run.js';
 import { SURGE_DEMO } from '../sim/coastal.js';
 import { INLAND_DIVE_SITES } from '../world/water-column.js';
@@ -106,7 +107,6 @@ function h(tag, props = {}, ...kids) {
   return e;
 }
 const fmtTime = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
-const fmtSpeed = (v) => (v >= 340 ? `Mach ${(v / 340).toFixed(v > 3400 ? 0 : 1)}` : `${Math.round(v * 3.6)} km/h`);
 const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: turn'], ['W A S D', 'Forward, back, and slide sideways'], ['Mouse', 'Look and steer (click the game to capture the mouse). Without the mouse the camera settles behind you'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car, machine or a whole building (if you are strong enough), press again to throw'], ['E', 'Facing a wall on foot: walk inside the building. Otherwise get into the nearest car and drive it (W/S, A/D or arrows, B brakes); E again to get out'], ['Inside a building', 'Walk with WASD, look with the mouse; Space / C on the stairs change floor; hold E by trapped people to carry them out; F flies out through a window'], ['E (hold)', 'At an emergency: rescue people / brace a failing building'], ['X', 'X-ray: see through nearby walls and the people inside (trapped people show red)'], ['V', 'Super-hearing: hear far-off emergencies from their direction (cries, sirens, fire); turn until they are in front of you'], ['K', 'Change between the hero and civilian clothes (on the ground)'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['U', 'Hide or show the HUD'], ['Z', 'Camera: near / far. In a car: driver\'s seat / chase view'], ['P', 'Photo mode: free camera, time of day, save a picture'], ['J', 'Phone: messages, decisions, your secret'], ['Controller', 'Left stick fly · right stick look · RT heat · LT freeze · A up · B down · LB boost · RB grab/throw · X interact (hold to rescue) · Y fly/walk · D-pad speed · L3 x-ray · R3 hearing · Start menu · Back map'], ['Tab', 'Menu'], ['H', 'This help'], ['Tab → Options', 'Invert look, look speed, turn speed']];
 
 export class UI {
@@ -243,7 +243,7 @@ export class UI {
     if (inp.radio && g.audio) { g.audio.unlock(); g.audio.cycle(); }
     if (this.open) return;
     const fs = g.fs, hero = g.state.hero, p = g.powers, rep = g.rep, dist = districtLL(hero.lat, hero.lon), sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0);
-    this.speedB.textContent = fmtSpeed(sp);
+    this.speedB.textContent = roadSpeed(sp,this._roadCountry,!!g.driving);
     this.speedS.textContent = `${g.driving ? `Driving · ${g.driving.agent.car ? `${g.driving.agent.car.model.brand} ${g.driving.agent.car.model.model}` : 'car'}${g.driving.veh.skid > 0.3 ? ' · skidding' : ''}` : fs.depth > 1 && this.kit && this.kit.id !== 'paragon' ? 'Swimming' : fs.mode === 'fly' ? (this.kit && this.kit.id !== 'paragon' ? `${MOVE_WORD[this.kit.id]} · ${TIERS[fs.tier].name}` : TIERS[fs.tier].name) : this.kit?.id === 'velocity' && fs.hSpeed > 15 ? 'Running' : 'On foot'} · ${Math.round(Math.max(0, fs.y - g.env.groundAt(fs.x, fs.z)))} m up`;
     const flood=g.coastal?.at(fs.x,fs.z);
     if(flood&&fs.y<flood.level+2 && fs.depth<=.5)this.speedS.textContent+=` · Floodwater ${flood.depth.toFixed(1)} m`;
@@ -294,7 +294,7 @@ export class UI {
       const street=g.driving||fs.mode!=='fly'?g.traffic?.roadNear(fs.x,fs.z,fs.y):'';
       this.roadS.hidden=!street;
       if(street&&this.roadS.textContent!==street)this.roadS.textContent=street;
-      const profile=regionAt(hero.lat,hero.lon);
+      const profile=regionAt(hero.lat,hero.lon);this._roadCountry=profile.id;
       const name=this._placeName(profile);
       const nearGround=fs.y-g.env.groundAt(fs.x,fs.z)<300;
       const line=profile.side&&profile.style!=='polar'&&nearGround?profile.region+' · '+(profile.side===-1?'Left-hand traffic':'Right-hand traffic'):'';
@@ -318,7 +318,7 @@ export class UI {
     let city = null, bd = 1e9; for (const c of g.packs.world.header.cities) { const q = (c.lat - ll.lat) ** 2 + ((c.lon - ll.lon) * Math.cos(ll.lat * Math.PI / 180)) ** 2; if (q < bd) { bd = q; city = c; } }
     if(profile.id&&city&&city.country!==profile.country&&Math.sqrt(bd)>.20)city=null;
     const near = city && Math.sqrt(bd) < 0.6 ? city.name : null; // ~60 km
-    if (p) return near && near !== p.name ? `${p.name}, ${near}` : p.name;
+    if (p) return placeLabel(p,near);
     return city ? `${Math.sqrt(bd) < 0.25 ? '' : 'Near '}${city.name}, ${city.country}` : `${ll.lat.toFixed(2)}, ${ll.lon.toFixed(2)}${profile.id?', '+profile.country:''}`;
   }
 
