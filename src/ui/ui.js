@@ -2,6 +2,7 @@ import { SURGE_DEMO } from '../sim/coastal.js';
 import { INLAND_DIVE_SITES } from '../world/water-column.js';
 import { FLIGHT_DIVE_SITES } from '../world/underwater.js';
 import { AQUATIC_HABITATS, AQUATIC_NAMES } from '../data/aquatic-habitats.js';
+import {SHORE_LIFE_SITES} from '../world/shore-life.js';
 import { WATER_WATCH } from '../data/water-types.js';
 import { POP_CREDIT, POP_SOURCE } from '../data/crowd-population.js';
 import { SHIPPING_ROUTES } from '../data/shipping-routes.js';
@@ -499,7 +500,7 @@ export class UI {
   _tAbout(b) {
     const g = this.g;
     b.append(h('p', {}, 'Meridian is a browser game: an original flying hero over the real Earth, with a faithful New York as the playable city. It combines ideas from your other games as system modules.'),
-      h('h3', {}, 'Data and credits'), h('div', { class: 'muted' }, `World: ${g.packs.world.header.sources}`), h('div', { class: 'muted' }, `New York: ${[].concat(g.packs.nyc?.header.sources || []).join('; ')}`), h('div', { class: 'muted' }, 'Global rivers and lakes: Natural Earth (public domain).'), h('div', { class: 'muted' }, 'Rendering: three.js (MIT). Storm front and atmospheric scattering: AllWeatherJS by Max Liebscher and contributors (MIT).'),
+      h('h3', {}, 'Data and credits'), h('div', { class: 'muted' }, `World: ${g.packs.world.header.sources}`), h('div', { class: 'muted' }, `New York: ${[].concat(g.packs.nyc?.header.sources || []).join('; ')}`), h('div', { class: 'muted' }, 'Global rivers and lakes: Natural Earth (public domain).'), h('div', { class: 'muted' }, 'Rendering: three.js (MIT). Storm front and atmospheric scattering: AllWeatherJS by Max Liebscher and contributors (MIT). Shore plants and reef-life meshes: selected forms baked from WeedsJS (MIT). Water optics, shoaling and swash: WateryJS (MIT).'),
       h('h3', {}, 'Honest notes'), h('div', {}, 'The hero is original. Superman, his symbol and Metropolis belong to DC, so this game does not use them. Edit src/config/hero.js to change the look.'), h('div', {}, 'Crises are fictional scenarios between real countries. Vehicles and shells are generic. Nothing here is a prediction or a statement about real events.'));
   }
 
@@ -649,7 +650,7 @@ export class UI {
       h('div', {class:'map-actions'}, ...offlineCities.map(c=>h('button',{type:'button',onclick:()=>go(c.lat,c.lon,c.name)},c.name))),
       h('h3', {}, 'Water Watch'),
       h('div', { class: 'muted' }, 'Compare a flowing river, a wind-rippled lake and ocean swell from low altitude.'),
-      h('div', { class: 'map-actions' }, WATER_WATCH.map(site => h('button', {
+      h('div', { class: 'map-actions' }, [...WATER_WATCH,...SHORE_LIFE_SITES].map(site => h('button', {
         type: 'button', 'data-water-watch': site.id, onclick: () => {
           g.teleport(site.lat, site.lon, site.alt);
           g.fs.yaw = g.aim.yaw = g.state.hero.yaw = site.yaw;

@@ -123,3 +123,31 @@ At low altitude, look for the sand bed, caustics, pebbles, and yellow
 perch. Try Open-ocean swell · Atlantic, then Menu → Options → Try a
 storm front. The full weather demonstration is in the game, not an
 iframe pointing to the external demo.
+
+### Shorelife and shallow-wave behavior
+
+Bake only the geometry forms you need from WeedsJS. The pinned build
+selects cattails, sedges, common reeds, pondweed, bubble-tip anemone,
+table coral and feather alga; the game decodes compact position,
+normal, color and index buffers and pools instanced draws. Shore life
+is procedural, not a mapped species survey. St. Clair Flats uses
+shallow freshwater and a land/water boundary. This reef pass uses a
+survey-derived bed in Great Barrier Reef waters. Baked geometry does
+not import the upstream demo maps or its renderer.
+
+Keep the root stable, bend the tip. Wind bends emergent stems,
+water drift moves flexible reef organisms and underwater growth,
+and table coral stays rigid. Separate site budgets let low-power
+devices keep fewer plants without detaching the species from the bed.
+
+The WateryJS integration runs finite-depth shoaling from a small
+depth lookup rather than solving for every render pixel. The local
+shader uses the upstream short shore-wave packets, Fresnel interface
+and two-leg water-column lighting. These change coastal appearance;
+they do not change Meridian's seafloor or flood logic. The upstream
+glacier demonstration is not included.
+
+Try World map → Water Watch → Reed beds · St. Clair Flats, or
+Underwater Flight → Reef garden · shallow dive. Preserve creative
+credits by shipping both MIT notices with the game. Upstream pins
+and the mesh generator belong beside the derived geometry.

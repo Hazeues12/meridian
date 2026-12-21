@@ -1,6 +1,9 @@
 // Geometry in metres, driven by the same mapped water column as collision.
 // A small, bounded window renders the actual bed and wildlife through water;
 // distant water stays with the ordinary terrain LOD.
+import {solveShoaling} from '../vendor/watery/shoaling.js';
+import {swashGLSL} from '../vendor/watery/runup.js';
+import {columnGLSL} from '../vendor/watery/column.js';
 import * as THREE from 'three';
 import { waterColumn } from './water-column.js';
 import { localDiveFauna, waterPalette } from '../data/aquatic-habitats.js';
@@ -15,6 +18,11 @@ const rotate=(a,b,t)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t;
 export function shelfCell(a,b,c,d){
  return a&&b&&c&&d&&a.type===b.type&&a.type===c.type&&a.type===d.type&&
   Math.max(a.surface,b.surface,c.surface,d.surface)-Math.min(a.surface,b.surface,c.surface,d.surface)<2.1;
+}
+const SHOAL_STEPS=96;
+const gains=Float32Array.from({length:SHOAL_STEPS},(_,i)=>Math.min(1.63,Math.max(.86,solveShoaling((i+.5)*.25,.11).gain)));
+export function shelfShoal(depth){
+ return gains[Math.max(0,Math.min(gains.length-1,Math.floor(depth*4)))];
 }
 const FOG_GLSL=`
  uniform vec3 uFog;
@@ -34,6 +42,8 @@ const NOISE=`
 const WAVES=`
  ${SURFACE_SWELL_GLSL}
  uniform float uWaterTime,uWaterRough;
+ const vec2 basinWind=vec2(.46178,.886995);
+ ${swashGLSL}
  uniform vec2 uWaterWind,uFlow;
  // Families of different wavelengths; the second group bends the first.
  float shelfWave(vec2 p,float d,float kind){
@@ -59,8 +69,8 @@ const WAVES=`
  }
 `;
 const SURFACE_VERT=`
- attribute vec2 aBedType;
- varying vec3 q; varying vec2 k; varying float aEdge;
+ attribute vec3 aBedType;
+ varying vec3 q; varying vec3 k; varying float aEdge;
  uniform vec4 uShelfBox;
  #include <common>
  #include <logdepthbuf_pars_vertex>
@@ -70,14 +80,14 @@ const SURFACE_VERT=`
   k=aBedType; q=position;
   vec2 uv=(q.xz-uShelfBox.xy)*uShelfBox.z;
   aEdge=clamp(min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y))*9.,0.,1.);
-  q.y+=shelfWave(q.xz,k.x,k.y)*mix(.26,1.,aEdge);
+  q.y+=(shelfWave(q.xz,k.x,k.y)*k.z+shoreWaves(q.xz,min(3.,k.x*1.7),uWaterTime,2.+uWaterRough*7.).z)*mix(.26,1.,aEdge);
   if(k.y<1.5)q.y+=impactWaves(q.xz).x-.78*surfaceWake(q.xz).x;
   gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
   #include <logdepthbuf_vertex>
  }
 `;
 const SURFACE_FRAG=`
- varying vec3 q;varying vec2 k;varying float aEdge;
+ varying vec3 q;varying vec3 k;varying float aEdge;
  uniform vec3 uWaterSky,uWaterHorizon,uWaterSun,uTint,uDeep;
  uniform float uWaterNight,uWaterRain,uClarity;
  #include <common>
@@ -86,6 +96,7 @@ const SURFACE_FRAG=`
  ${RESPONSE_GLSL}
  ${NOISE}
  ${FOG_GLSL}
+ ${columnGLSL}
  void main(){
   #include <logdepthbuf_fragment>
   vec2 p=q.xz;float t=uWaterTime,r=uWaterRough;
@@ -97,10 +108,10 @@ const SURFACE_FRAG=`
   // Ripples are small and irregular rather than the same tiled stripes.
   slopes+=vec2(sin(dot(p,vec2(2.75,.93))-t*3.4+warp.x*2.1),
     cos(dot(p,vec2(-1.31,3.18))+t*2.9+warp.y*2.2))*(.076+.111*r)*lod;
-  vec3 N=normalize(vec3(-slopes.x,1.,-slopes.y));
+  vec3 N=normalize(vec3(-slopes.x*k.z,1.,-slopes.y*k.z));
   bool above=V.y>0.;
   vec3 R=reflect(-V,N), halfV=normalize(uWaterSun+V);
-  float fresnel=.024+.93*pow(1.-clamp(dot(V,N),0.,1.),4.7);
+  float fresnel=waterFresnel(dot(V,N));
   float sun=pow(max(0.,dot(N,halfV)),mix(128.,39.,r))*max(0.,uWaterSun.y)*(1.-uWaterNight);
   vec3 sky=mix(uWaterHorizon,uWaterSky,pow(max(0.,R.y),.51))*(1.-.41*uWaterRain);
   float depth=max(.02,k.x),dis=length(cameraPosition-q);
@@ -114,7 +125,10 @@ const SURFACE_FRAG=`
   float along=dot(p,normalize(uWaterWind+vec2(.001,.001)));
   float breakLine=1.-smoothstep(.09,.38,abs(sin(along*.23+noise2(p*.10)*1.2-t*1.24)));
   float broken=(1.-smoothstep(.35,2.05,depth))*breakLine*noise2(p*.72+t*.09)*.89;
-  float foam=(k.y<1.5?crest*.65+broken:broken*.29)*(.20+.8*bubbles)*aEdge;
+  float bank=min(3.,depth*1.70);
+  float pulse=shoreWaves(p,bank,t,2.+uWaterRough*7.).z;
+  float wash=smoothstep(.005,.052,pulse)*(1.-smoothstep(.47,2.18,bank));
+  float foam=(k.y<1.5?crest*.65+broken+wash*.39:broken*.29+wash*.12)*(.20+.8*bubbles)*aEdge;
   if(k.y<1.5)foam+=min(.85,surfaceWake(p).y*.92+impactWaves(p).y*.76);
   vec2 rainP=p*1.52,cell=floor(rainP),offset=vec2(hash21(cell+1.9),hash21(cell+34.1));
   float ra=fract(t*(1.3+offset.y*.82)+hash21(cell));
@@ -139,20 +153,21 @@ const SURFACE_FRAG=`
  }
 `;
 const BED_VERT=`
- attribute vec2 aBedType;varying vec3 q;varying vec2 k;
+ attribute vec3 aBedType;varying vec3 q;varying vec3 k;
  #include <common>
  #include <logdepthbuf_pars_vertex>
  void main(){q=position;k=aBedType;gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
  #include <logdepthbuf_vertex>
  }`;
 const BED_FRAG=`
- varying vec3 q;varying vec2 k;
+ varying vec3 q;varying vec3 k;
  uniform float uWaterTime,uWaterNight,uClarity;
  uniform vec3 uSand,uDeep,uTint;
  #include <common>
  #include <logdepthbuf_pars_fragment>
  ${NOISE}
  ${FOG_GLSL}
+ ${columnGLSL}
  void main(){
   #include <logdepthbuf_fragment>
   vec2 p=q.xz;float t=uWaterTime,d=k.x;
@@ -177,7 +192,10 @@ const BED_FRAG=`
 
   float clarity=exp(-d*uClarity);
   vec3 sand=uSand*shelf;
-  vec3 base=mix(uDeep*.46,sand,clarity*(.31+.69*(1.-uWaterNight)));
+  // Compress the optical distance for the existing game palette and reference visibility,
+  // but preserve preferential red attenuation and two-leg transport from WateryJS.
+  float path=d*(.22+.31*uClarity);
+  vec3 base=waterColumnLight(sand*(.31+.69*(1.-uWaterNight)),uDeep*.46,vec3(.22*uClarity),path,path*.72,path);
   base+=mix(vec3(.25,.66,.57),vec3(.87,.97,.73),clarity)*flecks*clarity*(1.-uWaterNight)*.40;
   gl_FragColor=vec4(base,1.);
   #include <tonemapping_fragment>
@@ -202,7 +220,7 @@ export class WaterShelf {
   const geometry=()=>{
    const g=new THREE.BufferGeometry();
    g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(N*3),3));
-   g.setAttribute('aBedType',new THREE.BufferAttribute(new Float32Array(N*2),2));
+   g.setAttribute('aBedType',new THREE.BufferAttribute(new Float32Array(N*3),3));
    g.setIndex(new THREE.BufferAttribute(new Uint16Array(n*n*6),1));g.setDrawRange(0,0);
    return g;
   };
@@ -242,7 +260,7 @@ export class WaterShelf {
    if(dd<nearest){nearest=dd;center=col;}
    const depth=col.surface-col.bed;
    P.setXYZ(k,x,col.surface+.047,z);B.setXYZ(k,x,col.bed+.052,z);
-   A.setXY(k,depth,TYPE[col.type]??2);H.setXY(k,depth,TYPE[col.type]??2);
+   const factor=shelfShoal(depth);A.setXYZ(k,depth,TYPE[col.type]??2,factor);H.setXYZ(k,depth,TYPE[col.type]??2,factor);
   }
   const idx=g.index.array;let q=0;
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){

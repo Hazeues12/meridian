@@ -6,6 +6,7 @@ import { mappedColumn } from './world/water-column.js';
 import { ease01 } from './world/dive-transition.js';
 import { UnderwaterWorld } from './world/underwater.js';
 import { MarineView } from './world/marine.js';
+import { ShoreLife } from './world/shore-life.js';
 import { WaterShelf } from './world/water-shelf.js';
 import { WaterSurface } from './world/water.js';
 import { legacyWater } from './data/water-types.js';
@@ -138,6 +139,7 @@ export class Game {
     this.sky = new Sky(this.scene);
     this.water = new WaterSurface(this.sky, LOW_POWER);
     this.waterShelf=new WaterShelf(this.scene,this.water,LOW_POWER);
+    this.shoreLife=new ShoreLife(this.scene,LOW_POWER);
     this.waterAction = new WaterResponse(); this.water.response=this.waterAction;
     this.underwater=new UnderwaterWorld(this.scene,this.sky,this.frame,LOW_POWER);
     if (!Number.isInteger(state.flags.quality)) state.flags.quality = LOW_POWER ? 0 : 1; // phones start on Low, computers on Medium
@@ -316,7 +318,7 @@ export class Game {
   _applyFrame(next) {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
-    this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset(); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
+    this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset(); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
@@ -543,6 +545,8 @@ export class Game {
     this.underwater.update(dt,this.camera,hero,fs,this.water,this.env,this.waterAction,
       {xray:this.powers.xray,wet:this.weather.wet,night:this.sky.uniforms.uNight.value,month:new Date(this.clock.utcMs).getUTCMonth()+1});
     this.waterShelf.update(dt,this.camera.position,fs,hero,this.env);
+    this.shoreLife.update(dt,this.camera.position,hero,this.env,this.weather,this.clock.winter(hero.lat));
+    this.underwater.vegetation.visible=!(this.shoreLife.root.visible&&this.shoreLife.mode==="reef"&&this.shoreLife.stats.total>0);
     if(this.underwater.active&&this.waterShelf.has(this.camera.position.x,this.camera.position.z))this.underwater.ceiling.visible=false;
     this.terrain.group.visible=!(this.underwater.active&&(this.underwater.column.type!=='sea'||this.underwater.column.estimated));
     if (this.underwater.transition.blend>.45) {
