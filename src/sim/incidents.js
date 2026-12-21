@@ -12,6 +12,7 @@ export const INCIDENT_TYPES = {
   flood:    { label: 'Burst water main',    timer: [130, 190], civ: [3, 9],  weak: 'freeze', site: 'road',     status: 'live',    goal: 'Freeze the geyser and the spreading water (right mouse) until it ices over, then hold E to rescue people.' },
   storm:    { label: 'Storm surge',         timer: [150, 220], civ: [6, 16], weak: 'freeze', site: 'land',     status: 'live',    goal: 'Freeze the surge (right mouse) to wall it off as ice, then hold E to evacuate the flooded streets.' },
   armored:  { label: 'Armored-truck chase', timer: [100, 160], civ: [0, 0],  weak: 'heat',   site: 'road',     status: 'live',    goal: 'Chase the armored truck and burn it out (left mouse) before it gets away.' },
+  tanks:    { label: 'Runaway armor column', timer: [170, 240], civ: [2, 6], weak: 'heat', site: 'road', status: 'live', goal: 'Stop the armored vehicles: heat vision (left mouse) on their sides, rear or top gets through their armor; flying into them hits hard. Take over one whose crew bails out (E).' },
   villain:  { label: 'Rogue machine',       timer: [150, 210], civ: [3, 9],  weak: 'heat',   site: 'land',     status: 'live',    goal: 'Bring the rogue machine down (left mouse, or throw cars at it with Q), then hold E to evacuate.' },
 };
 const TYPE_IDS = Object.keys(INCIDENT_TYPES);

@@ -319,7 +319,7 @@ export class UI {
 
   _chips(inp) {
     const p = this.g.powers, w = this.g.weather, on = [];
-    if (p.heat.on) on.push('HEAT'); if (p.freeze.on) on.push('FREEZE'); if (p.held) on.push('HOLDING'); if (p.xray) on.push(p.xraySeen ? `X-RAY · ${p.xraySeen.total} people${p.xraySeen.danger ? ` · ${p.xraySeen.danger} trapped` : ''}` : 'X-RAY'); if (p.hearing) on.push('HEARING'); if (this.g.interior?.active) on.push(this.g.interior.label); if (p.exhausted) on.push('EXHAUSTED');
+    if (p.heat.on) on.push('HEAT'); if (p.freeze.on) on.push('FREEZE'); if (p.held) on.push('HOLDING'); if (p.xray) on.push(p.xraySeen ? `X-RAY · ${p.xraySeen.total} people${p.xraySeen.danger ? ` · ${p.xraySeen.danger} trapped` : ''}` : 'X-RAY'); if (p.hearing) on.push('HEARING'); if (this.g.interior?.active) on.push(this.g.interior.label); const av = this.g.armor?.driving; if (av) on.push(`ARMOR · ${av.state} · gun ${av.reload <= 0 ? 'ready' : 'loading'}`); if (p.exhausted) on.push('EXHAUSTED');
     if (w.wet > 0.15 || w.snow > 0.15 || w.kind === 'fog') on.push(w.kind === 'storm' ? 'STORM' : w.snow > w.wet ? 'SNOW' : w.kind === 'fog' ? 'FOG' : 'RAIN'); if (this.g.audio?.muted) on.push('MUTED');
     const key = on.join(); if (key === this._chipKey) return; this._chipKey = key; this.chips.replaceChildren(...on.map((t) => h('span', { class: 'chip' }, t))); this.chips.style.display = on.length ? 'flex' : 'none';
   }

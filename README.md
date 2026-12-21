@@ -86,7 +86,7 @@ The [starter manifest](data/starter-map/manifest.json) lists the exact source sn
 | live | Emergencies (8 types) | Fire, pileup, collapse, hostage drones, armored truck, rogue machine, burst water main (geyser and street flooding) and storm surge (sea water over low ground). Freeze breath ices the water over. |
 | partial | Radio and sound | Procedural wind, impacts and three synth stations, plus a slot to play your own music file. Your catalog is not bundled. |
 | partial | World crises (from Pax Historia) | Fictional crises between real countries with choice cards that move world tension. No map-level war simulation. |
-| partial | Vehicle combat model (from Forge of War) | Armor, slope and component damage math with a firing-range panel. No drivable vehicles or battles in the world yet. |
+| live | Vehicle combat (from Forge of War) | Runaway armor column emergency: armored vehicles drive the streets and fire at you. Armor zones and slope decide penetration; hull, engine, turret and crew take damage. Heat vision and ramming; commandeer a bailed-out vehicle (E) and fight with its gun. |
 | partial | Civilian life sim (from Neo Soul City) | Yearly job, money and debt model with a secret-identity heat meter. Text panel only. |
 | live | Fortress and companion | Found it on open land anywhere (Menu → Fortress); fly home from the menu. Parts stand around the spire and give bonuses (energy recovery, archive of emergencies, cheaper powers, more resources). Landing refills energy; the companion drone meets you. |
 | stub | Primordia evolution sandbox | Not integrated: there was no honest way to make it a system of this game. |

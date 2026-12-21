@@ -29,6 +29,7 @@ import { FloodView } from './world/floodview.js';
 import { XrayView } from './world/xrayview.js';
 import { FortressView } from './world/fortressview.js';
 import { InteriorMode } from './world/interior.js';
+import { ArmorColumn } from './world/armor.js';
 import { inAerialCoverage } from './data/drape.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
@@ -247,6 +248,7 @@ export class Game {
     this.bus.on('incident:end', ({ incident: i }) => { if (i.saved > 0) { this.fortress.gather(i.saved); this.life.noticed(Math.ceil(i.saved / 4)); } this.fortress.record({ type: i.type, place: i.place, saved: i.saved, lost: i.lost, at: Date.now() }); });
     this.fortressView = new FortressView(this.scene); // the base itself, once founded
     this.interior = new InteriorMode(this.scene, this.buildings); // walk inside buildings, storey by storey
+    this.armor = new ArmorColumn({ scene: this.scene, physics: this.physics, buildings: this.buildings, damage: this.damage, fx: this.fx, bus: this.bus, groundAt }); // runaway armor columns
     this.audio = new GameAudio(this);
     const pushNews = (text) => { this.news.unshift({ t: this.clock.t, text }); if (this.news.length > 8) this.news.length = 8; };
     this.bus.on('incident:start', ({ incident: i }) => pushNews(`BREAKING: ${i.type === 'armored' ? 'armored truck on the run' : i.type === 'villain' ? 'machine rampaging' : i.type === 'hostage' ? 'hostage situation' : i.type === 'storm' ? 'storm surge' : i.type === 'flood' ? 'water main burst' : i.type === 'crash' ? 'multi-car pileup' : i.type === 'collapse' ? 'building failing' : 'tower on fire'} near ${i.place}`));
@@ -413,11 +415,16 @@ export class Game {
     this.clock.lon = this.state.hero.lon; this.clock.advance(dt);
     this.waterAction.advance(dt);
     this.coastal.advance(dt,this.weather.wind);this.coastalView.update(this.coastal);
-    if (!this.interior.active && !this.driving && !this.fs.depth && this._tryEnterBuilding(inp)) inp.interact = false; // E at a wall steps inside
-    if (this.interior.active) this._walkInside(dt, inp);
+    if (inp.interact && !this.interior.active && !this.driving) { // E: out of a commandeered vehicle, or into one whose crew bailed
+      if (this.armor.driving) { const u = this.armor.driving; this.armor.driving = null; this.fs.x = u.x + Math.cos(u.yaw) * 5; this.fs.z = u.z + Math.sin(u.yaw) * 5; this.fs.y = this.terrain.groundAt(this.fs.x, this.fs.z) + 1; this.fs.mode = 'ground'; if (this.avatar.root) this.avatar.root.visible = true; this.ui?.toast('Out of the vehicle', 1.5); inp.interact = false; }
+      else { const u = this.armor.takeable(this.fs.x, this.fs.z); if (u) { this.armor.driving = u; u.speed = 0; if (this.avatar.root) this.avatar.root.visible = false; this.ui?.toast('Commandeered. W/S drive, A/D turn, mouse aims the gun, left mouse fires. E to get out.', 5); inp.interact = false; } }
+    }
+    if (!this.interior.active && !this.driving && !this.armor.driving && !this.fs.depth && this._tryEnterBuilding(inp)) inp.interact = false; // E at a wall steps inside
+    if (this.armor.driving) this._driveArmor(dt, inp);
+    else if (this.interior.active) this._walkInside(dt, inp);
     else { if (inp.interact && !this.fs.depth) this._toggleCar(); if (this.driving) this._driveCar(dt, inp); else this._drive(dt, inp); }
     const fs = this.fs, hero = this.state.hero;
-    this.powers.update(dt, fs, this.aim, inp);
+    this.powers.update(dt, fs, this.aim, this.armor.driving || this.interior.active ? { ...inp, fire1: false, fire2: false, grab: false } : inp); // in a vehicle the mouse fires its gun
     this.physics.step(dt);
     this._trafficRegion();
     if ((this._countsT -= dt) <= 0) { this._countsT = 2; if (this.net?.ok) this.counts.want(hero.lat, hero.lon); }
@@ -432,6 +439,9 @@ export class Game {
       if (at.near) this.state.hero.energy = Math.min(100, this.state.hero.energy + 30 * dt);
       if (at.home && !this._wasHome) { this._wasHome = true; if (!this._greetAt || Date.now() - this._greetAt > 600000) { this._greetAt = Date.now(); this.fortress.interact('talk'); this.ui?.toast(`Home. Your companion is ${this.state.fortress.companion.mood} to see you.`, 4); } }
       if (!at.home) this._wasHome = false;
+    }
+    for (const e of this.armor.update(dt, this.fs, inp, this.aim)) { // shells shove the hero about and cost a little energy
+      if (e.kind === 'hero-hit') { this.fs.vx += e.dir.x * 28; this.fs.vy += e.dir.y * 28 + 6; this.fs.vz += e.dir.z * 28; this.state.hero.energy = Math.max(0, this.state.hero.energy - 12); if (!this._shellToast) { this._shellToast = true; this.ui?.toast('Shells can\'t hurt you, but they knock you around and drain energy.', 4); } }
     }
     this.floodView.update(dt, this.director.active().filter((i) => i.type === 'flood' || i.type === 'storm').map((i) => ({ incident: i, site: this.director.rt.get(i.id)?.site })));
     for (const s of this.systems) s.update(dt, this);
@@ -452,6 +462,10 @@ export class Game {
     }
     const inCar = this.driving && this.cockpit; this.carInterior ||= new CarInterior(this.scene); this.carInterior.group.visible = !!inCar; if (this.driving) this.driving.agent.hidden = !!inCar; // from the driver's seat, the interior replaces the car's outside
     if (inCar) { const v = this.driving.veh, w = this.driving.agent.car?.model?.w || 1.85, side=this.driving.agent.driverSide??-1, e = this.carInterior.eye(v, w, side); this.carInterior.update(v, w, this.driving.agent.car?.paint,side); this.camera.position.set(...e.p); this.camera.lookAt(...e.look); if (this.camera.near !== 0.05) { this._near0 ??= this.camera.near; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); } /* the dash is closer than a metre */ if (Math.abs(this.camera.fov - 72) > 0.05) { this.camera.fov = 72; this.camera.updateProjectionMatrix(); } }
+    if (this.armor.driving) { // behind the commandeered vehicle, looking where the gun points
+      const u = this.armor.driving, a = this.aim, fx = Math.sin(a.yaw), fz = -Math.cos(a.yaw);
+      this.camera.position.set(u.x - fx * 15, u.y + 6.5, u.z - fz * 15); this.camera.lookAt(u.x + fx * 25, u.y + 2 + Math.sin(a.pitch) * 20, u.z + fz * 25);
+    }
     if (this.interior.active) { // first person inside a building
       const [ex, ey, ez] = this.interior.eye(), a = this.aim; this.camera.position.set(ex, ey, ez);
       this.camera.lookAt(ex + Math.sin(a.yaw) * Math.cos(a.pitch), ey + Math.sin(a.pitch), ez - Math.cos(a.yaw) * Math.cos(a.pitch));
@@ -591,10 +605,18 @@ export class Game {
     return true;
   }
 
-  _walkInside(dt, inp) {
+  /** Mouse and turn-key look, shared by walking inside and driving armor. */
+  _look(dt, inp, turnKeys = true) {
     const a = this.aim, F = this.state.flags, sens = 0.0022 * (Number.isFinite(F.sens) ? F.sens : 1), inv = F.invertY ? -1 : 1;
-    a.turnV = a.turnV || 0; a.turnV += ((inp.turn || 0) * 2.1 - a.turnV) * (1 - Math.exp(-(inp.turn ? 7 : 12) * dt));
+    a.turnV = a.turnV || 0; a.turnV += (((turnKeys ? inp.turn : 0) || 0) * 2.1 - a.turnV) * (1 - Math.exp(-(inp.turn ? 7 : 12) * dt));
     a.yaw += inp.lookX * sens + a.turnV * dt * (Number.isFinite(F.turn) ? F.turn : 1); a.pitch = Math.max(-1.3, Math.min(1.3, a.pitch - inp.lookY * sens * inv));
+  }
+  _driveArmor(dt, inp) {
+    this._look(dt, inp, false);
+    const u = this.armor.driving, fs = this.fs; fs.x = u.x; fs.z = u.z; fs.y = u.y + 3; fs.vx = Math.sin(u.yaw) * u.speed; fs.vz = -Math.cos(u.yaw) * u.speed; fs.vy = 0; fs.mode = 'ground';
+  }
+  _walkInside(dt, inp) {
+    const a = this.aim; this._look(dt, inp);
     const I = this.interior, T = this._trappedIn(I.building);
     const ev = I.step(dt, inp, a, { night: this.sky.uniforms.uNight.value, burning: T?.inc.type === 'fire' });
     const fs = this.fs, [x, y, z] = I.eye(); fs.x = x; fs.z = z; fs.y = y - 0.62; fs.vx = fs.vy = fs.vz = 0; fs.mode = 'ground'; fs.yaw = a.yaw; fs.phasing = I.building;

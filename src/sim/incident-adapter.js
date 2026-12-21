@@ -1,7 +1,7 @@
 // Connects the Director's rules to the live world (buildings, traffic, physics, effects). Kept thin on purpose: all rules live in incidents.js.
 import { INCIDENT_TYPES } from './incidents.js';
 
-const WEIGHTS = { fire: 3, crash: 3, collapse: 1.4, hostage: 1.4, armored: 1.4, villain: 1, flood: 1, storm: 0.5 };
+const WEIGHTS = { fire: 3, crash: 3, collapse: 1.4, hostage: 1.4, armored: 1.4, villain: 1, flood: 1, storm: 0.5, tanks: 0.8 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export function makeIncidentAdapter(game) {
@@ -94,7 +94,8 @@ export function makeIncidentAdapter(game) {
         case 'armored': {
           const a = game.traffic.spawn('car', s.v); Object.assign(a, { incident: inc.id, armored: true, base: 26, speed: 20, hp: 700, color: 5, occupants: 0 }); game.traffic.cars.push(a); rt.objects.push(a); rt.maxThreat = 700; break;
         }
-        default: break; // flood, storm: marker + rules only (status: partial)
+        case 'tanks': rt.objects.push(...game.armor.spawn(s.x, s.z, 3, Math.random, inc.id)); rt.maxThreat = 100; break;
+        default: break; // flood and storm water is drawn by world/floodview.js
       }
       fx.emit('spark', [s.x, s.y, s.z], 12, [0, 6, 0], 3);
     },
@@ -122,6 +123,7 @@ export function makeIncidentAdapter(game) {
           }
           break;
         }
+        case 'tanks': { const live = rt.objects.filter((u) => u.state !== 'destroyed'); if (live.length) { s.x = live.reduce((q, u) => q + u.x, 0) / live.length; s.z = live.reduce((q, u) => q + u.z, 0) / live.length; s.gy = groundAt(s.x, s.z); s.y = s.gy + 3; } break; }
         case 'armored': {
           const a = rt.objects[0]; if (!a) break;
           if (a.body) a.hp = a.body.hp; // damage dealt to its physics body persists when the body is released
@@ -135,6 +137,7 @@ export function makeIncidentAdapter(game) {
       if (inc.type === 'hostage') return clamp((100 * rt.objects.filter((b) => b.hp > 0).length) / rt.maxThreat, 0, 100);
       if (inc.type === 'villain') { const m = rt.objects[0]; return m ? clamp((100 * m.hp) / rt.maxThreat, 0, 100) : 0; }
       if (inc.type === 'armored') { const a = rt.objects[0]; if (!a || a.dead) return 0; return clamp((100 * (a.body ? a.body.hp : a.hp)) / rt.maxThreat, 0, 100); }
+      if (inc.type === 'tanks') return game.armor.threat(inc.id);
       return inc.hazard;
     },
     rescued(inc, rt) { const s = rt.site; fx.emit('spark', [s.x, s.y, s.z], 10, [0, 8, 0], 2); },
@@ -150,6 +153,7 @@ export function makeIncidentAdapter(game) {
       else if (inc.type === 'villain' || inc.type === 'hostage') fx.emit('boom', [s.x, s.y, s.z], 4, [0, 4, 0], 8);
     },
     end(inc, rt) {
+      if (inc.type === 'tanks') { const keep = game.armor.driving; for (const u of rt.objects) if (u !== keep) game.armor.remove(u); rt.objects = []; return; }
       for (const o of rt.objects) {
         if (o.kind === 'threat') { P.remove(o); continue; }
         if (o.kind === 'car') { o.incident = null; o.stopT = 0; o.armored = false; } // wrecks time out and leave; the truck just drives on as traffic
