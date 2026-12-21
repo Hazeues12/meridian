@@ -1,4 +1,3 @@
-import {googleMapsPanel} from './google-maps-panel.js';
 import { SHIPPING_ROUTES } from '../data/shipping-routes.js';
 import { CIRCUITS } from '../sim/aviation.js';
 import { WORLD_HUBS,regionAt } from '../data/world-regions.js';
@@ -12,7 +11,6 @@ import hydro from '../data/world-hydro.json';
 // All on-screen UI: HUD, objective + compass arrow, minimap, news feed, menu (status, world crises, firing range, life, fortress, controls, options, about) and the world map.
 import { weatherName } from '../sim/liveweather.js';
 import { STATUS, STATUS_ORDER } from '../config/status.js';
-import { googleKey, setGoogleKey } from '../world/googletiles.js';
 import { STATIONS } from './audio.js';
 import { TIERS } from '../hero/flight.js';
 import { INCIDENT_TYPES } from '../sim/incidents.js';
@@ -53,10 +51,8 @@ const CSS = `
 #mhud.touch .place{top:10px;left:12px}#mhud.touch .place b{font-size:16px}#mhud.touch .speedo{left:12px;top:58px;bottom:auto;min-width:0}#mhud.touch .speedo b{font-size:15px}
 #mhud.touch .top{left:auto;right:10px;transform:none;width:min(260px,46vw);font-size:12px}#mhud.touch .mm,#mhud.touch .chips{display:none}
 #mhud.touch .toast{top:auto;bottom:170px;font-size:13px}#mhud.touch .hint{bottom:auto;top:50%;margin-top:44px}#mhud.touch .attr{bottom:auto;top:3px;right:50%;transform:translateX(50%)}
-#mhud.touch .gattr{top:auto;bottom:2px;right:8px;transform:none}
 @media (orientation:portrait){
 #mhud.touch .attr{top:max(2px,env(safe-area-inset-top));left:8px;right:8px;transform:none;text-align:center;font-size:9px;line-height:1.2;opacity:.55}
-#mhud.touch .gattr{top:auto;bottom:2px;left:auto;right:8px;text-align:right}
 #mhud.touch .speedo{top:calc(max(2px,env(safe-area-inset-top)) + 74px);left:8px;width:calc(50% - 26px);padding:6px 9px}
 #mhud.touch .speedo .x{display:none}#mhud.touch .speedo .sub{font-size:11px}
 #mhud.touch .top{top:calc(max(2px,env(safe-area-inset-top)) + 74px);right:8px;width:calc(50% - 30px);padding:6px 9px;font-size:11px}
@@ -73,14 +69,7 @@ const CSS = `
 .mov .tag{font-size:11px;font-weight:700;padding:1px 7px;border-radius:8px;min-width:58px;text-align:center}.tag.live{background:#1f6b46}.tag.partial{background:#8a6a12}.tag.stub{background:#6b2a2a}
 .mov .card{background:#101a2e;border:1px solid #2b3f66;border-radius:9px;padding:10px 12px;margin:8px 0}.mov .muted{color:#8da0c4}
 .mov .states{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px}.mov .states button{padding:8px 0}
-.gmap-pane summary{cursor:pointer;font-weight:700;color:#b5d1ff}
-.gmap-pane p{margin:8px 0}.gmap-only{display:block!important;background:#0b1322;z-index:150}.gmap-only .gmap-top{display:flex;gap:12px;justify-content:space-between;align-items:center}
-.gmap-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:7px 0}
-.gmap-actions[hidden],.gmap-pane [hidden]{display:none!important}
-.gmap-link{display:inline-flex;align-items:center;border:1px solid #38507f;border-radius:7px;padding:5px 10px;color:#e8f0ff;background:#1a2640;text-decoration:none;min-height:26px}
-.gmap-link:hover,.gmap-link:focus-visible{background:#253a62}.gmap-pick{display:inline-flex;gap:4px;align-items:center}
-.gmap-pane input[type=password]{width:min(290px,90%)}
-.gmap-pane iframe{width:100%;height:clamp(230px,49vh,470px);border:1px solid #38507f;border-radius:8px;background:#101a2e}
+.map-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:7px 0}
 .mov canvas{max-width:100%;border:1px solid #38507f;border-radius:8px;cursor:crosshair}.mov pre{white-space:pre-wrap;margin:6px 0}
 `;
 
@@ -106,7 +95,6 @@ export class UI {
     addEventListener('pointerdown', () => game.audio?.unlock());
   }
 
-  setGoogleCredit(t) { if (!this.gCredit) return; this.gCredit.textContent = t; this.gCredit.style.display = t ? '' : 'none'; }
 
   toast(text, secs = 4) { this.toastEl.textContent = text; this.toastEl.style.opacity = 1; this.toastT = secs; }
 
@@ -131,7 +119,6 @@ export class UI {
     this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:16px;opacity:0;transition:opacity .4s' });
     R.append(this.placeEl, this.speedo, this.objEl, h('div', { class: 'box mm' }, this.mm), this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
     R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
-    this.gCredit = h('div', { class: 'attr gattr', style: 'bottom:22px;display:none;font-family:Roboto,Arial,sans-serif;font-weight:500;color:#fff;text-shadow:0 0 3px #000,0 0 2px #000' }); R.append(this.gCredit); // Google Maps attribution, shown while its imagery is on screen
     this.placeShowT = 0; this._repSeen = null; this.repShowT = 0;
     this.setHud(this.g.state.flags.hud !== false);
   }
@@ -345,8 +332,7 @@ export class UI {
       slider('sens', 0.3, 2.5, 0.05, 'Mouse / touch look speed'), slider('turn', 0.4, 2, 0.05, 'Arrow-key turn speed'),
       h('h3', {}, 'Graphics'), row(...QUALITY.map((q, k) => h('button', { class: g.gfx.level === k ? 'on' : '', onclick: () => { F.quality = k; g.gfx.set(k); this._again(); } }, q.name)), h('span', { class: 'muted' }, 'Low for phones · Medium adds sun shadows and reflections · High adds sharper shadows and glowing windows at night.')),
       h('h3', {}, 'Meridian maps'),
-      h('div', { class:'muted' }, 'The world and 3D city use open map data. No Google key is needed.'),
-      googleKey() ? h('button', { type:'button', onclick:()=>{setGoogleKey('');F.google=false;this._again();} }, 'Remove old Google 3D key') : null,
+      h('div', { class:'muted' }, 'The world and 3D city use open map data.'),
       h('h3', {}, 'Time and weather'),
       row(h('button', { class: g.clock.scale === 1 ? 'on' : '', onclick: () => { F.fastDay = false; g.clock.scale = 1; g.clock.syncNow(); this._again(); } }, 'Real time'),
         h('button', { class: g.clock.scale !== 1 ? 'on' : '', onclick: () => { F.fastDay = true; g.clock.scale = 30; this._again(); } }, 'Fast day (30×)'), h('span', { class: 'muted' }, 'Real time follows the actual date and local time wherever you are, so the sun and seasons match the real place.')),
@@ -396,19 +382,11 @@ export class UI {
       for(const ring of hydro.lakes) { trace(ring); c.fill(); }
       this._mapImg = c.getImageData(0,0,W,H);
     }
-    let reference=null;
     const cities = g.packs.world.header.cities, draw = () => {
       c.putImageData(this._mapImg, 0, 0);
       for (const ct of cities) { const x = ((ct.lon + 180) / 360) * W, y = ((90 - ct.lat) / 180) * H; c.fillStyle = ct.pop > 5e6 ? '#ffd77a' : 'rgba(255,255,255,.6)'; c.fillRect(x - 1, y - 1, ct.pop > 5e6 ? 3 : 2, ct.pop > 5e6 ? 3 : 2); }
       const hx = ((g.state.hero.lon + 180) / 360) * W, hy = ((90 - g.state.hero.lat) / 180) * H; c.strokeStyle = '#ff5a3c'; c.lineWidth = 2; c.beginPath(); c.arc(hx, hy, 6, 0, 7); c.stroke();
-      if(reference){
-        const x=(reference.lon+180)/360*W,y=(90-reference.lat)/180*H;
-        c.strokeStyle='#ffd77a';c.lineWidth=2;c.beginPath();c.arc(x,y,8,0,2*Math.PI);c.stroke();
-      }
     };
-    const live=googleMapsPanel(h,{lat:g.state.hero.lat,lon:g.state.hero.lon},{
-      onTargetChange:p=>{reference=p;draw();}
-    });
     const go = (lat, lon, name) => { g.teleport(lat, lon, 700); this.toast(`Arrived: ${name}`, 3); this.setOpen(null); };
     const watch = (site) => {
       // Set the arrival just south of the sighting, facing the habitat.
@@ -456,10 +434,6 @@ export class UI {
     cv.addEventListener('click', (e) => {
       const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H, lon = (x / W) * 360 - 180, lat = 90 - (y / H) * 180;
       let best = null, bd = 6 * 6; for (const ct of cities) { const cx = ((ct.lon + 180) / 360) * W, cy = ((90 - ct.lat) / 180) * H, q = (cx - x) ** 2 + (cy - y) ** 2; if (q < bd) { bd = q; best = ct; } }
-      if(live.isPicking()){
-        live.select(best??{lat,lon},best?`${best.name}, ${best.country}`:`Map point`);
-        return;
-      }
       if (best) go(best.lat, best.lon, `${best.name}, ${best.country}`); else go(lat, lon, `${lat.toFixed(1)}, ${lon.toFixed(1)}`);
     });
     const list = h('div'), mapStatus = h('div', { class: 'muted', role: 'status' });
@@ -468,8 +442,7 @@ export class UI {
       if (coords) {
         const label = `${coords.lat}, ${coords.lon}`;
         mapStatus.textContent = 'Coordinate match';
-        list.replaceChildren(h('div',{class:'gmap-actions'},h('button', { onclick: () => go(coords.lat, coords.lon, label) }, `Travel to ${label}`),
-          h('button',{onclick:()=>live.select(coords,'Selected coordinates')},'Compare in Google Maps')));
+        list.replaceChildren(h('button', { onclick: () => go(coords.lat, coords.lon, label) }, `Travel to ${label}`));
         return;
       }
       const matches = raw ? findPlaces(raw) : cities.filter(ct => ct.pop > 8e6).sort((a, b) => b.pop - a.pop).slice(0, 12);
@@ -478,8 +451,7 @@ export class UI {
         : `Search ${PLACE_COUNT.toLocaleString()} named places offline, or enter latitude, longitude.`;
       list.replaceChildren(...matches.map(ct => {
         const label = [...new Set([ct.name, ct.region, ct.country].filter(Boolean))].join(', ');
-        const travel=h('button', { style: 'margin:3px', onclick: () => go(ct.lat, ct.lon, label) }, label);
-        return raw?h('div',{class:'gmap-actions'},travel,h('button',{'aria-label':'Compare '+label+' in Google Maps',onclick:()=>live.select(ct,label)},'Compare in Google Maps')):travel;
+        return h('button', { style: 'margin:3px', onclick: () => go(ct.lat, ct.lon, label) }, label);
       }));
     };
     const inp = h('input', {
@@ -512,10 +484,10 @@ export class UI {
     this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, 'Close (M)')),
       h('div', { class: 'muted' }, 'Tap anywhere to travel. Detailed buildings, roads and elevation stream where mapped; recently visited tiles may be kept on this device. The global overview is built in.'),
       this._offlineRow,
-      h('h3', {}, 'Find a place'), h('div', {style:'margin:8px 0'},inp,h('button',{style:'margin-left:8px',onclick:()=>go(40.758,-73.9855,'Times Square, New York')},'Home: New York')),mapStatus,list,live.panel,cv,
+      h('h3', {}, 'Find a place'), h('div', {style:'margin:8px 0'},inp,h('button',{style:'margin-left:8px',onclick:()=>go(40.758,-73.9855,'Times Square, New York')},'Home: New York')),mapStatus,list,cv,
       h('h3', {}, 'Built-in city maps'),
       h('p', {class:'muted'}, 'Real roads, buildings and elevation around these city centers. Included with the offline download. Detail beyond the bundled area may need internet.'),
-      h('div', {class:'gmap-actions'}, ...offlineCities.map(c=>h('button',{type:'button',onclick:()=>go(c.lat,c.lon,c.name)},c.name))),
+      h('div', {class:'map-actions'}, ...offlineCities.map(c=>h('button',{type:'button',onclick:()=>go(c.lat,c.lon,c.name)},c.name))),
       h('h3', {}, 'Explore regions'), regionalPanel,
       h('h3', {}, 'Rural routes'),
       h('div', { class: 'muted' }, 'Jump to a mapped highway approach. The bundled road detail covers the approach into town, not the whole region.'),

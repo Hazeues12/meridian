@@ -143,7 +143,6 @@ const WINDOWS_FRAG_BODY = `
   }
 }`;
 
-export const GCUT = { value: 0 }; // > 0 while Google's 3D city is shown: our buildings end at this radius and Google's begin
 
 function buildingMaterial(night, xray, holes) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }); // double-sided so a hole shows the inside, not the sky
@@ -151,13 +150,12 @@ function buildingMaterial(night, xray, holes) {
   const curv = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     curv(shader, r);
-    shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes; shader.uniforms.uGCut = GCUT;
+    shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_VERT_DECL)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vBH = aBH;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + WINDOWS_FRAG_DECL + '\nuniform float uGCut;')
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uGCut > 0.0 && length(vWPos.xz - cameraPosition.xz) > uGCut + 180.0 * fract(sin(dot(floor(vWPos.xz * 0.5), vec2(12.9898, 78.233))) * 43758.5453)) discard;')
+      .replace('#include <common>', '#include <common>\n' + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
   m.customProgramCacheKey = () => 'cityb';

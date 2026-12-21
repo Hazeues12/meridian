@@ -16,8 +16,7 @@ import { Debris } from './world/debris.js';
 import { Vehicle } from './sim/vehicle.js';
 import { CarInterior } from './world/carinterior.js';
 import { Sky } from './world/sky.js';
-import { City, FAR, NEAR, GCUT } from './world/city.js';
-import { GoogleTiles } from './world/googletiles.js';
+import { City, FAR } from './world/city.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
 import { WorldStream, mergeRoads } from './world/stream.js';
@@ -179,7 +178,6 @@ export class Game {
     });
     // low-detail skyline beyond the detailed city (scenery only), hidden tile by tile as the detailed city arrives
     this.farCity = new FarCity({ scene: this.scene, client: this.terrain.drape, frame: this.frame, groundAt, nearReady: (key) => this.stream.recs.get(key)?.state === 'ready' });
-    this.google = new GoogleTiles({ scene: this.scene, camera: this.camera, renderer: this.renderer, frame: this.frame, groundAt, near: NEAR, onCredit: (t) => this.ui?.setGoogleCredit(t) });
     if (this.packs.nycLater) this.packs.nycLater.then((nyc) => this._nycArrived(nyc)).catch(() => { this.stream.bakedBox = null; }); // no pack: stream New York like anywhere else
     if (this.packs.nycLater) setTimeout(() => { this.stream.bakedBox = null; }, 8000); // slow connection: don't leave New York empty, stream it meanwhile
     this.powers = new Powers({ state, buildings: this.buildings, damage: this.damage, physics: this.physics, fx: this.fx, beam: this.beam, bus: this.bus, groundAt: this.env.groundAt, env: this.env });
@@ -249,7 +247,7 @@ export class Game {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.terrain.setFrame(next); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next);
-    this.stream.reset(next); this.farCity.reset(next); this.google.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
+    this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
     this.director.reset(); // incident actors live in the old frame's coordinates, so they end here
@@ -267,14 +265,6 @@ export class Game {
     this.save(); return true;
   }
   /** Anchor the local frame exactly on the New York pack when near it so baked city coordinates line up. */
-  /** Local fixture rendering only. The game never starts Google streaming from a saved key. */
-  _tickGoogle(dt, hero) {
-    const g = this.google;
-    g.update(dt, hero.lat, hero.lon);
-    const shown = g.state === 'on' && g.meshes.size > 0;
-    GCUT.value = shown ? NEAR : 0; this.farCity.group.visible = !shown;
-  }
-
   _anchorFrame(lat, lon) {
     return haversine(lat, lon, this.nycOrigin.lat, this.nycOrigin.lon) < 120000 ? new Frame(this.nycOrigin.lat, this.nycOrigin.lon) : new Frame(lat, lon);
   }
@@ -369,7 +359,6 @@ export class Game {
     this.debris.update(dt, fs);
     { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0); if (sp > 90 && !this.driving) this._flyby(fs, sp); }
     this.farCity.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), this.sky.uniforms.uNight.value);
-    this._tickGoogle(dt, hero);
     this.city.update(fs.x, fs.z, LOW_POWER ? 4 : 6); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
     const elev = this.clock.sunElevation(hero.lat);
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
