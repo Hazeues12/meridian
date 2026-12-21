@@ -12,7 +12,7 @@ const CSS = `
 #mtouch .side b,#mtouch .tiers b{width:50px;height:38px;border-radius:10px;font-size:11px}
 #mtouch b.on{background:rgba(240,194,75,.75);color:#111;text-shadow:none}
 #mtouch b.heat{border-color:#ff7a5c}#mtouch b.ice{border-color:#8fd3ff}
-@media (orientation:portrait){#mtouch .side{top:150px;left:10px;right:10px;flex-wrap:wrap;justify-content:center}#mtouch .tiers{left:18px;bottom:162px;flex-direction:row}}
+@media (orientation:portrait){#mtouch .side{top:calc(max(2px,env(safe-area-inset-top)) + 30px);left:8px;right:8px;flex-wrap:nowrap;justify-content:space-between}#mtouch .side b{width:auto;flex:1;max-width:60px;height:34px}#mtouch .tiers{left:18px;bottom:162px;flex-direction:row}}
 @media (max-width:760px) and (orientation:landscape){#mtouch .side{top:auto;bottom:max(10px,env(safe-area-inset-bottom));left:164px}#mtouch .tiers{bottom:60px}}
 `;
 

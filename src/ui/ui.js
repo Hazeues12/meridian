@@ -26,6 +26,12 @@ import { US_STATES } from '../config/states.js';
 import { QUALITY } from '../world/quality.js';
 import { mappedHarborWater } from '../world/heightfield.js';
 
+/** Incident goals are written for keyboard and mouse; on a touch screen, name the on-screen buttons instead. */
+export function touchGoal(t) {
+  return t.replace(/\(right mouse\)/g, '(Freeze button)').replace(/\(left mouse/g, '(Heat button').replace(/throw cars at it with Q/g, 'throw cars at it with Grab / throw')
+    .replace(/[Hh]old E/g, (m) => (m[0] === 'H' ? 'Hold Rescue' : 'hold Rescue')).replace(/keep holding E/g, 'keep holding Rescue');
+}
+
 const CSS = `
 #mhud{position:fixed;inset:0;pointer-events:none;font:13px/1.35 system-ui,sans-serif;color:#f2f6ff;text-shadow:0 1px 3px #000c;z-index:50;transition:opacity .3s}
 #mhud.off>*:not(.toast):not(.attr){display:none!important}
@@ -46,6 +52,18 @@ const CSS = `
 #mhud.touch .place{top:10px;left:12px}#mhud.touch .place b{font-size:16px}#mhud.touch .speedo{left:12px;top:58px;bottom:auto;min-width:0}#mhud.touch .speedo b{font-size:15px}
 #mhud.touch .top{left:auto;right:10px;transform:none;width:min(260px,46vw);font-size:12px}#mhud.touch .mm,#mhud.touch .chips{display:none}
 #mhud.touch .toast{top:auto;bottom:170px;font-size:13px}#mhud.touch .hint{bottom:auto;top:50%;margin-top:44px}#mhud.touch .attr{bottom:auto;top:3px;right:50%;transform:translateX(50%)}
+#mhud.touch .gattr{top:auto;bottom:2px;right:8px;transform:none}
+@media (orientation:portrait){
+#mhud.touch .attr{top:max(2px,env(safe-area-inset-top));left:8px;right:8px;transform:none;text-align:center;font-size:9px;line-height:1.2;opacity:.55}
+#mhud.touch .gattr{top:auto;bottom:2px;left:auto;right:8px;text-align:right}
+#mhud.touch .speedo{top:calc(max(2px,env(safe-area-inset-top)) + 74px);left:8px;width:calc(50% - 26px);padding:6px 9px}
+#mhud.touch .speedo .x{display:none}#mhud.touch .speedo .sub{font-size:11px}
+#mhud.touch .top{top:calc(max(2px,env(safe-area-inset-top)) + 74px);right:8px;width:calc(50% - 30px);padding:6px 9px;font-size:11px}
+#mhud.touch .top .goal{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+#mhud.touch .place{position:absolute;top:33%;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
+#mhud.touch .toast{bottom:auto;top:42%}
+#mhud.touch .hint{top:50%;margin-top:0;max-width:86vw;font-size:11px;padding:5px 10px}
+}
 .mov{position:fixed;inset:0;background:rgba(5,9,18,.88);z-index:80;display:none;color:#dfe8f8;font:14px/1.45 system-ui,sans-serif;overflow:auto}
 .mov .in{max-width:900px;margin:24px auto;padding:0 18px}.mov h2{margin:4px 0 10px}.mov h3{margin:14px 0 6px;font-size:15px;color:#9fc0ff}
 .mov button,.mov select,.mov input{font:inherit;background:#1a2640;color:#e8f0ff;border:1px solid #38507f;border-radius:7px;padding:5px 10px;cursor:pointer}
@@ -98,14 +116,14 @@ export class UI {
     this.placeB = h('b'); this.placeS = h('span'); this.placeEl = h('div', { class: 'place', style: 'opacity:0' }, this.placeB, this.placeS);
     // speed, height and energy in one small corner panel; trust and fear only show up when they change
     this.speedB = h('b'); this.speedS = h('div', { class: 'sub' }); this.wxLine = h('div', { class: 'sub' }); this.eBar = bar('#46d6ff'); this.repEl = h('div', { class: 'rep', style: 'opacity:0' });
-    this.wildlifeS = h('div', { class: 'sub', style: 'color:#d7ebbe' });
-    this.aviationS = h('div', { role:'status', class:'sub', style:'color:#c3eaff' });
-    this.shipS=h('div',{role:'status',class:'sub',style:'color:#a7e9dc'});
-    this.civicS=h('div',{role:'status',class:'sub',style:'color:#d4d7e8'});
-    this.regionS=h('div',{class:'sub',style:'color:#d6e3ff'});
+    this.wildlifeS = h('div', { class: 'sub x', style: 'color:#d7ebbe' });
+    this.aviationS = h('div', { role:'status', class:'sub x', style:'color:#c3eaff' });
+    this.shipS=h('div',{role:'status',class:'sub x',style:'color:#a7e9dc'});
+    this.civicS=h('div',{role:'status',class:'sub x',style:'color:#d4d7e8'});
+    this.regionS=h('div',{class:'sub x',style:'color:#d6e3ff'});
     this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.wxLine, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS, this.shipS, this.civicS, this.regionS);
     // the emergency card only exists while there is an emergency
-    this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { style: 'opacity:.85;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:2px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
+    this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { class: 'goal', style: 'opacity:.85;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:2px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
     this.objEl = h('div', { class: 'box top', style: 'display:none' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta);
     this.mm = h('canvas', { width: 168, height: 168 }); this.mmOff = document.createElement('canvas'); this.mmOff.width = this.mmOff.height = 42;
     this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick to fly · drag to look · Up / Down to climb · turn the phone sideways' : 'Arrows fly and turn · Space up · C down · Shift boost · mouse to look (click first) · U hides the HUD · Tab menu · H all controls');
@@ -214,7 +232,7 @@ export class UI {
     if (!best) { this.arrow.style.visibility = 'hidden'; this.objTitle.textContent = 'No emergency in range'; this.objGoal.textContent = hear ? 'Listening… nothing out there right now.' : 'They find you in time. Fly over the city, or turn on super-hearing (V) to listen further out.'; this.objBar.wrap.style.visibility = 'hidden'; this.objMeta.textContent = `Saved ${g.state.stats.saved} · Buildings lost ${g.state.stats.destroyed}`; return; }
     const { i, s, d } = best, T = INCIDENT_TYPES[i.type], brg = Math.atan2(s.x - fs.x, -(s.z - fs.z));
     this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${brg - g.aim.yaw}rad)`;
-    this.objTitle.textContent = `${T.label}${T.status === 'partial' ? ' (partial)' : ''} · ${i.place}`; this.objGoal.textContent = T.goal;
+    this.objTitle.textContent = `${T.label}${T.status === 'partial' ? ' (partial)' : ''} · ${i.place}`; this.objGoal.textContent = TOUCH ? touchGoal(T.goal) : T.goal;
     this.objBar.wrap.style.visibility = 'visible'; this.objBar.i.style.width = `${Math.max(0, i.hazard)}%`;
     this.objMeta.textContent = `${d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'} · ${fmtTime(i.timer)} left${i.civilians ? ` · ${i.saved}/${i.civilians} saved` : ''}${i.hazard <= 45 && d < 45 ? (TOUCH ? ' · HOLD RESCUE' : ' · HOLD E') : ''}`;
   }
