@@ -1,3 +1,4 @@
+import {StreetKit} from './world/street-kit.js';
 import {miamiCauseway} from './world/miami-causeways.js';
 import { Bathymetry,loadBathymetry } from './data/bathymetry.js';
 import { CoastalResponse } from './sim/coastal.js';
@@ -160,6 +161,7 @@ export class Game {
     groundAt.geo=(x,z)=>{const {lat,lon}=this.frame.toLL(x,z);return {lon,route:miamiCauseway(lat,lon)};};
     this.buildings = new BuildingIndex();
     this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight, this.water); this.city.lat = this.frame.lat0; // roof materials depend on the region
+    this.streetKit=new StreetKit(this.scene,this.sky.uniforms.uNight,{lowPower:LOW_POWER});
     this.city.legacyWater = (x, z) => { const {lat,lon} = this.frame.toLL(x,z); return legacyWater(lat,lon,groundAt(x,z)); };
     this.city.hasAerial=(x,z)=>this.terrain.hasAerial(x,z);
     this.city.roofJob = (x0, z0, S) => this.terrain.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0, z0, S, px: LOW_POWER ? 1024 : 2048, zoom: 14, photoOnly: true }).then((r) => r.bitmap);
@@ -340,6 +342,7 @@ export class Game {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
+    this.streetKit?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
@@ -601,6 +604,11 @@ export class Game {
     this.sky.hemi.color.setHex(0xc4d6ee);this.sky.hemi.groundColor.setHex(0x6b6253);
     this.underwater.update(dt,this.camera,hero,fs,this.water,this.env,this.waterAction,
       {xray:this.powers.xray,wet:this.weather.wet,night:this.sky.uniforms.uNight.value,month:new Date(this.clock.utcMs).getUTCMonth()+1});
+    this.streetKit.update(dt,this.camera.position,this.city,{
+      ground:(x,z)=>this.terrain.surfaceAt(x,z),underwater:this.underwater.active,
+      water:(x,z)=>!!this.env.waterColumn(x,z),
+      open:(x,y,z,r)=>[[0,0],[r,0],[-r,0],[0,r],[0,-r]].every(([dx,dz])=>this.buildings.containsAt(x+dx,y+.7,z+dz)<0),
+    });
     this.waterShelf.update(dt,this.camera.position,fs,hero,this.env);
     this.shoreLife.update(dt,this.camera.position,hero,this.env,this.weather,this.clock.winter(hero.lat));
     this.underwater.vegetation.visible=!(this.shoreLife.root.visible&&this.shoreLife.mode==="reef"&&this.shoreLife.stats.total>0);

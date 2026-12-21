@@ -204,3 +204,8 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
 - Treat a road label as a separate map feature: match its line and layer before displaying any real name.
 - Reuse bridge profiles for traffic, rendering, and player driving. A height-and-direction check prevents a car underneath from teleporting onto the upper road.
 - Add faded markings in the asphalt shader rather than creating additional strips of geometry. When a map does not supply lanes or surface, use class-appropriate game defaults and describe them as estimates.
+
+### 3D street kit
+- Six original meshes: cantilever street lamp, slatted bench, bike rack, lidded bin, planted concrete pot, and utility cabinet. Lamps have separate instanced lenses, with warm/neutral tints and a day/night fade; one batched at-night ground-spill pass, no point-light cost per pole.
+- Road side, mapped width where available, implied urban context and actual terrain determine the placement. Stay out of traffic lanes, bridge decks, building footprints and water. Fixture positions are generated, not exact street inventories.
+- Use one instanced batch per type plus lenses, hard-capped on phones. Shorter draw distance for small props and no street kit at high altitude or underwater. Cache the layout until its tile / elevation changes; first-party generated assets need no download.
