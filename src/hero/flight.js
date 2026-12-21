@@ -145,7 +145,7 @@ export function stepFlight(s, inp, dtRaw, env) {
     s.pitch += (aimPitch - s.pitch) * kf;
     s.roll += (clamp(-dy * 1.6, -0.9, 0.9) - s.roll) * kf;
     const tier = Math.min(TIERS.length - 1, s.tier + (inp.boost ? 1 : 0));
-    const cap = (submerged ? [16,29,51,81,115][tier] * (K.swimMul || 1) : (K.flyCap ? Math.min(K.flyCap, TIERS[tier].cap) : TIERS[tier].cap * (K.flyMul || 1))) * (s.capMul > 0 ? s.capMul : 1); // capMul: flight growth and overcharge
+    const cap = (K.moveMul || 1) * (submerged ? [16,29,51,81,115][tier] * (K.swimMul || 1) : (K.flyCap ? Math.min(K.flyCap, TIERS[tier].cap) : TIERS[tier].cap * (K.flyMul || 1))) * (s.capMul > 0 ? s.capMul : 1); // capMul: flight growth and overcharge
     const f = forwardOf(aimYaw, aimPitch), rt = [Math.cos(aimYaw), 0, Math.sin(aimYaw)];
     let tx = f[0] * thr + rt[0] * str * 0.55, ty = f[1] * thr + lift * 0.55, tz = f[2] * thr + rt[2] * str * 0.55;
     const m = Math.hypot(tx, ty, tz);
@@ -171,7 +171,7 @@ export function stepFlight(s, inp, dtRaw, env) {
     const kf = 1 - Math.exp(-12 * dt);
     const flood=env.coastalAt?.(s.x,s.z);
     const wade=flood&&flood.level>s.y-1?Math.max(.27,1-.47*flood.depth):1;
-    const speed=(K.runSpeed ? K.runSpeed(s.tier, !!inp.run) : (inp.run?12:6.5))*wade;
+    const speed=(K.runSpeed ? K.runSpeed(s.tier, !!inp.run) : (inp.run?12:6.5))*wade*(K.moveMul || 1);
     const f = [Math.sin(aimYaw), -Math.cos(aimYaw)], rt = [Math.cos(aimYaw), Math.sin(aimYaw)];
     let wx = f[0] * thr + rt[0] * str, wz = f[1] * thr + rt[1] * str;
     const m = Math.hypot(wx, wz); if (m > 1) { wx /= m; wz /= m; }

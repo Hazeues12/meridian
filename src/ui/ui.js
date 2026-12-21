@@ -140,14 +140,14 @@ export class UI {
     // place name: appears when you arrive somewhere new, then fades (the world is the show, not the HUD)
     this.placeB = h('b'); this.placeS = h('span'); this.placeEl = h('div', { class: 'place', style: 'opacity:0' }, this.placeB, this.placeS);
     // speed, height and energy in one small corner panel; trust and fear only show up when they change
-    this.speedB = h('b'); this.speedS = h('div', { class: 'sub' }); this.wxLine = h('div', { class: 'sub' }); this.eBar = bar('#46d6ff'); this.repEl = h('div', { class: 'rep', style: 'opacity:0' });
+    this.speedB = h('b'); this.speedS = h('div', { class: 'sub' }); this.wxLine = h('div', { class: 'sub' }); this.eBar = bar('#46d6ff'); this.eLabel = h('div', { class: 'sub', style: 'font-size:11px;opacity:.8;margin-top:2px' }); this.repEl = h('div', { class: 'rep', style: 'opacity:0' });
     this.roadS=h('div',{class:'sub road-name',style:'color:#dcecff',hidden:true});
     this.wildlifeS = h('div', { class: 'sub x', style: 'color:#d7ebbe' });
     this.aviationS = h('div', { role:'status', class:'sub x', style:'color:#c3eaff' });
     this.shipS=h('div',{role:'status',class:'sub x',style:'color:#a7e9dc'});
     this.civicS=h('div',{role:'status',class:'sub x',style:'color:#d4d7e8'});
     this.regionS=h('div',{class:'sub x',style:'color:#d6e3ff'});
-    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.roadS, this.wxLine, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS, this.shipS, this.civicS, this.regionS);
+    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.roadS, this.wxLine, this.eLabel, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS, this.shipS, this.civicS, this.regionS);
     // the emergency card only exists while there is an emergency
     this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { class: 'goal', style: 'opacity:.85;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:2px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
     this.objEl = h('div', { class: 'box top', style: 'display:none' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta);
@@ -278,7 +278,10 @@ export class UI {
       if(civic!==this._civicLabel){this._civicLabel=civic;this.civicS.textContent=civic;}
     }
     this.eBar.i.style.width = `${Math.min(100, hero.energy)}%`; this.eBar.i.style.background = p.exhausted ? '#7a8799' : hero.energy > 100 ? '#ffd54a' : '#46d6ff'; // gold: overcharged from orbit
-    this.eBar.wrap.style.visibility = hero.energy < 99.5 || p.heat.on || p.freeze.on ? 'visible' : 'hidden'; // full energy is not news
+    const capE = p.cap ?? 100, RS = this.kit?.resource, full = hero.energy >= capE - 0.5 && !p.heat.on && !p.freeze.on;
+    this.eBar.i.style.width = `${Math.min(100, (hero.energy / Math.max(1, capE)) * 100)}%`; if (RS && this.kit.id !== 'paragon' && !p.exhausted) this.eBar.i.style.background = '#' + RS.color.toString(16).padStart(6, '0');
+    this.eBar.wrap.style.visibility = full ? 'hidden' : 'visible'; // full energy is not news
+    const lbl = full ? '' : `${RS?.name || 'Energy'} ${Math.round(hero.energy)}/${Math.round(capE)}`; if (this.eLabel.textContent !== lbl) this.eLabel.textContent = lbl;
     const tr = Math.round(rep.trust(dist)), fe = Math.round(rep.fear(dist)), key = `${dist}|${tr}|${fe}`;
     if (this._repSeen !== null && key !== this._repSeen && this._repSeen.split('|')[0] === dist) this.repShowT = 6;
     this._repSeen = key; this.repShowT -= dt;
@@ -333,12 +336,12 @@ export class UI {
     this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${brg - g.aim.yaw}rad)`;
     const rescue = g.director.rescueAt(i, fs);
     const interact = TOUCH ? 'Rescue' : 'E';
-    const near = rescue?.distance < 45;
+    const near = rescue?.canRescue || rescue?.distance < 45;
     let goal = TOUCH ? touchGoal(kitWords(T.goal, this.kit, true),i.type) : this.words(T.goal);
     if (near && rescue?.remaining) {
       if (!rescue.atAltitude) goal = rescue.height > 0 ? 'Descend to street level to reach the rescue zone.' : 'Climb to the rescue zone.';
       else if (rescue.canBrace) goal = `Hold ${interact} to brace the structure.`;
-      else if (rescue.canRescue) goal = `Hold ${interact} to evacuate people.`;
+      else if (rescue.canRescue) goal = `Hold ${interact} to ${rescue.verb || 'evacuate people'}${rescue.batch > 1 ? ` (${rescue.batch} at a time)` : ''}.`;
     } else if (rescue?.remaining === 0 && i.civilians && i.hazard > 0 && T.weak === 'freeze') {
       goal = TOUCH ? 'Everyone is out. Use Freeze to finish containing the hazard.' : 'Everyone is out. Use freeze breath (right mouse) to finish containing the hazard.';
     }

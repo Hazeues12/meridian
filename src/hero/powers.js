@@ -53,9 +53,9 @@ export class Powers {
     let using = false;
 
     // heat vision
-    const K = this.kit || {}, B = K.beam || {}, range = B.range || 900, dpsMul = (this.heatMul ?? 1) * (B.dps ?? 1); // the hero type's beam (hero/archetypes.js)
+    const K = this.kit || {}, B = K.beam || {}, range = (B.range || 900) * (K.p1Range ?? 1), dpsMul = (this.heatMul ?? 1) * (B.dps ?? 1) * (K.p1 ?? 1); // the hero type's beam (hero/archetypes.js), scaled by skills (hero/skills.js)
     const wantHeat = !!inp.fire1 && !K.noPrimary && !this.held && !this.exhausted;
-    this.heat.on = wantHeat && this._spend(COST.heat * dt);
+    this.heat.on = wantHeat && this._spend(COST.heat * dt * (K.p1Cost ?? 1));
     if (wantHeat && !this.heat.on) this.exhausted = true;
     if (this.heat.on) {
       using = true;
@@ -86,13 +86,13 @@ export class Powers {
 
     // freeze breath: cone in front of the hero
     const wantFreeze = !!inp.fire2 && !K.noSecondary && !this.exhausted; // other hero types have their own second power (hero/abilities.js)
-    this.freeze.on = wantFreeze && this._spend(COST.freeze * dt);
+    this.freeze.on = wantFreeze && this._spend(COST.freeze * dt * (this.kit?.p2Cost ?? 1));
     if (wantFreeze && !this.freeze.on) this.exhausted = true;
     if (this.freeze.on) {
       using = true; this._freezeT += dt;
       const o = [eye[0] + dir[0] * 1.2, eye[1] - 0.2, eye[2] + dir[2] * 1.2];
       this.fx.emit(K.cone || 'ice', o, 4, [dir[0] * 40, dir[1] * 40, dir[2] * 40], 0.6);
-      const fr = 90 * Math.sqrt(this.freezeMul ?? 1); // growth: freeze breath reaches further and works faster
+      const fr = 90 * Math.sqrt(this.freezeMul ?? 1) * (this.kit?.p2 ?? 1); // growth: freeze breath reaches further and works faster
       const out = this._freezeCone(eye, dir, fr, 0.42);
       if (K.cone === 'fire' && out) hero.energy = Math.min(this.maxEnergy ?? 100, hero.energy + 12 * out); // the living flame feeds on the fires it draws in
       this.bus.emit('power:freeze', { pos: eye, dir, range: fr, cos: 0.42, dt: dt * (this.freezeMul ?? 1) });
@@ -117,8 +117,8 @@ export class Powers {
     if (this.hearing) { using = true; if (!this._spend(COST.hearing * dt)) this.hearing = false; }
     if (this.xray) { using = true; if (!this._spend(COST.xray * dt)) this.xray = false; }
 
-    const cap = this.maxEnergy ?? 100; // solarMul: sunlight where you are (sim/solar.js); regenMul: the training hall
-    if (!using && hero.energy < cap) hero.energy = Math.min(cap, hero.energy + (REGEN + (fs.grounded ? REGEN_GROUND : 0)) * (this.regenMul ?? 1) * (this.solarMul ?? 1) * dt);
+    const cap = (this.maxEnergy ?? 100) + (this.kit?.energyAdd || 0); this.cap = cap; // solarMul: sunlight where you are (sim/solar.js); regenMul: the training hall
+    if (!using && !this.kit?.ownRegen && hero.energy < cap) hero.energy = Math.min(cap, hero.energy + (REGEN + (fs.grounded ? REGEN_GROUND : 0)) * (this.regenMul ?? 1) * (this.solarMul ?? 1) * dt);
     this._burn(dt, fs);
   }
 
@@ -174,7 +174,7 @@ export class Powers {
   throwHeld(dir, fs, scale = 1) {
     const b = this.held; if (!b) return;
     this.held = null; b.pinned = false; b.asleep = false;
-    const sp = (50 + Math.min(Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0) * 0.6, 160)) * scale;
+    const sp = (50 + Math.min(Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0) * 0.6, 160)) * scale * (this.kit?.throwMul ?? 1); // a speedster's or a giant's throw goes much further
     b.vx = dir[0] * sp; b.vy = dir[1] * sp; b.vz = dir[2] * sp; b.thrown = true;
     this.bus.emit('power:throw', { body: b, speed: sp });
   }

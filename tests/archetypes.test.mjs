@@ -73,3 +73,24 @@ test('every hero type gets its own buttons and words', () => {
   assert.match(kitWords(t, ARCHETYPE.pyre, true), /Fire blast button/);
   assert.equal(kitWords(t, ARCHETYPE.paragon), t);
 });
+
+import { TREES, SkillBook, MASTERY } from '../src/hero/skills.js';
+test('every hero type has its own three-branch skill tree', () => {
+  const ids = new Set();
+  for (const a of ARCHETYPES) {
+    const T = TREES[a.id]; assert.equal(T.length, 3, a.id);
+    for (const br of T) { assert.equal(br.skills.length, 4); for (const k of br.skills) { assert.ok(!ids.has(k.id), k.id); ids.add(k.id); assert.ok(Object.keys(k.fx).length); } }
+  }
+});
+test('skills need points, order and mastery, and then change numbers', () => {
+  const st = {}, B = new SkillBook(st), T = TREES.velocity;
+  assert.match(B.blocked('velocity', T[0].skills[1].id), /first/);
+  assert.equal(B.learn('velocity', T[0].skills[0].id), true);
+  assert.equal(B.effect('velocity', 'p1Cd'), 0.7);
+  assert.match(B.blocked('velocity', T[0].skills[1].id), /Use lightning punches/);
+  B.use('velocity', 0, MASTERY[1]);
+  assert.match(B.blocked('velocity', T[0].skills[1].id), /point/);
+  assert.equal(B.gain('velocity', 10000) > 2, true);
+  assert.equal(B.learn('velocity', T[0].skills[1].id), true);
+  assert.equal(B.effect('paragon', 'p1'), 1, 'books are separate per hero');
+});

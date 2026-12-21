@@ -78,11 +78,14 @@ export class Abilities {
 
   reset() { this.shots.length = 0; this.fields.length = 0; this.cd = this.cd2 = 0; this.whirl = 0; }
 
-  _spend(n) { const h = this.g.state.hero; if (h.energy < n) { if (!this._warnT) { this.g.ui?.toast?.('Not enough energy: rest, or soak up some sun', 1.5); this._warnT = 2; } return false; } h.energy -= n; return true; }
+  _spend(n, which) { n *= which ? this.S(which + 'Cost') : 1; const h = this.g.state.hero; if (h.energy < n) { if (!this._warnT) { this.g.ui?.toast?.('Not enough energy: rest, or soak up some sun', 1.5); this._warnT = 2; } return false; } h.energy -= n; return true; }
 
   _shoot(kind, eye, dir, speed, range, onHit, trail) { this.shots.push({ kind, p: [...eye], v: dir.map((d) => d * speed), left: range / speed, onHit, trail }); }
 
   /** Per frame. a = the archetype; inp = this frame's input; aim gives yaw/pitch. */
+  /** A learned skill's effect (hero/skills.js), 1 when none. */
+  S(k) { return this.g.kits?.skill?.(k) ?? 1; }
+
   update(dt, inp, a) {
     const g = this.g, fs = g.fs, P = (k) => !!inp[k] && !this.prev[k];
     this._warnT = Math.max(0, (this._warnT || 0) - dt); this.cd = Math.max(0, this.cd - dt); this.cd2 = Math.max(0, this.cd2 - dt);
@@ -99,23 +102,23 @@ export class Abilities {
   velocity(dt, inp, dir, eye) {
     const g = this.g, fs = g.fs;
     if (inp.fire1 && this.cd <= 0) {
-      const t = aimTarget(g, eye, dir, 45, 0.82);
-      if (t && this._spend(1.5)) {
+      const t = aimTarget(g, eye, dir, 45 * this.S('p1Range'), 0.82);
+      if (t && this._spend(1.5, 'p1')) {
         if (t.d > 3) { // cross the gap faster than the eye can follow, leaving a streak
           const k = (t.d - 2) / t.d, from = [fs.x, fs.y, fs.z];
           fs.x += (t.x - fs.x) * k; fs.z += (t.z - fs.z) * k; fs.y = Math.max(fs.y, t.y - 1);
           for (let s = 0; s < 1; s += 0.08) g.fx?.emit('spark', [from[0] + (fs.x - from[0]) * s, from[1] + (fs.y - from[1]) * s, from[2] + (fs.z - from[2]) * s], 1, [0, 0, 0], 0.4);
         }
-        if (t.kind === 'suspect') bind(g, t); else strike(g, t, 35, dir, { push: 8 }); // a hundred light hits: a thief is disarmed before they fall, a drone is knocked apart
-        g.avatar?.act?.('punch'); g.fx?.emit('spark', [t.x, t.y, t.z], 6, [0, 2, 0], 1.2); this.cd = 0.12;
+        if (t.kind === 'suspect') bind(g, t); else strike(g, t, 35 * this.S('p1'), dir, { push: 8 }); // a hundred light hits: a thief is disarmed before they fall, a drone is knocked apart
+        g.avatar?.act?.('punch'); g.fx?.emit('spark', [t.x, t.y, t.z], 6, [0, 2, 0], 1.2); this.cd = 0.12 * this.S('p1Cd');
       } else if (!t) {
         const hit = g.powers?.castRay?.(eye, dir, 4);
         if (hit?.kind === 'building' && this._spend(0.5)) { g.damage?.damage(hit.id, 25, hit.point); g.fx?.emit('dust', hit.point, 4, [0, 2, 0], 1); g.avatar?.act?.('punch'); }
         this.cd = 0.12;
       }
     }
-    if (inp.fire2 && this._spend(7 * dt)) { // whirlwind: run circles so fast the air spins: fires starve, smoke clears, light things lift
-      this.whirl += dt * 14; const R = 35, c = [fs.x, fs.y, fs.z];
+    if (inp.fire2 && this._spend(7 * dt, 'p2')) { // whirlwind: run circles so fast the air spins: fires starve, smoke clears, light things lift
+      this.whirl += dt * 14; const R = 35 * this.S('p2'), c = [fs.x, fs.y, fs.z];
       douse(g, c, R);
       for (const t of targetsNear(g, c, R)) if (t.kind === 'debris' || t.kind === 'threat') { const r = t.ref, ox = r.x - c[0], oz = r.z - c[2], d = hyp(ox, oz) || 1; r.asleep = false; r.pinned = false; r.vx += (-oz / d * 18 - ox / d * 4) * dt * 3; r.vz += (ox / d * 18 - oz / d * 4) * dt * 3; r.vy += 9 * dt; }
       for (let k = 0; k < 3; k++) { const an = this.whirl + k * 2.1; g.fx?.emit('dust', [c[0] + Math.cos(an) * R * 0.5, c[1] - 0.5 + k, c[2] + Math.sin(an) * R * 0.5], 1, [-Math.sin(an) * 20, 3, Math.cos(an) * 20], 2); }
@@ -131,10 +134,10 @@ export class Abilities {
   // ---------- Tidecaller: water jet is his beam (powers.js); the wave is his own ----------
   tidecaller(dt, inp, dir, eye, P) {
     const g = this.g, fs = g.fs;
-    if (P('fire2') && this.cd2 <= 0 && this._spend(15)) {
-      const h = hyp(dir[0], dir[2]) || 1, d = [dir[0] / h, 0, dir[2] / h];
-      this.fields.push({ kind: 'wave', p: [fs.x + d[0] * 6, fs.y, fs.z + d[2] * 6], d, left: 3.2, hit: new Set() });
-      g.avatar?.act?.('push'); this.cd2 = 1.2;
+    if (P('fire2') && this.cd2 <= 0 && this._spend(15, 'p2')) {
+      const h = hyp(dir[0], dir[2]) || 1, d = [dir[0] / h, 0, dir[2] / h], k = this.S('p2');
+      this.fields.push({ kind: 'wave', p: [fs.x + d[0] * 6, fs.y, fs.z + d[2] * 6], d, left: 3.2 * Math.sqrt(k), size: k, hit: new Set() });
+      g.avatar?.act?.('push'); this.cd2 = 1.2 * this.S('p2Cd');
     }
   }
 
@@ -142,17 +145,17 @@ export class Abilities {
   weaver(dt, inp, dir, eye, P) {
     const g = this.g;
     if (inp.fire1 && this.cd <= 0) {
-      this.cd = 0.3; g.avatar?.act?.('shoot');
-      this._shoot('web', eye, dir, 150, 140, (t, p) => { if (t) bind(g, t, 12); g.fx?.emit('web', p, 10, [0, 0, 0], 1); }, 'web');
+      if (!this._spend(1, 'p1')) return; this.cd = 0.3 * this.S('p1Cd'); g.avatar?.act?.('shoot');
+      this._shoot('web', eye, dir, 150, 140 * this.S('p1Range'), (t, p) => { if (t) bind(g, t, 12 * this.S('p1')); g.fx?.emit('web', p, 10, [0, 0, 0], 1); }, 'web');
     }
-    if (P('fire2') && this.cd2 <= 0 && this._spend(8)) {
-      this.cd2 = 1; g.avatar?.act?.('shoot');
+    if (P('fire2') && this.cd2 <= 0 && this._spend(8, 'p2')) {
+      this.cd2 = 1 * this.S('p2Cd'); g.avatar?.act?.('shoot');
       this._shoot('net', eye, dir, 90, 60, (t, p) => this._net(p), 'web');
     }
   }
   _net(p) { // a net opens where it lands: falling people and debris are caught, anyone fleeing inside is wrapped up
-    const g = this.g; g.fx?.emit('web', p, 40, [0, 0, 0], 6);
-    for (const t of targetsNear(g, p, 12)) bind(g, t, 15);
+    const g = this.g, R = 12 * this.S('p2'); g.fx?.emit('web', p, 40, [0, 0, 0], R / 2);
+    for (const t of targetsNear(g, p, R)) bind(g, t, 15);
     for (const a of g.traffic?.peds || []) if (a.rag && hyp(a.x - p[0], (a.y || 0) - p[1], a.z - p[2]) < 12 && a.rag.vy) a.rag.vy = Math.max(a.rag.vy, -1);
     this.fields.push({ kind: 'net', p: [...p], left: 6 });
   }
@@ -160,17 +163,18 @@ export class Abilities {
   // ---------- Colossus: smash and thunderclap ----------
   colossus(dt, inp, dir, eye, P) {
     const g = this.g, fs = g.fs, s = 2.1;
-    if (P('fire1') && this.cd <= 0 && this._spend(3)) {
-      this.cd = 0.55; g.avatar?.act?.('smash');
-      const c = [fs.x + dir[0] * 6, fs.y + dir[1] * 6, fs.z + dir[2] * 6];
-      batter(g, c, 9, 900);
-      for (const t of targetsNear(g, c, 12)) strike(g, t, 220, dir, { push: 45 });
+    if (P('fire1') && this.cd <= 0 && this._spend(3, 'p1')) {
+      this.cd = 0.55 * this.S('p1Cd'); g.avatar?.act?.('smash'); const rr = this.S('p1Range');
+      const c = [fs.x + dir[0] * 6 * rr, fs.y + dir[1] * 6 * rr, fs.z + dir[2] * 6 * rr];
+      batter(g, c, 9 * rr, 900 * this.S('p1'));
+      for (const t of targetsNear(g, c, 12 * rr)) strike(g, t, 220 * this.S('p1'), dir, { push: 45 });
+      g.kits?.rage?.(6);
       g.fx?.emit('dust', c, 30, [dir[0] * 10, 6, dir[2] * 10], 8 * s / 2); if (g.heroics) g.heroics.shake = Math.max(g.heroics.shake, 0.6);
       g.bus?.emit('hero:impact', { point: c, energy: 900 });
     }
-    if (P('fire2') && this.cd2 <= 0 && this._spend(20)) { // two hands together: a ring of pressure that blows fires out and knocks everything flat
-      this.cd2 = 2; g.avatar?.act?.('clap');
-      const c = [fs.x, fs.y, fs.z], R = 70; douse(g, c, R);
+    if (P('fire2') && this.cd2 <= 0 && this._spend(20, 'p2')) { // two hands together: a ring of pressure that blows fires out and knocks everything flat
+      this.cd2 = 2 * this.S('p2Cd'); g.avatar?.act?.('clap');
+      const c = [fs.x, fs.y, fs.z], R = 70 * this.S('p2'); douse(g, c, R);
       for (const t of targetsNear(g, c, R)) { const ox = t.x - c[0], oy = t.y - c[1], oz = t.z - c[2], d = hyp(ox, oy, oz) || 1; strike(g, t, 70 * (1 - d / R), [ox / d, Math.max(0.2, oy / d), oz / d], { push: 30 * (1 - d / R) + 5 }); }
       this.fields.push({ kind: 'ring', p: c, r: 0, R, left: 0.8 }); if (g.heroics) g.heroics.shake = Math.max(g.heroics.shake, 1); g.bus?.emit('hero:impact', { point: c, energy: 400 });
     }
@@ -179,16 +183,16 @@ export class Abilities {
   // ---------- Arcanist: homing bolts, the ward ----------
   arcanist(dt, inp, dir, eye, P) {
     const g = this.g, fs = g.fs;
-    if (inp.fire1 && this.cd <= 0 && this._spend(3)) {
-      this.cd = 0.4; g.avatar?.act?.('cast');
-      const lock = aimTarget(g, eye, dir, 400, 0.6);
+    if (inp.fire1 && this.cd <= 0 && this._spend(3, 'p1')) {
+      this.cd = 0.4 * this.S('p1Cd'); g.avatar?.act?.('cast'); const pw = this.S('p1');
+      const lock = aimTarget(g, eye, dir, 400 * this.S('p1Range'), 0.6);
       const s = { kind: 'bolt', p: [...eye], v: dir.map((d) => d * 110), left: 5, lock, trail: 'magic' };
-      s.onHit = (t, p) => { if (t?.kind === 'suspect') bind(g, t); else if (t) strike(g, t, 120, s.v.map((v) => v / 110), { energy: true, push: 10 }); else { const h = g.powers?.castRay?.(p, s.v.map((v) => v / 110), 3); if (h?.kind === 'building') g.damage?.damage(h.id, 60, p); } g.fx?.emit('magic', p, 20, [0, 2, 0], 3); };
+      s.onHit = (t, p) => { if (t?.kind === 'suspect') bind(g, t); else if (t) strike(g, t, 120 * pw, s.v.map((v) => v / 110), { energy: true, push: 10 }); else { const h = g.powers?.castRay?.(p, s.v.map((v) => v / 110), 3); if (h?.kind === 'building') g.damage?.damage(h.id, 60, p); } g.fx?.emit('magic', p, 20, [0, 2, 0], 3); };
       this.shots.push(s);
     }
-    if (P('fire2') && this.cd2 <= 0 && this._spend(18)) {
-      this.cd2 = 3; g.avatar?.act?.('cast');
-      this.fields.push({ kind: 'ward', p: [fs.x, fs.y, fs.z], R: 30, left: 10 });
+    if (P('fire2') && this.cd2 <= 0 && this._spend(18, 'p2')) {
+      this.cd2 = 3 * this.S('p2Cd'); g.avatar?.act?.('cast'); const k = this.S('p2');
+      this.fields.push({ kind: 'ward', p: [fs.x, fs.y, fs.z], R: 30 * k, left: 10 * k });
     }
   }
 
@@ -196,31 +200,31 @@ export class Abilities {
   blink(dt, inp, dir, eye) {}
   /** Called by kits.js before an aimed blink: if a threat is lined up, blink to it and hit it. Returns true if it struck. */
   blinkStrike(eye, dir) {
-    const g = this.g, fs = g.fs, t = aimTarget(g, eye, dir, 300, 0.985); if (!t) return false;
+    const g = this.g, fs = g.fs, t = aimTarget(g, eye, dir, 300 * this.S('p1Range'), 0.985); if (!t) return false;
     const d = hyp(t.x - fs.x, t.z - fs.z) || 1;
     g.fx?.emit('magic', [fs.x, fs.y, fs.z], 25, [0, 2, 0], 2);
     fs.x = t.x - (t.x - fs.x) / d * 1.8; fs.z = t.z - (t.z - fs.z) / d * 1.8; fs.y = Math.max(t.y - 0.5, (g.env?.groundAt?.(fs.x, fs.z) ?? 0) + 1.2); fs.vx = fs.vy = fs.vz = 0;
-    if (t.kind === 'suspect') bind(g, t); else strike(g, t, 150, dir, { push: 14 });
+    if (t.kind === 'suspect') bind(g, t); else strike(g, t, 150 * this.S('p1'), dir, { push: 14 });
     g.fx?.emit('magic', [t.x, t.y, t.z], 25, [0, 2, 0], 2); g.avatar?.act?.('punch'); return true;
   }
 
   // ---------- Kinetic: force push, stasis bubble ----------
   kinetic(dt, inp, dir, eye, P) {
     const g = this.g;
-    if (P('fire1') && this.cd <= 0 && this._spend(6)) {
-      this.cd = 0.45; g.avatar?.act?.('push');
-      for (const t of targetsNear(g, eye, 80)) {
+    if (P('fire1') && this.cd <= 0 && this._spend(6, 'p1')) {
+      this.cd = 0.45 * this.S('p1Cd'); g.avatar?.act?.('push'); const reach = 80 * this.S('p1Range'), pw = this.S('p1');
+      for (const t of targetsNear(g, eye, reach)) {
         const ox = t.x - eye[0], oy = t.y - eye[1], oz = t.z - eye[2], d = hyp(ox, oy, oz) || 1;
         if ((ox * dir[0] + oy * dir[1] + oz * dir[2]) / d < 0.82) continue;
-        strike(g, t, 30, dir, { push: 40 * (1 - d / 100) });
+        strike(g, t, 30 * pw, dir, { push: 40 * pw * (1 - d / (reach * 1.25)) });
       }
       for (const b of g.physics?.bodies || []) { if (b === g.powers?.held || b.kind === 'threat' || b.kind === 'debris') continue; const ox = b.x - eye[0], oy = b.y - eye[1], oz = b.z - eye[2], d = hyp(ox, oy, oz) || 1; if (d < 80 && (ox * dir[0] + oy * dir[1] + oz * dir[2]) / d > 0.82) { b.asleep = false; b.pinned = false; b.vx += dir[0] * 25; b.vy += dir[1] * 25 + 5; b.vz += dir[2] * 25; } }
       for (let k = 0; k < 14; k++) g.fx?.emit('magic', [eye[0] + dir[0] * k * 5, eye[1] + dir[1] * k * 5, eye[2] + dir[2] * k * 5], 1, [dir[0] * 30, dir[1] * 30, dir[2] * 30], 1 + k * 0.3);
     }
-    if (inp.fire2 && this._spend(9 * dt)) { // hold: everything inside the bubble stops where it is
+    if (inp.fire2 && this._spend(9 * dt, 'p2')) { // hold: everything inside the bubble stops where it is
       const lock = aimTarget(g, eye, dir, 120, 0.95), h = !lock && g.powers?.castRay?.(eye, dir, 120); // the bubble settles on whatever you are looking at
       const c = lock ? [lock.x, lock.y, lock.z] : h ? h.point : [eye[0] + dir[0] * 60, eye[1] + dir[1] * 60, eye[2] + dir[2] * 60];
-      let f = this.fields.find((x) => x.kind === 'stasis'); if (!f) { f = { kind: 'stasis', p: c, R: 18, left: 0.2 }; this.fields.push(f); }
+      let f = this.fields.find((x) => x.kind === 'stasis'); if (!f) { f = { kind: 'stasis', p: c, R: 18 * this.S('p2'), left: 0.2 }; this.fields.push(f); }
       f.p = c; f.left = 0.2; f.held = (f.held || 0) + dt; g.avatar?.act?.('hold');
     }
   }
@@ -228,17 +232,17 @@ export class Abilities {
   // ---------- Pyre: fireballs, absorb ----------
   pyre(dt, inp, dir, eye, P) {
     const g = this.g, fs = g.fs;
-    if (inp.fire1 && this.cd <= 0 && this._spend(2.5)) {
-      this.cd = 0.25; g.avatar?.act?.('shoot');
+    if (inp.fire1 && this.cd <= 0 && this._spend(2.5, 'p1')) {
+      this.cd = 0.25 * this.S('p1Cd'); g.avatar?.act?.('shoot'); const pw = this.S('p1'), br = 8 * this.S('p1Range');
       this._shoot('fireball', eye, dir, 120, 500, (t, p) => {
-        g.fx?.emit('fire', p, 25, [0, 4, 0], 5); g.fx?.emit('smoke', p, 6, [0, 3, 0], 4);
-        for (const u of targetsNear(g, p, 8)) strike(g, u, u === t ? 90 : 40, dir, { energy: true, push: 8 });
+        g.fx?.emit('fire', p, 25, [0, 4, 0], br * 0.6); g.fx?.emit('smoke', p, 6, [0, 3, 0], 4);
+        for (const u of targetsNear(g, p, br)) strike(g, u, (u.ref === t?.ref ? 90 : 40) * pw, dir, { energy: true, push: 8 });
         batter(g, p, 4, 120);
       }, 'fire');
     }
     if (inp.fire2) { // draw nearby fires into the body: they go out, and the flame grows stronger
-      const before = g.state.hero.energy, n = douse(g, [fs.x, fs.y, fs.z], 70, [dir[0], 0, dir[2]], 0.5);
-      g.state.hero.energy = Math.min(g.powers?.maxEnergy ?? 100, before + n * 15);
+      const before = g.state.hero.energy, n = douse(g, [fs.x, fs.y, fs.z], 70 * this.S('p2'), [dir[0], 0, dir[2]], 0.5);
+      g.state.hero.energy = Math.min(g.powers?.cap ?? 100, before + n * 15 * this.S('regen'));
       for (let k = 0; k < 3; k++) { const r = 10 + Math.random() * 40; g.fx?.emit('fire', [fs.x + dir[0] * r, fs.y + dir[1] * r, fs.z + dir[2] * r], 1, [-dir[0] * r, -dir[1] * r, -dir[2] * r], 1); }
       g.avatar?.act?.('hold');
     }
@@ -272,8 +276,8 @@ export class Abilities {
       const f = this.fields[i]; f.left -= dt;
       if (f.kind === 'wave') { // the wall of water rolls forward, putting out fires and sweeping threats away
         const sp = 45; f.p[0] += f.d[0] * sp * dt; f.p[2] += f.d[2] * sp * dt; f.p[1] = (g.env?.groundAt?.(f.p[0], f.p[2]) ?? f.p[1]) + 1;
-        douse(g, f.p, 18);
-        for (const t of targetsNear(g, f.p, 14)) if (!f.hit.has(t.ref)) { f.hit.add(t.ref); if (t.kind === 'suspect') bind(g, t); else strike(g, t, 50, [f.d[0], 0.3, f.d[2]], { push: 25 }); }
+        const sz = f.size || 1; douse(g, f.p, 18 * sz);
+        for (const t of targetsNear(g, f.p, 14 * sz)) if (!f.hit.has(t.ref)) { f.hit.add(t.ref); if (t.kind === 'suspect') bind(g, t); else strike(g, t, 50, [f.d[0], 0.3, f.d[2]], { push: 25 }); }
         for (let k = -3; k <= 3; k++) g.fx?.emit('spray', [f.p[0] - f.d[2] * k * 4, f.p[1] + 1, f.p[2] + f.d[0] * k * 4], 1, [f.d[0] * 20, 7, f.d[2] * 20], 2.5);
       } else if (f.kind === 'ward') { // inside the dome: no fire, falling things float, threats are pushed out
         douse(g, f.p, f.R);

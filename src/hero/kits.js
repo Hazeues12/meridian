@@ -3,19 +3,22 @@
 // (blink, portal, swing, wall climb, bullet time, rescue snatch, water weakness) run here each frame.
 import { ARCHETYPE, ensureCharacter, padFor, hasSenses } from './archetypes.js';
 import { Abilities } from './abilities.js';
+import { SkillBook, TREES } from './skills.js';
 
 const MACH = 343;
 // speedster top speed per speed tier (the same 1–5 keys as flight): jog, highway, race car, past sound, Mach 3
 export const RUN_SPEEDS = [12, 45, 120, 2 * MACH, 3 * MACH];
 
 /** Movement settings for fs.kit, from an archetype. Pure, for tests. */
-export function movementFor(a) {
-  const k = { flyMul: a.flyMul || 1, swimMul: a.swimMul || 1, flyCap: a.flyCap };
+export function movementFor(a, S = () => 1) {
+  const k = { flyMul: a.flyMul || 1, swimMul: a.swimMul || 1, flyCap: a.flyCap ? a.flyCap * S('move') : undefined, moveMul: a.flyCap ? 1 : S('move') };
   if (a.move !== 'fly') k.noFly = true;
   if (a.move === 'run') { k.runSpeed = (tier) => RUN_SPEEDS[Math.max(0, Math.min(4, tier | 0))]; k.waterRun = true; }
-  if (a.jump) k.jump = a.jump;
-  if (a.leapFwd) k.leapFwd = a.leapFwd;
-  if (a.superJump) k.superJump = a.superJump;
+  if (a.jump) k.jump = a.jump * S('jump');
+  if (a.leapFwd) k.leapFwd = a.leapFwd * S('jump');
+  if (a.superJump) k.superJump = a.superJump * S('special');
+  const R = a.rescue || {};
+  k.rescue = { range: (R.range || 45) * S('rescueRange'), secs: (R.secs || 1.4) * S('rescueSecs'), alt: R.alt || 16, batch: (R.batch || 1) + S('rescueBatchAdd'), verb: R.verb, water: R.water };
   return k;
 }
 
@@ -38,15 +41,15 @@ export function swingStep(s, anchor, L, dt) {
 }
 
 export class Kits {
-  constructor(game) { this.g = game; this.abilities = new Abilities(game); this.a = ARCHETYPE.paragon; this._shift = false; this._fire = false; this.swing = null; this.slow = false; }
+  constructor(game) { this.g = game; this.skills = new SkillBook(game.state); this._xpHooks(); this.abilities = new Abilities(game); this.a = ARCHETYPE.paragon; this._shift = false; this._fire = false; this.swing = null; this.slow = false; }
 
   /** Applies a saved character: movement, powers, look. */
   apply(c) {
     const g = this.g, ch = ensureCharacter(c), a = ARCHETYPE[ch.archetype];
     this.a = a; this.char = ch; g.state.character = ch;
-    g.fs.kit = movementFor(a);
+    this.refresh();
     if (a.move !== 'fly' && g.fs.mode === 'fly' && !g.fs.depth) g.fs.mode = 'ground';
-    if (g.powers) g.powers.kit = { beam: a.beam, cone: a.cone, grabRange: a.grabRange, strength: a.strength || 1, noPrimary: a.id !== 'paragon' && a.id !== 'tidecaller', noSecondary: a.id !== 'paragon', noSenses: !hasSenses(a) }; // only the Paragon's powers use the heat/freeze machinery; the Tidecaller keeps the beam for his water jet
+    this.abilities.reset(); if (g.avatar) g.avatar.style = a.style; if (g.chase) g.chase.scale = a.scale || 1;
     this.abilities.reset(); if (g.avatar) g.avatar.style = a.style; if (g.chase) g.chase.scale = a.scale || 1;
     if (g.beam?.mesh) g.beam.mesh.material.color.setHex(a.beam.color);
     g.avatar?.setLook?.(ch, a);
@@ -55,8 +58,57 @@ export class Kits {
     return ch;
   }
 
+  /** A learned skill's combined effect for the current hero type (hero/skills.js). */
+  skill(key) { return this.skills.effect(this.a.id, key); }
+
+  /** Re-applies the hero type and every learned skill to movement, powers, grab and rescue. */
+  refresh() {
+    const g = this.g, a = this.a, S = (k) => this.skill(k);
+    if (g.fs) g.fs.kit = movementFor(a, S);
+    if (g.powers) g.powers.kit = {
+      beam: a.beam, cone: a.cone, grabRange: (a.grab?.range || 60) * S('grabRange'), throwMul: (a.grab?.throw || 1) * S('throw'), strength: (a.strength || 1) * S('lift'),
+      noPrimary: a.id !== 'paragon' && a.id !== 'tidecaller', noSecondary: a.id !== 'paragon', noSenses: !hasSenses(a), ownRegen: a.id !== 'paragon', // only the Paragon uses the heat/freeze machinery; the Tidecaller keeps the beam for his water jet
+      p1: S('p1'), p1Range: S('p1Range'), p1Cost: S('p1Cost'), p2: S('p2'), p2Cost: S('p2Cost'), energyAdd: S('energyAdd'),
+    };
+  }
+
+  /** Learn a skill for the current hero type. */
+  learn(id) { const ok = this.skills.learn(this.a.id, id); if (ok) { this.refresh(); this.g.save?.(); } return ok; }
+
+  /** Experience from deeds, shared by every hero type's own book (only the hero you are playing learns). */
+  _xpHooks() {
+    const b = this.g.bus; if (!b) return;
+    const give = (n, why) => { const up = this.skills.gain(this.a.id, n); if (up) { this.g.ui?.toast?.(`${this.char?.name || this.a.name} reached level ${this.skills.of(this.a.id).level}: a new skill point to spend (Menu → Skills)`, 5); this.g.bus.emit('hero:levelup', { level: this.skills.of(this.a.id).level }); } };
+    b.on('incident:rescued', () => { give(12); this.skills.use(this.a.id, 2, 2); });
+    b.on('incident:end', ({ incident: i }) => { if (i && i.saved > 0) give(20 * (i.tier || 2)); });
+    b.on('hero:bind', () => give(8));
+    b.on('fire:extinguished', () => give(5));
+    b.on('body:hit', (e) => { if (e.body?.kind === 'threat' && e.hp <= 0 && !e.body._xp) { e.body._xp = 1; give(15); } });
+  }
+
+  /** Each hero type's energy comes from its own source (the Paragon's is sunlight, in powers.js). */
+  _regen(dt, inp) {
+    const g = this.g, fs = g.fs, a = this.a, h = g.state.hero, P = g.powers; if (a.id === 'paragon' || !P) return;
+    const cap = (P.maxEnergy ?? 100) + (P.kit?.energyAdd || 0), mul = (P.regenMul ?? 1) * this.skill('regen'), sp = Math.hypot(fs.vx, fs.vy, fs.vz);
+    const still = sp < 2, wet = fs.depth > 0.3, nearWater = wet || (g.env?.groundAt?.(fs.x, fs.z) ?? 1) < 0.5;
+    let r = 0;
+    if (a.id === 'velocity') r = fs.hSpeed > 20 ? 4 + fs.hSpeed * 0.02 : still ? -0.3 : 1.5;
+    else if (a.id === 'tidecaller') r = wet ? 14 : nearWater ? 4 : (this._dryT = (this._dryT || 0) + dt) > 120 ? -0.2 : 1;
+    else if (a.id === 'weaver') r = 4;
+    else if (a.id === 'colossus') { r = this._calmT > 8 ? -1 : 0; this._calmT = (this._calmT || 0) + dt; }
+    else if (a.id === 'arcanist') r = still && fs.mode === 'fly' ? 12 : 3;
+    else if (a.id === 'blink') r = fs.grounded ? 9 : 2;
+    else if (a.id === 'kinetic') r = still ? 10 : sp > 40 ? 1 : 4;
+    else if (a.id === 'pyre') r = 1.5 + 4 * (P.solarMul ?? 0.5);
+    if (wet) this._dryT = 0;
+    if (r > 0) r *= mul;
+    if (r > 0 ? h.energy < cap : h.energy > 0) h.energy = Math.max(0, Math.min(Math.max(cap, h.energy), h.energy + r * dt));
+  }
+  /** Colossus: rage grows from violence and hard landings. */
+  rage(n) { if (this.a.id !== 'colossus') return; const P = this.g.powers, h = this.g.state.hero; h.energy = Math.min((P?.maxEnergy ?? 100) + (P?.kit?.energyAdd || 0), h.energy + n); this._calmT = 0; }
+
   /** Bullet time for the speedster while Shift is held (the world runs at 30 %, the hero at full speed). */
-  slowFactor(inp) { this.slow = this.a.id === 'velocity' && !!inp.boost && !this.g.state.life.civilian; return this.slow ? 0.3 : 1; }
+  slowFactor(inp) { this.slow = this.a.id === 'velocity' && !!inp.boost && !this.g.state.life.civilian && this.g.state.hero.energy > 1; return this.slow ? Math.max(0.08, 0.3 / this.skill('special')) : 1; }
 
   /** Per frame, after movement. inp is this frame's input. */
   update(dt, inp) {
@@ -76,23 +128,31 @@ export class Kits {
       g.bus?.emit('hero:blink', { d: t.d, kind: a.id });
     };
     if (a.id === 'blink') {
-      if (fireEdge && !(g.state.hero.energy >= 5 && this.abilities.blinkStrike(eye, dir) && (g.state.hero.energy -= 5, true))) jump(a.beam.range, 4, 'magic');
-      if (shiftEdge) jump(3000, 18, 'magic');
+      if (fireEdge && !(g.state.hero.energy >= 5 && this.abilities.blinkStrike(eye, dir) && (g.state.hero.energy -= 5, true))) jump(a.beam.range * this.skill('p1Range'), 4 * this.skill('p1Cost'), 'magic');
+      if (shiftEdge) jump(3000 * this.skill('special'), 18, 'magic');
       if (fire2Edge) this.snatch();
     }
-    if (a.id === 'arcanist' && shiftEdge) jump(2000, 20, 'magic');
+    if (a.id === 'arcanist' && shiftEdge) jump(2000 * this.skill('special'), 20, 'magic');
     if (a.id === 'weaver') this._weave(dt, inp, eye, dir);
     if (a.id === 'pyre') { // water puts the flame out: energy drains while wet, and rain slowly wears it
-      const h = g.state.hero; if (fs.depth > 0.3) h.energy = Math.max(0, h.energy - 25 * dt);
+      const h = g.state.hero; if (fs.depth > 0.3) h.energy = Math.max(0, h.energy - 25 * dt / this.skill('special'));
       else if ((g.weather?.rain || 0) > 0.3) h.energy = Math.max(0, h.energy - 2 * dt);
       if (fs.mode === 'fly' && Math.random() < dt * 30) g.fx?.emit('fire', [fs.x, fs.y - 0.5, fs.z], 1, [-fs.vx * 0.1, 1, -fs.vz * 0.1], 0.6);
     }
     if (a.id === 'colossus' && fs.grounded && this._air && this._airVy < -25) { // a giant's landing shakes the block
       g._shockwave?.([fs.x, fs.y, fs.z], Math.min(80, -this._airVy), Math.min(30, -this._airVy / 3));
-      g.fx?.emit('dust', [fs.x, fs.y, fs.z], 40, [0, 6, 0], 12);
+      g.fx?.emit('dust', [fs.x, fs.y, fs.z], 40, [0, 6, 0], 12); this.rage(Math.min(15, -this._airVy / 6));
     }
     this._air = !fs.grounded && fs.mode !== 'fly'; this._airVy = fs.vy;
     this.abilities.update(dt, inp, a);
+    this._regen(dt, inp);
+    if (this.slow) g.state.hero.energy = Math.max(0, g.state.hero.energy - 4 * dt); // bullet time burns momentum
+    // mastery: using a power is how you learn it (hero/skills.js)
+    if (inp.fire1 && !this._f1u) this.skills.use(a.id, 0); if (inp.fire2 && !this._f2u) this.skills.use(a.id, 1); this._f1u = !!inp.fire1; this._f2u = !!inp.fire2;
+    this._km = (this._km || 0) + Math.hypot(fs.vx, fs.vz) * dt; if (this._km > 1000) { this._km -= 1000; this.skills.use(a.id, 2); }
+    const held = g.powers?.held; // how a hero holds things: a web line, a glow of the mind
+    if (held && a.grab?.line && Math.random() < dt * 40) { const t = Math.random(); g.fx?.emit('web', [fs.x + (held.x - fs.x) * t, fs.y + (held.y - fs.y) * t, fs.z + (held.z - fs.z) * t], 1, [0, 0, 0], 0.2); }
+    if (held && a.grab?.float && Math.random() < dt * 30) g.fx?.emit('magic', [held.x, held.y, held.z], 1, [0, 1, 0], 1.5);
     if (a.id === 'velocity' && fs.grounded && fs.hSpeed > 40 && Math.random() < dt * 20) g.fx?.emit('spark', [fs.x, fs.y - 0.6, fs.z], 2, [-fs.vx * 0.05, 2, -fs.vz * 0.05], 1);
   }
 
@@ -108,7 +168,7 @@ export class Kits {
         const h = Math.hypot(dir[0], dir[2]) || 1, fx = dir[0] / h, fz = dir[2] / h; let hit = null;
         for (const el of [0.8, 0.55, 1.1, 0.35]) for (const side of [0, 0.5, -0.5, 1, -1]) { // up and ahead first, then fanning out: the nearest wall to hang a line from
           if (hit) break; const c = Math.cos(el), dx = (fx - fz * side), dz = (fz + fx * side), m = Math.hypot(dx, dz);
-          const r = g.powers?.castRay?.(eye, [dx / m * c, Math.sin(el), dz / m * c], 180); if (r && r.kind === 'building' && r.point[1] > fs.y + 5) hit = r;
+          const r = g.powers?.castRay?.(eye, [dx / m * c, Math.sin(el), dz / m * c], 180 * this.skill('special')); if (r && r.kind === 'building' && r.point[1] > fs.y + 5) hit = r;
         }
         if (hit) { this.swing = { anchor: hit.point, L: Math.hypot(hit.point[0] - fs.x, hit.point[1] - fs.y, hit.point[2] - fs.z) * 0.92 }; g.bus?.emit('hero:swing', {}); }
       }
@@ -122,14 +182,14 @@ export class Kits {
   /** Blink: grabs the nearest person in an open incident and drops them somewhere safe. */
   snatch() {
     const g = this.g, d = g.director; if (!d) return false;
-    let best = null, bd = 400;
+    let best = null, bd = 400 * this.skill('p2');
     for (const i of d.active()) {
       if (i.status !== 'open' || i.saved + i.lost >= i.civilians) continue;
       const s = d.rt.get(i.id)?.site; if (!s) continue;
       const dist = Math.hypot(s.x - g.fs.x, s.z - g.fs.z); if (dist < bd) { bd = dist; best = i; }
     }
-    if (!best || !g.state.hero.energy || g.state.hero.energy < 6) { g.ui?.toast?.('No one in danger within 400 m', 1.5); return false; }
-    g.state.hero.energy -= 6; d.rescueOne(best.id); g.fx?.emit('magic', [g.fs.x, g.fs.y, g.fs.z], 25, [0, 2, 0], 2);
+    if (!best || !g.state.hero.energy || g.state.hero.energy < 6) { g.ui?.toast?.(`No one in danger within ${Math.round(400 * this.skill('p2'))} m`, 1.5); return false; }
+    g.state.hero.energy -= 6 * this.skill('p2Cost'); const n = 1 + this.skill('rescueBatchAdd'); for (let k = 0; k < n; k++) d.rescueOne(best.id); g.fx?.emit('magic', [g.fs.x, g.fs.y, g.fs.z], 25, [0, 2, 0], 2);
     g.ui?.toast?.('Snatched to safety', 1.5); return true;
   }
 }

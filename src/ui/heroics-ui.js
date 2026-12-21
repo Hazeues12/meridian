@@ -2,6 +2,7 @@
 // district, the sun and your care, captions for super-hearing, and the Threats, Phone and Powers tabs.
 import { CAST, ACTS } from '../sim/story.js';
 import { MOVE_WORD, kitWords } from '../hero/archetypes.js';
+import { TREES, MASTERY, xpForLevel } from '../hero/skills.js';
 import { VILLAINS, VILLAIN } from '../data/villains.js';
 import { KINDS } from '../sim/catastrophe.js';
 import { ALERT_SECONDS } from '../sim/villains.js';
@@ -22,8 +23,31 @@ export class HeroicsUI {
     if (ui.hud.classList.contains('touch')) { this.alertEl.style.bottom = 'auto'; this.alertEl.style.top = '240px'; this.decide.style.bottom = 'auto'; this.decide.style.top = '330px'; } // phones: keep clear of the thumb controls
     ui.hud.append(this.alertEl, this.decide); document.body.append(this.caption);
   }
-  tabs() { return [['threats', 'Threats'], ['phone', `Phone${this.g.heroics.story.s.choices.length ? ' (!)' : ''}`], ['powers', 'Powers']]; }
-  draw(id, b) { if (id === 'threats') return this._threats(b), true; if (id === 'phone') return this._phone(b), true; if (id === 'powers') return this._powers(b), true; return false; }
+  tabs() { return [['threats', 'Threats'], ['phone', `Phone${this.g.heroics.story.s.choices.length ? ' (!)' : ''}`], ['powers', 'Powers'], ['skills', `Skills${this.g.kits?.skills.of(this.g.kits.a.id).points ? ' (!)' : ''}`]]; }
+  draw(id, b) { if (id === 'threats') return this._threats(b), true; if (id === 'phone') return this._phone(b), true; if (id === 'powers') return this._powers(b), true; if (id === 'skills') return this._skills(b), true; return false; }
+
+  /** The hero type's skill tree: three branches, learned with points (from deeds) and mastery (from use). */
+  _skills(b) {
+    const g = this.g, h = this.h, K = g.kits; if (!K) return; const a = K.a, s = K.skills.of(a.id), T = TREES[a.id], need = xpForLevel(s.level);
+    b.append(h('h3', {}, `${K.char?.name || a.name} · level ${s.level}`),
+      h('div', { class: 'muted' }, `${Math.floor(s.xp)} / ${need} experience to the next level · ${s.points} skill point${s.points === 1 ? '' : 's'} to spend. Experience comes from rescues, catches, fires put out and threats stopped. Using a power is how you master it.`),
+      h('div', { class: 'bar', style: 'margin:8px 0 4px;height:6px' }, h('i', { style: `width:${Math.min(100, (s.xp / need) * 100)}%;background:#f0c24b` })),
+      h('p', { class: 'muted', style: 'margin:6px 0 12px' }, `${a.resource.name}: ${a.resource.how}`));
+    const grid = h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px' });
+    T.forEach((br, bi) => {
+      const uses = Math.floor(s.uses[bi] || 0), next = MASTERY.find((m) => m > uses);
+      const col = h('div', { style: 'background:rgba(255,255,255,.04);border-radius:12px;padding:10px' }, h('b', {}, br.name), h('div', { class: 'muted', style: 'font-size:12px;margin:2px 0 8px' }, next ? `Mastery ${uses} / ${next} uses` : `Mastered (${uses} uses)`));
+      br.skills.forEach((k, ki) => {
+        const have = s.have.includes(k.id), why = K.skills.blocked(a.id, k.id);
+        const node = h('div', { style: `border:1.5px solid ${have ? '#f0c24b' : why ? 'rgba(255,255,255,.12)' : '#7fd6ff'};border-radius:10px;padding:8px;margin-top:${ki ? 8 : 0}px;opacity:${have || !why ? 1 : 0.6};position:relative` },
+          h('b', { style: 'font-size:13px' }, `${have ? '✓ ' : ''}${k.name}`), h('div', { style: 'font-size:12px;opacity:.85;margin:2px 0 4px' }, k.desc));
+        if (!have) node.append(why ? h('div', { class: 'muted', style: 'font-size:11px' }, why) : h('button', { onclick: () => { if (K.learn(k.id)) { g.ui?.toast?.(`Learned ${k.name}`, 2.5); this.g.ui?.renderMenu?.(); } } }, 'Learn (1 point)'));
+        col.append(node);
+      });
+      grid.append(col);
+    });
+    b.append(grid);
+  }
 
   update(dt) {
     const g = this.g, H = g.heroics, h = this.h; this.t -= dt; if (!H) return;

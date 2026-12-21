@@ -34,11 +34,12 @@ export function rescueState(incident, site, hero, progress = 0) {
   const point = site.access ?? { x: site.x, z: site.z, y: site.gy ?? site.y ?? 0 };
   const distance = Math.hypot(hero.x - point.x, hero.z - point.z);
   const height = hero.y - point.y;
-  const atAltitude = Math.abs(height) <= 16;
+  const M = hero.kit?.rescue || {}; // each hero type saves people its own way (hero/archetypes.js): reach, height, speed
+  const atAltitude = Math.abs(height) <= (M.alt || 16);
   const remaining = Math.max(0, incident.civilians - incident.saved - incident.lost);
   const canBrace = INCIDENT_TYPES[incident.type]?.weak === 'brace' && incident.hazard > 0 && distance < 40 && atAltitude;
-  const canRescue = remaining > 0 && incident.hazard <= RESCUE_HAZARD && distance < RESCUE_RANGE && atAltitude;
-  return { point, distance, height, atAltitude, remaining, canBrace, canRescue, progress: canRescue ? Math.min(1, progress / RESCUE_SECONDS) : 0 };
+  const canRescue = remaining > 0 && incident.hazard <= RESCUE_HAZARD && distance < (M.range || RESCUE_RANGE) && atAltitude;
+  return { point, distance, height, atAltitude, remaining, canBrace, canRescue, secs: M.secs || RESCUE_SECONDS, batch: M.batch || 1, verb: M.verb, progress: canRescue ? Math.min(1, progress / (M.secs || RESCUE_SECONDS)) : 0 };
 }
 
 export class Director {
@@ -172,9 +173,10 @@ export class Director {
     if (input.interactHeld && rescueState(i, site, hero).canBrace) this._hazard(i, BRACE_RATE * dt);
     if (T.weak === 'heat' || T.threat) i.hazard = Math.min(i.hazard, this.adapter.threatHazard(i, rt));
     // rescue: hold interact within range once the hazard is mostly contained
-    if (input.interactHeld && rescueState(i, site, hero).canRescue) {
+    const RS = rescueState(i, site, hero);
+    if (input.interactHeld && RS.canRescue) {
       rt.rescueAcc += dt;
-      if (rt.rescueAcc >= RESCUE_SECONDS) { rt.rescueAcc = 0; i.saved++; this.adapter.rescued(i, rt); this.bus.emit('incident:rescued', { incident: i }); }
+      if (rt.rescueAcc >= RS.secs) { rt.rescueAcc = 0; const n = Math.min(RS.batch, RS.remaining); for (let k = 0; k < n; k++) { i.saved++; this.adapter.rescued(i, rt); this.bus.emit('incident:rescued', { incident: i, how: RS.verb }); } }
     } else rt.rescueAcc = 0;
     if (i.saved + i.lost >= i.civilians && i.hazard <= 0) return this._resolve(i, 'done', dist);
     if (this.adapter.failed(i, rt)) return this._resolve(i, 'failed', dist);
