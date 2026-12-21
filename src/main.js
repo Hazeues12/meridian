@@ -459,11 +459,11 @@ export class Game {
     for (const s of this.systems) s.update(dt, this);
     if(inp.camera){
       if(this.driving){this.cockpit=!this.cockpit;this.ui?.toast(this.cockpit?"Driver's seat":'Chase view',1.5);}
-      else if(fs.depth>.075){this.diveEyes=!this.diveEyes;this.ui?.toast(this.diveEyes?'Diver view':'Underwater chase view',1.2);}
+      else if(fs.depth>.075&&!this.armor?.driving){this.diveEyes=!this.diveEyes;this.ui?.toast(this.diveEyes?'Diver view':'Underwater chase view',1.2);}
       else{this.chase.far=!this.chase.far;this.ui?.toast(this.chase.far?'Camera: far':'Camera: near',1.2);}
     }
     this.chase.update(dt, fs, this.aim, this.env);
-    const diver=!!this.diveEyes&&fs.depth>.075&&!this.driving&&!this.interior.active;
+    const diver=!!this.diveEyes&&fs.depth>.075&&!this.driving&&!this.armor?.driving&&!this.interior.active;
     if(diver){
       const w=this.env.waterColumn(fs.x,fs.z),{pitch,yaw}=this.aim;
       if(w){
@@ -488,7 +488,13 @@ export class Game {
       this._near0??=this.camera.near;this.camera.near=.075;this.camera.updateProjectionMatrix();
     }
     if (fs.depth<=.075 && !inCar && !this.interior.active && this._near0 != null && this.camera.near !== this._near0) { this.camera.near = this._near0; this.camera.updateProjectionMatrix(); }
-    if(this.avatar.root&&!this.interior.active&&!this.driving)this.avatar.root.visible=!diver;
+    if(this.avatar.root){
+      if(diver){this._diveHidHero=true;this.avatar.root.visible=false;}
+      else if(this._diveHidHero){
+        this._diveHidHero=false;
+        if(!this.interior.active&&!this.driving&&!this.armor?.driving)this.avatar.root.visible=true;
+      }
+    }
     fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
     this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.update(dt);
     this.city.xray.value.set(fs.x, fs.y, fs.z, this.powers.xray ? 70 : 0);
