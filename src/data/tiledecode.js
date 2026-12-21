@@ -1,3 +1,4 @@
+import { mappedWaterType } from './water-types.js';
 // Turns one OpenMapTiles vector tile (OpenFreeMap, z14) into the game's arrays, already projected into the current local frame.
 // Pure: runs in the tile Web Worker, in Node tests, and is the same layout the New York bake writes, so City / BuildingIndex /
 // Traffic accept either. Features are kept only if their centre (buildings) lies inside this tile (buildings), or clipped to its bounds (roads),
@@ -54,7 +55,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
   };
   const bld = { anchor: [], h: [], minh: [], col: [], n: [], v: [], key: [] };
   const road = { cls: [], flag: [], dir: [], walk: [], vstart: [0], v: [] };
-  const water = new PolySet(), parks = new PolySet();
+  const water = new PolySet(), parks = new PolySet(), flow = [];
   const places = [];
   let seen = 0, untagged = 0, heightsFromOverture = 0, addedFromOverture = 0;
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf || 0);
@@ -129,7 +130,18 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
         flush();
       }
     }
-    if (L.water) for (let i = 0; i < L.water.length; i++) for (const poly of polysOf(L.water.feature(i).toGeoJSON(x, y, z).geometry)) water.add(0, poly.map(toLocalRing));
+    if (L.water) for (let i = 0; i < L.water.length; i++) {
+      const ft = L.water.feature(i);
+      for (const poly of polysOf(ft.toGeoJSON(x, y, z).geometry)) water.add(mappedWaterType(ft.properties), poly.map(toLocalRing));
+    }
+    if (L.waterway) for (let i = 0; i < L.waterway.length; i++) {
+      const ft = L.waterway.feature(i), q = ft.properties;
+      if (!['river','canal','stream'].includes(q.class) || q.brunnel === 'tunnel') continue;
+      for (const line of linesOf(ft.toGeoJSON(x, y, z).geometry)) for (let k = 1; k < line.length; k++) {
+        const seg = clipRoad(line[k - 1], line[k], B); if (!seg) continue;
+        for (const [lon, lat] of seg) { const pt = frame.toLocal(lat, lon); flow.push(pt.x, pt.z); }
+      }
+    }
     if (L.park) for (let i = 0; i < L.park.length; i++) for (const poly of polysOf(L.park.feature(i).toGeoJSON(x, y, z).geometry)) parks.add(0, poly.map(toLocalRing));
     if (L.landcover) for (let i = 0; i < L.landcover.length; i++) {
       const ft = L.landcover.feature(i), c = { grass: 1, wood: 2, sand: 3, farmland: 4 }[ft.properties.class];
@@ -149,7 +161,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
     b_anchor: Int32Array.from(bld.anchor), b_h: Uint16Array.from(bld.h), b_minh: Uint16Array.from(bld.minh), b_col: Uint32Array.from(bld.col),
     b_n: Uint8Array.from(bld.n), b_v: Int16Array.from(bld.v),
     r_class: Uint8Array.from(road.cls), r_dir: Int8Array.from(road.dir), r_flag: Uint8Array.from(road.flag), r_walk: Uint8Array.from(road.walk), r_vstart: Uint32Array.from(road.vstart), r_v: Float32Array.from(road.v),
-    ...water.arrays('w'), ...parks.arrays('p'),
+    w_line: Float32Array.from(flow), ...water.arrays('w'), ...parks.arrays('p'),
   };
   return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays, keys: bld.key, places, stats: { buildings: bld.n.length, seen, untagged, heightsFromOverture, addedFromOverture, roads: road.cls.length } };
 }

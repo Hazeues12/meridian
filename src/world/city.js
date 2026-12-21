@@ -1,3 +1,5 @@
+import { WATER, nearestFlow } from '../data/water-types.js';
+import { animateWater } from './water.js';
 // Streaming real-city renderer: one cell per loaded map tile (z14, about 1.5-2.4 km across), with buildings, roads, water and parks.
 // Tiles arrive from WorldStream (network or the baked New York pack); cells build incrementally under a per-frame time budget so flying never hitches.
 import * as THREE from 'three';
@@ -210,13 +212,18 @@ function concat(parts) {
 }
 
 export class City {
-  constructor(scene, index, groundAt, nightUniform) {
+  constructor(scene, index, groundAt, nightUniform, water = null) {
     this.scene = scene; this.index = index; this.groundAt = groundAt;
     this.group = new THREE.Group(); scene.add(this.group);
     this.xray = { value: new THREE.Vector4(0, 0, 0, 0) }; // xyz = centre, w = radius (0 = off)
     this.holes = { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4(0, 0, 0, 0)) }; this.holeN = 0;
     this.matB = buildingMaterial(nightUniform, this.xray, this.holes);
     this.matF = flatMaterial();
+    if (water) {
+      this.matWater = flatMaterial();
+      this.matWater.userData.water = water;
+      animateWater(this.matWater, false, water.lowPower);
+    }
     this.hero = { value: new THREE.Vector3(0, -1e6, 0) };
     this.matI = interiorMaterial(this.holes, this.hero);
     this.interiors = new Map(); // building id -> mesh of real floor slabs (buildings the hero broke into)
@@ -336,6 +343,7 @@ export class City {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(geo.pos, 3));
       g.setAttribute('color', new THREE.BufferAttribute(geo.col, 3, true));
+      if (geo.water) g.setAttribute('aWater', new THREE.BufferAttribute(geo.water, 3));
       if (geo.bh) g.setAttribute('aBH', new THREE.BufferAttribute(geo.bh, 3));
       if (indexed) g.setIndex(new THREE.BufferAttribute(geo.idx, 1));
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 150, 0), r);
@@ -355,7 +363,14 @@ export class City {
     if (pw.length) { const pg = buildFlatPolys(a, 'p', pw, { cx, cz, x0, z0, x1, z1, groundAt: this.groundAt, lift: 0.1, maxEdge: detail === 0 ? 40 : 110, flat: false }); if (pg.pos.length) mk(pg, this.matF, false); }
     yield;
     const ww = all2('w'); // draped, not flat: lakes and rivers inland sit well above sea level
-    if (ww.length) { const wg = buildFlatPolys(a, 'w', ww, { cx, cz, x0, z0, x1, z1, groundAt: this.groundAt, lift: 0.13, maxEdge: detail === 0 ? 60 : 160, flat: false }); if (wg.pos.length) mk(wg, this.matF, false); }
+    if (ww.length) {
+      const waterAt = this.matWater ? (type, x, z, eastWest) => {
+        if (!type) return this.legacyWater?.(x, z) ?? {type: WATER.LAKE};
+        return { type, flow: type === WATER.RIVER ? nearestFlow(a.w_line, x, z) ?? (eastWest ? [1,0] : [0,1]) : null };
+      } : null;
+      const wg = buildFlatPolys(a, 'w', ww, { cx, cz, x0, z0, x1, z1, groundAt: this.groundAt, lift: 0.19, maxEdge: detail === 0 ? 55 : 140, flat: false, waterAt });
+      if (wg.pos.length) cell.waterMesh = mk(wg, this.matWater ?? this.matF, false);
+    }
     return cell;
   }
 

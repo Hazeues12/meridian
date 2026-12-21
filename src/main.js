@@ -1,3 +1,5 @@
+import { WaterSurface } from './world/water.js';
+import { legacyWater } from './data/water-types.js';
 import {regionAt,WORLD_HUBS} from './data/world-regions.js';
 import { ShippingView } from './world/shipping.js';
 import { Aviation } from './world/aviation.js';
@@ -117,15 +119,17 @@ export class Game {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(70, 1, 1, 6e6);
     this.sky = new Sky(this.scene);
+    this.water = new WaterSurface(this.sky, LOW_POWER);
     if (!Number.isInteger(state.flags.quality)) state.flags.quality = LOW_POWER ? 0 : 1; // phones start on Low, computers on Medium
     this.gfx = new Renderer(this.renderer, this.scene, this.camera, this.sky, state.flags.quality);
-    this.terrain = new Terrain(this.scene, this.hf, this.frame);
+    this.terrain = new Terrain(this.scene, this.hf, this.frame, this.water);
     this.terrain.drape = new DrapeClient(); // paints the real map (roads, towns, land use, water) onto the ground at every distance
     this.terrain.drape.aerial = state.flags.aerial !== false; // US aerial photos underneath, unless switched off in Options
     onProgress('Preparing the map…');
     const groundAt = (x, z) => this.terrain.groundAt(x, z);
     this.buildings = new BuildingIndex();
-    this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight); this.city.lat = this.frame.lat0; // roof materials depend on the region
+    this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight, this.water); this.city.lat = this.frame.lat0; // roof materials depend on the region
+    this.city.legacyWater = (x, z) => { const {lat,lon} = this.frame.toLL(x,z); return legacyWater(lat,lon,groundAt(x,z)); };
     this.city.roofJob = (x0, z0, S) => this.terrain.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0, z0, S, px: LOW_POWER ? 1024 : 2048, zoom: 14, photoOnly: true }).then((r) => r.bitmap);
     this.city.aerialAt = (x, z) => { const d = this.terrain.drape; if (!d?.aerial || d.aerialState === 'fail') return false; const ll = this.frame.toLL(x, z); return inAerialCoverage({ north: ll.lat, south: ll.lat, west: ll.lon, east: ll.lon }); };
     this.baked = this.packs.nyc ? new BakedTiles(this.packs.nyc) : null; // New York works offline and inside the Claude artifact
@@ -153,7 +157,7 @@ export class Game {
       cap: LOW_POWER ? 3 : 5,
     });
     this.aviation = new Aviation(this.scene, this.frame);
-    this.shipping = new ShippingView(this.scene, this.frame);
+    this.shipping = new ShippingView(this.scene, this.frame, this.water);
     this.impacts = []; // hero impact events from this frame
     this.bus = createBus();
     this.fx = new Particles(this.scene); this.beam = new Beam(this.scene);
@@ -377,7 +381,7 @@ export class Game {
     if ((this._countsT -= dt) <= 0) { this._countsT = 2; if (this.net?.ok) this.counts.want(hero.lat, hero.lon); }
     if (this.counts.version !== this._countsV) { this._countsV = this.counts.version; this._applyData(this.traffic); }
     this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.update(dt, fs);
-    this.wildlife.update(dt, hero); this.aviation.update(dt, hero); this.shipping.update(dt, hero);
+    this.wildlife.update(dt, hero); this.aviation.update(dt, hero);
     this.director.update(dt, fs, inp); this.rep.tick(dt); this.crises.tick(dt);
     for (const s of this.systems) s.update(dt, this);
     if (inp.camera) { if (this.driving) { this.cockpit = !this.cockpit; this.ui?.toast(this.cockpit ? "Driver's seat (Z for the chase view)" : 'Chase view', 1.5); } else { this.chase.far = !this.chase.far; this.ui?.toast(this.chase.far ? 'Camera: far' : 'Camera: near', 1.2); } }
@@ -400,6 +404,7 @@ export class Game {
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
     this.markers.update(this.camera.position, performance.now() * 0.001);
     this._weather(dt);
+    this.water.update(dt, this.weather); this.shipping.update(dt, hero);
     this.audio.update(dt);
     this.gfx.update(dt, fs.x, fs.y, fs.z);
     if (!this.skipRender) this.gfx.render(this.sky.uniforms.uNight.value); // tests simulate many frames without drawing them

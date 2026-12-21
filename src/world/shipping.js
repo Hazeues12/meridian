@@ -1,3 +1,4 @@
+import { oceanSwell } from './water.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { haversine } from '../core/geo.js';
@@ -86,8 +87,8 @@ function vessel(route){
 }
 
 export class ShippingView {
- constructor(scene,frame){
-  this.frame=frame;this.sim=new Shipping();this.t=0;this.nearby='';
+ constructor(scene,frame,water = null){
+  this.frame=frame;this.water=water;this.sim=new Shipping();this.t=0;this.nearby='';
   this.scene=scene;this.vessels=this.sim.routes.map(()=>null);
  }
  reset(frame){this.frame=frame;this.nearby='';for(const v of this.vessels)if(v)v.group.visible=false;}
@@ -103,11 +104,13 @@ export class ShippingView {
    if(!v.group.visible)continue;
    const {x,z}=this.frame.toLocal(s.lat,s.lon);
    v.group.position.set(x,.23,z);v.group.rotation.y=-s.heading;
-   // Subtle inertia and an expanding wake. The waterline stays at sea level.
    const open=s.phase==='At sea'?1:.19;
-   v.hullMesh.position.y=Math.sin(this.t*.91+i)*open*.16;
-   v.hullMesh.rotation.x=Math.sin(this.t*.85+i)*open*.0065;
-   v.hullMesh.rotation.z=Math.sin(this.t*1.12+i)*open*.014;
+   const w=oceanSwell(x,z,this.water?.time??this.t,this.water?.roughness??.3);
+   const forwardX = Math.sin(s.heading), forwardZ = -Math.cos(s.heading);
+   const pitch = w.dx*forwardX + w.dz*forwardZ, roll = w.dx*(-forwardZ) + w.dz*forwardX;
+   v.hullMesh.position.y=(w.height + Math.sin(this.t*.91+i)*.058)*open;
+   v.hullMesh.rotation.x=Math.max(-.043, Math.min(.043,-pitch))*open;
+   v.hullMesh.rotation.z=Math.max(-.057, Math.min(.057,roll))*open;
    v.wake.position.set(0,0,s.length*.48);
    v.wake.visible=s.speed>.7;v.wake.scale.z=Math.min(1,s.speed/6);
    v.foam.opacity=Math.min(.42,s.speed*.069)*(.87+Math.sin(this.t*1.4)*.1);

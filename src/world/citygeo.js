@@ -347,19 +347,36 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail = 0
 }
 
 /** Clipped, optionally draped polygons from a PolySet ('w' or 'p'). Outer rings only (holes are covered by the layer above). */
-export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, groundAt, lift, maxEdge, flat }) {
+export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, groundAt, lift, maxEdge, flat, waterAt }) {
   const poly = arrays[prefix + '_poly'], ringS = arrays[prefix + '_ring'], pv = arrays[prefix + '_v'], cls = arrays[prefix + '_cls'];
-  const pos = [], col = [];
+  const pos = [], col = [], water = waterAt ? [] : null;
   for (const k of ids) {
     const r = poly[k];
     const ring = [];
     for (let v = ringS[r]; v < ringS[r + 1]; v++) ring.push(pv[2 * v], pv[2 * v + 1]);
     const c = clipRing(ring, x0, z0, x1, z1);
     if (c.length < 6) continue;
-    const tri = earcut(c, null, 2);
+    const outerLength = c.length;
+    const holes = [];
+    if (waterAt) for (let h = r + 1; h < poly[k+1]; h++) {
+      const raw = [];
+      for (let v = ringS[h]; v < ringS[h+1]; v++) raw.push(pv[2*v], pv[2*v+1]);
+      const hole = clipRing(raw, x0, z0, x1, z1);
+      if (hole.length >= 6) { holes.push(c.length / 2); for (const n of hole) c.push(n); }
+    }
+    const tri = earcut(c, holes, 2);
     const flatTris = new Float32Array(tri.length * 2);
     for (let t = 0; t < tri.length; t++) { flatTris[2 * t] = c[2 * tri[t]]; flatTris[2 * t + 1] = c[2 * tri[t] + 1]; }
     const tess = flat ? flatTris : tessellate(flatTris, maxEdge);
+    let wet = null;
+    if (waterAt) {
+      let wx = 0, wz = 0, minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (let j = 0; j < outerLength; j += 2) {
+        wx += c[j]; wz += c[j + 1]; minX = Math.min(minX, c[j]); maxX = Math.max(maxX, c[j]);
+        minZ = Math.min(minZ, c[j + 1]); maxZ = Math.max(maxZ, c[j + 1]);
+      }
+      wet = waterAt(cls[k], wx / (outerLength / 2), wz / (outerLength / 2), maxX-minX > maxZ-minZ);
+    }
     const rgb = prefix === 'w' ? WATER_C : PARK_C[cls[k]] || PARK_C[0];
     for (let t = 0; t < tess.length; t += 6) {
       let a = [tess[t], tess[t + 1]], b = [tess[t + 2], tess[t + 3]], d = [tess[t + 4], tess[t + 5]];
@@ -367,8 +384,9 @@ export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, gr
       for (const q of [a, b, d]) {
         pos.push(q[0] - cx, flat ? lift : Math.max(0, groundAt(q[0], q[1])) + lift, q[1] - cz);
         col.push(rgb[0], rgb[1], rgb[2]);
+        if (wet) water.push(wet.type, wet.flow?.[0] ?? 0., wet.flow?.[1] ?? 1.);
       }
     }
   }
-  return { pos: Float32Array.from(pos), col: Uint8Array.from(col) };
+  return { pos: Float32Array.from(pos), col: Uint8Array.from(col), ...(water ? { water: Float32Array.from(water) } : {}) };
 }

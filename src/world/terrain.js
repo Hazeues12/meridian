@@ -1,3 +1,4 @@
+import { animateWater } from './water.js';
 // Real terrain: nested LOD rings of chunk meshes sampled from the analytic HeightField.
 import * as THREE from 'three';
 import { LOW_POWER } from '../core/device.js';
@@ -74,12 +75,13 @@ export function biomeColor(c, lat, lon, h, ny, nyBlend) {
 }
 
 export class Terrain {
-  constructor(scene, hf, frame) {
+  constructor(scene, hf, frame, water = null) {
     this.scene = scene; this.hf = hf; this.frame = frame;
     this.group = new THREE.Group(); scene.add(this.group);
     this.chunks = new Map();
     this.queue = [];
-    this.material = applyCurvature(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.water = water;
+    this.material = this._withSea(applyCurvature(new THREE.MeshLambertMaterial({ vertexColors: true })));
     this._c = new THREE.Color();
     this.budget = 2;
     this.dirty = new Set(); // chunks whose ground got finer data since they were built
@@ -87,6 +89,12 @@ export class Terrain {
     this.drapes = new Map(); // chunk key -> { tex, mat, bitmap } or { failedAt }
     this.drapeFrame = 0; this.drapeInflight = 0;
     this.stats = { drapes: 0, drapeFailed: 0 };
+  }
+
+  _withSea(mat) {
+    if (!this.water) return mat;
+    mat.userData.water = this.water;
+    return animateWater(mat, true, LOW_POWER);
   }
 
   /** New elevation arrived for a lat/lon box: rebuild the chunks it touches (the old mesh stays until the new one is ready). */
@@ -138,7 +146,7 @@ export class Terrain {
           if (fid !== this.drapeFrame || !this.chunks.has(key)) { res.bitmap.close?.(); if (fid === this.drapeFrame) this.drapes.delete(key); return; }
           const tex = new THREE.Texture(res.bitmap);
           tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
-          const mat = drapeMaterial(tex);
+          const mat = this._withSea(drapeMaterial(tex));
           this._dropDrape(key);
           this.drapes.set(key, { tex, mat, bitmap: res.bitmap, retryAt: res.partial ? Date.now()+45000 : 0 }); this.chunks.get(key).material = mat; this.stats.drapes++;
         })
@@ -218,6 +226,17 @@ export class Terrain {
       col[q * 3] = this._c.r; col[q * 3 + 1] = this._c.g; col[q * 3 + 2] = this._c.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    if (this.water) {
+      const wet = new Uint8Array(N * N * 3);
+      let ocean = 0;
+      for (let q = 0; q < hs.length; q++) if (hs[q] <= -.35 && !this.hf.isLand(lat[q], lon[q])) {
+        wet[q * 3] = 255;
+        wet[q * 3 + 1] = k === 0 ? Math.round(255 * Math.min(1, Math.max(0, (-hs[q]-9)/13))) : 0;
+        ocean++;
+      }
+      g.userData.oceanVertices = ocean;
+      g.setAttribute('aWater', new THREE.BufferAttribute(wet, 3, true));
+    }
     g.computeBoundingSphere();
     const key = `${k}:${ix}:${iz}`, dr = this.drapes.get(key);
     const m = new THREE.Mesh(g, dr?.mat || this.material); // a rebuilt chunk keeps its map image

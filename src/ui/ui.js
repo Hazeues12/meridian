@@ -1,3 +1,4 @@
+import { WATER_WATCH } from '../data/water-types.js';
 import { POP_CREDIT, POP_SOURCE } from '../data/crowd-population.js';
 import { SHIPPING_ROUTES } from '../data/shipping-routes.js';
 import { CIRCUITS } from '../sim/aviation.js';
@@ -542,6 +543,17 @@ export class UI {
       h('h3', {}, 'Built-in city maps'),
       h('p', {class:'muted'}, 'Real roads, buildings and elevation around these city centers. Included with the offline download. Detail beyond the bundled area may need internet.'),
       h('div', {class:'map-actions'}, ...offlineCities.map(c=>h('button',{type:'button',onclick:()=>go(c.lat,c.lon,c.name)},c.name))),
+      h('h3', {}, 'Water Watch'),
+      h('div', { class: 'muted' }, 'Compare a flowing river, a wind-rippled lake and ocean swell from low altitude.'),
+      h('div', { class: 'map-actions' }, WATER_WATCH.map(site => h('button', {
+        type: 'button', 'data-water-watch': site.id, onclick: () => {
+          g.teleport(site.lat, site.lon, site.alt);
+          g.fs.yaw = g.aim.yaw = g.state.hero.yaw = site.yaw;
+          g.aim.pitch = -.41;
+          g.save();
+          this.toast(site.name, 3); this.setOpen(null);
+        }
+      }, site.name))),
       h('h3', {}, 'Explore regions'), regionalPanel,
       h('h3', {}, 'Rural routes'),
       h('div', { class: 'muted' }, 'Jump to a mapped highway approach. The bundled road detail covers the approach into town, not the whole region.'),
