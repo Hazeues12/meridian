@@ -1,3 +1,4 @@
+import {ChicagoRiverwalk,riverwalkFloor} from './world/chicago-riverwalk.js';
 import {DuSableDetail,dusableWalkAt} from './world/dusable-detail.js';
 import {chicagoRiverLevel} from './world/chicago-water.js';
 import {CHICAGO_RUN,rescueDeckAt} from './sim/chicago-run.js';
@@ -166,6 +167,7 @@ export class Game {
     this.buildings = new BuildingIndex();
     this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight, this.water); this.city.lat = this.frame.lat0; // roof materials depend on the region
     this.dusable=new DuSableDetail(this.scene,this.sky.uniforms.uNight);
+    this.riverwalk=new ChicagoRiverwalk(this.scene);
     this.streetKit=new StreetKit(this.scene,this.sky.uniforms.uNight,{lowPower:LOW_POWER});
     this.city.legacyWater = (x, z) => { const {lat,lon} = this.frame.toLL(x,z); return legacyWater(lat,lon,groundAt(x,z)); };
     this.city.hasAerial=(x,z)=>this.terrain.hasAerial(x,z);
@@ -223,7 +225,7 @@ export class Game {
         return mapped;
       },
       waterDrift: () => [this.weather?.wind.x*.048||0,this.weather?.wind.z*.048||0],
-      groundAt: (x, z) => this.terrain.groundAt(x, z), heroDeckAt:(...p)=>rescueDeckAt(this._bridgeSite,...p)??dusableWalkAt(this.dusable?.layout,...p), roadDeckAt: (...p) => this.traffic?.deckAt(...p), buildings: this.buildings, buildingsActive: true,
+      groundAt: (x, z) => this.terrain.groundAt(x, z), heroDeckAt:(...p)=>rescueDeckAt(this._bridgeSite,...p)??dusableWalkAt(this.dusable?.layout,...p)??riverwalkFloor(this.riverwalk?.rows,...p), roadDeckAt: (...p) => this.traffic?.deckAt(...p), buildings: this.buildings, buildingsActive: true,
       wallResist: (i) => wallResistance(this.buildings.top[i] - this.buildings.base[i], footprintArea(this.buildings, i)),
       holeAt: (x, y, z) => this.city.holeAt(x, y, z), // a hole you already made: fly back through it freely
     };
@@ -360,7 +362,7 @@ export class Game {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();this.dusable?.reset();
+    this.streetKit?.reset();this.dusable?.reset();this.riverwalk?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
@@ -659,6 +661,7 @@ export class Game {
     this.underwater.update(dt,this.camera,hero,fs,this.water,this.env,this.waterAction,
       {xray:this.powers.xray,wet:this.weather.wet,night:this.sky.uniforms.uNight.value,month:new Date(this.clock.utcMs).getUTCMonth()+1});
     this.dusable.update(dt,hero,this.frame,this.traffic);
+    this.riverwalk.update(dt,hero,this.frame,this.traffic,(x,z)=>Math.max(this.env.groundAt(x,z),this.terrain.surfaceAt(x,z)));
     this.streetKit.update(dt,this.camera.position,this.city,{
       ground:(x,z)=>this.terrain.surfaceAt(x,z),underwater:this.underwater.active,
       water:(x,z)=>!!this.env.waterColumn(x,z),

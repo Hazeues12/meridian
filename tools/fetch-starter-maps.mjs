@@ -25,6 +25,7 @@ for (const c of ruralCorridors) for (const key of c.tiles) {
   for (const z of [12,10,6]) wanted.add(['vector',z,x>>(14-z),y>>(14-z)].join('/'));
 }
 wanted.add(`vector/14/${lon2tx(-123.19,14)}/${lat2ty(46.1825,14)}`); // NOAA Columbia river dive waypoint
+wanted.add(`terrain/12/${lon2tx(-87.62436,12)}/${lat2ty(41.88886,12)}`); // DuSable Bridge and lower Riverwalk, east of Chicago city-center tile
 const entries = [...wanted].sort();
 let total = 0;
 for(const key of entries) {

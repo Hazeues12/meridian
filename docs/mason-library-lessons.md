@@ -224,3 +224,8 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
 - DuSable's two matching mapped upper carriageways anchor original steel trim, outside walkways, railings and lamps. Keep decor outside vehicle lanes and use the rendered walkway height for feet. No new map imagery or high-poly assets.
 - Two reusable mesh batches for the landmark, with range/altitude visibility and explicit disposal on change of local frame. Don't switch on the former blanket storefront system to dress a single landmark.
 - Architectural references: [Chicago Architecture Center](https://www.architecture.org/online-resources/buildings-of-chicago/michigan-avenue-bridge-dusable-bridge/) and [1918 rail and bridge drawings](https://www.chicagoloopbridges.com/bridges12/MS12/MICH12-3.html). These guide the game interpretation; it is not an engineering model or a surveyed replica.
+
+### Downtown Chicago riverbank pass
+- Add the missing DuSable elevation tile from AWS Terrain Tiles to the offline starter pack. The coarse fallback raised some sampled Riverwalk points by about 20 m; the detailed tile keeps them near the regulated river level.
+- Base the small walkable shoreline treatment on the named OpenStreetMap Chicago Riverwalk path, not on street centerlines. One static draw for mixed stone paving, masonry, bollards and seating, with a matching foot surface. Leave traffic geometry alone and drop the mesh when changing frames.
+- [City of Chicago Riverwalk history](https://chicago.gov/city/en/sites/chicagoriverwalk/home/site-history.html) is art direction, not a survey. Detail covers the DuSable approach only and does not claim exact paver or furniture locations.

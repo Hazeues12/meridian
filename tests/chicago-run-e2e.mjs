@@ -15,7 +15,7 @@ try{
  await p.evaluate(()=>__meridian.clock.setLocalHour(13));
  await p.waitForFunction(()=>{
   const g=__meridian;for(let k=0;k<4;k++)g.step(.035);
-  return !!g._bridgeSite&&!!g.dusable.layout;
+  return !!g._bridgeSite&&!!g.dusable.layout&&!!g.riverwalk.rows;
  },{timeout:45000,polling:120});
  const approach=await p.evaluate(()=>{
   const g=__meridian,s=g._bridgeSite,start=Math.hypot(g.fs.x-s.x,g.fs.z-s.z);
@@ -63,5 +63,20 @@ try{
   g.camera.lookAt(a.x,a.gy+.9,a.z);g.gfx.render(g.sky.uniforms.uNight.value);
  });
  await p.screenshot({path:'/tmp/meridian-dusable-over-river.png'});
- assert.deepEqual(errors,[]);console.log({approach,landed,out});
+ const bank=await p.evaluate(()=>{
+  const g=__meridian,w=g.riverwalk,rows=w.rows,visible=w.root.visible;
+  const row=rows.find(r=>r.length>12&&Math.hypot(r.a.c[0]-g._bridgeSite.x,r.a.c[1]-g._bridgeSite.z)>50);
+  if(!row)return {sorted:rows.map(r=>r.length)};
+  const x=(row.a.c[0]+row.b.c[0])/2,z=(row.a.c[1]+row.b.c[1])/2,y=(row.a.y+row.b.y)/2;
+  const floor=g.env.groundAt(x,z);
+  Object.assign(g.fs,{x,z,y:y+4,vx:0,vy:0,vz:0,mode:'ground'});
+  for(let j=0;j<80;j++)g.step(1/30);
+  const stable=g.fs.grounded&&Math.abs(g.fs.y-y-1)<.12;
+  g.camera.position.set(x+.8,y+2.2,z+1);g.camera.lookAt(row.b.c[0],y+.7,row.b.c[1]);
+  g.gfx.render(g.sky.uniforms.uNight.value);
+  return {visible,meshes:w.root.children.length,paved:rows.length,stable,floor,y,heroY:g.fs.y};
+ });
+ assert.ok(bank.visible&&bank.meshes===1&&bank.paved>4&&bank.stable&&bank.floor<180,JSON.stringify(bank));
+ await p.screenshot({path:'/tmp/meridian-chicago-riverwalk.png'});
+ assert.deepEqual(errors,[]);console.log({approach,landed,out,bank});
 }finally{await b.close();}
