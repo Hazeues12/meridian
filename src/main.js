@@ -17,6 +17,7 @@ import { Vehicle } from './sim/vehicle.js';
 import { CarInterior } from './world/carinterior.js';
 import { Sky } from './world/sky.js';
 import { City, FAR } from './world/city.js';
+import { inAerialCoverage } from './data/drape.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
 import { WorldStream, mergeRoads } from './world/stream.js';
@@ -117,10 +118,12 @@ export class Game {
     this.gfx = new Renderer(this.renderer, this.scene, this.camera, this.sky, state.flags.quality);
     this.terrain = new Terrain(this.scene, this.hf, this.frame);
     this.terrain.drape = new DrapeClient(); // paints the real map (roads, towns, land use, water) onto the ground at every distance
+    this.terrain.drape.aerial = state.flags.aerial !== false; // US aerial photos underneath, unless switched off in Options
     onProgress('Preparing the map…');
     const groundAt = (x, z) => this.terrain.groundAt(x, z);
     this.buildings = new BuildingIndex();
     this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight); this.city.lat = this.frame.lat0; // roof materials depend on the region
+    this.city.aerialAt = (x, z) => { const d = this.terrain.drape; if (!d?.aerial || d.aerialState === 'fail') return false; const ll = this.frame.toLL(x, z); return inAerialCoverage({ north: ll.lat, south: ll.lat, west: ll.lon, east: ll.lon }); };
     this.baked = this.packs.nyc ? new BakedTiles(this.packs.nyc) : null; // New York works offline and inside the Claude artifact
     this.net = new TileClient(LOW_POWER ? 1 : 2);    // every other place streams from OpenFreeMap when online
     // destruction is saved by location; old saves stored baked New York ids, which map across

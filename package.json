@@ -17,7 +17,6 @@
   "license": "ISC",
   "dependencies": {
     "@mapbox/vector-tile": "^3.0.0",
-    "3d-tiles-renderer": "^0.5.5",
     "earcut": "^3.2.5",
     "esbuild": "^0.28.2",
     "pbf": "^5.2.1",

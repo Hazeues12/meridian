@@ -62,34 +62,35 @@ export function paintPatch(ctx, tiles, p) { // eslint-disable-line no-param-reas
   // built-up areas where the low-zoom tiles carry no land use: a soft disc per town (wide views only)
   let hasUrban = false;
   for (const t of tiles) { const L = t.vt.layers.landuse; if (L) for (let i = 0; i < L.length; i++) { const c = L.feature(i).properties.class; if (c === 'residential' || c === 'suburb' || c === 'neighbourhood') { hasUrban = true; break; } } }
-  if (mpp > 60) pass('place', (t, f) => {
+  const A = !!p.aerial; // real aerial photo underneath: paint only water and roads, lightly, over it
+  if (mpp > 60 && !A) pass('place', (t, f) => {
     const s = STYLE.place[f.properties.class]; if (!s || f.type !== 1) return false;
     const r = Math.max(1, s[0] / mpp), [u, v] = proj(t.z, t.x, t.y, f.loadGeometry()[0][0]);
     ctx.globalAlpha = hasUrban ? s[1] * 0.8 : s[1]; ctx.fillStyle = STYLE.landuse.residential[0]; ctx.beginPath(); ctx.arc(u, v, r, 0, Math.PI * 2); ctx.fill(); return true;
   });
   // built-up areas from the street network itself: every local street gets a band of town colour either side, drawn
   // opaque on its own layer and laid down once, so a dense grid fills its blocks while a lone country road gets a strip
-  if (p.layer && mpp < 60) {
+  if (p.layer && mpp < 60 && !A) {
     const lay = p.layer(), lc = lay.getContext('2d'), keep = ctx;
     lc.lineCap = 'round'; lc.lineJoin = 'round'; lc.strokeStyle = STYLE.builtUp[0]; lc.lineWidth = Math.max(1, STYLE.builtUp[2] / mpp);
     ctx = lc; // path() and clipTile() draw on whichever context is current
     pass('transportation', (t, f) => { const c = f.properties.class; if (f.type !== 2 || (c !== 'minor' && c !== 'service' && c !== 'tertiary')) return false; lc.globalAlpha = 1; path(t, f.loadGeometry(), false); lc.stroke(); return false; });
     ctx = keep; ctx.globalAlpha = STYLE.builtUp[1]; ctx.drawImage(lay, 0, 0);
   }
-  pass('landcover', (t, f) => { const s = STYLE.landcover[f.properties.class] || STYLE.landcover[f.properties.subclass]; return s ? fill(t, f, s[0], s[1]) : false; });
-  pass('park', (t, f) => fill(t, f, STYLE.park[0], STYLE.park[1]));
-  pass('landuse', (t, f) => { const s = STYLE.landuse[f.properties.class]; return s ? fill(t, f, s[0], s[1]) : false; });
-  pass('water', (t, f) => (f.properties.brunnel === 'tunnel' ? false : fill(t, f, STYLE.water[0], STYLE.water[1])));
-  pass('waterway', (t, f) => { const s = STYLE.waterway[f.properties.class]; if (!s || f.properties.brunnel === 'tunnel' || s[0] / mpp < 0.15) return false; return stroke(t, f, STYLE.water[0], s[0], s[1], 0.9); });
-  pass('aeroway', (t, f) => { const c = STYLE.aeroway[f.properties.class]; if (!c) return false; return f.type === 3 ? fill(t, f, c, 0.9) : stroke(t, f, c, 45, 1); });
-  if (mpp < 6) pass('building', (t, f) => !t.clip && fill(t, f, STYLE.building, 0.95));
+  if (!A) pass('landcover', (t, f) => { const s = STYLE.landcover[f.properties.class] || STYLE.landcover[f.properties.subclass]; return s ? fill(t, f, s[0], s[1]) : false; });
+  if (!A) pass('park', (t, f) => fill(t, f, STYLE.park[0], STYLE.park[1]));
+  if (!A) pass('landuse', (t, f) => { const s = STYLE.landuse[f.properties.class]; return s ? fill(t, f, s[0], s[1]) : false; });
+  pass('water', (t, f) => (f.properties.brunnel === 'tunnel' ? false : fill(t, f, STYLE.water[0], A ? 0.45 : STYLE.water[1])));
+  pass('waterway', (t, f) => { const s = STYLE.waterway[f.properties.class]; if (!s || f.properties.brunnel === 'tunnel' || s[0] / mpp < 0.15) return false; return stroke(t, f, STYLE.water[0], s[0], s[1], A ? 0.4 : 0.9); });
+  if (!A) pass('aeroway', (t, f) => { const c = STYLE.aeroway[f.properties.class]; if (!c) return false; return f.type === 3 ? fill(t, f, c, 0.9) : stroke(t, f, c, 45, 1); });
+  if (mpp < 6 && !A) pass('building', (t, f) => !t.clip && fill(t, f, STYLE.building, 0.95));
   // roads, smallest first so highways end up on top
   const order = ['path', 'track', 'service', 'minor', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
   for (const cls of order) {
     const s = STYLE.road[cls]; if ((ROAD_MAX_MPP[cls] ?? Infinity) < mpp) continue;
-    pass('transportation', (t, f) => { const p=f.properties, pc=p.class; if (roadClass(pc)!==cls) return false; const ramp=p.ramp===1||p.ramp==='1'||p.ramp===true||pc.endsWith('_link'); const dim=t.clip||p.brunnel==='tunnel'||pc.endsWith('_construction'); return stroke(t,f,s[0],s[1]*(ramp?0.6:1),s[2]*(ramp?0.75:1),dim?0.45:1); });
+    pass('transportation', (t, f) => { const p=f.properties, pc=p.class; if (roadClass(pc)!==cls) return false; const ramp=p.ramp===1||p.ramp==='1'||p.ramp===true||pc.endsWith('_link'); const dim=t.clip||p.brunnel==='tunnel'||pc.endsWith('_construction'); return stroke(t,f,s[0],s[1]*(ramp?0.6:1)*(A?0.8:1),s[2]*(ramp?0.75:1),(dim?0.45:1)*(A?0.4:1)); });
   }
-  if (mpp < 40) pass('transportation', (t, f) => (f.properties.class === 'rail' && f.properties.brunnel !== 'tunnel' ? stroke(t, f, STYLE.rail[0], STYLE.rail[1], STYLE.rail[2], 0.9) : false));
+  if (mpp < 40 && !A) pass('transportation', (t, f) => (f.properties.class === 'rail' && f.properties.brunnel !== 'tunnel' ? stroke(t, f, STYLE.rail[0], STYLE.rail[1], STYLE.rail[2], 0.9) : false));
   ctx.globalAlpha = 1;
   return drawn;
 }
@@ -102,3 +103,18 @@ export function tilesFor(z, B) {
   for (let y = Math.max(0, ly(B.north)); y <= Math.min(n - 1, ly(B.south)); y++) for (let x = lx(B.west); x <= lx(B.east); x++) out.push({ x: ((x % n) + n) % n, y });
   return out;
 }
+
+// Public-domain aerial photos (USDA NAIP via USGS The National Map, about 1 m per pixel), United States only.
+export const AERIAL_URL = (z, x, y) => `https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${z}/${y}/${x}`;
+const US_BOXES = [[24.4, 49.5, -125, -66.8], [51, 71.6, -180, -129], [18.8, 22.4, -160.6, -154.6], [17.8, 18.6, -67.4, -65.1]]; // lower 48, Alaska, Hawaii, Puerto Rico
+/** Does a lat/lon box fall in the US aerial-photo coverage? */
+export function inAerialCoverage(B) { return US_BOXES.some(([s, n, w, e]) => B.south < n && B.north > s && B.west < e && B.east > w); }
+/** Photo zoom for a patch: about one photo pixel per canvas pixel, at most 64 photo tiles, never finer than z18. */
+export function aerialZoom(B, mpp) {
+  const lat = (B.north + B.south) / 2;
+  let z = Math.max(3, Math.min(18, Math.round(Math.log2((156543.034 * Math.cos((lat * Math.PI) / 180)) / Math.max(mpp, 0.3)))));
+  while (z > 3 && tilesFor(z, B).length > 64) z--;
+  return z;
+}
+/** Lat/lon of a web-map tile's corner (x, y may be fractional). */
+export function tileCornerLL(z, x, y) { const n = 2 ** z; return { lon: (x / n) * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI }; }

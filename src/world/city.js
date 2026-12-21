@@ -339,7 +339,7 @@ export class City {
     if (rec.segs.length) { const rg = buildRibbons(a, rec.segs, { cx, cz, groundAt: this.groundAt, roadY: rec.roadY, detail }); if (rg.idx.length) mk(rg, this.matF, true).renderOrder = 1; }
     yield;
     const all2 = (prefix) => { const n = a[prefix + '_poly'].length - 1, o = []; for (let k = 0; k < n; k++) o.push(k); return o; };
-    const pw = all2('p');
+    const pw = this.aerialAt?.(cx, cz) ? [] : all2('p'); // real aerial photo underneath: its own grass, trees and sand beat flat colour
     if (pw.length) { const pg = buildFlatPolys(a, 'p', pw, { cx, cz, x0, z0, x1, z1, groundAt: this.groundAt, lift: 0.1, maxEdge: detail === 0 ? 40 : 110, flat: false }); if (pg.pos.length) mk(pg, this.matF, false); }
     yield;
     const ww = all2('w'); // draped, not flat: lakes and rivers inland sit well above sea level

@@ -100,6 +100,8 @@ export class Terrain {
   }
 
   setFrame(frame) { this.frame = frame; this.clear(); }
+  /** Paint every ground image again (after switching aerial photos on or off). The old image stays until the new one is ready. */
+  repaintDrapes() { for (const d of this.drapes.values()) if (!d.loading) d.retryAt = 1; }
   clear() {
     for (const m of this.chunks.values()) { this.group.remove(m); m.geometry.dispose(); }
     this.chunks.clear(); this.queue.length = 0; this.dirty.clear();

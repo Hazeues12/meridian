@@ -118,7 +118,7 @@ export class UI {
     this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick to fly · drag to look · Up / Down to climb · turn the phone sideways' : 'Arrows fly and turn · Space up · C down · Shift boost · mouse to look (click first) · U hides the HUD · Tab menu · H all controls');
     this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:16px;opacity:0;transition:opacity .4s' });
     R.append(this.placeEl, this.speedo, this.objEl, h('div', { class: 'box mm' }, this.mm), this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
-    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
+    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Aerial photos: USDA, USGS The National Map · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
     this.placeShowT = 0; this._repSeen = null; this.repShowT = 0;
     this.setHud(this.g.state.flags.hud !== false);
   }
@@ -333,6 +333,9 @@ export class UI {
       h('h3', {}, 'Graphics'), row(...QUALITY.map((q, k) => h('button', { class: g.gfx.level === k ? 'on' : '', onclick: () => { F.quality = k; g.gfx.set(k); this._again(); } }, q.name)), h('span', { class: 'muted' }, 'Low for phones · Medium adds sun shadows and reflections · High adds sharper shadows and glowing windows at night.')),
       h('h3', {}, 'Meridian maps'),
       h('div', { class:'muted' }, 'The world and 3D city use open map data.'),
+      h('h3', {}, 'Ground'),
+      row(h('button', { class: g.terrain?.drape?.aerial ? 'on' : '', onclick: () => { F.aerial = !(g.terrain.drape.aerial); g.terrain.drape.aerial = F.aerial; g.terrain.repaintDrapes(); this._again(); } }, g.terrain?.drape?.aerial ? 'Aerial photos (US): on' : 'Aerial photos (US): off'),
+        h('span', { class: 'muted' }, { ok: 'Showing real aerial photos.', partial: 'Some photos still loading.', fail: "Photos aren't reachable from here (offline, or blocked inside the Claude app). Using the painted map.", none: 'Real 1 m aerial photos of the US ground (public domain, USDA NAIP via USGS). Outside the US the painted map is used.' }[g.terrain?.drape?.aerialState || 'none'])),
       h('h3', {}, 'Time and weather'),
       row(h('button', { class: g.clock.scale === 1 ? 'on' : '', onclick: () => { F.fastDay = false; g.clock.scale = 1; g.clock.syncNow(); this._again(); } }, 'Real time'),
         h('button', { class: g.clock.scale !== 1 ? 'on' : '', onclick: () => { F.fastDay = true; g.clock.scale = 30; this._again(); } }, 'Fast day (30×)'), h('span', { class: 'muted' }, 'Real time follows the actual date and local time wherever you are, so the sun and seasons match the real place.')),

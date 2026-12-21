@@ -6,7 +6,7 @@ import { fetchStarterMap, setInlineStarterMap } from './starter-map.js';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { Frame } from '../core/geo.js';
-import { paintPatch, tilesFor, tileXY2LL } from './drape.js';
+import { paintPatch, tilesFor, tileXY2LL, AERIAL_URL, inAerialCoverage, aerialZoom, tileCornerLL } from './drape.js';
 
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
 let template = null, templateP = null;
@@ -77,6 +77,30 @@ async function farBuildings({ id, origin, x, y, minH, minArea, cap, base }) {
   self.postMessage({ id, box, col }, [box.buffer, col.buffer]);
 }
 
+let aerialDown = 0; // consecutive patches where no photo loaded (blocked or offline): stop asking for a while
+async function paintAerial(ctx, B, frame, x0, z0, S, px) {
+  if (aerialDown >= 4 && Date.now() < aerialRetry) return 'fail';
+  const k = px / S, z = aerialZoom(B, S / px), list = tilesFor(z, B);
+  const got = await Promise.all(list.map(async (t) => {
+    try {
+      const r = await fetch(AERIAL_URL(z, t.x, t.y), { signal: AbortSignal.timeout(10000) });
+      if (!r.ok) return null;
+      return { t, bmp: await createImageBitmap(await r.blob()) };
+    } catch { return null; }
+  }));
+  let ok = 0;
+  for (const g of got) {
+    if (!g) continue;
+    const a = tileCornerLL(z, g.t.x, g.t.y), b = tileCornerLL(z, g.t.x + 1, g.t.y + 1);
+    const p = frame.toLocal(a.lat, unwrapNear(a.lon, (B.west + B.east) / 2)), q = frame.toLocal(b.lat, unwrapNear(b.lon, (B.west + B.east) / 2));
+    ctx.drawImage(g.bmp, (p.x - x0) * k, (p.z - z0) * k, (q.x - p.x) * k, (q.z - p.z) * k); g.bmp.close(); ok++;
+  }
+  if (!ok) { aerialDown++; if (aerialDown >= 4) aerialRetry = Date.now() + 120000; return 'fail'; }
+  aerialDown = 0;
+  return ok === list.length ? 'ok' : ok >= list.length * 0.7 ? 'ok' : 'partial';
+}
+let aerialRetry = 0;
+
 self.onmessage = async (e) => {
   if(e.data.inlineStarter){ setInlineStarterMap(e.data.inlineStarter); return; }
   if (e.data.kind === 'buildings') { try { await farBuildings(e.data); } catch (err) { self.postMessage({ id: e.data.id, error: String((err && err.message) || err) }); } return; }
@@ -90,9 +114,10 @@ self.onmessage = async (e) => {
     const {tiles, missing}=await drapeCoverage(zoom,want,(z,x,y)=>getTile(z,x,y,base),(z,x,y)=>cachedTile(z,x,y,base));
     if(missing && !tiles.length && missing===want.length) throw Error('map tiles unreachable');
     const canvas = new OffscreenCanvas(px, px), ctx = canvas.getContext('2d');
-    const drawn = paintPatch(ctx, tiles, { frame, x0, z0, S, px, layer: () => new OffscreenCanvas(px, px) });
+    const aerial = e.data.aerial && inAerialCoverage(B) ? await paintAerial(ctx, B, frame, x0, z0, S, px) : 'none';
+    const drawn = paintPatch(ctx, tiles, { frame, x0, z0, S, px, aerial: aerial === 'ok' || aerial === 'partial', layer: () => new OffscreenCanvas(px, px) });
     const bitmap = canvas.transferToImageBitmap();
-    self.postMessage({ id, bitmap, drawn, partial: missing > 0 }, [bitmap]);
+    self.postMessage({ id, bitmap, drawn, aerial, partial: missing > 0 || aerial === 'partial' }, [bitmap]);
   } catch (err) {
     self.postMessage({ id, error: String((err && err.message) || err) });
   }
