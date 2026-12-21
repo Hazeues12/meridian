@@ -100,3 +100,36 @@ export function ensureCharacter(c) {
     cape: typeof c?.cape === 'boolean' ? c.cape : a.cape, created: !!c?.created,
   };
 }
+
+/** The on-screen touch pad for a hero type: [label, kind, code, class]. Fliers climb and dive; ground heroes jump. */
+export function padFor(a) {
+  const L = a.labels, P = ['bit', 1, 'pri'], S = ['bit', 4, 'sec'];
+  const special = { velocity: ['Slow time', 'toggle'], tidecaller: ['Surge', 'toggle'], weaver: ['Swing', 'hold'], colossus: ['Super leap', 'hold'], blink: ['Long blink', 'tap'], arcanist: ['Portal', 'tap'] }[a.id] || [L.special, 'toggle'];
+  const fly = a.move === 'fly';
+  return [
+    fly ? ['Up', 'hold', 'Space', 'move'] : ['Jump', 'hold', 'Space', 'move'], [L.primary, ...P], [L.secondary, ...S],
+    fly ? ['Down', 'hold', 'KeyC', 'move'] : [special[0], special[1], 'ShiftLeft', 'move'], [L.grab, 'tap', 'KeyQ'], ['Rescue', 'hold', 'KeyE'],
+    ...(fly ? [[FLY_WORD[a.id] || 'Fly / walk', 'tap', 'KeyF', 'mode'], [special[0], special[1], 'ShiftLeft', 'mode']] : []), ['Brake', 'hold', 'KeyB', 'mode'],
+  ];
+}
+const FLY_WORD = { arcanist: 'Levitate / walk', kinetic: 'Levitate / walk', pyre: 'Flame on / off' };
+/** Only the Paragon has x-ray and super-hearing. */
+export const hasSenses = (a) => a.id === 'paragon';
+/** What moving is called for each type, for the speed readout and the growth list. */
+export const MOVE_WORD = { paragon: 'Flight', velocity: 'Running', tidecaller: 'Swimming', weaver: 'Swinging', colossus: 'Leaping', arcanist: 'Levitation', blink: 'Teleporting', kinetic: 'Levitation', pyre: 'Flame flight' };
+
+/** Mission and alert text is written for the Paragon's powers; this names the chosen hero's instead. Pure. */
+export function kitWords(text, a, touch = false) {
+  if (!text || !a || a.id === 'paragon') return text;
+  const L = a.labels, low = (s) => s.toLowerCase();
+  const btn = (name, mouse) => (touch ? `${name} button` : `${mouse}: ${name}`);
+  let t = String(text)
+    .replace(/[Ff]reeze breath \(right mouse\)/g, `${low(L.secondary)} (${touch ? 'button' : '\u0001R'})`)
+    .replace(/[Hh]eat vision \(left mouse\)/g, `${low(L.primary)} (${touch ? 'button' : '\u0001L'})`)
+    .replace(/\(right mouse\)/g, `(${btn(L.secondary, 'right mouse')})`)
+    .replace(/\(left mouse/g, `(${btn(L.primary, 'left mouse')}`)
+    .replace(/Heat vision/g, L.primary).replace(/heat vision/g, low(L.primary))
+    .replace(/Freeze breath/g, L.secondary).replace(/freeze breath/g, low(L.secondary)).replace(/\bwith heat\b/g, `with ${low(L.primary)}`).replace(/\u0001R/g, 'right mouse').replace(/\u0001L/g, 'left mouse');
+  if (a.move !== 'fly') t = t.replace(/\bfly alongside/g, 'get alongside').replace(/\bflying into them/g, 'charging into them').replace(/\bfly into him/g, 'charge into him');
+  return t;
+}

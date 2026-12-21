@@ -1,7 +1,7 @@
 // Puts the chosen hero type (hero/archetypes.js) into play. Movement numbers go to the flight state (fs.kit), the
 // two beam/cone powers are recoloured and retuned through powers.kit, and the moves that are not a beam or a cone
 // (blink, portal, swing, wall climb, bullet time, rescue snatch, water weakness) run here each frame.
-import { ARCHETYPE, ensureCharacter } from './archetypes.js';
+import { ARCHETYPE, ensureCharacter, padFor, hasSenses } from './archetypes.js';
 
 const MACH = 343;
 // speedster top speed per speed tier (the same 1–5 keys as flight): jog, highway, race car, past sound, Mach 3
@@ -45,11 +45,11 @@ export class Kits {
     this.a = a; this.char = ch; g.state.character = ch;
     g.fs.kit = movementFor(a);
     if (a.move !== 'fly' && g.fs.mode === 'fly' && !g.fs.depth) g.fs.mode = 'ground';
-    if (g.powers) g.powers.kit = { beam: a.beam, cone: a.cone, grabRange: a.grabRange, strength: a.strength || 1, noPrimary: a.move === 'blink' };
+    if (g.powers) g.powers.kit = { beam: a.beam, cone: a.cone, grabRange: a.grabRange, strength: a.strength || 1, noPrimary: a.move === 'blink', noSenses: !hasSenses(a) };
     if (g.beam?.mesh) g.beam.mesh.material.color.setHex(a.beam.color);
     g.avatar?.setLook?.(ch, a);
-    g.ui?.setPowerLabels?.(a.labels);
-    g.touch?.setLabels?.(a.labels);
+    g.ui?.setKit?.(a);
+    g.touch?.setKit?.(a, padFor(a), hasSenses(a));
     return ch;
   }
 

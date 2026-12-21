@@ -34,6 +34,7 @@ import { haversine } from '../core/geo.js';
 import { US_STATES } from '../config/states.js';
 import { QUALITY } from '../world/quality.js';
 import { mappedHarborWater } from '../world/heightfield.js';
+import { kitWords, MOVE_WORD, hasSenses } from '../hero/archetypes.js';
 
 /** Incident goals are written for keyboard and mouse; on a touch screen, name the on-screen buttons instead. */
 export function touchGoal(t,type) {
@@ -73,6 +74,7 @@ body.meridian-dive #mhud{display:none}body.meridian-dive #game{touch-action:none
 #mhud.touch .place{top:10px;left:12px}#mhud.touch .place b{font-size:16px}#mhud.touch .speedo{left:12px;top:58px;bottom:auto;min-width:0}#mhud.touch .speedo b{font-size:15px}
 #mhud.touch .top{left:auto;right:10px;transform:none;width:min(260px,46vw);font-size:12px}#mhud.touch .mm,#mhud.touch .chips{display:none}
 #mhud.touch .toast{top:auto;bottom:170px;font-size:13px}#mhud.touch .hint{bottom:auto;top:50%;margin-top:44px}#mhud.touch .attr{bottom:auto;top:3px;right:50%;transform:translateX(50%)}
+@media (orientation:landscape){#mhud.touch .attr{left:auto;right:max(8px,env(safe-area-inset-right));transform:none;max-width:30vw;text-align:right;font-size:8px;line-height:1.15}}
 @media (orientation:portrait){
 #mhud.touch .attr{top:max(2px,env(safe-area-inset-top));left:8px;right:8px;transform:none;text-align:center;font-size:7.5px;line-height:1.1;opacity:.55}
 #mhud.touch .speedo{top:calc(max(2px,env(safe-area-inset-top)) + 74px);left:8px;width:calc(50% - 26px);padding:6px 9px}
@@ -119,7 +121,18 @@ export class UI {
   }
 
 
-  toast(text, secs = 4) { this.toastEl.textContent = text; this.toastEl.style.opacity = 1; this.toastT = secs; }
+  /** The chosen hero type: its own hint line and words for every mission, alert and control (hero/archetypes.js). */
+  setKit(a) {
+    this.kit = a; this._chipKey = null;
+    const fly = a.move === 'fly';
+    this.hintEl.textContent = TOUCH
+      ? `${a.name}: left stick to ${fly ? 'fly' : 'move'} · drag to look · ${fly ? 'Up / Down to climb' : 'Jump to leap'} · ${a.labels.primary} and ${a.labels.secondary} are your powers`
+      : `${a.name} · ${a.controls} · Tab menu · H all controls`;
+    this.hintT = 30; this.hintEl.style.opacity = 1;
+  }
+  words(t) { const w = kitWords(t, this.kit, TOUCH); return TOUCH && w ? touchGoal(w) : w; }
+
+  toast(text, secs = 4) { text = this.words(text); this.toastEl.textContent = text; this.toastEl.style.opacity = 1; this.toastT = secs; }
 
   _hud() {
     const R = this.hud = h('div', { id: 'mhud', class: TOUCH ? 'touch' : '' }); document.body.append(R);
@@ -229,7 +242,7 @@ export class UI {
     if (this.open) return;
     const fs = g.fs, hero = g.state.hero, p = g.powers, rep = g.rep, dist = districtLL(hero.lat, hero.lon), sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0);
     this.speedB.textContent = fmtSpeed(sp);
-    this.speedS.textContent = `${g.driving ? `Driving · ${g.driving.agent.car ? `${g.driving.agent.car.model.brand} ${g.driving.agent.car.model.model}` : 'car'}${g.driving.veh.skid > 0.3 ? ' · skidding' : ''}` : fs.mode === 'fly' ? TIERS[fs.tier].name : 'On foot'} · ${Math.round(Math.max(0, fs.y - g.env.groundAt(fs.x, fs.z)))} m up`;
+    this.speedS.textContent = `${g.driving ? `Driving · ${g.driving.agent.car ? `${g.driving.agent.car.model.brand} ${g.driving.agent.car.model.model}` : 'car'}${g.driving.veh.skid > 0.3 ? ' · skidding' : ''}` : fs.depth > 1 && this.kit && this.kit.id !== 'paragon' ? 'Swimming' : fs.mode === 'fly' ? (this.kit && this.kit.id !== 'paragon' ? `${MOVE_WORD[this.kit.id]} · ${TIERS[fs.tier].name}` : TIERS[fs.tier].name) : this.kit?.id === 'velocity' && fs.hSpeed > 15 ? 'Running' : 'On foot'} · ${Math.round(Math.max(0, fs.y - g.env.groundAt(fs.x, fs.z)))} m up`;
     const flood=g.coastal?.at(fs.x,fs.z);
     if(flood&&fs.y<flood.level+2 && fs.depth<=.5)this.speedS.textContent+=` · Floodwater ${flood.depth.toFixed(1)} m`;
     this.speedS.title='';
@@ -321,7 +334,7 @@ export class UI {
     const rescue = g.director.rescueAt(i, fs);
     const interact = TOUCH ? 'Rescue' : 'E';
     const near = rescue?.distance < 45;
-    let goal = TOUCH ? touchGoal(T.goal,i.type) : T.goal;
+    let goal = TOUCH ? touchGoal(kitWords(T.goal, this.kit, true),i.type) : this.words(T.goal);
     if (near && rescue?.remaining) {
       if (!rescue.atAltitude) goal = rescue.height > 0 ? 'Descend to street level to reach the rescue zone.' : 'Climb to the rescue zone.';
       else if (rescue.canBrace) goal = `Hold ${interact} to brace the structure.`;
@@ -339,7 +352,7 @@ export class UI {
 
   _chips(inp) {
     const p = this.g.powers, w = this.g.weather, on = [];
-    if (p.heat.on) on.push('HEAT'); if (p.freeze.on) on.push('FREEZE'); if (p.held) on.push('HOLDING'); if (p.xray) on.push(p.xraySeen ? `X-RAY · ${p.xraySeen.total} people${p.xraySeen.danger ? ` · ${p.xraySeen.danger} trapped` : ''}` : 'X-RAY'); if (p.hearing) on.push('HEARING'); if (this.g.interior?.active) on.push(this.g.interior.label); const MS = this.g.crises?.mission(); if (MS) on.push(`MISSION · ${MS.a} · ${MS.missionKm != null ? (MS.missionKm < MISSION_KM ? `in the area ${Math.round(100 * (MS.missionT || 0) / MISSION_SECONDS)}%` : `${Math.round(MS.missionKm)} km`) : 'fly there'}`); const LF = this.g.state.life; if (LF.civilian) on.push(`CIVILIAN${LF.shiftT ? ` · shift ${Math.round(LF.shiftT / 1.2)}%` : ''}`); const av = this.g.armor?.driving; if (av) on.push(`ARMOR · ${av.state} · gun ${av.reload <= 0 ? 'ready' : 'loading'}`); if (p.exhausted) on.push('EXHAUSTED');
+    const KL = this.kit?.labels; if (p.heat.on) on.push((KL?.primary || 'Heat').toUpperCase()); if (p.freeze.on) on.push((KL?.secondary || 'Freeze').toUpperCase()); if (this.g.kits?.slow) on.push('BULLET TIME'); if (this.g.kits?.swing) on.push('SWINGING'); if (p.held) on.push('HOLDING'); if (p.xray) on.push(p.xraySeen ? `X-RAY · ${p.xraySeen.total} people${p.xraySeen.danger ? ` · ${p.xraySeen.danger} trapped` : ''}` : 'X-RAY'); if (p.hearing) on.push('HEARING'); if (this.g.interior?.active) on.push(this.g.interior.label); const MS = this.g.crises?.mission(); if (MS) on.push(`MISSION · ${MS.a} · ${MS.missionKm != null ? (MS.missionKm < MISSION_KM ? `in the area ${Math.round(100 * (MS.missionT || 0) / MISSION_SECONDS)}%` : `${Math.round(MS.missionKm)} km`) : 'fly there'}`); const LF = this.g.state.life; if (LF.civilian) on.push(`CIVILIAN${LF.shiftT ? ` · shift ${Math.round(LF.shiftT / 1.2)}%` : ''}`); const av = this.g.armor?.driving; if (av) on.push(`ARMOR · ${av.state} · gun ${av.reload <= 0 ? 'ready' : 'loading'}`); if (p.exhausted) on.push('EXHAUSTED');
     if (w.wet > 0.15 || w.snow > 0.15 || w.kind === 'fog') on.push(w.kind === 'storm' ? 'STORM' : w.snow > w.wet ? 'SNOW' : w.kind === 'fog' ? 'FOG' : 'RAIN'); if (this.g.audio?.muted) on.push('MUTED');
     const key = on.join(); if (key === this._chipKey) return; this._chipKey = key; this.chips.replaceChildren(...on.map((t) => h('span', { class: 'chip' }, t))); this.chips.style.display = on.length ? 'flex' : 'none';
   }
@@ -475,7 +488,7 @@ export class UI {
     b.append(h('h3', {}, 'Companion'), h('div', { class: 'card' }, `Bond ${Math.round(F.companion.bond)}/100 · mood ${F.companion.mood}`), h('div', { style: 'display:flex;gap:6px' }, ['talk', 'train', 'gift'].map((k) => h('button', { onclick: () => { if (!f.interact(k)) this.toast('Not enough resources for a gift', 2.5); this._again(); } }, k === 'gift' ? 'Give a gift (5)' : k[0].toUpperCase() + k.slice(1)))));
   }
 
-  _tControls(b) { b.append(CONTROLS.map(([k, v]) => h('div', { class: 'row' }, h('b', { style: 'min-width:150px' }, k), h('span', {}, v)))); }
+  _tControls(b) { const a = this.kit; if (a) b.append(h('h3', {}, `${a.name}: ${a.kind}`), h('p', { style: 'margin:4px 0 10px' }, a.controls), h('h3', {}, 'Everything else')); b.append(CONTROLS.filter(([k, v]) => !a || a.id === 'paragon' || !/heat|freeze|x-ray|hearing|^F$|Fly/i.test(k + ' ' + v)).map(([k, v]) => h('div', { class: 'row' }, h('b', { style: 'min-width:150px' }, k), h('span', {}, v)))); }
 
   _tOptions(b) {
     const g = this.g, a = g.audio;

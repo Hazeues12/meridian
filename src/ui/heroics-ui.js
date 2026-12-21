@@ -1,6 +1,7 @@
 // The heroics layer on screen: the alert card (national threats, world-ending events), a status line for the
 // district, the sun and your care, captions for super-hearing, and the Threats, Phone and Powers tabs.
 import { CAST, ACTS } from '../sim/story.js';
+import { MOVE_WORD, kitWords } from '../hero/archetypes.js';
 import { VILLAINS, VILLAIN } from '../data/villains.js';
 import { KINDS } from '../sim/catastrophe.js';
 import { ALERT_SECONDS } from '../sim/villains.js';
@@ -57,7 +58,7 @@ export class HeroicsUI {
 
   _threats(b) {
     const g = this.g, H = g.heroics, h = this.h, A = ACTS[H.story.act - 1];
-    b.append(h('div', { class: 'row' }, h('b', {}, A.name), h('span', { style: 'opacity:.85' }, ` ${A.goal}`)));
+    b.append(h('div', { class: 'row' }, h('b', {}, A.name), h('span', { style: 'opacity:.85' }, ` ${kitWords(A.goal, this.g.kits?.a)}`)));
     b.append(h('p', { style: 'opacity:.85;margin:6px 0' }, 'Trouble comes in six sizes. Small crimes happen all the time; the bigger the threat, the rarer it is. World-ending events can happen at most once a week of real time, and only in Act 3. Rehearse any of them in your fortress training room: the real thing, with no consequences.'));
     const t = h('table', { style: 'width:100%;border-collapse:collapse;font-size:13px' }, h('tr', {}, ...['', 'Threat', 'About every', 'Next possible', 'So far', ''].map((x) => h('th', { style: 'text-align:left;padding:4px;border-bottom:1px solid #334' }, x))));
     for (const r of H.ladderRows()) t.append(h('tr', {}, h('td', { style: 'padding:4px' }, `${r.tier}`), h('td', { style: 'padding:4px' }, h('b', {}, r.name), h('div', { style: 'opacity:.75;font-size:12px' }, r.blurb)), h('td', { style: 'padding:4px' }, r.tier === 6 ? 'a week at most' : `${r.every} of play`), h('td', { style: 'padding:4px' }, r.next), h('td', { style: 'padding:4px' }, String(r.count)), h('td', { style: 'padding:4px' }, h('button', { onclick: () => { this.ui.setOpen(null); H.rehearse(r.tier); } }, 'Rehearse'))));
@@ -82,7 +83,8 @@ export class HeroicsUI {
   _powers(b) {
     const g = this.g, H = g.heroics, h = this.h, R = H.restraint.s, s = H.status();
     b.append(h('p', { style: 'opacity:.85;margin:4px 0' }, 'Your powers grow by being used well. Each level adds 6% to that power, up to level 10.'));
-    for (const r of H.growth.rows()) b.append(h('div', { class: 'row' }, h('b', { style: 'min-width:130px' }, `${r.name} ${r.level}`), h('div', { class: 'bar', style: 'width:160px;display:inline-block' }, h('i', { style: `width:${r.need ? Math.round(100 * r.xp / r.need) : 100}%;background:#46d6ff` })), h('span', { style: 'opacity:.75;margin-left:8px' }, `+${r.bonus}% · ${r.how}`)));
+    const KA = g.kits?.a, rename = { heat: KA?.labels.primary, freeze: KA?.labels.secondary, flight: KA && MOVE_WORD[KA.id] };
+    for (const r0 of H.growth.rows()) { if (KA && KA.id !== 'paragon' && r0.id === 'hearing') continue; const r = { ...r0, name: (KA && KA.id !== 'paragon' && rename[r0.id]) || r0.name }; b.append(h('div', { class: 'row' }, h('b', { style: 'min-width:130px' }, `${r.name} ${r.level}`), h('div', { class: 'bar', style: 'width:160px;display:inline-block' }, h('i', { style: `width:${r.need ? Math.round(100 * r.xp / r.need) : 100}%;background:#46d6ff` })), h('span', { style: 'opacity:.75;margin-left:8px' }, `+${r.bonus}% · ${r.how}`))); }
     b.append(h('h3', {}, 'Sunlight'), h('p', { style: 'margin:4px 0' }, `Right now: ${s.solarWord} (recharge ×${s.solar.toFixed(2)}). You run on the sun: energy comes back fastest in clear midday light, slowly at night and under cloud. Above the clouds (3 km) the sky is always clear. In orbit, in sunlight, you overcharge up to 150 energy: faster flight while it lasts.`));
     b.append(h('h3', {}, 'Restraint'), h('p', { style: 'margin:4px 0' }, `Care: ${s.careWord} (${Math.round(s.care)}). Clean catches ${R.clean} · rough ${R.rough} · lethal ${R.lethal} · sonic booms over people ${R.boom}.`), h('p', { style: 'opacity:.8;margin:4px 0' }, 'Reach people at under 18 m/s and nobody is hurt; up to 45 m/s they are injured; faster than that kills. Catch falling people while matching their speed (under 12 m/s difference). Stay below Mach 1 low over the city.'));
   }

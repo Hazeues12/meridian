@@ -111,8 +111,9 @@ export class Powers {
       if (b) { b.x += (eye[0] + dir[0] * (b.r + 4) - b.x) * Math.min(1, dt * 14); b.y += (eye[1] + dir[1] * (b.r + 4) - b.y) * Math.min(1, dt * 14); b.z += (eye[2] + dir[2] * (b.r + 4) - b.z) * Math.min(1, dt * 14); b.vx = fs.vx; b.vy = fs.vy; b.vz = fs.vz; }
     }
 
-    if (inp.hearing) this.hearing = !this.hearing && hero.energy > 1;
-    if (inp.xray) this.xray = !this.xray && hero.energy > 1;
+    if (this.kit?.noSenses) { this.hearing = false; this.xray = false; }
+    else if (inp.hearing) this.hearing = !this.hearing && hero.energy > 1;
+    if (!this.kit?.noSenses && inp.xray) this.xray = !this.xray && hero.energy > 1;
     if (this.hearing) { using = true; if (!this._spend(COST.hearing * dt)) this.hearing = false; }
     if (this.xray) { using = true; if (!this._spend(COST.xray * dt)) this.xray = false; }
 

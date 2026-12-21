@@ -14,7 +14,7 @@ const CSS = `
 #mtouch b.move{border-color:rgba(255,255,255,.55)}#mtouch b.mode{border-radius:16px;height:44px;align-self:center;font-size:10.5px}
 #mtouch .side b,#mtouch .tiers b{width:52px;height:34px;border-radius:10px;font-size:11px;background:rgba(10,18,34,.38)}
 #mtouch b.on{background:rgba(240,194,75,.75);color:#111;text-shadow:none}
-#mtouch b.heat{border-color:#ff7a5c;border-width:2px}#mtouch b.ice{border-color:#8fd3ff;border-width:2px}
+#mtouch b.heat,#mtouch b.pri{border-color:var(--pri,#ff7a5c);border-width:2px}#mtouch b.sec{border-color:var(--sec,#8fd3ff);border-width:2px}#mtouch b.ice{border-color:#8fd3ff;border-width:2px}
 @media (orientation:portrait){#mtouch .side{top:calc(max(2px,env(safe-area-inset-top)) + 30px);left:8px;right:8px;flex-wrap:nowrap;justify-content:space-between}#mtouch .side b{width:auto;flex:1;max-width:60px;height:34px}#mtouch .tiers{left:18px;bottom:162px;flex-direction:row;gap:6px}#mtouch .tiers b{width:48px}}
 @media (max-width:760px) and (orientation:landscape){#mtouch .side{top:auto;bottom:max(10px,env(safe-area-inset-bottom));left:164px}#mtouch .tiers{bottom:60px}}
 `;
@@ -37,7 +37,7 @@ export class TouchControls {
     const root = this.root = el('div', { id: 'mtouch', 'data-ui': '1' });
     const look = el('div', { class: 'look' });
     this.stick = el('div', { class: 'stick' }); this.knob = el('div', { class: 'knob' }); this.stick.append(this.knob);
-    const pad = el('div', { class: 'pad' }), side = el('div', { class: 'side' }), tiers = el('div', { class: 'tiers' });
+    const pad = this.pad = el('div', { class: 'pad' }), side = this.side = el('div', { class: 'side' }), tiers = el('div', { class: 'tiers' });
     this.buttons = [];
     for (const [list, box] of [[PAD, pad], [SIDE, side], [TIERS, tiers]]) for (const spec of list) box.append(this._button(spec));
     root.append(look, this.stick, tiers, side, pad);
@@ -47,6 +47,17 @@ export class TouchControls {
     // a lost touch (call, notification, app switch) must not leave a key stuck down
     addEventListener('blur', () => this.releaseAll());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.releaseAll(); });
+  }
+
+  /** Rebuild the power pad and the side buttons for the chosen hero type (hero/archetypes.js): its own names, colours and moves. */
+  setKit(a, pad, senses) {
+    this.releaseAll();
+    const keep = this.buttons.filter((b) => !this.pad.contains(b.el) && !this.side.contains(b.el));
+    this.buttons = keep; this.pad.replaceChildren(); this.side.replaceChildren();
+    for (const spec of pad) this.pad.append(this._button(spec));
+    for (const spec of SIDE) if (senses || (spec[2] !== 'KeyX' && spec[2] !== 'KeyV')) this.side.append(this._button(spec));
+    const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+    this.root.style.setProperty('--pri', hex(a.beam.color)); this.root.style.setProperty('--sec', { ice: '#8fd3ff', dust: '#d8c7a0', spray: '#5fc8ff', web: '#ffffff', magic: '#c29bff', fire: '#ff8a1f' }[a.cone] || '#8fd3ff');
   }
 
   /** Hide while a menu or the map is open (they have their own close buttons) and release everything held. */

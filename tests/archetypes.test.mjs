@@ -57,3 +57,19 @@ test('swing keeps the hero on the line and pulls them round', () => {
   assert.ok(Math.abs(Math.hypot(s.x, s.y, s.z) - 20) < 1e-9);
   assert.ok(Math.abs(s.vx) < 1e-9 && s.vy === -5); // outward pull removed, the swing keeps going
 });
+
+import { padFor, kitWords, hasSenses } from '../src/hero/archetypes.js';
+test('every hero type gets its own buttons and words', () => {
+  for (const a of ARCHETYPES) {
+    const pad = padFor(a), labels = pad.map((p) => p[0]);
+    assert.ok(labels.includes(a.labels.primary) && labels.includes(a.labels.secondary), a.id);
+    if (a.id !== 'paragon') assert.ok(!labels.includes('Heat') && !labels.includes('Freeze'), a.id);
+    if (a.move !== 'fly') assert.ok(labels.includes('Jump') && !labels.includes('Up'), a.id);
+    assert.equal(hasSenses(a), a.id === 'paragon');
+  }
+  const t = 'Put the fire out with freeze breath (right mouse), then hold E. Shoot the drones (left mouse), heat vision works, fly alongside it.';
+  const w = kitWords(t, ARCHETYPE.tidecaller);
+  assert.ok(!/freeze|heat/i.test(w), w); assert.match(w, /wave \(right mouse\)/); assert.match(w, /left mouse: Water jet/); assert.match(w, /get alongside/);
+  assert.match(kitWords(t, ARCHETYPE.pyre, true), /Fire blast button/);
+  assert.equal(kitWords(t, ARCHETYPE.paragon), t);
+});
