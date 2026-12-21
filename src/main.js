@@ -19,6 +19,8 @@ import { Vehicle } from './sim/vehicle.js';
 import { CarInterior } from './world/carinterior.js';
 import { Sky } from './world/sky.js';
 import { City, FAR } from './world/city.js';
+import { FloodView } from './world/floodview.js';
+import { XrayView } from './world/xrayview.js';
 import { inAerialCoverage } from './data/drape.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
@@ -204,6 +206,8 @@ export class Game {
     this.rep = new Reputation(state.rep); this.news = [];
     this.director = new Director({ state, bus: this.bus, rng: this.rng, adapter: makeIncidentAdapter(this), toLocal: (lat, lon) => this.frame.toLocal(lat, lon), toLL: (x, z) => this.frame.toLL(x, z) });
     this.director.nextSpawn = 25; // let the player look around before the first emergency
+    this.floodView = new FloodView(this.scene, { groundAt, night: this.sky.uniforms.uNight }); // water for burst mains and storm surges
+    this.xrayView = new XrayView(this.scene, this.buildings); // the people inside, seen through walls
     this.markers = new IncidentMarkers(this.scene, this.director);
     this.weather = new Weather(this.rng); this.rain = new RainView(this.scene); this._grey = new THREE.Color();
     this.snowView = new SnowView(this.scene); this.clouds = new Clouds(this.scene, this.rng);
@@ -383,6 +387,7 @@ export class Game {
     this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.update(dt, fs);
     this.wildlife.update(dt, hero); this.aviation.update(dt, hero);
     this.director.update(dt, fs, inp); this.rep.tick(dt); this.crises.tick(dt);
+    this.floodView.update(dt, this.director.active().filter((i) => i.type === 'flood' || i.type === 'storm').map((i) => ({ incident: i, site: this.director.rt.get(i.id)?.site })));
     for (const s of this.systems) s.update(dt, this);
     if (inp.camera) { if (this.driving) { this.cockpit = !this.cockpit; this.ui?.toast(this.cockpit ? "Driver's seat (Z for the chase view)" : 'Chase view', 1.5); } else { this.chase.far = !this.chase.far; this.ui?.toast(this.chase.far ? 'Camera: far' : 'Camera: near', 1.2); } }
     this.chase.update(dt, fs, this.aim, this.env);
@@ -392,6 +397,11 @@ export class Game {
     fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
     this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.update(dt);
     this.city.xray.value.set(fs.x, fs.y, fs.z, this.powers.xray ? 70 : 0);
+    if (this.powers.xray) { // people still in danger inside emergency buildings show red
+      const trapped = new Map();
+      for (const i of this.director.active()) { const b = this.director.rt.get(i.id)?.buildingId; if (i.status === 'open' && b != null) trapped.set(b, Math.max(0, i.civilians - i.saved - i.lost)); }
+      this.xrayView.update(dt, true, fs, this.clock.hour, trapped); this.powers.xraySeen = this.xrayView.seen;
+    } else this.xrayView.update(dt, false, fs, this.clock.hour);
     this._saveT += dt; if (this._saveT > 20) { this._saveT = 0; this.save(); }
     this.elev.update(hero.lat, hero.lon);
     this.stream.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0));

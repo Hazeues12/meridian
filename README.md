@@ -81,9 +81,9 @@ The [starter manifest](data/starter-map/manifest.json) lists the exact source sn
 | live | Save and load | Autosaves to this browser. A corrupt or old save is replaced with a fresh one and you are told. |
 | live | Original hero | Not Superman: the name, shield and Metropolis belong to DC. Edit src/config/hero.js to change the look. |
 | partial | Building interiors | Every window shows a room with depth (floor, ceiling, walls, furniture, blinds), lit at night. Break into a building and it gets real floor slabs, one per storey. No walkable rooms, stairs or people inside yet. |
-| partial | X-ray vision | Cuts a see-through hole in nearby building walls. It does not show interiors or people inside. |
-| partial | Super-hearing | Reveals emergencies far beyond normal range on the minimap and compass. No audio of conversations. |
-| partial | Emergencies (8 types) | Fire, pileup, collapse, hostage drones, armored truck and rogue machine are playable in any streamed city. Flood and storm surge are rules plus a beacon only (no water is drawn). |
+| live | X-ray vision | See-through walls plus the people inside within 70 m, filled by time of day; people trapped in an emergency show red and the HUD counts them. |
+| live | Super-hearing | Far-off emergencies on the map and compass, and heard from their real direction: cries for help, fire, sirens, water, machinery; heartbeats of trapped people within 250 m. |
+| live | Emergencies (8 types) | Fire, pileup, collapse, hostage drones, armored truck, rogue machine, burst water main (geyser and street flooding) and storm surge (sea water over low ground). Freeze breath ices the water over. |
 | partial | Radio and sound | Procedural wind, impacts and three synth stations, plus a slot to play your own music file. Your catalog is not bundled. |
 | partial | World crises (from Pax Historia) | Fictional crises between real countries with choice cards that move world tension. No map-level war simulation. |
 | partial | Vehicle combat model (from Forge of War) | Armor, slope and component damage math with a firing-range panel. No drivable vehicles or battles in the world yet. |

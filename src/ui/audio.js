@@ -43,6 +43,61 @@ export class GameAudio {
     this.rainN.gn.gain.setTargetAtTime(g.weather.wet * 0.05 * Math.max(0, Math.min(1, 1 - (fs.y - 1200) / 1500)), t, 0.4);
     for (const _ of g.weather.fired) this.boom(900 + Math.random() * 1500, 1.1);
     if (this.station >= 1 && this.station <= 3) this._sequence();
+    this._hear(dt);
+  }
+
+  /**
+   * Super-hearing: each emergency is heard from its real direction (panned by its bearing from where the camera looks,
+   * muffled when behind), louder as you close in. Cries for help, fire crackle, sirens; trapped people's heartbeats up close.
+   */
+  _hear(dt) {
+    const c = this.ctx, g = this.g, on = !!g.powers.hearing, t = c.currentTime;
+    this.radio.gain.setTargetAtTime(on ? 0.12 : 0.55, t, 0.3); // the world gets quiet so you can listen
+    if (!on) return;
+    this._hearT = (this._hearT || 0) - dt; if (this._hearT > 0) return; this._hearT = 0.35;
+    const cam = g.camera, fwd = cam.getWorldDirection(this._v || (this._v = cam.position.clone())), fs = g.fs;
+    const yaw = Math.atan2(fwd.x, -fwd.z);
+    const list = [];
+    for (const i of g.director.active()) {
+      const site = g.director.rt.get(i.id)?.site; if (!site || i.status !== 'open') continue;
+      const dx = site.x - fs.x, dz = site.z - fs.z, d = Math.hypot(dx, dz, (site.y ?? 0) - fs.y);
+      if (d > 40000) continue;
+      const rel = Math.atan2(dx, -dz) - yaw, pan = Math.sin(rel), behind = Math.cos(rel) < 0;
+      list.push({ i, d, pan, behind, gain: Math.min(0.5, 0.5 / (1 + d / 600)) });
+    }
+    list.sort((a, b) => a.d - b.d);
+    for (const h of list.slice(0, 3)) {
+      if (Math.random() > 0.55) continue; // not every beat: voices come and go
+      const out = this._hearBus(h.pan, h.behind);
+      const at = t + 0.02 + Math.random() * 0.2, gain = h.gain * (h.behind ? 0.6 : 1);
+      if (h.i.civilians - h.i.saved - h.i.lost > 0) this._cry(at, gain, out);
+      if (h.i.type === 'fire' || h.i.type === 'crash') this._noise(at, 0.25, gain * 0.5, 'highpass', 2500, out);
+      if (h.i.type === 'crash' || h.i.type === 'armored' || h.i.type === 'hostage') this._wail(at, gain * 0.5, out);
+      if (h.i.type === 'flood' || h.i.type === 'storm') this._noise(at, 0.8, gain * 0.6, 'bandpass', 700, out);
+      if (h.i.type === 'villain') this._tone(70 + Math.random() * 20, at, 0.4, 'sawtooth', gain * 0.4, out, 400);
+      if (h.d < 250) this._heartbeat(at, Math.min(0.35, 0.35 * (1 - h.d / 250)), out, 1.1 + (1 - h.i.hazard / 100) * 0.2);
+    }
+  }
+  _hearBus(pan, behind) {
+    const c = this.ctx, p = c.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan));
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = behind ? 1400 : 9000; // behind you sounds duller
+    f.connect(p); p.connect(this.master); setTimeout(() => { try { f.disconnect(); p.disconnect(); } catch { /* already gone */ } }, 4000);
+    return f;
+  }
+  /** A voice calling out: a sawtooth with two vowel formants, pitch rising like "help!" */
+  _cry(t, gain, dest) {
+    const c = this.ctx, f0 = Math.random() < 0.5 ? 190 + Math.random() * 40 : 280 + Math.random() * 60, dur = 0.42 + Math.random() * 0.2;
+    const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f0 * 1.35, t + dur * 0.4); o.frequency.linearRampToValueAtTime(f0 * 1.1, t + dur);
+    const mix = c.createGain(); mix.gain.value = 1;
+    for (const [fr, q, a] of [[700, 6, 1], [1150, 8, 0.6], [2600, 10, 0.25]]) { const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.setValueAtTime(fr, t); b.frequency.linearRampToValueAtTime(fr * 0.75, t + dur); b.Q.value = q; const ga = c.createGain(); ga.gain.value = a; o.connect(b); b.connect(ga); ga.connect(mix); }
+    this._env(mix, t, 0.04, Math.max(0.0002, gain), dur).connect(dest); o.start(t); o.stop(t + dur + 0.05);
+  }
+  _wail(t, gain, dest) {
+    const c = this.ctx, o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(650, t); o.frequency.linearRampToValueAtTime(1000, t + 0.5); o.frequency.linearRampToValueAtTime(650, t + 1);
+    this._env(o, t, 0.1, Math.max(0.0002, gain), 1.05).connect(dest); o.start(t); o.stop(t + 1.1);
+  }
+  _heartbeat(t, gain, dest, rate = 1.2) {
+    for (const [dt2, a] of [[0, 1], [0.18 / rate, 0.7]]) { const c = this.ctx, o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(58, t + dt2); o.frequency.exponentialRampToValueAtTime(38, t + dt2 + 0.12); this._env(o, t + dt2, 0.008, Math.max(0.0002, gain * a), 0.16).connect(dest); o.start(t + dt2); o.stop(t + dt2 + 0.2); }
   }
 
   _env(node, t, a, peak, dur) { const gn = this.ctx.createGain(); gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(peak, t + a); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur); node.connect(gn); return gn; }
