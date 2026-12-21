@@ -1,3 +1,4 @@
+import { waterPalette } from '../data/aquatic-habitats.js';
 import * as THREE from 'three';
 
 // One wave field for the water shader and vessel motion, in local metres/seconds.
@@ -29,13 +30,24 @@ export class WaterSurface {
       uWaterWind: { value: new THREE.Vector2(.8,.6) }, uWaterRain: { value: 0 },
       uWaterSun: sky.uniforms.uSun, uWaterSky: sky.uniforms.uZenith,
       uWaterHorizon: sky.uniforms.uHorizon, uWaterNight: sky.uniforms.uNight,
+      uMarineColor:{value:new THREE.Color(0x3f7384)}, uMarineDeep:{value:new THREE.Color(0x183d68)},
+      uRiverColor:{value:new THREE.Color(0x587f76)}, uLakeColor:{value:new THREE.Color(0x3c6d70)},
+      uHabitatMix:{value:new THREE.Vector3(.55,.36,.42)},
     };
   }
-  update(dt, weather) {
+  update(dt, weather, hero) {
     this.time += dt; this.uniforms.uWaterTime.value = this.time;
     this.roughness = this.uniforms.uWaterRough.value = waterRoughness(weather.windSpeed, weather.wet);
     if (weather.windSpeed > .01) this.uniforms.uWaterWind.value.set(weather.wind.x, weather.wind.z).normalize();
     this.uniforms.uWaterRain.value = weather.wet;
+    if (hero && this.time >= (this.paletteAfter ?? 0)) {
+      this.paletteAfter=this.time+.25;
+      const sea=waterPalette(hero.lat,hero.lon,'sea'), river=waterPalette(hero.lat,hero.lon,'river'), lake=waterPalette(hero.lat,hero.lon,'lake');
+      const u=this.uniforms;
+      u.uMarineColor.value.setHex(sea.tint);u.uMarineDeep.value.setHex(sea.deep);
+      u.uRiverColor.value.setHex(river.tint);u.uLakeColor.value.setHex(lake.tint);
+      u.uHabitatMix.value.set(sea.mix,river.mix,lake.mix);
+    }
   }
 }
 
@@ -68,6 +80,7 @@ export function animateWater(material, ocean = false, lowPower = false) {
       uniform float uWaterTime, uWaterRough, uWaterRain, uWaterNight;
       uniform vec2 uWaterWind;
       uniform vec3 uWaterSky, uWaterHorizon, uWaterSun;
+      uniform vec3 uMarineColor, uMarineDeep, uRiverColor, uLakeColor, uHabitatMix;
       vec3 wave(vec2 p, vec2 d, float k, float speed, float a, float time) {
         float w = dot(p,d) * k - time * speed;
         return vec3(sin(w)*a, d * (cos(w)*a*k));
@@ -85,6 +98,8 @@ export function animateWater(material, ocean = false, lowPower = false) {
           a += wave(p,uWaterWind,.54,2.55,.055*strength*distanceFade,clocks);
           flecks = smoothstep(.40,.53,a.x)*smoothstep(.40,.84,rough)*distanceFade;
           ${ocean ? 'base = mix(base,vec3(.013,.070,.116),.54);' : 'base = mix(vec3(.020,.125,.160),vec3(.012,.060,.102),1.0-distanceFade*.65);'}
+          vec3 regionalSea=mix(uMarineColor,uMarineDeep,${ocean?'max(.44,vWater.y)':'1.0-distanceFade*.72'});
+          base=mix(base,regionalSea,uHabitatMix.x*.82);
         } else if (kind < 2.5) {
           vec2 flow = vWater.yz;
           vec2 across = vec2(-flow.y,flow.x);
@@ -93,12 +108,12 @@ export function animateWater(material, ocean = false, lowPower = false) {
           // Elongated patches advect with the mapped line rather than cycling in place.
           float drift = sin(dot(p,flow)*.19 - clocks*.8 + sin(dot(p,across)*.54)*1.3);
           flecks = smoothstep(.85,.99,drift)*(.12+.18*rough)*distanceFade;
-          base = vec3(.032,.139,.134);
+          base = mix(vec3(.032,.139,.134),uRiverColor,uHabitatMix.y*.83);
         } else {
           float pond = step(3.5,kind);
           a = wave(p,uWaterWind,.48,1.08,mix(.048,.025,pond)*strength,clocks);
           ${lowPower ? '' : 'a += wave(p,vec2(-uWaterWind.y,uWaterWind.x),.92,1.17,.018*distanceFade,clocks);'}
-          base = mix(vec3(.028,.108,.152),vec3(.055,.12,.086),pond);
+          base = mix(mix(vec3(.028,.108,.152),vec3(.055,.12,.086),pond),uLakeColor,uHabitatMix.z*(.83-.20*pond));
         }
         float fine = (.10+rough*.19)*distanceFade;
         vec2 nudge = vec2(cos(p.x*2.4+p.y*.8-clocks*3.1),sin(p.y*2.1-p.x*.65+clocks*2.2));

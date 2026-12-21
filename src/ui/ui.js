@@ -1,3 +1,4 @@
+import { AQUATIC_HABITATS, AQUATIC_NAMES } from '../data/aquatic-habitats.js';
 import { WATER_WATCH } from '../data/water-types.js';
 import { POP_CREDIT, POP_SOURCE } from '../data/crowd-population.js';
 import { SHIPPING_ROUTES } from '../data/shipping-routes.js';
@@ -34,6 +35,13 @@ export function touchGoal(t) {
 }
 
 const CSS = `
+#marine-observer{position:fixed;inset:0;z-index:75;display:none;pointer-events:none;color:#e4fff6;font:14px/1.4 system-ui,sans-serif}
+#marine-observer .marine-card{position:absolute;top:max(14px,env(safe-area-inset-top));left:14px;right:14px;max-width:520px;background:#10262de6;border:1px solid #5fa39a7d;border-radius:16px;padding:14px 16px;text-shadow:0 1px 3px #0009;pointer-events:auto}
+#marine-observer small{color:#a9d7cf}#marine-observer h2{margin:3px 0;font-size:20px}#marine-observer p{margin:6px 0 9px}
+#marine-observer a{color:#9cddd4}#marine-observer button{color:#ecfffa;background:#214e56;border:1px solid #568e92;border-radius:8px;padding:7px 12px;margin:5px 7px 0 0;cursor:pointer;touch-action:manipulation}
+#marine-observer .marine-tip{position:absolute;bottom:max(18px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);white-space:nowrap;background:#10262de6;border-radius:18px;padding:7px 13px}
+body.meridian-dive #mhud{display:none}body.meridian-dive #game{touch-action:none}
+
 #mhud{position:fixed;inset:0;pointer-events:none;font:13px/1.35 system-ui,sans-serif;color:#f2f6ff;text-shadow:0 1px 3px #000c;z-index:50;transition:opacity .3s}
 #mhud.off>*:not(.toast):not(.attr){display:none!important}
 #mhud .box{position:absolute;background:rgba(8,13,24,.5);border-radius:12px;padding:8px 12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
@@ -89,7 +97,7 @@ export class UI {
   constructor(game) {
     this.g = game; this.open = null; this.tab = 'dispatch'; this.t = 0; this.toastT = 0; this.hintT = 30; this.mmT = 0; this.placeT = 0; this.place = ''; this.range = { shell: 'medium', veh: 'medium', zone: 'front', slope: 30, v: null, log: [] }; this.lifeLog = [];
     document.head.append(h('style', {}, CSS));
-    this._hud(); this._menu(); this._mapUi();
+    this._hud(); this._menu(); this._mapUi(); this._marineUi();
     const b = game.bus;
     b.on('incident:end', ({ headline }) => this.toast(headline, 6));
     b.on('incident:start', ({ incident: i }) => this.toast(`${INCIDENT_TYPES[i.type].label} near ${i.place}`, 4));
@@ -135,6 +143,57 @@ export class UI {
   }
   _mapUi() {
     const { o, inn } = this._overlay(); this.mapO = o; this.mapIn = inn;
+  }
+
+  _marineUi() {
+    this.marineOverlay=h('div',{id:'marine-observer','data-ui':'1'});
+    document.body.append(this.marineOverlay);
+    let drag=null;
+    const canvas=this.g.canvas;
+    // During normal play leave the canvas handling to InputMap.
+    canvas.addEventListener('pointerdown',(e)=>{
+      if(!this.g.marine?.active)return;
+      drag={id:e.pointerId,x:e.clientX};
+      canvas.setPointerCapture?.(e.pointerId);
+    });
+    canvas.addEventListener('pointermove',(e)=>{if(this.g.marine?.active&&drag?.id===e.pointerId){
+      this.g.marine.orbit(e.clientX-drag.x);drag.x=e.clientX;
+    }});
+    const release=(e)=>{
+      if(canvas.hasPointerCapture?.(e.pointerId))canvas.releasePointerCapture(e.pointerId);
+      drag=null;
+    };
+    for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,release);
+  }
+  dive(site) {
+    const g=this.g;
+    g.teleport(site.lat,site.lon,29);
+    this.setOpen('dive');
+    g.marine.enter(site);
+    this.g.canvas.dataset.ui='1';
+    document.body.classList.add('meridian-dive');
+    const map=()=>{this.closeDive();this.setOpen('map')};
+    const diveAction=(fn)=>{
+      const act=()=>{if(g.marine.active)fn()};
+      return {onclick:act,onpointerup:(e)=>{if(e.pointerType==='touch'){e.preventDefault();act()}}};
+    };
+    this.marineOverlay.replaceChildren(
+      h('div',{class:'marine-card'}, h('small',{},'MARINE HABITATS · '+site.region),
+        h('h2',{},site.name),h('div',{},site.biome),
+        h('p',{},site.animal.map(id=>AQUATIC_NAMES[id]).join(' · ')),
+        h('small',{},site.note,' ',h('a',{href:site.source,target:'_blank',rel:'noopener noreferrer'},'Habitat reference')),
+        h('div',{},h('button',{id:'surface-from-dive',...diveAction(()=>this.closeDive())},'Surface'),
+          h('button',{...diveAction(map)},'World map'))),
+      h('div',{class:'marine-tip'},'Drag to look around · Simulated habitat'));
+    this.marineOverlay.style.display='block';this.g.touch?.update();
+  }
+  closeDive() {
+    this.g.marine.leave();
+    this.marineOverlay.style.display='none';
+    delete this.g.canvas.dataset.ui;
+    document.body.classList.remove('meridian-dive');
+    this.g.input.mouse.buttons=0;
+    this.setOpen(null);this.g.touch?.update();
   }
 
   setOpen(which) {
@@ -554,6 +613,11 @@ export class UI {
           this.toast(site.name, 3); this.setOpen(null);
         }
       }, site.name))),
+      h('h3', {}, 'Marine Habitats'),
+      h('div', { class: 'muted' }, 'Dive into eight habitat studies based on real regions. Watch original Three.js wildlife without leaving the game.'),
+      h('div', { class: 'map-actions' }, AQUATIC_HABITATS.map(site => h('button', {
+        type:'button', 'data-dive':site.id, onclick:()=>this.dive(site)
+      }, site.name + ' · ' + site.region))),
       h('h3', {}, 'Explore regions'), regionalPanel,
       h('h3', {}, 'Rural routes'),
       h('div', { class: 'muted' }, 'Jump to a mapped highway approach. The bundled road detail covers the approach into town, not the whole region.'),

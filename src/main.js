@@ -1,3 +1,4 @@
+import { MarineView } from './world/marine.js';
 import { WaterSurface } from './world/water.js';
 import { legacyWater } from './data/water-types.js';
 import {regionAt,WORLD_HUBS} from './data/world-regions.js';
@@ -160,6 +161,7 @@ export class Game {
     });
     this.aviation = new Aviation(this.scene, this.frame);
     this.shipping = new ShippingView(this.scene, this.frame, this.water);
+    this.marine = new MarineView(this.scene,this.frame,(lat,lon)=>this.hf.isLand(lat,lon),LOW_POWER);
     this.impacts = []; // hero impact events from this frame
     this.bus = createBus();
     this.fx = new Particles(this.scene); this.beam = new Beam(this.scene);
@@ -262,7 +264,7 @@ export class Game {
   _applyFrame(next) {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
-    this.terrain.setFrame(next); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next);
+    this.terrain.setFrame(next); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
@@ -373,6 +375,10 @@ export class Game {
   step(dtRaw) {
     const dt = Math.min(Math.max(Number.isFinite(dtRaw) ? dtRaw : 0, 0), 0.1);
     const inp = this.input.snapshot(dt);
+    if(this.marine?.active){
+      if(inp.menu || inp.map){this.ui.closeDive();if(inp.map)this.ui.setOpen('map');return}
+      else{this.marine.stepDive(dt,this.renderer,!this.skipRender);return}
+    }
     if (this.ui) this.ui.update(dt, inp); this.touch?.update(); // menu and map toggles live here; the world stands still while one is open
     if (this.paused) { if (!this.skipRender) this.gfx.render(this.sky.uniforms.uNight.value); return; }
     this.clock.lon = this.state.hero.lon; this.clock.advance(dt);
@@ -414,7 +420,7 @@ export class Game {
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
     this.markers.update(this.camera.position, performance.now() * 0.001);
     this._weather(dt);
-    this.water.update(dt, this.weather); this.shipping.update(dt, hero);
+    this.water.update(dt, this.weather, hero); this.shipping.update(dt, hero); this.marine.updateSurface(dt,hero,this.water);
     this.audio.update(dt);
     this.gfx.update(dt, fs.x, fs.y, fs.z);
     if (!this.skipRender) this.gfx.render(this.sky.uniforms.uNight.value); // tests simulate many frames without drawing them
