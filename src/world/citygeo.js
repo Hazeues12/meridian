@@ -85,7 +85,7 @@ export function buildBuildings(index, ids, { cx, cz, lat = 40 }) {
   for (const i of ids) {
     const n = index.vn[i];
     if (!index.alive[i] || n < 3) continue;
-    maxV += 2 * n + 12; maxI += 6 * n + 3 * (n - 2) + 24; // room for a pitched roof
+    maxV += 4 * n + 12; maxI += 18 * n + 3 * (n - 2) + 24; // room for a pitched or hipped roof
   }
   const pos = new Float32Array(maxV * 3), col = new Uint8Array(maxV * 3), idx = new Uint32Array(maxI), bh = new Float32Array(maxV * 3); // bh: building base y, height and style, for facades and roofs
   const ranges = new Uint32Array(ids.length * 2);
@@ -100,7 +100,7 @@ export function buildBuildings(index, ids, { cx, cz, lat = 40 }) {
     // footprint box, to decide on a pitched roof: houses whose footprint is close to a rectangle get a gable along their long side
     let area0 = 0; for (let j = 0; j < n; j++) { const a = 2 * (o + j), b = 2 * (o + ((j + 1) % n)); area0 += index.xz[a] * index.xz[b + 1] - index.xz[b] * index.xz[a + 1]; } area0 = Math.abs(area0) / 2;
     const style = styleOf(top - bot, area0);
-    let gable = null;
+    let gable = null, hip = null;
     if (style === 2) {
       let mx = 0, mz = 0; for (let j = 0; j < n; j++) { mx += index.xz[2 * (o + j)]; mz += index.xz[2 * (o + j) + 1]; } mx /= n; mz /= n;
       let sxx = 0, szz = 0, sxz = 0; for (let j = 0; j < n; j++) { const dx = index.xz[2 * (o + j)] - mx, dz = index.xz[2 * (o + j) + 1] - mz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
@@ -108,13 +108,17 @@ export function buildBuildings(index, ids, { cx, cz, lat = 40 }) {
       let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
       for (let j = 0; j < n; j++) { const dx = index.xz[2 * (o + j)] - mx, dz = index.xz[2 * (o + j) + 1] - mz, u = dx * ux + dz * uz, v = -dx * uz + dz * ux; a0 = Math.min(a0, u); a1 = Math.max(a1, u); b0 = Math.min(b0, v); b1 = Math.max(b1, v); }
       const fill = area0 / ((a1 - a0) * (b1 - b0));
+      if (fill <= 0.82 && fill > 0.45) { // not a rectangle (L-shapes, garages, porches): a hipped roof rising from every wall to a smaller copy of the outline
+        const rh = Math.min(Math.tan(0.5) * (b1 - b0) * 0.4, (top - bot) * 0.4);
+        if (rh > 0.8) hip = { rh, mx: mx - cx, mz: mz - cz, k: 0.3, col: (lat < 31.5 && hashB(i) < 0.6 ? TILE : SHINGLE)[Math.floor(hashB(i + 7) * 6) % (lat < 31.5 && hashB(i) < 0.6 ? TILE : SHINGLE).length] };
+      }
       if (fill > 0.82) {
         const halfShort = (b1 - b0) / 2, rh = Math.min(Math.tan(0.55) * halfShort, (top - bot) * 0.45); // a pitch of about 30 degrees
         const c = (u, v) => [mx + ux * u - uz * v - cx, mz + uz * u + ux * v - cz];
         gable = { rh, corners: [c(a0, b0), c(a1, b0), c(a1, b1), c(a0, b1)], ridge: [c(a0, (b0 + b1) / 2), c(a1, (b0 + b1) / 2)], col: (lat < 31.5 && hashB(i) < 0.6 ? TILE : SHINGLE)[Math.floor(hashB(i + 7) * 6) % (lat < 31.5 ? 4 : 6)] };
       }
     }
-    const wallTop = gable ? top - gable.rh : top;
+    const wallTop = gable ? top - gable.rh : hip ? top - hip.rh : top;
     const [r, g, b] = paletteColor(i, top - bot, index.col[i]);
     ring.length = 0;
     let S = 0;
@@ -147,6 +151,27 @@ export function buildBuildings(index, ids, { cx, cz, lat = 40 }) {
       idx[ni++] = g1; idx[ni++] = g2; idx[ni++] = gs1; idx[ni++] = g1; idx[ni++] = gs1; idx[ni++] = g2;
       ranges[2 * k] = start; ranges[2 * k + 1] = ni - start;
       nv += 2 * n + V.k;
+      continue;
+    }
+    if (hip) { // slopes from the wall tops up to the inner outline, then a small flat cap
+      const rc = hip.col, base = nv + 2 * n;
+      for (let j = 0; j < n; j++) {
+        const x = ring[2 * j], z = ring[2 * j + 1], ix = hip.mx + (x - hip.mx) * hip.k, iz = hip.mz + (z - hip.mz) * hip.k;
+        for (const [k2, px, py, pz] of [[base + j, x, wallTop, z], [base + n + j, ix, top, iz]]) { pos[3 * k2] = px; pos[3 * k2 + 1] = py; pos[3 * k2 + 2] = pz; col[3 * k2] = rc[0]; col[3 * k2 + 1] = rc[1]; col[3 * k2 + 2] = rc[2]; bh[3 * k2] = bot; bh[3 * k2 + 1] = top - bot; bh[3 * k2 + 2] = style; }
+      }
+      for (let j = 0; j < n; j++) {
+        const j2 = (j + 1) % n, a = base + j, b2 = base + j2, c2 = base + n + j2, d2 = base + n + j;
+        idx[ni++] = a; idx[ni++] = b2; idx[ni++] = c2; idx[ni++] = a; idx[ni++] = c2; idx[ni++] = d2; idx[ni++] = a; idx[ni++] = c2; idx[ni++] = b2; idx[ni++] = a; idx[ni++] = d2; idx[ni++] = c2; // both windings, like the gable
+      }
+      const tri = earcut(ring, null, 2); // same triangles as the full outline, on the shrunken copy
+      for (let t = 0; t < tri.length; t += 3) {
+        let a = tri[t], bb = tri[t + 1], c = tri[t + 2];
+        const ux = ring[2 * bb] - ring[2 * a], uz = ring[2 * bb + 1] - ring[2 * a + 1], vx = ring[2 * c] - ring[2 * a], vz = ring[2 * c + 1] - ring[2 * a + 1];
+        if (uz * vx - ux * vz < 0) { const tmp = bb; bb = c; c = tmp; }
+        idx[ni++] = base + n + a; idx[ni++] = base + n + bb; idx[ni++] = base + n + c;
+      }
+      ranges[2 * k] = start; ranges[2 * k + 1] = ni - start;
+      nv += 4 * n;
       continue;
     }
     const tri = earcut(ring, null, 2);

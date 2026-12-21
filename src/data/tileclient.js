@@ -5,6 +5,7 @@ import { starterMapBase, getInlineStarterMap, inlineStarterTile } from './starte
 export class TileClient {
   constructor(n = 2) {
     this.workers = []; this.next = 0; this.pending = new Map(); this.seq = 0; this.ok = false;
+    this.overture = true; // merge Overture's extra buildings and heights into each tile (Options can switch it off)
     this.inline = getInlineStarterMap();
     this.ok = Boolean(this.inline);
     let src = null;
@@ -31,7 +32,7 @@ export class TileClient {
     if (!this.ok) return Promise.reject(new Error('no tile workers'));
     if (!this.workers.length) return this.getInline(x,y,z,origin);
     const id = ++this.seq, w = this.workers[this.next++ % this.workers.length];
-    const request=new Promise((res, rej) => { this.pending.set(id, { res, rej, w }); w.postMessage({ id, x, y, z, origin, base: starterMapBase() }); });
+    const request=new Promise((res, rej) => { this.pending.set(id, { res, rej, w }); w.postMessage({ id, x, y, z, origin, base: starterMapBase(), overture: this.overture }); });
     return this.inline ? request.catch(()=>this.getInline(x,y,z,origin)) : request;
   }
 }

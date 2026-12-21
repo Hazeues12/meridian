@@ -20,6 +20,7 @@
     "earcut": "^3.2.5",
     "esbuild": "^0.28.2",
     "pbf": "^5.2.1",
+    "pmtiles": "^4.5.0",
     "pngjs": "^7.0.0",
     "puppeteer-core": "^26.3.0",
     "three": "^0.187.0",

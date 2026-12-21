@@ -53,7 +53,7 @@ const CSS = `
 #mhud.touch .top{left:auto;right:10px;transform:none;width:min(260px,46vw);font-size:12px}#mhud.touch .mm,#mhud.touch .chips{display:none}
 #mhud.touch .toast{top:auto;bottom:170px;font-size:13px}#mhud.touch .hint{bottom:auto;top:50%;margin-top:44px}#mhud.touch .attr{bottom:auto;top:3px;right:50%;transform:translateX(50%)}
 @media (orientation:portrait){
-#mhud.touch .attr{top:max(2px,env(safe-area-inset-top));left:8px;right:8px;transform:none;text-align:center;font-size:9px;line-height:1.2;opacity:.55}
+#mhud.touch .attr{top:max(2px,env(safe-area-inset-top));left:8px;right:8px;transform:none;text-align:center;font-size:8.5px;line-height:1.15;opacity:.55}
 #mhud.touch .speedo{top:calc(max(2px,env(safe-area-inset-top)) + 74px);left:8px;width:calc(50% - 26px);padding:6px 9px}
 #mhud.touch .speedo .x{display:none}#mhud.touch .speedo .sub{font-size:11px}
 #mhud.touch .top{top:calc(max(2px,env(safe-area-inset-top)) + 74px);right:8px;width:calc(50% - 30px);padding:6px 9px;font-size:11px}
@@ -119,7 +119,7 @@ export class UI {
     this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick to fly · drag to look · Up / Down to climb · turn the phone sideways' : 'Arrows fly and turn · Space up · C down · Shift boost · mouse to look (click first) · U hides the HUD · Tab menu · H all controls');
     this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:16px;opacity:0;transition:opacity .4s' });
     R.append(this.placeEl, this.speedo, this.objEl, h('div', { class: 'box mm' }, this.mm), this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
-    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Aerial photos: USDA, USGS The National Map · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
+    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · Overture Maps Foundation · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Aerial photos: USDA, USGS The National Map · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
     this.placeShowT = 0; this._repSeen = null; this.repShowT = 0;
     this.setHud(this.g.state.flags.hud !== false);
   }
@@ -381,6 +381,9 @@ export class UI {
       h('h3', {}, 'Graphics'), row(...QUALITY.map((q, k) => h('button', { class: g.gfx.level === k ? 'on' : '', onclick: () => { F.quality = k; g.gfx.set(k); this._again(); } }, q.name)), h('span', { class: 'muted' }, 'Low for phones · Medium adds sun shadows and reflections · High adds sharper shadows and glowing windows at night.')),
       h('h3', {}, 'Meridian maps'),
       h('div', { class:'muted' }, 'The world and 3D city use open map data.'),
+      h('h3', {}, 'Buildings'),
+      row(h('button', { class: g.net?.overture ? 'on' : '', onclick: () => { F.overture = !g.net.overture; g.net.overture = F.overture; this.toast('Applies to areas as they load. Fly somewhere new, or reload, to see it.', 5); this._again(); } }, g.net?.overture ? 'Extra buildings and heights: on' : 'Extra buildings and heights: off'),
+        h('span', { class: 'muted' }, "Overture Maps adds real heights for most buildings and the buildings OpenStreetMap hasn't mapped yet (machine-mapped by Microsoft and Google from aerial imagery). Without it, unknown heights are guessed.")),
       h('h3', {}, 'Ground'),
       row(h('button', { class: g.terrain?.drape?.aerial ? 'on' : '', onclick: () => { F.aerial = !(g.terrain.drape.aerial); g.terrain.drape.aerial = F.aerial; g.terrain.repaintDrapes(); this._again(); } }, g.terrain?.drape?.aerial ? 'Aerial photos (US): on' : 'Aerial photos (US): off'),
         h('span', { class: 'muted' }, { ok: 'Showing real aerial photos.', partial: 'Some photos still loading.', fail: "Photos aren't reachable from here (offline, or blocked inside the Claude app). Using the painted map.", none: 'Real aerial photos of the US ground and rooftops (public domain, USDA NAIP via USGS, about 2 m detail). Outside the US the painted map is used.' }[g.terrain?.drape?.aerialState || 'none'])),

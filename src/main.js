@@ -130,6 +130,7 @@ export class Game {
     this.city.aerialAt = (x, z) => { const d = this.terrain.drape; if (!d?.aerial || d.aerialState === 'fail') return false; const ll = this.frame.toLL(x, z); return inAerialCoverage({ north: ll.lat, south: ll.lat, west: ll.lon, east: ll.lon }); };
     this.baked = this.packs.nyc ? new BakedTiles(this.packs.nyc) : null; // New York works offline and inside the Claude artifact
     this.net = new TileClient(LOW_POWER ? 1 : 2);    // every other place streams from OpenFreeMap when online
+    this.net.overture = state.flags.overture !== false; // plus Overture's extra buildings and heights, unless switched off
     // destruction is saved by location; old saves stored baked New York ids, which map across
     const dKeys = (Array.isArray(state.world.destroyed) ? state.world.destroyed : []).map((d) => (typeof d === 'string' ? d : this.baked ? this.baked.keyOfId(d) : d)).filter((d) => d != null);
     state.world.destroyed = [...new Set(dKeys)];

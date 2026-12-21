@@ -39,9 +39,10 @@ const linesOf = (g) => (g.type === 'LineString' ? [g.coordinates] : g.type === '
  * @param buf ArrayBuffer|Uint8Array of the .pbf (may be empty: an ocean or empty-land tile)
  * @param {number} x @param {number} y @param {number} z tile address
  * @param {{lat:number, lon:number}} origin the game's current frame origin
+ * @param {{overture?: Uint8Array}} [extra] Overture buildings tile for the same z/x/y: heights for unknown buildings, and footprints OpenStreetMap lacks
  * @returns tile object: arrays (b_*, r_*, w_*, p_*), places [{name,cls,rank,x,z,lat,lon}], stats
  */
-export function decodeTile(buf, x, y, z, origin) {
+export function decodeTile(buf, x, y, z, origin, extra = null) {
   const frame = new Frame(origin.lat, origin.lon);
   const B = tileBounds(x, y, z);
   const inTile = (lon, lat) => lon >= B.west && lon < B.east && lat <= B.north && lat > B.south;
@@ -55,11 +56,34 @@ export function decodeTile(buf, x, y, z, origin) {
   const road = { cls: [], flag: [], dir: [], walk: [], vstart: [0], v: [] };
   const water = new PolySet(), parks = new PolySet();
   const places = [];
-  let seen = 0, untagged = 0;
+  let seen = 0, untagged = 0, heightsFromOverture = 0, addedFromOverture = 0;
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf || 0);
   if (bytes.length) {
     const vt = new VectorTile(new PbfReader(bytes));
     const L = vt.layers;
+    // One footprint into the arrays. ring: [[lon, lat], ...]; h: metres or NaN when nobody knows; colour: 0xRRGGBB or 0.
+    const emit = (ring, h, mhIn, colour, cx, cy) => {
+      seen++;
+      let pts = simplify(toLocalRing(ring));
+      if (pts.length < 3 || pts.length > 255) return;
+      const a = area(pts);
+      if (a < 12) return; // sheds, kiosks, mapping slivers
+      const tagged = Number.isFinite(h) && h > 0;
+      if (!tagged) { untagged++; h = a > 2500 ? 9 : a > 600 ? 7 : DEFAULT_H; } // big untagged footprints are warehouses and stores, not houses
+      h = Math.max(2.5, Math.min(800, h));
+      const mh = Math.min(h - 1, Math.max(0, mhIn || 0));
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const q of pts) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; if (q.z < minZ) minZ = q.z; if (q.z > maxZ) maxZ = q.z; }
+      if (maxX - minX > 3000 || maxZ - minZ > 3000) return; // Int16 decimetre deltas; nothing real is this big
+      const ax = (minX + maxX) / 2, az = (minZ + maxZ) / 2;
+      bld.anchor.push(Math.round(ax * 10), Math.round(az * 10)); bld.h.push(Math.round(h * 10)); bld.minh.push(Math.round(mh * 10));
+      bld.col.push(colour);
+      let px = Math.round(ax * 10) / 10, pz = Math.round(az * 10) / 10;
+      for (const q of pts) { const dx = Math.round((q.x - px) * 10), dz = Math.round((q.z - pz) * 10); bld.v.push(dx, dz); px += dx / 10; pz += dz / 10; }
+      bld.n.push(pts.length);
+      bld.key.push(`${cy.toFixed(5)},${cx.toFixed(5)},${Math.round(h * 10)},${Math.round(mh * 10)}`); // stable across data updates: where it is and its size (stacked parts share a centre), not its order in the tile
+    };
+    const ov = overtureFootprints(extra?.overture, x, y, z), osmGrid = new FootprintGrid();
     if (L.building) for (let i = 0; i < L.building.length; i++) {
       const ft = L.building.feature(i), p = ft.properties;
       if (p.hide_3d) continue;
@@ -67,26 +91,19 @@ export function decodeTile(buf, x, y, z, origin) {
         const outer = poly[0];
         let cx = 0, cy = 0; for (const q of outer) { cx += q[0]; cy += q[1]; } cx /= outer.length; cy /= outer.length;
         if (!inTile(cx, cy)) continue; // the neighbouring tile owns it
-        seen++;
-        let pts = simplify(toLocalRing(outer));
-        if (pts.length < 3 || pts.length > 255) continue;
-        const a = area(pts);
-        if (a < 12) continue; // sheds, kiosks, mapping slivers
-        let h = Number(p.render_height); const tagged = Number.isFinite(h) && h > 0 && h !== DEFAULT_H;
-        if (!tagged) { untagged++; h = a > 2500 ? 9 : a > 600 ? 7 : DEFAULT_H; } // big untagged footprints are warehouses and stores, not houses
-        h = Math.max(2.5, Math.min(800, h));
-        const mh = Math.min(h - 1, Math.max(0, Number(p.render_min_height) || 0));
-        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-        for (const q of pts) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; if (q.z < minZ) minZ = q.z; if (q.z > maxZ) maxZ = q.z; }
-        if (maxX - minX > 3000 || maxZ - minZ > 3000) continue; // Int16 decimetre deltas; nothing real is this big
-        const ax = (minX + maxX) / 2, az = (minZ + maxZ) / 2;
-        bld.anchor.push(Math.round(ax * 10), Math.round(az * 10)); bld.h.push(Math.round(h * 10)); bld.minh.push(Math.round(mh * 10));
-        bld.col.push(typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? parseInt(p.colour.slice(1), 16) : 0);
-        let px = Math.round(ax * 10) / 10, pz = Math.round(az * 10) / 10;
-        for (const q of pts) { const dx = Math.round((q.x - px) * 10), dz = Math.round((q.z - pz) * 10); bld.v.push(dx, dz); px += dx / 10; pz += dz / 10; }
-        bld.n.push(pts.length);
-        bld.key.push(`${cy.toFixed(5)},${cx.toFixed(5)},${Math.round(h * 10)},${Math.round(mh * 10)}`); // stable across data updates: where it is and its size (stacked parts share a centre), not its order in the tile
+        osmGrid.add(outer);
+        let h = Number(p.render_height), mh = Number(p.render_min_height) || 0;
+        if (!(Number.isFinite(h) && h > 0 && h !== DEFAULT_H)) { // OpenMapTiles' 5 m stands for "unknown": ask Overture
+          const o = ov.at(cx, cy);
+          if (o) { h = o.h; mh = o.minh; heightsFromOverture++; } else h = NaN;
+        }
+        emit(outer, h, mh, typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? parseInt(p.colour.slice(1), 16) : 0, cx, cy);
       }
+    }
+    // buildings only Overture knows (machine-mapped from aerial imagery by Microsoft and Google, or Esri community maps)
+    for (const o of ov.list) {
+      if (o.fromOsm || !inTile(o.cx, o.cy) || osmGrid.covers(o.cx, o.cy)) continue;
+      emit(o.ring, o.h, o.minh, 0, o.cx, o.cy); addedFromOverture++;
     }
     if (L.transportation) for (let i = 0; i < L.transportation.length; i++) {
       const ft = L.transportation.feature(i), p = ft.properties;
@@ -134,8 +151,50 @@ export function decodeTile(buf, x, y, z, origin) {
     r_class: Uint8Array.from(road.cls), r_dir: Int8Array.from(road.dir), r_flag: Uint8Array.from(road.flag), r_walk: Uint8Array.from(road.walk), r_vstart: Uint32Array.from(road.vstart), r_v: Float32Array.from(road.v),
     ...water.arrays('w'), ...parks.arrays('p'),
   };
-  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays, keys: bld.key, places, stats: { buildings: bld.n.length, seen, untagged, roads: road.cls.length } };
+  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays, keys: bld.key, places, stats: { buildings: bld.n.length, seen, untagged, heightsFromOverture, addedFromOverture, roads: road.cls.length } };
 }
 
 /** Typed arrays to hand to postMessage as transferables. */
 export const transferablesOf = (tile) => Object.values(tile.arrays).map((a) => a.buffer);
+
+/** Point in polygon (ring of [lon, lat]). */
+function inRing(lon, lat, r) {
+  let inside = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a[1] > lat) !== (b[1] > lat) && lon < ((b[0] - a[0]) * (lat - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside; }
+  return inside;
+}
+const CELL = 0.0005; // ~50 m grid for footprint lookups
+const cellKey = (lon, lat) => `${Math.floor(lon / CELL)},${Math.floor(lat / CELL)}`;
+/** Footprints bucketed by every grid cell their box touches, for "is this point inside a building?" */
+export class FootprintGrid {
+  constructor() { this.cells = new Map(); }
+  add(ring, item = ring) {
+    let w = Infinity, e = -Infinity, s = Infinity, n = -Infinity; for (const q of ring) { if (q[0] < w) w = q[0]; if (q[0] > e) e = q[0]; if (q[1] < s) s = q[1]; if (q[1] > n) n = q[1]; }
+    if (e - w > 0.02 || n - s > 0.02) return; // a mapping error, not a building
+    for (let gx = Math.floor(w / CELL); gx <= Math.floor(e / CELL); gx++) for (let gy = Math.floor(s / CELL); gy <= Math.floor(n / CELL); gy++) { const k = `${gx},${gy}`; let c = this.cells.get(k); if (!c) this.cells.set(k, (c = [])); c.push([ring, item]); }
+  }
+  find(lon, lat) { const c = this.cells.get(cellKey(lon, lat)); if (c) for (const [ring, item] of c) if (inRing(lon, lat, ring)) return item; return null; }
+  covers(lon, lat) { return !!this.find(lon, lat); }
+}
+/** Decode an Overture buildings tile: [{ ring, cx, cy, h, minh, fromOsm }] plus a lookup by point. Empty when there is none. */
+export function overtureFootprints(buf, x, y, z) {
+  const list = [], grid = new FootprintGrid();
+  const bytes = buf instanceof Uint8Array ? buf : buf ? new Uint8Array(buf) : null;
+  if (bytes?.length) {
+    const vt = new VectorTile(new PbfReader(bytes));
+    for (const name of Object.keys(vt.layers)) {
+      if (!/building/.test(name)) continue;
+      const V = vt.layers[name];
+      for (let i = 0; i < V.length; i++) {
+        const f = V.feature(i), p = f.properties; if (f.type !== 3 || p.is_underground === true) continue;
+        let h = Number(p.height); if (!(h > 0)) { const fl = Number(p.num_floors); h = fl > 0 ? fl * 3.2 + 1 : NaN; }
+        const minh = Math.max(0, Number(p.min_height) || 0), fromOsm = /OpenStreetMap/i.test(String(p['@geometry_source'] || ''));
+        for (const poly of polysOf(f.toGeoJSON(x, y, z).geometry)) {
+          const ring = poly[0]; let cx = 0, cy = 0; for (const q of ring) { cx += q[0]; cy += q[1]; } cx /= ring.length; cy /= ring.length;
+          const o = { ring, cx, cy, h, minh, fromOsm }; list.push(o); if (h > 0) grid.add(ring, o);
+        }
+      }
+    }
+  }
+  return { list, at: (lon, lat) => grid.find(lon, lat) };
+}

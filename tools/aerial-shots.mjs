@@ -17,4 +17,6 @@ await p.evaluate(() => { const g = window.__meridian, c = g.camera; c.position.s
 await p.screenshot({ path: `${prefix}_top.png` });
 await p.evaluate(() => { const g = window.__meridian, c = g.camera, gy = g.terrain.groundAt(g.fs.x, g.fs.z); c.position.set(g.fs.x + 150, gy + 160, g.fs.z + 150); c.lookAt(g.fs.x - 40, gy, g.fs.z - 40); c.updateMatrixWorld(); g.gfx.render(g.sky.uniforms.uNight.value); });
 await p.screenshot({ path: `${prefix}_close.png` });
+const st = await p.evaluate(() => { const g = window.__meridian; g.aerialStats = null; let houses = 0, gables = 0; for (const r of g.city.recs.values()) { const c = r.cell; if (!c?.bMesh || c.detail !== 0) continue; const pos = c.bMesh.geometry.attributes.position, bh = c.bMesh.geometry.attributes.aBH; let mx = 0; for (let i = 0; i < bh.count; i++) if (bh.getZ(i) > 1.5) houses++; } const gy = g.terrain.groundAt(g.fs.x, g.fs.z), c = g.camera; c.position.set(g.fs.x + 45, gy + 35, g.fs.z + 45); c.lookAt(g.fs.x, gy, g.fs.z); c.updateMatrixWorld(); g.gfx.render(g.sky.uniforms.uNight.value); return { houseVerts: houses }; });
+console.log(JSON.stringify(st)); await p.screenshot({ path: `${prefix}_street.png` });
 console.log(errs.length ? 'ERRORS ' + errs[0] : 'no page errors'); await b.close();
