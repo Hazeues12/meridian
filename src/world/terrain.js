@@ -228,14 +228,15 @@ export class Terrain {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     if (this.water) {
       const wet = new Uint8Array(N * N * 3);
-      let ocean = 0;
+      let ocean = 0;const bed = new Float32Array(N*N);
       for (let q = 0; q < hs.length; q++) if (hs[q] <= -.35 && !this.hf.isLand(lat[q], lon[q])) {
-        wet[q * 3] = 255;
+        wet[q * 3] = 255; bed[q] = hs[q];
         wet[q * 3 + 1] = k === 0 ? Math.round(255 * Math.min(1, Math.max(0, (-hs[q]-9)/13))) : 0;
         ocean++;
       }
       g.userData.oceanVertices = ocean;
       g.setAttribute('aWater', new THREE.BufferAttribute(wet, 3, true));
+      g.setAttribute('aBed', new THREE.BufferAttribute(bed,1));
     }
     g.computeBoundingSphere();
     const key = `${k}:${ix}:${iz}`, dr = this.drapes.get(key);

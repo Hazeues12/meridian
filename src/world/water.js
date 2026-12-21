@@ -1,3 +1,4 @@
+import { MAX_WATER_PULSES } from '../sim/water-response.js';
 import { waterPalette } from '../data/aquatic-habitats.js';
 import * as THREE from 'three';
 
@@ -26,7 +27,11 @@ export class WaterSurface {
     this.roughness = .25;
     this.lowPower = lowPower;
     this.uniforms = {
-      uWaterTime: { value: 0 }, uWaterRough: { value: this.roughness },
+      uWaterTime: { value: 0 }, uSubmerged:{value:0}, uActionT:{value:0},
+      uPulses:{value:Array.from({length:MAX_WATER_PULSES},()=>new THREE.Vector4())},
+      uWakeA:{value:Array.from({length:8},()=>new THREE.Vector4())},
+      uWakeB:{value:Array.from({length:8},()=>new THREE.Vector4())},
+      uWaterRough: { value: this.roughness },
       uWaterWind: { value: new THREE.Vector2(.8,.6) }, uWaterRain: { value: 0 },
       uWaterSun: sky.uniforms.uSun, uWaterSky: sky.uniforms.uZenith,
       uWaterHorizon: sky.uniforms.uHorizon, uWaterNight: sky.uniforms.uNight,
@@ -34,6 +39,13 @@ export class WaterSurface {
       uRiverColor:{value:new THREE.Color(0x587f76)}, uLakeColor:{value:new THREE.Color(0x3c6d70)},
       uHabitatMix:{value:new THREE.Vector3(.55,.36,.42)},
     };
+  }
+  playerResponse(response,underwater){
+    const u=this.uniforms;u.uSubmerged.value=underwater?1:0;u.uActionT.value=response.time;
+    u.uPulses.value.forEach((v,i)=>{const p=response.pulses[i];v.set(p?.x??0,p?.z??0,p?.t??0,p?.amp??0)});
+    const w=response.wakes.slice(-8);
+    u.uWakeA.value.forEach((v,i)=>{const s=w[i];v.set(s?.x??0,s?.z??0,s?.dx??0,s?.dz??0)});
+    u.uWakeB.value.forEach((v,i)=>{const s=w[i];v.set(s?.length??0,s?.width??0,s?response.time-s.t:0,s?1:0)});
   }
   update(dt, weather, hero) {
     this.time += dt; this.uniforms.uWaterTime.value = this.time;
@@ -55,6 +67,36 @@ const GLSL_SWELL = SWELLS.map(w =>
   `wave(p, vec2(${w.x},${w.z}), ${w.wave}, ${w.rate}, ${w.amp} * strength, clocks)`
 ).join(' + ');
 
+const RESPONSE_GLSL = `
+ uniform float uSubmerged,uActionT;
+ uniform vec4 uPulses[${MAX_WATER_PULSES}],uWakeA[8],uWakeB[8];
+ vec2 impactWaves(vec2 p) {
+   float height=0., foam=0.;
+   for(int j=0;j<${MAX_WATER_PULSES};j++){
+     vec4 a=uPulses[j];if(a.w<=0.)continue;
+     float age=uActionT-a.z;
+     float r=length(p-a.xy), q=(r-(7.+age*(24.+5.*a.w)))/(4.+3.*a.w);
+     float env=exp(-age*.16-q*q);
+     height += a.w*env*cos(q*2.7);
+     foam += min(1.,a.w*.31)*env*max(0.,cos(q*3.7));
+   }
+   return vec2(height,foam);
+ }
+ vec2 surfaceWake(vec2 p) {
+   float trough=0., foam=0.;
+   for(int j=0;j<8;j++){
+     vec4 a=uWakeA[j], b=uWakeB[j];if(b.w<.5)continue;
+     vec2 off=p-a.xy;
+     float along=-dot(off,a.zw), across=abs(dot(off,vec2(-a.w,a.z)));
+     if(along<0.||along>b.x)continue;
+     float widening=b.y+along*.11+b.z*1.4;
+     float fade=(1.-smoothstep(.1,2.25,b.z))*smoothstep(0.,5.,along)*(1.-smoothstep(b.x*.72,b.x,along));
+     trough=max(trough,(1.-smoothstep(widening*.2,widening*.7,across))*fade);
+     foam=max(foam,exp(-abs(across-widening)*.75)*fade);
+   }
+   return vec2(trough,foam);
+ }`;
+
 // Lambert carries the existing scene fog and tone mapping. Only the water
 // fragments replace the direct lighting, using analytic normals and reflected sky.
 export function animateWater(material, ocean = false, lowPower = false) {
@@ -65,18 +107,26 @@ export function animateWater(material, ocean = false, lowPower = false) {
     Object.assign(shader.uniforms, this.userData.water.uniforms);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
       attribute vec3 aWater;
+      ${ocean ? 'attribute float aBed;' : ''}
+      ${RESPONSE_GLSL}
       uniform float uWaterTime, uWaterRough;
       varying vec3 vWater; varying vec3 vWaterPos;`);
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
       vWater = aWater;
       ${ocean ? `if (aWater.y > .01) {
         vec2 seaP = (modelMatrix * vec4(transformed, 1.0)).xz;
-        transformed.y += sin(dot(seaP,vec2(.8,.6))*.096-uWaterTime*1.12)*.33*(.28+1.35*uWaterRough)*aWater.y;
+        if(uSubmerged < .5){
+          float baseSea=sin(dot(seaP,vec2(.8,.6))*.096-uWaterTime*1.12)*.33*(.28+1.35*uWaterRough);
+          if(length(cameraPosition.xz-seaP)<2300.)baseSea+=impactWaves(seaP).x-.9*surfaceWake(seaP).x;
+          transformed.y+=baseSea*aWater.y;
+        }
       }` : ''}
+      ${ocean ? 'if(uSubmerged > .5)transformed.y+=aBed;' : ''}
       vWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
       #include <project_vertex>`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vWater; varying vec3 vWaterPos;
+      ${RESPONSE_GLSL}
       uniform float uWaterTime, uWaterRough, uWaterRain, uWaterNight;
       uniform vec2 uWaterWind;
       uniform vec3 uWaterSky, uWaterHorizon, uWaterSun;
@@ -100,6 +150,11 @@ export function animateWater(material, ocean = false, lowPower = false) {
           ${ocean ? 'base = mix(base,vec3(.013,.070,.116),.54);' : 'base = mix(vec3(.020,.125,.160),vec3(.012,.060,.102),1.0-distanceFade*.65);'}
           vec3 regionalSea=mix(uMarineColor,uMarineDeep,${ocean?'max(.44,vWater.y)':'1.0-distanceFade*.72'});
           base=mix(base,regionalSea,uHabitatMix.x*.82);
+          if(distanceFade>.005 && uSubmerged<.5){
+            vec2 w=surfaceWake(p), waveFront=impactWaves(p);
+            base=mix(base,base*.23,w.x*.91);
+            flecks+=max(w.y,waveFront.y);
+          }
         } else if (kind < 2.5) {
           vec2 flow = vWater.yz;
           vec2 across = vec2(-flow.y,flow.x);
@@ -115,7 +170,8 @@ export function animateWater(material, ocean = false, lowPower = false) {
           ${lowPower ? '' : 'a += wave(p,vec2(-uWaterWind.y,uWaterWind.x),.92,1.17,.018*distanceFade,clocks);'}
           base = mix(mix(vec3(.028,.108,.152),vec3(.055,.12,.086),pond),uLakeColor,uHabitatMix.z*(.83-.20*pond));
         }
-        float fine = (.10+rough*.19)*distanceFade;
+        float antiAlias = 1.-smoothstep(.34,1.46,max(fwidth(p.x),fwidth(p.y)));
+        float fine = (.10+rough*.19)*distanceFade*antiAlias;
         vec2 nudge = vec2(cos(p.x*2.4+p.y*.8-clocks*3.1),sin(p.y*2.1-p.x*.65+clocks*2.2));
         vec3 N = normalize(vec3(-a.y*1.64+nudge.x*fine*.45,1.,-a.z*1.64+nudge.y*fine*.45));
         float fresnel = .08+.78*pow(1.-max(0.,dot(V,N)),4.);
@@ -132,7 +188,7 @@ export function animateWater(material, ocean = false, lowPower = false) {
           + vec3(1.,.87,.60)*sun + vec3(.55,.69,.69)*(flecks*.36+rain);
       }`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-      ${ocean ? 'if (vWater.x > .54) outgoingLight = mix(outgoingLight,shadeWater(outgoingLight,1.0),smoothstep(.54,.96,vWater.x));' :
+      ${ocean ? 'if (vWater.x > .54) { if(uSubmerged>.5){ vec2 p=vWaterPos.xz; float rip=.73+.19*sin(p.x*.8+sin(p.y*.5))+.09*sin(p.y*1.6-p.x*.42); float light=exp(min(0.,vWaterPos.y)*.031); outgoingLight=mix(vec3(.018,.047,.058), vec3(.27,.32,.23)*rip, light*.82); } else outgoingLight = mix(outgoingLight,shadeWater(outgoingLight,1.0),smoothstep(.54,.96,vWater.x)); }' :
       'outgoingLight = shadeWater(outgoingLight,vWater.x);'}
       #include <opaque_fragment>`);
   };

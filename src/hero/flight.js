@@ -89,6 +89,34 @@ function floorAt(s, env) {
   return f;
 }
 
+/** Below-water integration is opt-in so land/vehicle simulation still sees the ordinary dry floor. */
+function swimSubstep(s,h,env,events) {
+  const old = {x:s.x,y:s.y,z:s.z}, below = old.y < -.45 && env.oceanBed?.(old.x,old.z) != null;
+  const speed = Math.hypot(s.vx,s.vy,s.vz), down = -s.vy;
+  moveWithCollision(s,h,env,events,false);
+  if (old.y >= 0 && s.y < 0 && down > 0 && env.oceanBed) {
+    const t = old.y / (old.y-s.y), x = old.x+(s.x-old.x)*t, z = old.z+(s.z-old.z)*t;
+    if (env.oceanBed(x,z) != null) {
+      events.push({kind:'water-enter',point:[x,0,z],speed,down});
+      // Restart the rest of the step at the waterline; a warp-speed step can't skip the surface impulse.
+      const k = Math.min(.62,100/Math.max(1,speed));
+      s.vx*=k;s.vy*=k;s.vz*=k;
+      s.x=x+s.vx*h*(1-t);s.y=s.vy*h*(1-t);s.z=z+s.vz*h*(1-t);
+    }
+  }
+  const bed = s.y < 1.2 && env.oceanBed ? env.oceanBed(s.x,s.z) : null;
+  if (below && s.y < -.45 && bed == null) {
+    s.x=old.x;s.z=old.z;s.vx*=.16;s.vz*=.16; // swim into the bank: block instead of popping onto dry land
+  }
+  const g = bed ?? (below && s.y < -.45 ? env.oceanBed?.(s.x,s.z) : null) ?? env.groundAt(s.x,s.z);
+  if (s.y < g+R) {
+    if (s.vy < 0) events.push({kind:g<0?'seabed':'ground',speed:-s.vy,point:[s.x,g,s.z],normal:[0,1,0]});
+    s.y=g+R;s.vy=Math.max(s.vy,0);s.vx*=.96;s.vz*=.96;s.grounded=true;
+  }
+  if (bed == null) popOut(s,env);
+  if (old.y<0 && s.y>=0 && env.oceanBed?.(old.x,old.z)!=null) events.push({kind:'water-exit',point:[s.x,0,s.z],speed});
+}
+
 /** Advance the hero by dt. inp: {aimYaw, aimPitch, throttle, strafe, lift, brake, boost, run, jump(edge), toggleFly(edge)}. Returns impact events. */
 export function stepFlight(s, inp, dtRaw, env) {
   const events = [];
@@ -98,7 +126,9 @@ export function stepFlight(s, inp, dtRaw, env) {
   const aimYaw = finite(inp.aimYaw, s.yaw), aimPitch = clamp(finite(inp.aimPitch, s.pitch), -1.5, 1.5);
   const thr = clamp(finite(inp.throttle, 0), -1, 1), str = clamp(finite(inp.strafe, 0), -1, 1), lift = clamp(finite(inp.lift, 0), -1, 1);
 
-  if (inp.toggleFly) { s.mode = s.mode === 'fly' ? 'ground' : 'fly'; if (s.mode === 'fly') s.vy += 4; }
+  const submerged = s.y < -.45 && env.oceanBed?.(s.x,s.z) != null;
+  if (submerged) s.mode = 'fly';
+  if (inp.toggleFly && !submerged) { s.mode = s.mode === 'fly' ? 'ground' : 'fly'; if (s.mode === 'fly') s.vy += 4; }
 
   if (s.mode === 'fly') {
     const kf = 1 - Math.exp(-10 * dt);
@@ -107,32 +137,26 @@ export function stepFlight(s, inp, dtRaw, env) {
     s.pitch += (aimPitch - s.pitch) * kf;
     s.roll += (clamp(-dy * 1.6, -0.9, 0.9) - s.roll) * kf;
     const tier = Math.min(TIERS.length - 1, s.tier + (inp.boost ? 1 : 0));
-    const cap = TIERS[tier].cap;
+    const cap = submerged ? [16,29,51,81,115][tier] : TIERS[tier].cap;
     const f = forwardOf(aimYaw, aimPitch), rt = [Math.cos(aimYaw), 0, Math.sin(aimYaw)];
     let tx = f[0] * thr + rt[0] * str * 0.55, ty = f[1] * thr + lift * 0.55, tz = f[2] * thr + rt[2] * str * 0.55;
     const m = Math.hypot(tx, ty, tz);
     if (m > 1) { tx /= m; ty /= m; tz /= m; }
     tx *= cap; ty *= cap; tz *= cap;
+    if(submerged){ty+=.72;const drift=env.waterDrift?.(s.x,s.z)??[0,0];tx+=drift[0];tz+=drift[1];}
     const idle = thr === 0 && str === 0 && lift === 0;
     // reach cruising speeds in about a third of a second; the top tiers still wind up so warp doesn't feel like a teleport
     const k = (tier <= 2 ? 3.4 : 4.2 / (1 + tier * 0.9)) * (inp.brake ? 3 : 1) * (idle ? 1.6 : 1);
-    const a = 1 - Math.exp(-k * dt);
+    const a = 1 - Math.exp(-k * (submerged ? 1.55 : 1) * dt);
     s.vx += (tx - s.vx) * a; s.vy += (ty - s.vy) * a; s.vz += (tz - s.vz) * a;
     const sp = Math.hypot(s.vx, s.vy, s.vz);
     if (sp > cap * 1.02) { const c = (cap * 1.02) / sp; s.vx *= c; s.vy *= c; s.vz *= c; }
     const n = clamp(Math.ceil((Math.hypot(s.vx, s.vy, s.vz) * dt) / STEP_M), 1, 60), h = dt / n;
     s.grounded = false;
     for (let i = 0; i < n; i++) {
-      moveWithCollision(s, h, env, events, false);
-      const g = env.groundAt(s.x, s.z);
-      if (s.y < g + R) {
-        if (s.vy < 0) events.push({ kind: 'ground', speed: -s.vy, point: [s.x, g, s.z], normal: [0, 1, 0] });
-        s.y = g + R; s.vy = Math.max(s.vy, 0); s.vx *= 0.96; s.vz *= 0.96;
-        s.grounded = true;
-      }
-      popOut(s, env);
+      swimSubstep(s,h,env,events);
     }
-    if (s.grounded && idle && Math.hypot(s.vx, s.vy, s.vz) < 8) s.mode = 'ground';
+    if (s.grounded && !submerged && s.y >= 0 && idle && Math.hypot(s.vx, s.vy, s.vz) < 8) s.mode = 'ground';
   } else {
     const kf = 1 - Math.exp(-12 * dt);
     const speed = inp.run ? 12 : 6.5;
@@ -161,5 +185,6 @@ export function stepFlight(s, inp, dtRaw, env) {
   }
   s.speed = Math.hypot(s.vx, s.vy, s.vz);
   s.hSpeed = Math.hypot(s.vx, s.vz);
+  s.depth = s.y < 0 && env.oceanBed?.(s.x,s.z) != null ? -s.y : 0;
   return events;
 }

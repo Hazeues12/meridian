@@ -106,9 +106,12 @@ export class ShippingView {
    v.group.position.set(x,.23,z);v.group.rotation.y=-s.heading;
    const open=s.phase==='At sea'?1:.19;
    const w=oceanSwell(x,z,this.water?.time??this.t,this.water?.roughness??.3);
+   const action=this.water?.response, swell=action?.height(x,z)??0;
+   const xx=action?.height(x+2,z)??0, zz=action?.height(x,z+2)??0;
+   w.dx+=(xx-swell)*.5;w.dz+=(zz-swell)*.5;
    const forwardX = Math.sin(s.heading), forwardZ = -Math.cos(s.heading);
    const pitch = w.dx*forwardX + w.dz*forwardZ, roll = w.dx*(-forwardZ) + w.dz*forwardX;
-   v.hullMesh.position.y=(w.height + Math.sin(this.t*.91+i)*.058)*open;
+   v.hullMesh.position.y=(w.height + Math.sin(this.t*.91+i)*.058)*open+Math.min(3.8,Math.max(-.8,swell))*(.35+.65*open);
    v.hullMesh.rotation.x=Math.max(-.043, Math.min(.043,-pitch))*open;
    v.hullMesh.rotation.z=Math.max(-.057, Math.min(.057,roll))*open;
    v.wake.position.set(0,0,s.length*.48);

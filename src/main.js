@@ -1,3 +1,5 @@
+import { WaterResponse } from './sim/water-response.js';
+import { UnderwaterWorld } from './world/underwater.js';
 import { MarineView } from './world/marine.js';
 import { WaterSurface } from './world/water.js';
 import { legacyWater } from './data/water-types.js';
@@ -124,6 +126,8 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(70, 1, 1, 6e6);
     this.sky = new Sky(this.scene);
     this.water = new WaterSurface(this.sky, LOW_POWER);
+    this.waterAction = new WaterResponse(); this.water.response=this.waterAction;
+    this.underwater=new UnderwaterWorld(this.scene,this.sky,this.frame,LOW_POWER);
     if (!Number.isInteger(state.flags.quality)) state.flags.quality = LOW_POWER ? 0 : 1; // phones start on Low, computers on Medium
     this.gfx = new Renderer(this.renderer, this.scene, this.camera, this.sky, state.flags.quality);
     this.terrain = new Terrain(this.scene, this.hf, this.frame, this.water);
@@ -151,6 +155,8 @@ export class Game {
     this.avatar = new Avatar(this.scene, (x, z) => this.terrain.groundAt(x, z)); this.avatar.buildings = this.buildings;
     this.chase = new ChaseCamera(this.camera);
     this.env = {
+      oceanBed: (x,z) => { const ll = this.frame.toLL(x,z);return this.hf.oceanBed(ll.lat,ll.lon) },
+      waterDrift: () => [this.weather?.wind.x*.048||0,this.weather?.wind.z*.048||0],
       groundAt: (x, z) => this.terrain.groundAt(x, z), buildings: this.buildings, buildingsActive: true,
       wallResist: (i) => wallResistance(this.buildings.top[i] - this.buildings.base[i], footprintArea(this.buildings, i)),
       holeAt: (x, y, z) => this.city.holeAt(x, y, z), // a hole you already made: fly back through it freely
@@ -266,7 +272,7 @@ export class Game {
   _applyFrame(next) {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
-    this.terrain.setFrame(next); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
+    this.terrain.setFrame(next); this.waterAction?.reset();this.underwater?.reset(next); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
@@ -279,7 +285,7 @@ export class Game {
     if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return false;
     const h = this.state.hero, ground = Math.max(0, this.hf.heightAt(lat, lon)); // alt is above the ground: Denver is 1.6 km up
     h.lat = lat; h.lon = lon; h.alt = ground + alt;
-    this.fs.y = h.alt; this.fs.vx = this.fs.vy = this.fs.vz = 0; this.fs.mode = 'fly';
+    this.fs.y = h.alt; this.fs.depth=0; this.fs.vx = this.fs.vy = this.fs.vz = 0; this.fs.mode = 'fly';
     this._applyFrame(this._anchorFrame(lat, lon));
     this.elev.update(lat, lon); this.terrain.flush(this.fs.x, this.fs.z); // the city fills in over the next seconds as tiles arrive
     this.save(); return true;
@@ -384,7 +390,8 @@ export class Game {
     if (this.ui) this.ui.update(dt, inp); this.touch?.update(); // menu and map toggles live here; the world stands still while one is open
     if (this.paused) { if (!this.skipRender) this.gfx.render(this.sky.uniforms.uNight.value); return; }
     this.clock.lon = this.state.hero.lon; this.clock.advance(dt);
-    if (inp.interact) this._toggleCar();
+    this.waterAction.advance(dt);
+    if (inp.interact && !this.fs.depth) this._toggleCar();
     if (this.driving) this._driveCar(dt, inp); else this._drive(dt, inp);
     const fs = this.fs, hero = this.state.hero;
     this.powers.update(dt, fs, this.aim, inp);
@@ -423,14 +430,20 @@ export class Game {
     this.stream.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0));
     this.terrain.update(fs.x, fs.z);
     this.debris.update(dt, fs);
-    { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0); if (sp > 90 && !this.driving) this._flyby(fs, sp); }
+    { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0); if (sp > 90 && !this.driving && !fs.depth) this._flyby(fs, sp); }
     this.farCity.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), this.sky.uniforms.uNight.value);
     this.city.update(fs.x, fs.z, LOW_POWER ? 4 : 6); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
     const elev = this.clock.sunElevation(hero.lat);
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
     this.markers.update(this.camera.position, performance.now() * 0.001);
     this._weather(dt);
-    this.water.update(dt, this.weather, hero); this.shipping.update(dt, hero); this.marine.updateSurface(dt,hero,this.water);
+    this.water.update(dt, this.weather, hero);
+    if(!this.underwater.active){this.sky.hemi.color.setHex(0xc4d6ee);this.sky.hemi.groundColor.setHex(0x6b6253);}
+    this.underwater.update(dt,this.camera.position,hero,fs,this.water,this.env,this.waterAction);
+    if (this.underwater.active) {
+      this.clouds.mesh.visible=false;this.rain.mesh.visible=false;this.snowView.mesh.visible=false;
+    }
+    this.shipping.update(dt, hero); this.marine.updateSurface(dt,hero,this.water);
     this.audio.update(dt);
     this.gfx.update(dt, fs.x, fs.y, fs.z);
     if (!this.skipRender) this.gfx.render(this.sky.uniforms.uNight.value); // tests simulate many frames without drawing them
@@ -525,13 +538,19 @@ export class Game {
     const flyPitch = Math.abs(a.pitch) < 0.22 ? 0 : (a.pitch - Math.sign(a.pitch) * 0.22) * 1.25; // a slight camera tilt no longer makes you sink
     if (inp.tier >= 0) fs.tier = inp.tier;
     if (inp.tierDelta) fs.tier = Math.max(0, Math.min(TIERS.length - 1, fs.tier + inp.tierDelta));
-    const x0 = fs.x, z0 = fs.z;
+    const x0 = fs.x, z0 = fs.z, y0=fs.y;
     this.impacts = stepFlight(fs, {
       aimYaw: this.aim.yaw, aimPitch: fs.mode === 'fly' ? flyPitch : 0,
       throttle: inp.throttle, strafe: inp.strafe, lift: inp.lift, brake: inp.brake, boost: inp.boost, run: inp.run, jump: inp.jump, toggleFly: inp.toggleFly,
     }, dt, this.env);
     for (const e of this.impacts) { // impacts: energy-based (sim/impact.js). Breaking through leaves a hole; only big hits bring a building down
-      if (e.kind === 'breach') {
+      if (e.kind === 'water-enter' || e.kind === 'water-exit') {
+        const pulse=this.waterAction.impact(e);
+        this.fx.emit('spray',e.point,pulse?.big?64:16,[0,pulse?.big?17:6,0],pulse?.big?13:3);
+        if(pulse?.big)this.ui.toast('Ocean shockwave',2.8);
+      } else if (e.kind==='seabed' && e.speed>8) {
+        this.fx.emit('dust',e.point,9,[0,1,0],2);
+      } else if (e.kind === 'breach') {
         const dmg = impactDamage(e.speed, e.absorbed), s = Math.min(1, e.speed / 400);
         this.damage.damage(e.id, dmg, e.point, { fire: false, push: [fs.vx, fs.vy, fs.vz] });
         this.city.addHole(e.point, 2.4 + s * 3.5); this.city.showInterior(e.id);
@@ -547,6 +566,13 @@ export class Game {
         this._shockwave(e.point, Math.min(60, e.speed / 8), Math.min(25, e.speed / 20)); // the landing knocks people off their feet
         this.bus.emit('hero:impact', e);
       }
+    }
+    const last=this.waterAction.lastWake;
+    this.waterAction.skim({x:x0,y:y0,z:z0},fs,fs.hSpeed,(x,z)=>this.env.oceanBed(x,z)!=null);
+    if(last!==this.waterAction.lastWake)this.fx.emit('spray',[fs.x,0,fs.z],5,[0,3,0],Math.min(9,2+fs.hSpeed*.02));
+    if(fs.depth>1.5 && fs.speed>7 && this.waterAction.time>=(this._nextBubble??0)) {
+      this._nextBubble=this.waterAction.time+.105;
+      this.fx.emit('bubble',[fs.x,fs.y,fs.z],5,[-fs.vx*.037,1,-fs.vz*.037],1.8);
     }
     const ll = this.frame.toLL(fs.x, fs.z);
     hero.lat = ll.lat; hero.lon = ll.lon; hero.alt = fs.y; hero.yaw = fs.yaw; hero.mode = fs.mode; hero.tier = fs.tier;

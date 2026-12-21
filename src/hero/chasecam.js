@@ -37,7 +37,11 @@ export class ChaseCamera {
     }
     this.pull += (clear - this.pull) * (1 - Math.exp(-(clear < this.pull ? 25 : 2.5) * dt));
     let cx = hx + this.off[0] * this.pull, cy = hy + this.off[1] * this.pull + (1 - this.pull) * 0.8, cz = hz + this.off[2] * this.pull;
-    cy = Math.max(cy, env.groundAt(cx, cz) + 1.2);
+    if (hero.depth > 1.8 && env.oceanBed) {
+      const bed=env.oceanBed(cx,cz);
+      if (bed == null) {cx=hx;cz=hz;}
+      cy = Math.max((bed ?? env.oceanBed(hx,hz) ?? -3)+1.15, Math.min(-.65,cy));
+    } else cy = Math.max(cy, env.groundAt(cx, cz) + 1.2);
     this.camera.position.set(cx, cy, cz);
     // look a little ahead of the hero so they sit low-centre in frame
     this.camera.lookAt(hx + f[0] * 6, hy + f[1] * 6 + 0.9, hz + f[2] * 6);

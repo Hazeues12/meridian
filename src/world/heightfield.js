@@ -66,6 +66,13 @@ export class HeightField {
     return k === 0 ? w : k === 1 ? this._nyc(lat, lon) : w + (this._nyc(lat, lon) - w) * k;
   }
 
+  /** Negative relief plus the land mask; separately mapped harbor water wins near narrow coastlines. */
+  oceanBed(lat, lon, knownHeight) {
+    const d = knownHeight ?? this.heightAt(lat, lon);
+    if (!(d < -.8) || this.isLand(lat, lon)) return null;
+    return d;
+  }
+
   isLand(lat, lon) {
     if(mappedHarborWater(lat,lon))return false;
     if (this.nycBlend(lat, lon) > 0.5) return this._nyc(lat, lon) > 0;

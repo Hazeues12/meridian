@@ -1,3 +1,4 @@
+import { FLIGHT_DIVE_SITES } from '../world/underwater.js';
 import { AQUATIC_HABITATS, AQUATIC_NAMES } from '../data/aquatic-habitats.js';
 import { WATER_WATCH } from '../data/water-types.js';
 import { POP_CREDIT, POP_SOURCE } from '../data/crowd-population.js';
@@ -214,6 +215,7 @@ export class UI {
     const fs = g.fs, hero = g.state.hero, p = g.powers, rep = g.rep, dist = districtLL(hero.lat, hero.lon), sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0);
     this.speedB.textContent = fmtSpeed(sp);
     this.speedS.textContent = `${g.driving ? `Driving · ${g.driving.agent.car ? `${g.driving.agent.car.model.brand} ${g.driving.agent.car.model.model}` : 'car'}${g.driving.veh.skid > 0.3 ? ' · skidding' : ''}` : fs.mode === 'fly' ? TIERS[fs.tier].name : 'On foot'} · ${Math.round(Math.max(0, fs.y - g.env.groundAt(fs.x, fs.z)))} m up`;
+    if (fs.depth > .5) this.speedS.textContent = `Underwater flight · ${Math.round(fs.depth)} m deep · ${TOUCH?'Up':'Space'} to surface`;
     const animalLabel = g.wildlife?.nearby ?? '';
     if (animalLabel !== this._animalLabel) {
       this._animalLabel = animalLabel;
@@ -620,6 +622,11 @@ export class UI {
           this.toast(site.name, 3); this.setOpen(null);
         }
       }, site.name))),
+      h('h3', {}, 'Ocean Flight'),
+      h('div', {class:'muted'}, TOUCH?'Use Down to break the surface and Up to return. Fly low and fast to cut a wake.':'Hold C to dive and Space to surface. Keep low and accelerate to cut a wake.'),
+      h('div',{class:'map-actions'},FLIGHT_DIVE_SITES.map(site=>h('button',{type:'button','data-ocean-flight':site.id,onclick:()=>{
+        g.teleport(site.lat,site.lon,24);g.aim.pitch=-.06;g.fs.tier=1;this.toast('Ocean Flight · '+site.name,3);this.setOpen(null);
+      }},site.name))),
       h('h3', {}, 'Marine Habitats'),
       h('div', { class: 'muted' }, 'Dive into eight habitat studies based on real regions. Watch original Three.js wildlife without leaving the game.'),
       h('div', { class: 'map-actions' }, AQUATIC_HABITATS.map(site => h('button', {
