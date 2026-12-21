@@ -118,7 +118,7 @@ const WINDOWS_FRAG_BODY = `
     float isLit = mix(blockLit, step(0.52, seed), aa);
     lightCol = mix(vec3(0.85, 0.68, 0.45), lightCol, aa);
     vec3 pane = glass, glow = lightCol;
-    if (camD < 450.0 && win > 0.5) {
+    if (camD < 450.0 && win > 0.5 && aa > 0.97) { // rooms behind windows only when a window is big on screen; smaller, they turn to speckle
       // interior mapping: trace the view ray into a box-shaped room behind this window (3.6 m wide, 3.4 m tall, 4.5 m deep)
       vec3 V = normalize(vWPos - cameraPosition);
       vec3 d = vec3(dot(V, tng) / 3.6 / 0.68, V.y / 3.4 / 0.6, dot(V, -wn) / 4.5);
@@ -148,8 +148,8 @@ const WINDOWS_FRAG_BODY = `
       float gs = h21(id * 5.3 + 2.1);
       vec3 tint = gs < 0.38 ? vec3(0.13, 0.27, 0.31) : gs < 0.7 ? vec3(0.14, 0.20, 0.30) : gs < 0.88 ? vec3(0.30, 0.32, 0.34) : vec3(0.22, 0.18, 0.14);
       diffuseColor.rgb = mix(diffuseColor.rgb, tint, wall * 0.9); // the whole face is glass, near or far (no window speckle)
-      float slab = step(0.84, fract(yb / 3.4)) * (1.0 - smoothstep(0.25, 0.6, fwidth(yb / 3.4))); // floor slabs and balcony edges, fading out before they alias
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.79, 0.80), slab * wall * 0.7);
+      float fw = fwidth(yb / 3.4), slab = pow(0.5 + 0.5 * cos(6.2832 * yb / 3.4), 6.0) * (1.0 - smoothstep(0.12, 0.35, fw)); // soft floor bands that fade out long before they could alias
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.76, 0.78), slab * wall * 0.45);
       vec3 Vg = normalize(vWPos - cameraPosition); float fr = pow(1.0 - clamp(abs(dot(Vg, wn)), 0.0, 1.0), 3.0);
       totalEmissiveRadiance += mix(vec3(0.3, 0.42, 0.58), vec3(0.62, 0.74, 0.88), clamp(reflect(Vg, wn).y * 2.0, 0.0, 1.0)) * (0.04 + 0.42 * fr) * (1.0 - uNight) * wall;
     }

@@ -80,18 +80,19 @@ export function paintPatch(ctx, tiles, p) { // eslint-disable-line no-param-reas
   if (!A) pass('landcover', (t, f) => { const s = STYLE.landcover[f.properties.class] || STYLE.landcover[f.properties.subclass]; return s ? fill(t, f, s[0], s[1]) : false; });
   if (!A) pass('park', (t, f) => fill(t, f, STYLE.park[0], STYLE.park[1]));
   if (!A) pass('landuse', (t, f) => { const s = STYLE.landuse[f.properties.class]; return s ? fill(t, f, s[0], s[1]) : false; });
-  pass('water', (t, f) => (f.properties.brunnel === 'tunnel' ? false : fill(t, f, STYLE.water[0], A ? 0.45 : STYLE.water[1])));
+  pass('water', (t, f) => (f.properties.brunnel === 'tunnel' ? false : fill(t, f, STYLE.water[0], A ? (mpp > 16 ? 0.25 : 0.45) : STYLE.water[1])));
   pass('waterway', (t, f) => { const s = STYLE.waterway[f.properties.class]; if (!s || f.properties.brunnel === 'tunnel' || s[0] / mpp < 0.15) return false; return stroke(t, f, STYLE.water[0], s[0], s[1], A ? 0.4 : 0.9); });
   if (!A) pass('aeroway', (t, f) => { const c = STYLE.aeroway[f.properties.class]; if (!c) return false; return f.type === 3 ? fill(t, f, c, 0.9) : stroke(t, f, c, 45, 1); });
   if (mpp < 6 && !A) pass('building', (t, f) => !t.clip && fill(t, f, STYLE.building, 0.95));
   // roads, smallest first so highways end up on top
   const meshes=!!p.streetMeshes;
   const order = ['path', 'track', 'service', 'minor', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
+  const photoRoads = A ? Math.max(0, Math.min(1, (16 - mpp) / 10)) : 1; // over real photos, painted roads fade out once the photo shows them by itself
   for (const cls of order) {
-    const s = STYLE.road[cls]; if ((ROAD_MAX_MPP[cls] ?? Infinity) < mpp) continue;
+    const s = STYLE.road[cls]; if ((ROAD_MAX_MPP[cls] ?? Infinity) < mpp || photoRoads <= 0) continue;
     pass('transportation', (t, f) => { const p=f.properties, pc=p.class; if (roadClass(pc)!==cls) return false; if (meshes && !t.clip && t.z===14 && (p.brunnel==='tunnel'||p.brunnel==='bridge')) return false; const ramp=p.ramp===1||p.ramp==='1'||p.ramp===true||pc.endsWith('_link'); const dim=t.clip||p.brunnel==='tunnel'||pc.endsWith('_construction'); const close=meshes&&!t.clip&&t.z===14;
       const width=close?({motorway:16,trunk:16,primary:11,secondary:9,tertiary:7.5,minor:6,service:5,track:3.6,path:1.9}[cls]??6):s[1];
-      return stroke(t,f,close?'#716e68':s[0],width*(ramp?0.72:1)*(A?0.8:1),close?.35:s[2]*(ramp?0.75:1),(dim?0.45:1)*(A?0.4:1)); });
+      return stroke(t,f,close?'#716e68':s[0],width*(ramp?0.72:1)*(A?0.8:1),close?.35:s[2]*(ramp?0.75:1),(dim?0.45:1)*(A?0.4*photoRoads:1)); });
   }
   if (mpp < 40 && !A) pass('transportation', (t, f) => (f.properties.class === 'rail' && f.properties.brunnel !== 'tunnel' ? stroke(t, f, STYLE.rail[0], STYLE.rail[1], STYLE.rail[2], 0.9) : false));
   ctx.globalAlpha = 1;
@@ -109,14 +110,18 @@ export function tilesFor(z, B) {
 
 // Public-domain aerial photos (USDA NAIP via USGS The National Map, about 1 m per pixel), United States only.
 export const AERIAL_URL = (z, x, y) => `https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${z}/${y}/${x}`;
+// Everywhere else (and from high up): Sentinel-2 cloudless 2016 by EOX, a cloud-free satellite mosaic of the whole planet at ~10 m per pixel (CC BY 4.0).
+export const SAT_URL = (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/${z}/${y}/${x}.jpg`;
+/** Which photos for a patch: the sharper US aerials where they exist, the global satellite mosaic elsewhere. */
+export function aerialSource(B) { return inAerialCoverage(B) ? { url: AERIAL_URL, max: 16 } : { url: SAT_URL, max: 14 }; }
 const US_BOXES = [[24.4, 49.5, -125, -66.8], [51, 71.6, -180, -129], [18.8, 22.4, -160.6, -154.6], [17.8, 18.6, -67.4, -65.1]]; // lower 48, Alaska, Hawaii, Puerto Rico
 /** Does a lat/lon box fall in the US aerial-photo coverage? */
 export function inAerialCoverage(B) { return US_BOXES.some(([s, n, w, e]) => B.south < n && B.north > s && B.west < e && B.east > w); }
 /** Photo zoom for a patch: about one photo pixel per canvas pixel, at most maxTiles photo tiles, never finer than z16, the finest level the USGS cache has (about 1.6–2.2 m per pixel). */
-export function aerialZoom(B, mpp, maxTiles = 64) {
+export function aerialZoom(B, mpp, maxTiles = 64, max = 16) {
   const lat = (B.north + B.south) / 2;
-  let z = Math.max(3, Math.min(16, Math.round(Math.log2((156543.034 * Math.cos((lat * Math.PI) / 180)) / Math.max(mpp, 0.3)))));
-  while (z > 3 && tilesFor(z, B).length > maxTiles) z--;
+  let z = Math.max(2, Math.min(max, Math.round(Math.log2((156543.034 * Math.cos((lat * Math.PI) / 180)) / Math.max(mpp, 0.3)))));
+  while (z > 2 && tilesFor(z, B).length > maxTiles) z--;
   return z;
 }
 /** Lat/lon of a web-map tile's corner (x, y may be fractional). */

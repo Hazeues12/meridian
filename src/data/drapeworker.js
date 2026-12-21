@@ -6,7 +6,7 @@ import { fetchStarterMap, setInlineStarterMap } from './starter-map.js';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { Frame } from '../core/geo.js';
-import { paintPatch, tilesFor, tileXY2LL, AERIAL_URL, inAerialCoverage, aerialZoom, tileCornerLL } from './drape.js';
+import { paintPatch, tilesFor, tileXY2LL, inAerialCoverage, aerialZoom, tileCornerLL, aerialSource, SAT_URL } from './drape.js';
 
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
 let template = null, templateP = null;
@@ -80,10 +80,12 @@ async function farBuildings({ id, origin, x, y, minH, minArea, cap, base }) {
 let aerialDown = 0; // consecutive patches where no photo loaded (blocked or offline): stop asking for a while
 async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64) {
   if (aerialDown >= 4 && Date.now() < aerialRetry) return 'fail';
-  const k = px / S, z = aerialZoom(B, S / px, maxTiles), list = tilesFor(z, B);
+  let src = aerialSource(B), z = aerialZoom(B, S / px, maxTiles, src.max);
+  if (src.max > 14 && z < 15) { src = { url: SAT_URL, max: 14 }; z = aerialZoom(B, S / px, maxTiles, 14); } // zoomed out: one consistent satellite mosaic everywhere (no colour seams between US photos and the rest)
+  const k = px / S, list = tilesFor(z, B);
   const got = await Promise.all(list.map(async (t) => {
     try {
-      const r = await fetch(AERIAL_URL(z, t.x, t.y), { signal: AbortSignal.timeout(10000) });
+      const r = await fetch(src.url(z, t.x, t.y), { signal: AbortSignal.timeout(10000) });
       if (!r.ok) return null;
       return { t, bmp: await createImageBitmap(await r.blob()) };
     } catch { return null; }
@@ -93,7 +95,10 @@ async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64) {
     if (!g) continue;
     const a = tileCornerLL(z, g.t.x, g.t.y), b = tileCornerLL(z, g.t.x + 1, g.t.y + 1);
     const p = frame.toLocal(a.lat, unwrapNear(a.lon, (B.west + B.east) / 2)), q = frame.toLocal(b.lat, unwrapNear(b.lon, (B.west + B.east) / 2));
-    ctx.drawImage(g.bmp, (p.x - x0) * k, (p.z - z0) * k, (q.x - p.x) * k, (q.z - p.z) * k); g.bmp.close(); ok++;
+    const dx = (p.x - x0) * k, dy = (p.z - z0) * k, dw = (q.x - p.x) * k, dh = (q.z - p.z) * k;
+    ctx.drawImage(g.bmp, dx, dy, dw, dh);
+    if (src.url === SAT_URL) { ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 0.45; ctx.drawImage(g.bmp, dx, dy, dw, dh); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; } // the satellite mosaic is graded darker than the US aerials: lift it to match
+    g.bmp.close(); ok++;
   }
   if (!ok) { aerialDown++; if (aerialDown >= 4) aerialRetry = Date.now() + 120000; return 'fail'; }
   aerialDown = 0;
@@ -120,7 +125,7 @@ self.onmessage = async (e) => {
     const {tiles, missing}=await drapeCoverage(zoom,want,(z,x,y)=>getTile(z,x,y,base),(z,x,y)=>cachedTile(z,x,y,base));
     if(missing && !tiles.length && missing===want.length) throw Error('map tiles unreachable');
     const canvas = new OffscreenCanvas(px, px), ctx = canvas.getContext('2d');
-    const aerial = e.data.aerial && inAerialCoverage(B) ? await paintAerial(ctx, B, frame, x0, z0, S, px) : 'none';
+    const aerial = e.data.aerial ? await paintAerial(ctx, B, frame, x0, z0, S, px) : 'none'; // real photos of the ground everywhere on Earth
     const drawn = paintPatch(ctx, tiles, { frame, x0, z0, S, px, streetMeshes: !!e.data.streetMeshes, aerial: aerial === 'ok' || aerial === 'partial', layer: () => new OffscreenCanvas(px, px) });
     const bitmap = canvas.transferToImageBitmap();
     self.postMessage({ id, bitmap, drawn, aerial, partial: missing > 0 || aerial === 'partial' }, [bitmap]);

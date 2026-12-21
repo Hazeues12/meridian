@@ -148,6 +148,7 @@ and include the logdepth chunks in custom shaders; `game.skipRender = true` make
 
 - Buildings, roads, water, parks and place names: © OpenStreetMap contributors (ODbL), served by OpenFreeMap. Elevation: AWS Terrain Tiles (USGS 3DEP, SRTM, GEBCO and others).
 - World: AWS Terrain Tiles; Natural Earth (public domain) via world-atlas.
+- Satellite imagery outside the US and from high altitude: Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0.
 - Weather: Open-Meteo (CC BY 4.0) and the U.S. National Weather Service (public domain).
 - Live Earth (opt-in): earthquakes from the U.S. Geological Survey and warnings from the U.S. National Weather Service (both public domain).
 - Villains, cast and places in the story are original. Real events from Live Earth are shown as they are reported and are not dramatised.

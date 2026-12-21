@@ -11,7 +11,7 @@ const GLSL = `{
   float flat_ = smoothstep(0.6, 0.9, wN_.y);
   float water_ = smoothstep(0.03, 0.12, diffuseColor.b - diffuseColor.r);         // open water stays water
   float dark_ = 1.0 - 0.45 * smoothstep(0.35, 0.15, dot(diffuseColor.rgb, vec3(0.33))); // dark asphalt is plowed and slushy
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.95), uSnow * flat_ * (1.0 - water_) * dark_ * 0.88);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.95), uSnow * flat_ * (1.0 - water_) * dark_ * 0.55); // snow lies on the ground, but roads, towns and forests still show through
 }
 #include <emissivemap_fragment>`;
 

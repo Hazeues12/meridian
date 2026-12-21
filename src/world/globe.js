@@ -2,6 +2,7 @@
 // (so it lines up with the detailed ground under you), painted from the same land/sea map the game uses,
 // lit by the real sun, with a thin blue rim of atmosphere. Shown above ~15 km, fully from ~40 km.
 import * as THREE from 'three';
+import { SAT_URL } from '../data/drape.js';
 
 const R = 6371e3, rad = (d) => (d * Math.PI) / 180;
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -28,7 +29,7 @@ export class Globe {
   }
   _texture() {
     if (this.tex || typeof document === 'undefined') return this.tex;
-    const W = 1024, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d'), im = ctx.createImageData(W, H);
+    const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d'), im = ctx.createImageData(W, H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const lat = 90 - ((y + 0.5) / H) * 180, lon = ((x + 0.5) / W) * 360 - 180, o = 4 * (y * W + x);
       let r, g, b;
@@ -37,7 +38,25 @@ export class Globe {
       im.data[o] = r; im.data[o + 1] = g; im.data[o + 2] = b; im.data[o + 3] = 255;
     }
     ctx.putImageData(im, 0, 0); this.tex = new THREE.CanvasTexture(c); this.tex.colorSpace = THREE.SRGBColorSpace; this.mat.map = this.tex; this.mat.needsUpdate = true;
+    this._photo(c, ctx); // then the real planet: the satellite mosaic replaces the painted colours as it arrives
     return this.tex;
+  }
+  /** Sentinel-2 cloudless (EOX, CC BY 4.0) at zoom 3: 64 web-map tiles, re-projected from Mercator into the globe's lat/lon picture. */
+  async _photo(c, ctx, z = 3) {
+    if (this._photoBusy || typeof fetch !== 'function') return; this._photoBusy = true;
+    const n = 2 ** z, T = 256, merc = new OffscreenCanvas(n * T, n * T), mc = merc.getContext('2d'); let ok = 0;
+    await Promise.all(Array.from({ length: n * n }, async (_, k) => {
+      const x = k % n, y = Math.floor(k / n);
+      try { const r = await fetch(SAT_URL(z, x, y)); if (!r.ok) return; const b = await createImageBitmap(await r.blob()); mc.drawImage(b, x * T, y * T, T, T); b.close(); ok++; } catch { /* offline: keep the painted globe */ }
+    }));
+    if (ok < n * n * 0.8) { this._photoBusy = false; return; }
+    const W = c.width, H = c.height, M = merc.height;
+    for (let row = 0; row < H; row++) { // each latitude row of the globe picture comes from its Mercator row
+      const lat = 90 - ((row + 0.5) / H) * 180; if (Math.abs(lat) > 85) continue; // the mosaic stops at 85 degrees: the painted ice stays at the poles
+      const yM = ((1 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) / 2) * M;
+      ctx.drawImage(merc, 0, Math.floor(yM), M, 1, 0, row, W, 1);
+    }
+    this.tex.needsUpdate = true; this.photo = true;
   }
   _build(lat0, lon0) {
     const NX = 128, NY = 64, pos = [], uv = [], rim = [], idx = [];
