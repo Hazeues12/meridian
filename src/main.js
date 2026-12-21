@@ -6,6 +6,7 @@ import { mappedColumn } from './world/water-column.js';
 import { ease01 } from './world/dive-transition.js';
 import { UnderwaterWorld } from './world/underwater.js';
 import { MarineView } from './world/marine.js';
+import { WaterShelf } from './world/water-shelf.js';
 import { WaterSurface } from './world/water.js';
 import { legacyWater } from './data/water-types.js';
 import {regionAt,WORLD_HUBS} from './data/world-regions.js';
@@ -136,6 +137,7 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(70, 1, 1, 6e6);
     this.sky = new Sky(this.scene);
     this.water = new WaterSurface(this.sky, LOW_POWER);
+    this.waterShelf=new WaterShelf(this.scene,this.water,LOW_POWER);
     this.waterAction = new WaterResponse(); this.water.response=this.waterAction;
     this.underwater=new UnderwaterWorld(this.scene,this.sky,this.frame,LOW_POWER);
     if (!Number.isInteger(state.flags.quality)) state.flags.quality = LOW_POWER ? 0 : 1; // phones start on Low, computers on Medium
@@ -314,7 +316,7 @@ export class Game {
   _applyFrame(next) {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
-    this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.underwater?.reset(next); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
+    this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset(); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
@@ -540,6 +542,8 @@ export class Game {
     this.sky.hemi.color.setHex(0xc4d6ee);this.sky.hemi.groundColor.setHex(0x6b6253);
     this.underwater.update(dt,this.camera,hero,fs,this.water,this.env,this.waterAction,
       {xray:this.powers.xray,wet:this.weather.wet,night:this.sky.uniforms.uNight.value,month:new Date(this.clock.utcMs).getUTCMonth()+1});
+    this.waterShelf.update(dt,this.camera.position,fs,hero,this.env);
+    if(this.underwater.active&&this.waterShelf.has(this.camera.position.x,this.camera.position.z))this.underwater.ceiling.visible=false;
     this.terrain.group.visible=!(this.underwater.active&&(this.underwater.column.type!=='sea'||this.underwater.column.estimated));
     if (this.underwater.transition.blend>.45) {
       this.clouds.mesh.visible=false;this.rain.mesh.visible=false;this.snowView.mesh.visible=false;
@@ -554,8 +558,9 @@ export class Game {
     const w = this.weather, hero = this.state.hero, fs = this.fs;
     if (this.net?.ok && w.useLive) this.liveWeather.want(hero.lat, hero.lon);
     w.live = this.liveWeather.reading; w.coldSim = this.clock.winter(hero.lat);
-    w.update(dt); const wet = w.wet;
+    w.update(dt,fs); const wet = w.wet;
     const cam = this.camera.position;
+    this.sky.setAtmosphere(w,cam,this.terrain.groundAt(cam.x,cam.z));
     this.rain.update(dt, cam, wet, w.wind); this.snowView.update(dt, cam, w.snow, w.wind);
     this.clouds.update(dt, { x: fs.x, y: cam.y, z: fs.z, vx: fs.vx, vy: fs.vy, vz: fs.vz }, w, this.sky, this.scene);
     // season on every surface: browning by date and latitude, snow from the weather (falling snow builds up, melts above freezing)

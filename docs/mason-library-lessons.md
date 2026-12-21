@@ -97,3 +97,29 @@ multiple intermediate frames at the waterline, a dry view after the
 film drains, a moving swim pose, and retained inland/ocean/shore
 behavior. Use `tests/water-transition-e2e.mjs` and the existing water,
 coastal and dive-view checks.
+
+### Living water and weather front
+
+Treat near water as a small rendering window, not another global map.
+Its tiled mask hides only the older terrain/water surface in wet cells;
+the resolved bed, pebbles and fish are rendered behind the same moving
+transparent water surface. Cells that meet land or touch water at
+another elevation cannot join into a single sheet. Long swells use the
+existing sea phases. Short wind waves, rain rings, shoal foam, and
+broken caustic patterns are separate frequency bands. Keep the
+bathymetry and physics waterline authoritative: ripple details are
+presentation, not new depth data.
+
+Weather integrates unmodified MIT AllWeatherJS air and storm-front
+modules (pinned in src/vendor/allweather/README.md). The moving front
+uses the current map position and wind bearing, runs 30 seconds,
+delays thunder by distance, and then returns to Live or Simulated
+weather. The same rain and wind feed rain streaks, water waves and
+coastal effects. The live feed is unchanged. Three.js still has one
+renderer and retains the existing mobile quality controls.
+
+Try World map → Water Watch → Sandy shallows · Lake Michigan at noon.
+At low altitude, look for the sand bed, caustics, pebbles, and yellow
+perch. Try Open-ocean swell · Atlantic, then Menu → Options → Try a
+storm front. The full weather demonstration is in the game, not an
+iframe pointing to the external demo.

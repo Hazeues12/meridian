@@ -1,3 +1,4 @@
+import {airProfile,aerialPerspective} from '../vendor/allweather/air.js';
 // Sky dome, sun/moon lights and fog driven by the one game clock.
 import * as THREE from 'three';
 
@@ -10,6 +11,9 @@ export class Sky {
       uSun: { value: new THREE.Vector3(0, 1, 0) },
       uZenith: { value: new THREE.Color(0.15, 0.38, 0.75) },
       uHorizon: { value: new THREE.Color(0.62, 0.78, 0.92) },
+      uAir: { value: new THREE.Vector4() },
+      uEyeY: { value: 0 },
+      uAirMix: { value: 0 },
       uWaterBlend: { value: 0 },
       uWaterFog: { value: new THREE.Color(0x1a505d) },
       uNight: { value: 0 },
@@ -20,6 +24,8 @@ export class Sky {
       vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: `
         varying vec3 vDir; uniform vec3 uSun; uniform vec3 uZenith; uniform vec3 uHorizon; uniform float uNight; uniform float uTime; uniform float uWaterBlend; uniform vec3 uWaterFog;
+        uniform vec4 uAir;uniform float uEyeY,uAirMix;
+        ${aerialPerspective}
         float hash(vec3 p){ p = fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
         void main(){
           vec3 d = normalize(vDir);
@@ -33,6 +39,11 @@ export class Sky {
             float dist = length(fract(g) - 0.5);
             col += vec3(step(0.992,h) * smoothstep(0.32, 0.05, dist)) * smoothstep(0.35, 1.0, uNight) * (0.5 + 0.5*sin(uTime*2.0+h*50.0));
           }
+          float reach=2600./(.70+4.*max(.0,d.y));
+          float extinction=weatherTransmission(uAir,reach,uEyeY,uEyeY+max(-.11,d.y)*reach);
+          vec3 mist=weatherAir(col,uHorizon,vec3(.44,.56,.64)*(1.-uNight*.82),vec3(.89,.63,.34),
+            extinction,s,1.-uNight,uAirMix*.46);
+          col=mix(col,mist,uAirMix);
           gl_FragColor = vec4(mix(col,linearToOutputTexel(vec4(uWaterFog,1.0)).rgb,uWaterBlend), 1.0);
         }`,
     });
@@ -43,6 +54,13 @@ export class Sky {
     this.hemi = new THREE.HemisphereLight(0xc4d6ee, 0x6b6253, 0.9); scene.add(this.hemi); // sky fill: soft and only slightly blue, so shaded walls stay readable
     scene.fog = new THREE.FogExp2(0xa6c8ea, 1 / 30000);
     this.sunDir = new THREE.Vector3(0, 1, 0);
+  }
+
+  setAtmosphere(weather,camera,ground){
+    const p=airProfile({clouds:weather.cloud,fog:weather.fog,rain:weather.wet,snow:weather.snow},ground,this._air??={});
+    this.uniforms.uAir.value.set(p.x,p.y,p.z,p.w);
+    this.uniforms.uEyeY.value=camera.y;
+    this.uniforms.uAirMix.value=Math.min(.82,weather.fog*.8+weather.wet*.42+weather.snow*.34);
   }
 
   /** hour in [0,24), sun elevation in radians, latitude sign for the sun's noon side. */

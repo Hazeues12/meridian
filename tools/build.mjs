@@ -36,7 +36,10 @@ const depthPacks=depthManifest.filter(g=>!process.argv.includes('--artifact')||!
 data+='window.__MERIDIAN_DEPTH__='+JSON.stringify(depthPacks)+';';
 const population = fs.readFileSync('data/crowd-population.json', 'utf8').trim();
 data += 'window.__MERIDIAN_POPULATION__=' + population + ';';
-const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Meridian</title><meta name="description" content="Fly an original superhero over the real Earth: real buildings, roads and terrain streamed from OpenStreetMap.">
+const weatherLicense=fs.readFileSync('src/vendor/allweather/LICENSE','utf8');
+const html = `<!doctype html><!-- AllWeatherJS third-party notice
+${weatherLicense}
+--><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Meridian</title><meta name="description" content="Fly an original superhero over the real Earth: real buildings, roads and terrain streamed from OpenStreetMap.">
 <style>html,body{margin:0;height:100%;background:#0b1220;overflow:hidden;font-family:system-ui,sans-serif}</style></head><body>
 <script>${data}</script><script>${js}</script></body></html>`;
 fs.mkdirSync(out.replace(/[^/]+$/, '') || '.', { recursive: true });

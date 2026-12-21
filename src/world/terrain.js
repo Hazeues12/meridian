@@ -231,7 +231,13 @@ export class Terrain {
       let ocean = 0;const bed = new Float32Array(N*N);
       for (let q=0;q<hs.length;q++) {
         const depth=this.hf.oceanBed(lat[q],lon[q],hs[q]);
-        if(depth==null)continue;
+        if(depth==null){
+          const inland=this.hf.bathymetry?.fresh(lat[q],lon[q],'lake');
+          if(!inland)continue;
+          wet[q*3]=255;wet[q*3+2]=255;bed[q]=-inland.depth;
+          wet[q*3+1]=k===0?34:0;
+          continue;
+        }
         wet[q * 3] = 255; bed[q] = depth;
         wet[q * 3 + 1] = k === 0 ? Math.round(255 * Math.min(1, Math.max(0, (-depth-9)/13))) : 0;
         ocean++;

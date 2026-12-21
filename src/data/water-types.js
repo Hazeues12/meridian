@@ -29,6 +29,8 @@ export function legacyWater(lat, lon, height) {
 
 // Low-altitude viewpoints on three genuinely different mapped surfaces.
 export const WATER_WATCH = [
+  { id: 'shallows', name: 'Sandy shallows · Lake Michigan', lat: 41.8829, lon: -87.602, alt: 4.5, yaw: 1.63, pitch: -.58 },
+  { id: 'swell', name: 'Open-ocean swell · Atlantic', lat: 40.35, lon: -73.72, alt: 5.6, yaw: .42, pitch: -.34 },
   { id: 'river', name: 'Thames · London', lat: 51.506, lon: -.122, alt: 19, yaw: 2.1 },
   { id: 'lake', name: 'Lake Michigan · Chicago', lat: 41.8829, lon: -87.6105, alt: 23, yaw: -1.57 },
   { id: 'ocean', name: 'Atlantic · New York coast', lat: 40.475, lon: -73.913, alt: 22, yaw: -.67 },

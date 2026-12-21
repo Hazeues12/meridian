@@ -1,3 +1,4 @@
+import {createStormFront} from '../vendor/allweather/storm-front.js';
 // Weather state: what the sky and ground are doing right now. Driven by a live reading (sim/liveweather.js) when there is one,
 // otherwise by a simple state machine (clear / cloudy / rain / storm, and snow when it is freezing). Every value eases toward
 // its target so changes roll in rather than snap. Pure; drawn by world/rain.js, world/clouds.js and the sky.
@@ -17,9 +18,14 @@ export class Weather {
   }
   /** Force a kind for a while (a storm-surge emergency calls this). */
   force(kind, seconds) { if (!(kind in SIM)) return; this.simKind = kind; this.forced = Math.max(0, seconds); this.hold = Math.max(this.hold, seconds); }
-  get source() { return this.live && this.useLive && this.forced <= 0 ? this.live.source : 'simulated'; }
+  startFront(x,z,direction=217) {
+    this.front=createStormFront({origin:{x,z},direction,duration:30,seed:Math.floor(this.rng()*0x7fffffff)});
+    this.frontElapsed=0;this.frontEvent=-1;this.passage={};
+  }
+  cancelFront(){this.front=null;this.passage=null;}
+  get source() { return this.front?'weather demo': this.live && this.useLive && this.forced <= 0 ? this.live.source : 'simulated'; }
 
-  update(dtRaw) {
+  update(dtRaw,point) {
     const dt = clamp(Number.isFinite(dtRaw) ? dtRaw : 0, 0, 1);
     this.fired.length = 0;
     this.forced = Math.max(0, this.forced - dt); this.hold -= dt;
@@ -39,8 +45,25 @@ export class Weather {
       T = { kind: cold && s.rain ? 'snow' : this.simKind, rain: cold ? 0 : s.rain, snow: cold ? s.rain : 0, cloud: s.cloud, fog: 0, wx: Math.cos(ang) * v, wz: Math.sin(ang) * v,
         temp: cold ? -3 : 15, cover: cold ? clamp((this.coldSim - 0.75) * 4, 0, 1) * 0.7 : 0 };
     }
+    let p;
+    if(this.front){
+      this.frontElapsed+=dt;
+      p=this.front.sample(this.frontElapsed,point?.x??this.front.origin.x,point?.z??this.front.origin.z,this.passage);
+      if(p.event>this.frontEvent){
+        const e=this.front.events[p.event];
+        this.thunder.push(.18+Math.hypot((point?.x??0)-e.x,(point?.z??0)-e.z,e.y)/343);
+        this.frontEvent=p.event;
+      }
+      if(this.frontElapsed>=this.front.duration){this.cancelFront();p=null;}
+    }
+    if(p){
+      const f=p.weight, mix=(a,b)=>a+(b-a)*f;
+      T={...T,rain:mix(T.rain,p.rain),snow:T.snow*(1-f),cloud:mix(T.cloud,p.clouds),fog:mix(T.fog,p.fog),
+        wx:mix(T.wx,p.windX/.45),wz:mix(T.wz,p.windZ/.45),
+        kind:p.rain>.48?'storm':p.rain>.09?'rain':p.clouds>.64?'cloudy':T.kind};
+    }
     this.kind = T.kind;
-    const k = 1 - Math.exp(-dt / 20), kf = 1 - Math.exp(-dt / 6);
+    const k = 1 - Math.exp(-dt / (p?1.55:20)), kf = 1 - Math.exp(-dt / (p?.weight>0?.72:6));
     this.wet = clamp(this.wet + (T.rain - this.wet) * k, 0, 1);
     this.snow = clamp(this.snow + (T.snow - this.snow) * k, 0, 1);
     this.cloud = clamp(this.cloud + (T.cloud - this.cloud) * k, 0, 1);
@@ -49,7 +72,8 @@ export class Weather {
     this.wind.x += (T.wx - this.wind.x) * kf; this.wind.z += (T.wz - this.wind.z) * kf; this.windSpeed = Math.hypot(this.wind.x, this.wind.z);
     this.temp = T.temp;
     this.flash = Math.max(0, this.flash - dt * 4);
-    if (this.kind === 'storm' && this.cloud > 0.6 && this.rng() < dt * 0.2) { this.flash = 1; this.thunder.push(0.4 + this.rng() * 3); }
+    if(p)this.flash=Math.min(.68,Math.max(p.returnStroke*.59,p.afterglow*.21));
+    if (!p && this.kind === 'storm' && this.cloud > 0.6 && this.rng() < dt * 0.2) { this.flash = 1; this.thunder.push(0.4 + this.rng() * 3); }
     for (let i = this.thunder.length - 1; i >= 0; i--) { this.thunder[i] -= dt; if (this.thunder[i] <= 0) { this.thunder.splice(i, 1); this.fired.push({ kind: 'thunder' }); } }
   }
 }

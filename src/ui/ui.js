@@ -483,6 +483,10 @@ export class UI {
       row(h('button', { class: g.weather.useLive ? 'on' : '', onclick: () => { F.simWeather = false; g.weather.useLive = true; this._again(); } }, 'Live weather'),
         h('button', { class: !g.weather.useLive ? 'on' : '', onclick: () => { F.simWeather = true; g.weather.useLive = false; this._again(); } }, 'Simulated weather'),
         h('span', { class: 'muted' }, g.weather.live ? `Live now: ${weatherName(g.weather.live.kind)}, ${Math.round(g.weather.live.temp)}°C, from ${g.weather.live.source}.` : 'Live weather needs the internet; until it loads the weather is simulated.')),
+      row(h('button',{id:'weather-storm-front',onclick:()=>{
+        const f=g.fs,w=g.weather.wind,dir=Math.hypot(w.x,w.z)>1?Math.atan2(w.x,-w.z)*180/Math.PI:217;
+        g.weather.startFront(f.x,f.z,dir);this.setOpen(null);this.toast('Storm front · 30 seconds · lightning flashes',4);
+      }},'Try a storm front'),h('span',{class:'muted'},'AllWeatherJS demonstration. Weather returns to its previous mode afterward. Contains lightning flashes.')),
       h('h3', {}, 'Screen'), row(h('button', { class: this.hudOn ? 'on' : '', onclick: () => { this.setHud(!this.hudOn); this._again(); } }, this.hudOn ? 'HUD: shown' : 'HUD: hidden'), h('span', { class: 'muted' }, 'U toggles it while playing.')));
     b.append(h('h3', {}, 'Sound'), h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, h('button', { onclick: () => { a.unlock(); a.setMuted(!a.muted); this._again(); } }, a.muted ? 'Unmute' : 'Mute'), 'Volume', h('input', { type: 'range', min: 0, max: 100, value: Math.round(a.vol * 100), oninput: (e) => a.setVolume(e.target.value / 100) })),
       h('h3', {}, 'Radio'), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, STATIONS.map((n, i) => (i === 4 && !a.userUrl && !a.playlist?.length ? null : h('button', { class: a.station === i ? 'on' : '', onclick: () => { a.unlock(); a.setStation(i); this._again(); } }, n)))),
@@ -495,7 +499,7 @@ export class UI {
   _tAbout(b) {
     const g = this.g;
     b.append(h('p', {}, 'Meridian is a browser game: an original flying hero over the real Earth, with a faithful New York as the playable city. It combines ideas from your other games as system modules.'),
-      h('h3', {}, 'Data and credits'), h('div', { class: 'muted' }, `World: ${g.packs.world.header.sources}`), h('div', { class: 'muted' }, `New York: ${[].concat(g.packs.nyc?.header.sources || []).join('; ')}`), h('div', { class: 'muted' }, 'Global rivers and lakes: Natural Earth (public domain).'), h('div', { class: 'muted' }, 'Rendering: three.js (MIT). Everything else is original code.'),
+      h('h3', {}, 'Data and credits'), h('div', { class: 'muted' }, `World: ${g.packs.world.header.sources}`), h('div', { class: 'muted' }, `New York: ${[].concat(g.packs.nyc?.header.sources || []).join('; ')}`), h('div', { class: 'muted' }, 'Global rivers and lakes: Natural Earth (public domain).'), h('div', { class: 'muted' }, 'Rendering: three.js (MIT). Storm front and atmospheric scattering: AllWeatherJS by Max Liebscher and contributors (MIT).'),
       h('h3', {}, 'Honest notes'), h('div', {}, 'The hero is original. Superman, his symbol and Metropolis belong to DC, so this game does not use them. Edit src/config/hero.js to change the look.'), h('div', {}, 'Crises are fictional scenarios between real countries. Vehicles and shells are generic. Nothing here is a prediction or a statement about real events.'));
   }
 
@@ -649,7 +653,7 @@ export class UI {
         type: 'button', 'data-water-watch': site.id, onclick: () => {
           g.teleport(site.lat, site.lon, site.alt);
           g.fs.yaw = g.aim.yaw = g.state.hero.yaw = site.yaw;
-          g.aim.pitch = -.41;
+          g.aim.pitch = site.pitch??-.41;
           g.save();
           this.toast(site.name, 3); this.setOpen(null);
         }
