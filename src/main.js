@@ -1,4 +1,5 @@
 import {StreetKit} from './world/street-kit.js';
+import {Frontages} from './world/frontages.js';
 import {miamiCauseway} from './world/miami-causeways.js';
 import { Bathymetry,loadBathymetry } from './data/bathymetry.js';
 import { CoastalResponse } from './sim/coastal.js';
@@ -161,6 +162,7 @@ export class Game {
     groundAt.geo=(x,z)=>{const {lat,lon}=this.frame.toLL(x,z);return {lon,route:miamiCauseway(lat,lon)};};
     this.buildings = new BuildingIndex();
     this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight, this.water); this.city.lat = this.frame.lat0; // roof materials depend on the region
+    this.frontages=new Frontages(this.scene,this.sky.uniforms.uNight,LOW_POWER);
     this.streetKit=new StreetKit(this.scene,this.sky.uniforms.uNight,{lowPower:LOW_POWER});
     this.city.legacyWater = (x, z) => { const {lat,lon} = this.frame.toLL(x,z); return legacyWater(lat,lon,groundAt(x,z)); };
     this.city.hasAerial=(x,z)=>this.terrain.hasAerial(x,z);
@@ -342,7 +344,7 @@ export class Game {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();
+    this.streetKit?.reset();this.frontages?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
@@ -609,6 +611,8 @@ export class Game {
       water:(x,z)=>!!this.env.waterColumn(x,z),
       open:(x,y,z,r)=>[[0,0],[r,0],[-r,0],[0,r],[0,-r]].every(([dx,dz])=>this.buildings.containsAt(x+dx,y+.7,z+dz)<0),
     });
+    this.frontages.update(dt,this.camera.position,this.city,{ground:(x,z)=>this.terrain.surfaceAt(x,z),
+      water:(x,z)=>!!this.env.waterColumn(x,z),hidden:this.underwater.active||this.interior.active||this.powers.xray});
     this.waterShelf.update(dt,this.camera.position,fs,hero,this.env);
     this.shoreLife.update(dt,this.camera.position,hero,this.env,this.weather,this.clock.winter(hero.lat));
     this.underwater.vegetation.visible=!(this.shoreLife.root.visible&&this.shoreLife.mode==="reef"&&this.shoreLife.stats.total>0);
