@@ -262,7 +262,13 @@ export class Terrain {
         const depth=this.hf.oceanBed(lat[q],lon[q],hs[q]);
         if(depth==null){
           const inland=this.hf.bathymetry?.fresh(lat[q],lon[q],'lake');
-          if(!inland)continue;
+          if(!inland){
+            // Elevation alone cannot distinguish a low coastal plain from a
+            // seabed. Tint classified land as land even when the coarse DEM
+            // is below the water datum; leave height/collision untouched.
+            if(hs[q]<=0 && this.hf.isLand(lat[q],lon[q]))hs[q]=.60;
+            continue;
+          }
           wet[q*3]=255;wet[q*3+2]=255;bed[q]=-inland.depth;
           wet[q*3+1]=k===0?34:0;
           continue;
