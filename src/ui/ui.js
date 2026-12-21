@@ -424,8 +424,15 @@ export class UI {
 
   _tFortress(b) {
     const g = this.g, F = g.state.fortress, f = g.fortress;
-    b.append(h('p', { class: 'muted' }, 'Resources come from rescues. This panel is the whole fortress for now: there is no physical base in the world yet.'), h('div', { class: 'card' }, `Resources ${F.resources} · built: ${F.parts.map((p) => PARTS[p]?.name).join(', ') || 'nothing'}`));
-    for (const [id, p] of Object.entries(PARTS)) { const built = F.parts.includes(id); b.append(h('div', { class: 'row' }, h('b', {}, p.name), h('span', { class: 'muted' }, `${p.cost} resources`), h('button', { ...(built ? { disabled: 'disabled' } : {}), onclick: () => { const r = f.build(id); this.toast(r.ok ? `${p.name} built` : `Can't build: ${r.reason}`, 3); this._again(); } }, built ? 'Built' : 'Build'))); }
+    const fs = g.fs, gy = g.terrain.groundAt(fs.x, fs.z); let crowded = false; g.buildings.queryRadius(fs.x, fs.z, 70, () => { crowded = true; });
+    const fit = gy > 0.5 && !crowded, here = g.frame.toLL(fs.x, fs.z);
+    b.append(h('p', { class: 'muted' }, 'Resources come from rescues. Found the fortress on open land anywhere on Earth: landing on it refills your energy fast, your companion lives there, and every part you build stands around the spire and gives a lasting bonus.'),
+      h('div', { class: 'card' }, `Resources ${F.resources} · built: ${F.parts.map((p) => PARTS[p]?.name).join(', ') || 'nothing'}${F.site ? ` · stands at ${F.site.lat.toFixed(3)}, ${F.site.lon.toFixed(3)}` : ' · not founded yet'}`),
+      h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;margin:6px 0' },
+        h('button', { ...(fit ? {} : { disabled: 'disabled' }), onclick: () => { if (f.found(here.lat, here.lon, fit)) { this.toast(F.site ? 'The fortress rises here.' : 'Founded.', 3); this._again(); } } }, F.site ? 'Move the fortress here' : 'Found the fortress here'),
+        F.site ? h('button', { onclick: () => { g.teleport(F.site.lat, F.site.lon, 160); this.toast('Home.', 2); this.setOpen(null); } }, 'Fly home') : null),
+      fit ? null : h('div', { class: 'muted' }, gy <= 0.5 ? 'Not here: this is water or below sea level.' : 'Not here: too close to buildings. Find open land at least 70 m from any building.'));
+    for (const [id, p] of Object.entries(PARTS)) { const built = F.parts.includes(id); b.append(h('div', { class: 'row' }, h('b', {}, p.name), h('span', { class: 'muted' }, `${p.cost} resources · ${p.gives}`), h('button', { ...(built ? { disabled: 'disabled' } : {}), onclick: () => { const r = f.build(id); this.toast(r.ok ? `${p.name} built` : `Can't build: ${r.reason}`, 3); this._again(); } }, built ? 'Built' : 'Build'))); }
     b.append(h('h3', {}, 'Companion'), h('div', { class: 'card' }, `Bond ${Math.round(F.companion.bond)}/100 · mood ${F.companion.mood}`), h('div', { style: 'display:flex;gap:6px' }, ['talk', 'train', 'gift'].map((k) => h('button', { onclick: () => { if (!f.interact(k)) this.toast('Not enough resources for a gift', 2.5); this._again(); } }, k === 'gift' ? 'Give a gift (5)' : k[0].toUpperCase() + k.slice(1)))));
   }
 

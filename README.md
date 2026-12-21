@@ -88,7 +88,7 @@ The [starter manifest](data/starter-map/manifest.json) lists the exact source sn
 | partial | World crises (from Pax Historia) | Fictional crises between real countries with choice cards that move world tension. No map-level war simulation. |
 | partial | Vehicle combat model (from Forge of War) | Armor, slope and component damage math with a firing-range panel. No drivable vehicles or battles in the world yet. |
 | partial | Civilian life sim (from Neo Soul City) | Yearly job, money and debt model with a secret-identity heat meter. Text panel only. |
-| partial | Fortress and companion | Resources and build rules with a simple companion bond. Menu panel only; no physical base in the world. |
+| live | Fortress and companion | Found it on open land anywhere (Menu → Fortress); fly home from the menu. Parts stand around the spire and give bonuses (energy recovery, archive of emergencies, cheaper powers, more resources). Landing refills energy; the companion drone meets you. |
 | stub | Primordia evolution sandbox | Not integrated: there was no honest way to make it a system of this game. |
 | stub | Seeker's Codex powers | Not integrated: the lore has no mapping onto this hero. |
 

@@ -15,7 +15,7 @@ export class Powers {
     this.lastHit = null; this._fireT = 0; this._freezeT = 0;
   }
   get energy() { return this.state.hero.energy; }
-  _spend(amount) { const h = this.state.hero; if (h.energy < amount) { h.energy = Math.max(0, h.energy); return false; } h.energy = Math.max(0, h.energy - amount); return true; }
+  _spend(amount) { amount *= this.costMul ?? 1; const h = this.state.hero; if (h.energy < amount) { h.energy = Math.max(0, h.energy); return false; } h.energy = Math.max(0, h.energy - amount); return true; } // costMul: the fortress lab makes powers cheaper
 
   /** Nearest thing along the ray: a building, a physics body or the ground. */
   castRay(o, d, range) {
@@ -101,7 +101,7 @@ export class Powers {
     if (this.hearing) { using = true; if (!this._spend(COST.hearing * dt)) this.hearing = false; }
     if (this.xray) { using = true; if (!this._spend(COST.xray * dt)) this.xray = false; }
 
-    if (!using) hero.energy = Math.min(100, hero.energy + (REGEN + (fs.grounded ? REGEN_GROUND : 0)) * dt);
+    if (!using) hero.energy = Math.min(100, hero.energy + (REGEN + (fs.grounded ? REGEN_GROUND : 0)) * (this.regenMul ?? 1) * dt); // regenMul: the training hall
     this._burn(dt, fs);
   }
 

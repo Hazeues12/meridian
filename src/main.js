@@ -22,6 +22,7 @@ import { Sky } from './world/sky.js';
 import { City, FAR } from './world/city.js';
 import { FloodView } from './world/floodview.js';
 import { XrayView } from './world/xrayview.js';
+import { FortressView } from './world/fortressview.js';
 import { inAerialCoverage } from './data/drape.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
@@ -217,7 +218,8 @@ export class Game {
     this.crises = new CrisisBoard(state.world, this.rng, this.packs.world.header.countries, this.rep);
     this.life = new LifeSim(state.life, this.rng); this.fortress = new Fortress(state.fortress);
     this.bus.on('incident:start', ({ incident: i }) => { if (i.type === 'storm') this.weather.force('storm', 200); }); // a storm surge brings the storm
-    this.bus.on('incident:end', ({ incident: i }) => { if (i.saved > 0) { this.fortress.gather(i.saved); this.life.noticed(Math.ceil(i.saved / 4)); } });
+    this.bus.on('incident:end', ({ incident: i }) => { if (i.saved > 0) { this.fortress.gather(i.saved); this.life.noticed(Math.ceil(i.saved / 4)); } this.fortress.record({ type: i.type, place: i.place, saved: i.saved, lost: i.lost, at: Date.now() }); });
+    this.fortressView = new FortressView(this.scene); // the base itself, once founded
     this.audio = new GameAudio(this);
     const pushNews = (text) => { this.news.unshift({ t: this.clock.t, text }); if (this.news.length > 8) this.news.length = 8; };
     this.bus.on('incident:start', ({ incident: i }) => pushNews(`BREAKING: ${i.type === 'armored' ? 'armored truck on the run' : i.type === 'villain' ? 'machine rampaging' : i.type === 'hostage' ? 'hostage situation' : i.type === 'storm' ? 'storm surge' : i.type === 'flood' ? 'water main burst' : i.type === 'crash' ? 'multi-car pileup' : i.type === 'collapse' ? 'building failing' : 'tower on fire'} near ${i.place}`));
@@ -393,6 +395,14 @@ export class Game {
     this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.update(dt, fs);
     this.wildlife.update(dt, hero); this.aviation.update(dt, hero);
     this.director.update(dt, fs, inp); this.rep.tick(dt); this.crises.tick(dt);
+    { // the fortress: bonuses always; at home, energy refills fast and the companion comes out to meet you
+      const b = this.fortress.bonuses(); this.powers.regenMul = b.regen; this.powers.costMul = b.cost;
+      const at = this.fortressView.update(dt, this.state.fortress, fs, this.frame, (x, z) => this.terrain.groundAt(x, z), this.sky.uniforms.uNight.value);
+      this.atFortress = at.near;
+      if (at.near) this.state.hero.energy = Math.min(100, this.state.hero.energy + 30 * dt);
+      if (at.home && !this._wasHome) { this._wasHome = true; if (!this._greetAt || Date.now() - this._greetAt > 600000) { this._greetAt = Date.now(); this.fortress.interact('talk'); this.ui?.toast(`Home. Your companion is ${this.state.fortress.companion.mood} to see you.`, 4); } }
+      if (!at.home) this._wasHome = false;
+    }
     this.floodView.update(dt, this.director.active().filter((i) => i.type === 'flood' || i.type === 'storm').map((i) => ({ incident: i, site: this.director.rt.get(i.id)?.site })));
     for (const s of this.systems) s.update(dt, this);
     if (inp.camera) { if (this.driving) { this.cockpit = !this.cockpit; this.ui?.toast(this.cockpit ? "Driver's seat (Z for the chase view)" : 'Chase view', 1.5); } else { this.chase.far = !this.chase.far; this.ui?.toast(this.chase.far ? 'Camera: far' : 'Camera: near', 1.2); } }
