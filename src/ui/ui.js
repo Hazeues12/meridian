@@ -21,6 +21,7 @@ import { STATIONS } from './audio.js';
 import { TIERS } from '../hero/flight.js';
 import { INCIDENT_TYPES } from '../sim/incidents.js';
 import { districtLL } from '../sim/reputation.js';
+import { FIELD, MISSION_KM, MISSION_SECONDS } from '../sim/crises.js';
 import { SHELLS, VEHICLES, makeVehicle, fire, status as vstatus, penetration } from '../sim/military.js';
 import { PARTS } from '../sim/fortress.js';
 import { DEBT_CAP } from '../sim/life.js';
@@ -94,7 +95,7 @@ function h(tag, props = {}, ...kids) {
 }
 const fmtTime = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
 const fmtSpeed = (v) => (v >= 340 ? `Mach ${(v / 340).toFixed(v > 3400 ? 0 : 1)}` : `${Math.round(v * 3.6)} km/h`);
-const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: turn'], ['W A S D', 'Forward, back, and slide sideways'], ['Mouse', 'Look and steer (click the game to capture the mouse). Without the mouse the camera settles behind you'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car, machine or a whole building (if you are strong enough), press again to throw'], ['E', 'Facing a wall on foot: walk inside the building. Otherwise get into the nearest car and drive it (W/S, A/D or arrows, B brakes); E again to get out'], ['Inside a building', 'Walk with WASD, look with the mouse; Space / C on the stairs change floor; hold E by trapped people to carry them out; F flies out through a window'], ['E (hold)', 'At an emergency: rescue people / brace a failing building'], ['X', 'X-ray: see through nearby walls and the people inside (trapped people show red)'], ['V', 'Super-hearing: hear far-off emergencies from their direction (cries, sirens, fire); turn until they are in front of you'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['U', 'Hide or show the HUD'], ['Z', 'Camera: near / far. In a car: driver\'s seat / chase view'], ['Tab', 'Menu'], ['H', 'This help'], ['Tab → Options', 'Invert look, look speed, turn speed']];
+const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: turn'], ['W A S D', 'Forward, back, and slide sideways'], ['Mouse', 'Look and steer (click the game to capture the mouse). Without the mouse the camera settles behind you'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car, machine or a whole building (if you are strong enough), press again to throw'], ['E', 'Facing a wall on foot: walk inside the building. Otherwise get into the nearest car and drive it (W/S, A/D or arrows, B brakes); E again to get out'], ['Inside a building', 'Walk with WASD, look with the mouse; Space / C on the stairs change floor; hold E by trapped people to carry them out; F flies out through a window'], ['E (hold)', 'At an emergency: rescue people / brace a failing building'], ['X', 'X-ray: see through nearby walls and the people inside (trapped people show red)'], ['V', 'Super-hearing: hear far-off emergencies from their direction (cries, sirens, fire); turn until they are in front of you'], ['K', 'Change between the hero and civilian clothes (on the ground)'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['U', 'Hide or show the HUD'], ['Z', 'Camera: near / far. In a car: driver\'s seat / chase view'], ['Tab', 'Menu'], ['H', 'This help'], ['Tab → Options', 'Invert look, look speed, turn speed']];
 
 export class UI {
   constructor(game) {
@@ -319,7 +320,7 @@ export class UI {
 
   _chips(inp) {
     const p = this.g.powers, w = this.g.weather, on = [];
-    if (p.heat.on) on.push('HEAT'); if (p.freeze.on) on.push('FREEZE'); if (p.held) on.push('HOLDING'); if (p.xray) on.push(p.xraySeen ? `X-RAY · ${p.xraySeen.total} people${p.xraySeen.danger ? ` · ${p.xraySeen.danger} trapped` : ''}` : 'X-RAY'); if (p.hearing) on.push('HEARING'); if (this.g.interior?.active) on.push(this.g.interior.label); const av = this.g.armor?.driving; if (av) on.push(`ARMOR · ${av.state} · gun ${av.reload <= 0 ? 'ready' : 'loading'}`); if (p.exhausted) on.push('EXHAUSTED');
+    if (p.heat.on) on.push('HEAT'); if (p.freeze.on) on.push('FREEZE'); if (p.held) on.push('HOLDING'); if (p.xray) on.push(p.xraySeen ? `X-RAY · ${p.xraySeen.total} people${p.xraySeen.danger ? ` · ${p.xraySeen.danger} trapped` : ''}` : 'X-RAY'); if (p.hearing) on.push('HEARING'); if (this.g.interior?.active) on.push(this.g.interior.label); const MS = this.g.crises?.mission(); if (MS) on.push(`MISSION · ${MS.a} · ${MS.missionKm != null ? (MS.missionKm < MISSION_KM ? `in the area ${Math.round(100 * (MS.missionT || 0) / MISSION_SECONDS)}%` : `${Math.round(MS.missionKm)} km`) : 'fly there'}`); const LF = this.g.state.life; if (LF.civilian) on.push(`CIVILIAN${LF.shiftT ? ` · shift ${Math.round(LF.shiftT / 1.2)}%` : ''}`); const av = this.g.armor?.driving; if (av) on.push(`ARMOR · ${av.state} · gun ${av.reload <= 0 ? 'ready' : 'loading'}`); if (p.exhausted) on.push('EXHAUSTED');
     if (w.wet > 0.15 || w.snow > 0.15 || w.kind === 'fog') on.push(w.kind === 'storm' ? 'STORM' : w.snow > w.wet ? 'SNOW' : w.kind === 'fog' ? 'FOG' : 'RAIN'); if (this.g.audio?.muted) on.push('MUTED');
     const key = on.join(); if (key === this._chipKey) return; this._chipKey = key; this.chips.replaceChildren(...on.map((t) => h('span', { class: 'chip' }, t))); this.chips.style.display = on.length ? 'flex' : 'none';
   }
@@ -410,7 +411,7 @@ export class UI {
     b.append(h('h3', {}, 'World tension'), h('div', { class: 'bar', style: 'height:10px;background:#223;border-radius:5px;overflow:hidden' }, h('i', { style: `display:block;height:100%;width:${w.tension}%;background:linear-gradient(90deg,#4c8,#fc4,#f54)` })),
       h('div', { class: 'muted' }, `Tension ${Math.round(w.tension)} / 100. Higher tension means emergencies come more often. Wars so far: ${w.flags.wars | 0} · crises defused: ${w.flags.defused | 0}. These are fictional scenarios between real countries, not predictions or comments on real events.`));
     const act = c.active(); if (!act.length) b.append(h('p', { class: 'muted' }, 'No active crisis right now. They appear every few minutes.'), h('button', { onclick: () => { c.spawn(); this._again(); } }, 'Start one now'));
-    for (const k of act) b.append(h('div', { class: 'card' }, h('b', {}, CRISIS_TITLE(c, k)), h('div', {}, c.text(k)), h('div', { class: 'muted' }, `Tension ${Math.round(k.tension)}. Left alone it keeps rising.`), h('div', { style: 'margin-top:6px;display:flex;gap:6px;flex-wrap:wrap' }, c.options(k).map((o) => h('button', { onclick: () => { c.choose(k.id, o.id); g.news.unshift({ t: g.clock.t, text: `${k.a} / ${k.b}: ${o.label.toLowerCase()}` }); this._again(); } }, o.label)))));
+    for (const k of act) b.append(h('div', { class: 'card' }, h('b', {}, CRISIS_TITLE(c, k)), h('div', {}, c.text(k)), h('div', { class: 'muted' }, `Tension ${Math.round(k.tension)}. Left alone it keeps rising.`), h('div', { style: 'margin-top:6px;display:flex;gap:6px;flex-wrap:wrap' }, c.options(k).map((o) => FIELD.has(o.id) ? h('button', { class: k.mission === o.id ? 'on' : '', onclick: () => { c.startMission(k.id, o.id); this.toast(`Fly to ${k.a}: it is marked on the map (M). Stay in the area ${MISSION_SECONDS} seconds to do it.`, 5); this._again(); } }, k.mission === o.id ? `On it: ${o.label} (${k.missionKm != null ? `${Math.round(k.missionKm)} km away` : 'fly there'})` : `Go: ${o.label}`) : h('button', { onclick: () => { c.choose(k.id, o.id); g.news.unshift({ t: g.clock.t, text: `${k.a} / ${k.b}: ${o.label.toLowerCase()}` }); this._again(); } }, o.label))), h('div', { class: 'muted' }, 'Options marked Go are done in person: fly there and they count for more.')));
     const done = w.crises.filter((x) => x.resolved).slice(-5).reverse(); if (done.length) b.append(h('h3', {}, 'Recently closed'), done.map((x) => h('div', { class: 'muted' }, `${x.a} / ${x.b}: ${x.outcome === 'war' ? 'it became a war' : 'defused'}`)));
   }
 
@@ -428,9 +429,16 @@ export class UI {
 
   _tLife(b) {
     const g = this.g, L = g.state.life, life = g.life;
+    const W = L.work, SH = 120;
+    b.append(h('h3', {}, 'Secret identity'),
+      h('p', { class: 'muted' }, 'Change into civilian clothes (K, or the button) to live the ordinary side. Civilians walk and have no powers. Changing where people can see you raises suspicion. Work shifts at your real workplace: two minutes there in civilian clothes pays a day\'s wages. Walk out mid-shift to answer an emergency and it counts as missed; three misses and a fixed-hours job lets you go.'),
+      h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;margin:6px 0' },
+        h('button', { onclick: () => { g.toggleCivilian(); this._again(); } }, L.civilian ? 'Suit up' : 'Change into civilian clothes'),
+        W ? h('button', { onclick: () => { g.teleport(W.lat, W.lon, 40); this.setOpen(null); this.toast(`At work: ${W.name}`, 2.5); } }, `Go to work (${W.name})`) : (L.job !== 'none' ? h('button', { onclick: () => { const w = g.findWork(L.job); this.toast(w ? `Your workplace: ${w.name}` : 'No suitable building nearby.', 3); this._again(); } }, 'Find a workplace near here') : null)),
+      h('div', { class: 'muted' }, `Shifts worked ${L.shifts | 0} · missed ${L.missed | 0}${L.shiftT ? ` · this shift ${Math.round((100 * L.shiftT) / SH)}%` : ''}`));
     b.append(h('p', { class: 'muted' }, 'The ordinary-person side. Each year costs money; rescues make you noticed, and being noticed too much can cost you a job with fixed hours.'),
       h('div', { class: 'card' }, `Age ${L.age} · cash $${Math.round(L.cash).toLocaleString()} (debt limit $${DEBT_CAP.toLocaleString()}) · job ${L.job} · identity heat ${Math.round(L.identityHeat)}/100`),
-      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, 'Job', h('select', { onchange: (e) => { life.setJob(e.target.value); this._again(); } }, life.jobs().map((j) => h('option', { value: j.id, ...(L.job === j.id ? { selected: 'selected' } : {}) }, `${j.id} ($${j.pay.toLocaleString()}/yr)`))), h('button', { onclick: () => { this.lifeLog.unshift(...life.year().reverse()); this.lifeLog.length = Math.min(this.lifeLog.length, 12); this._again(); } }, 'Live a year')), h('pre', {}, this.lifeLog.join('\n')));
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, 'Job', h('select', { onchange: (e) => { life.setJob(e.target.value); const w = g.findWork(e.target.value); this.toast(w ? `Your workplace: ${w.name}` : 'No suitable building nearby: try again in a city.', 3); this._again(); } }, life.jobs().map((j) => h('option', { value: j.id, ...(L.job === j.id ? { selected: 'selected' } : {}) }, `${j.id} ($${j.pay.toLocaleString()}/yr)`))), h('button', { onclick: () => { this.lifeLog.unshift(...life.year().reverse()); this.lifeLog.length = Math.min(this.lifeLog.length, 12); this._again(); } }, 'Live a year')), h('pre', {}, this.lifeLog.join('\n')));
   }
 
   _tFortress(b) {
@@ -517,8 +525,18 @@ export class UI {
     const cities = g.packs.world.header.cities, draw = () => {
       c.putImageData(this._mapImg, 0, 0);
       for (const ct of cities) { const x = ((ct.lon + 180) / 360) * W, y = ((90 - ct.lat) / 180) * H; c.fillStyle = ct.pop > 5e6 ? '#ffd77a' : 'rgba(255,255,255,.6)'; c.fillRect(x - 1, y - 1, ct.pop > 5e6 ? 3 : 2, ct.pop > 5e6 ? 3 : 2); }
+      const P = (lat, lon) => [((lon + 180) / 360) * W, ((90 - lat) / 180) * H];
+      for (const k of g.crises.active()) { // crises: a ring on the country, a line to the other side, the tension as colour
+        const [x, y] = P(k.lat, k.lon), other = g.crises.countries.find((q) => q.name === k.b), col = k.tension > 70 ? '#ff4040' : k.tension > 45 ? '#ffb340' : '#ffe27a';
+        if (other) { const [x2, y2] = P(other.lat, other.lon); c.strokeStyle = col; c.globalAlpha = 0.6; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(x, y); c.lineTo(x2, y2); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; }
+        c.strokeStyle = col; c.lineWidth = k.mission ? 3 : 2; c.beginPath(); c.arc(x, y, k.mission ? 10 : 7, 0, 7); c.stroke();
+        c.fillStyle = col; c.font = '11px system-ui'; c.fillText(`${k.a} / ${k.b}${k.mission ? ' · your mission' : ''}`, x + 10, y - 8);
+      }
+      const F = g.state.fortress.site; if (F) { const [x, y] = P(F.lat, F.lon); c.fillStyle = '#7fd8ff'; c.beginPath(); c.moveTo(x, y - 7); c.lineTo(x + 5, y + 5); c.lineTo(x - 5, y + 5); c.fill(); c.fillText('Fortress', x + 7, y + 4); }
+      const Wk = g.state.life.work; if (Wk) { const [x, y] = P(Wk.lat, Wk.lon); c.fillStyle = '#8dffb0'; c.fillRect(x - 3, y - 3, 6, 6); c.fillText('Work', x + 6, y + 4); }
       const hx = ((g.state.hero.lon + 180) / 360) * W, hy = ((90 - g.state.hero.lat) / 180) * H; c.strokeStyle = '#ff5a3c'; c.lineWidth = 2; c.beginPath(); c.arc(hx, hy, 6, 0, 7); c.stroke();
     };
+    draw(); // the baked picture, then cities, crises, the fortress, work and you on top
     const go = (lat, lon, name) => { g.teleport(lat, lon, 700); this.toast(`Arrived: ${name}`, 3); this.setOpen(null); };
     const watch = (site) => {
       // Set the arrival just south of the sighting, facing the habitat.

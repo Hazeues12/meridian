@@ -19,6 +19,10 @@ const TEMPLATES = [
     { id: 'breach', label: 'Tear the dam down', d: { tension: 12, trust: -4, fear: 9 } } ] },
 ];
 export const CRISIS_TEMPLATES = TEMPLATES;
+/** Options you carry out in person: picking one sends you there (a field mission) instead of resolving it from the menu. */
+export const FIELD = new Set(['present', 'disable', 'escort', 'dig', 'airlift', 'inspect', 'breach']);
+export const MISSION_KM = 40, MISSION_SECONDS = 10, FIELD_BONUS = 1.5;
+const km = (a, b, c, d) => { const r = Math.PI / 180, x = Math.sin(((c - a) * r) / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(((d - b) * r) / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(x))); };
 const MAX_ACTIVE = 3, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class CrisisBoard {
@@ -50,10 +54,24 @@ export class CrisisBoard {
     for (const c of this.active()) { c.age += dt; c.tension = clamp(c.tension + dt * 0.035, 0, 100); if (c.tension >= 100) { c.resolved = true; c.outcome = 'war'; this.world.flags.wars = (this.world.flags.wars | 0) + 1; } }
     this._sync();
   }
-  choose(id, optionId) {
+  /** Head out to carry an option out in person. */
+  startMission(id, optionId) { const c = this.world.crises.find((x) => x.id === id && !x.resolved); if (!c || !FIELD.has(optionId) || !this.options(c).some((o) => o.id === optionId)) return false; c.mission = optionId; c.missionT = 0; return true; }
+  /** The mission the hero is on, if any. */
+  mission() { return this.active().find((c) => c.mission) || null; }
+  /** Count down while the hero is in the country (within MISSION_KM, below 3 km up). Returns the crises finished this tick. */
+  missionTick(dt, lat, lon, alt) {
+    const done = [];
+    for (const c of this.active()) {
+      if (!c.mission) continue;
+      c.missionKm = km(lat, lon, c.lat, c.lon);
+      if (c.missionKm < MISSION_KM && alt < 3000) { c.missionT = (c.missionT || 0) + dt; if (c.missionT >= MISSION_SECONDS) { const o = c.mission; c.mission = null; this.choose(c.id, o, FIELD_BONUS); done.push(c); } }
+    }
+    return done;
+  }
+  choose(id, optionId, mult = 1) {
     const c = this.world.crises.find((x) => x.id === id && !x.resolved); if (!c) return false;
     const o = this.options(c).find((x) => x.id === optionId); if (!o) return false;
-    c.tension = clamp(c.tension + (o.d.tension || 0), 0, 100);
+    c.tension = clamp(c.tension + (o.d.tension || 0) * ((o.d.tension || 0) < 0 ? mult : 1), 0, 100); // going in person makes calming moves count for more
     if (this.rep) { if (o.d.trust) this.rep.rep.trust = clamp(this.rep.rep.trust + o.d.trust, -100, 100); if (o.d.fear) this.rep.rep.fear = clamp(this.rep.rep.fear + o.d.fear, -100, 100); }
     if (c.tension <= 12) { c.resolved = true; c.outcome = 'defused'; this.world.flags.defused = (this.world.flags.defused | 0) + 1; }
     this._sync(); return true;

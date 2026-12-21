@@ -85,9 +85,9 @@ The [starter manifest](data/starter-map/manifest.json) lists the exact source sn
 | live | Super-hearing | Far-off emergencies on the map and compass, and heard from their real direction: cries for help, fire, sirens, water, machinery; heartbeats of trapped people within 250 m. |
 | live | Emergencies (8 types) | Fire, pileup, collapse, hostage drones, armored truck, rogue machine, burst water main (geyser and street flooding) and storm surge (sea water over low ground). Freeze breath ices the water over. |
 | partial | Radio and sound | Procedural wind, impacts and three synth stations, plus a slot to play your own music file. Your catalog is not bundled. |
-| partial | World crises (from Pax Historia) | Fictional crises between real countries with choice cards that move world tension. No map-level war simulation. |
+| live | World crises (from Pax Historia) | Fictional crises on the world map; in-person options are field missions (fly there, stay ten seconds, calming moves count more). Tension sets emergency frequency. No war simulation. |
 | live | Vehicle combat (from Forge of War) | Runaway armor column emergency: armored vehicles drive the streets and fire at you. Armor zones and slope decide penetration; hull, engine, turret and crew take damage. Heat vision and ramming; commandeer a bailed-out vehicle (E) and fight with its gun. |
-| partial | Civilian life sim (from Neo Soul City) | Yearly job, money and debt model with a secret-identity heat meter. Text panel only. |
+| live | Civilian life sim (from Neo Soul City) | Secret identity in the world: civilian clothes (K), no powers while out of the suit, suspicion when seen changing; a real workplace for your job and two-minute shifts that pay; missed shifts cost fixed-hours jobs. |
 | live | Fortress and companion | Found it on open land anywhere (Menu → Fortress); fly home from the menu. Parts stand around the spire and give bonuses (energy recovery, archive of emergencies, cheaper powers, more resources). Landing refills energy; the companion drone meets you. |
 | stub | Primordia evolution sandbox | Not integrated: there was no honest way to make it a system of this game. |
 | stub | Seeker's Codex powers | Not integrated: the lore has no mapping onto this hero. |

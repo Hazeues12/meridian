@@ -23,7 +23,8 @@ export class Avatar {
     this.root = new THREE.Group(); this.root.rotation.order = 'YXZ'; // yaw, then pitch
     this.bank = new THREE.Group(); this.root.add(this.bank);        // roll about the body axis
     this.gradient = toonGradient();
-    const toon = (c) => new THREE.MeshToonMaterial({ color: c, gradientMap: this.gradient });
+    this.mats = new Map(); // costume colour → its materials, so the hero can change into civilian clothes
+    const toon = (c) => { const m = new THREE.MeshToonMaterial({ color: c, gradientMap: this.gradient }); if (!this.mats.has(c)) this.mats.set(c, []); this.mats.get(c).push(m); return m; };
     this.outlineMat = new THREE.MeshBasicMaterial({ color: 0x07090f, side: THREE.BackSide });
     const part = (geo, color, x, y, z, parent = this.bank, outline = 1.07) => {
       const m = new THREE.Mesh(geo, toon(color)); m.position.set(x, y, z); parent.add(m);
@@ -44,7 +45,7 @@ export class Avatar {
     const hair = part(blob(0.133, 1, 0.9, 1.1), HERO.hair, 0, 0.865, 0.02, this.bank, 0); hair.scale.y = 0.75;
     part(blob(0.05, 1.4, 0.7, 1), HERO.hair, 0.02, 0.93, -0.09, this.bank, 0);        // front of the hair
     const emblem = new THREE.Mesh(star4(0.12, 0.042), new THREE.MeshBasicMaterial({ color: HERO.accent, side: THREE.DoubleSide }));
-    emblem.position.set(0, 0.44, -0.2); emblem.rotation.y = Math.PI; this.bank.add(emblem);
+    emblem.position.set(0, 0.44, -0.2); emblem.rotation.y = Math.PI; this.bank.add(emblem); this.emblem = emblem;
     const mkArm = (sx) => { // shoulder pivot -> upper arm -> elbow pivot -> forearm and glove
       const piv = new THREE.Group(); piv.position.set(sx * 0.34, 0.53, 0.01); this.bank.add(piv);
       part(cap(0.078, 0.22), HERO.suit, 0, -0.16, 0, piv);
@@ -172,6 +173,14 @@ export class Avatar {
   }
 
   /** s: flight state {x,y,z,vx,vy,vz,yaw,pitch,roll,mode,grounded,hSpeed}. */
+  /** Civilian clothes: jacket and jeans instead of the suit, no emblem, no cape. */
+  setCivilian(on) {
+    if (this.civilian === on) return; this.civilian = on;
+    const swap = (from, to) => { for (const m of this.mats.get(from) || []) m.color.setHex(on ? to : from); };
+    swap(HERO.suit, 0x3b4656); swap(HERO.boots, 0x6b4a33); swap(HERO.accent, 0xe8e2d6);
+    if (this.emblem) this.emblem.visible = !on; if (this.capeMesh) this.capeMesh.visible = !on;
+  }
+
   update(dt, s) {
     const flying = s.mode === 'fly' && !(s.grounded && s.hSpeed < 3);
     this._fly += ((flying ? 1 : 0) - this._fly) * (1 - Math.exp(-9 * dt));
@@ -199,5 +208,5 @@ export class Avatar {
     this._stepCape(dt, s, [a.x, a.y, a.z], [b.x, b.y, b.z], body, s.wind);
   }
 
-  setVisible(v) { this.root.visible = v; this.capeMesh.visible = v; }
+  setVisible(v) { this.root.visible = v; this.capeMesh.visible = v && !this.civilian; }
 }

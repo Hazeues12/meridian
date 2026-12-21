@@ -67,6 +67,7 @@ import { SEASON } from './world/season.js';
 import { CrisisBoard } from './sim/crises.js';
 import { LifeSim } from './sim/life.js';
 import { Fortress } from './sim/fortress.js';
+import { WORKPLACE } from './sim/life.js';
 import { GameAudio } from './ui/audio.js';
 import { UI } from './ui/ui.js';
 import { FrameGuard, errorText } from './core/guard.js';
@@ -244,6 +245,7 @@ export class Game {
     this.liveWeather = new LiveWeather(); this.weather.useLive = !state.flags?.simWeather; this._snowAcc = 0; this._white = new THREE.Color(0.86, 0.88, 0.9);
     this.crises = new CrisisBoard(state.world, this.rng, this.packs.world.header.countries, this.rep);
     this.life = new LifeSim(state.life, this.rng); this.fortress = new Fortress(state.fortress);
+    if (state.life.civilian) this.avatar.setCivilian(true);
     this.bus.on('incident:start', ({ incident: i }) => { if (i.type === 'storm') this.weather.force('storm', 200); }); // a storm surge brings the storm
     this.bus.on('incident:end', ({ incident: i }) => { if (i.saved > 0) { this.fortress.gather(i.saved); this.life.noticed(Math.ceil(i.saved / 4)); } this.fortress.record({ type: i.type, place: i.place, saved: i.saved, lost: i.lost, at: Date.now() }); });
     this.fortressView = new FortressView(this.scene); // the base itself, once founded
@@ -415,6 +417,15 @@ export class Game {
     this.clock.lon = this.state.hero.lon; this.clock.advance(dt);
     this.waterAction.advance(dt);
     this.coastal.advance(dt,this.weather.wind);this.coastalView.update(this.coastal);
+    if (inp.civilian) this.toggleCivilian();
+    if (this.state.life.civilian) { inp.toggleFly = false; if (this.fs.mode === 'fly') this.fs.mode = 'ground'; } // civilians walk
+    { // a shift at work: be there, in civilian clothes
+      const w = this.state.life.work, here = w ? this.frame.toLocal(w.lat, w.lon) : null, at = !!here && Math.hypot(this.fs.x - here.x, this.fs.z - here.z) < (w.r || 30) + 25; // in or right by the building
+      const r = this.life.shiftTick(dt, at, !!this.state.life.civilian);
+      if (r === 'done') this.ui?.toast(`Shift done: +$${Math.round((this.life.jobs().find((j) => j.id === this.state.life.job)?.pay || 0) / 250)}`, 3);
+      if (r === 'missed') this.ui?.toast('You walked out mid-shift. Miss three and a fixed-hours job lets you go.', 4);
+      if (r === 'fired') this.ui?.toast('Fired for vanishing mid-shift.', 4);
+    }
     if (inp.interact && !this.interior.active && !this.driving) { // E: out of a commandeered vehicle, or into one whose crew bailed
       if (this.armor.driving) { const u = this.armor.driving; this.armor.driving = null; this.fs.x = u.x + Math.cos(u.yaw) * 5; this.fs.z = u.z + Math.sin(u.yaw) * 5; this.fs.y = this.terrain.groundAt(this.fs.x, this.fs.z) + 1; this.fs.mode = 'ground'; if (this.avatar.root) this.avatar.root.visible = true; this.ui?.toast('Out of the vehicle', 1.5); inp.interact = false; }
       else { const u = this.armor.takeable(this.fs.x, this.fs.z); if (u) { this.armor.driving = u; u.speed = 0; if (this.avatar.root) this.avatar.root.visible = false; this.ui?.toast('Commandeered. W/S drive, A/D turn, mouse aims the gun, left mouse fires. E to get out.', 5); inp.interact = false; } }
@@ -424,7 +435,7 @@ export class Game {
     else if (this.interior.active) this._walkInside(dt, inp);
     else { if (inp.interact && !this.fs.depth) this._toggleCar(); if (this.driving) this._driveCar(dt, inp); else this._drive(dt, inp); }
     const fs = this.fs, hero = this.state.hero;
-    this.powers.update(dt, fs, this.aim, this.armor.driving || this.interior.active ? { ...inp, fire1: false, fire2: false, grab: false } : inp); // in a vehicle the mouse fires its gun
+    this.powers.update(dt, fs, this.aim, this.armor.driving || this.interior.active || this.state.life.civilian ? { ...inp, fire1: false, fire2: false, grab: false, xray: false, hearing: false } : inp); // in a vehicle the mouse fires its gun; a civilian has no powers
     this.physics.step(dt);
     this._trafficRegion();
     if ((this._countsT -= dt) <= 0) { this._countsT = 2; if (this.net?.ok) this.counts.want(hero.lat, hero.lon); }
@@ -432,6 +443,7 @@ export class Game {
     this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.update(dt, fs);
     this.wildlife.update(dt, hero); this.aviation.update(dt, hero);
     this.director.update(dt, fs, inp); this.rep.tick(dt); this.crises.tick(dt);
+    for (const c of this.crises.missionTick(dt, this.state.hero.lat, this.state.hero.lon, this.state.hero.alt ?? this.fs.y)) { this.ui?.toast(`Done in ${c.a}. ${c.resolved ? 'The crisis is defused.' : `Tension there is down to ${Math.round(c.tension)}.`}`, 5); this.news?.unshift?.({ t: this.clock.t, text: `${c.a} / ${c.b}: the hero stepped in` }); }
     { // the fortress: bonuses always; at home, energy refills fast and the companion comes out to meet you
       const b = this.fortress.bonuses(); this.powers.regenMul = b.regen; this.powers.costMul = b.cost;
       const at = this.fortressView.update(dt, this.state.fortress, fs, this.frame, (x, z) => this.terrain.groundAt(x, z), this.sky.uniforms.uNight.value);
@@ -603,6 +615,26 @@ export class Game {
     fs.vx = fs.vy = fs.vz = 0; fs.phasing = i; this.aim.pitch = 0;
     this.ui?.toast(T ? `Inside. ${T.left} people trapped here: find them (X-ray helps), hold E to carry them out.` : 'Inside. WASD to walk, mouse to look, stairs at the end of the corridor.', 5);
     return true;
+  }
+
+  /** Change between the hero and civilian clothes. Only on the ground; people nearby who see it raise suspicion. */
+  toggleCivilian() {
+    const L = this.state.life, fs = this.fs;
+    if (!L.civilian && (fs.mode === 'fly' && !fs.grounded)) { this.ui?.toast('Land first to change.', 2); return false; }
+    let seen = 0; for (const p of this.traffic.peds) if (Math.hypot(p.x - fs.x, p.z - fs.z) < 45) seen++;
+    if (this.interior.active) seen = 0; // indoors, out of sight
+    L.civilian = !L.civilian; this.avatar.setCivilian(L.civilian); this.life.seenChanging(seen);
+    this.ui?.toast(L.civilian ? `Civilian clothes.${seen ? ` ${seen} people may have seen you change.` : ''} K to change back.` : `Suited up.${seen ? ` ${seen} people may have seen.` : ''}`, 3.5);
+    return true;
+  }
+  /** Pick a real building near you that suits the job, as the workplace. */
+  findWork(job) {
+    const test = WORKPLACE[job]; if (!test) { this.life.setWork(null); return null; }
+    const fs = this.fs, B = this.buildings; let best = -1, bd = Infinity;
+    B.queryRadius(fs.x, fs.z, 2500, (i) => { const k = 4 * i, a = (B.bb[k + 2] - B.bb[k]) * (B.bb[k + 3] - B.bb[k + 1]) * 0.7, h = B.top[i] - B.base[i]; if (!test(h, a)) return; const d = Math.hypot((B.bb[k] + B.bb[k + 2]) / 2 - fs.x, (B.bb[k + 1] + B.bb[k + 3]) / 2 - fs.z); if (d < bd) { bd = d; best = i; } });
+    if (best < 0) { this.life.setWork(null); return null; }
+    const k = 4 * best, x = (B.bb[k] + B.bb[k + 2]) / 2, z = (B.bb[k + 1] + B.bb[k + 3]) / 2, ll = this.frame.toLL(x, z);
+    this.life.setWork({ lat: ll.lat, lon: ll.lon, name: this.placeName(x, z), r: Math.hypot(B.bb[k + 2] - B.bb[k], B.bb[k + 3] - B.bb[k + 1]) / 2 }); return this.state.life.work;
   }
 
   /** Mouse and turn-key look, shared by walking inside and driving armor. */
