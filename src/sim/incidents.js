@@ -182,6 +182,8 @@ export class Director {
     this.rt.delete(i.id);
   }
   /** True when this building belongs to a live incident, so its fall is the incident's business (not generic collateral). */
+  /** One person carried out by hand (from inside a building). */
+  rescueOne(id) { const i = this.active().find((q) => q.id === id); if (!i || i.status !== 'open' || i.saved + i.lost >= i.civilians) return false; i.saved++; const rt = this.rt.get(i.id); this.adapter.rescued(i, rt); this.bus.emit('incident:rescued', { incident: i }); return true; }
   ownsBuilding(id) { for (const r of this.rt.values()) if (r.buildingId === id) return true; return false; }
   siteOf(id) { return this.rt.get(id)?.site ?? null; }
   guideTo(incident) {

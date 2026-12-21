@@ -80,7 +80,7 @@ The [starter manifest](data/starter-map/manifest.json) lists the exact source sn
 | live | Reputation, rumors and news | Trust and fear remembered per 1 km area anywhere on Earth, spreading rumors, authored headlines. The AI headline hook exists but nothing is connected to it. |
 | live | Save and load | Autosaves to this browser. A corrupt or old save is replaced with a fresh one and you are told. |
 | live | Original hero | Not Superman: the name, shield and Metropolis belong to DC. Edit src/config/hero.js to change the look. |
-| partial | Building interiors | Every window shows a room with depth (floor, ceiling, walls, furniture, blinds), lit at night. Break into a building and it gets real floor slabs, one per storey. No walkable rooms, stairs or people inside yet. |
+| live | Building interiors | E facing a wall on foot walks you in: generated storeys from the real footprint (windows, corridor and rooms or open plan, stairs, furniture, people). Trapped people in emergency buildings are inside: hold E to carry them out. F flies out through a window. |
 | live | X-ray vision | See-through walls plus the people inside within 70 m, filled by time of day; people trapped in an emergency show red and the HUD counts them. |
 | live | Super-hearing | Far-off emergencies on the map and compass, and heard from their real direction: cries for help, fire, sirens, water, machinery; heartbeats of trapped people within 250 m. |
 | live | Emergencies (8 types) | Fire, pileup, collapse, hostage drones, armored truck, rogue machine, burst water main (geyser and street flooding) and storm surge (sea water over low ground). Freeze breath ices the water over. |

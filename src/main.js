@@ -25,6 +25,7 @@ import { City, FAR } from './world/city.js';
 import { FloodView } from './world/floodview.js';
 import { XrayView } from './world/xrayview.js';
 import { FortressView } from './world/fortressview.js';
+import { InteriorMode } from './world/interior.js';
 import { inAerialCoverage } from './data/drape.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
@@ -226,6 +227,7 @@ export class Game {
     this.bus.on('incident:start', ({ incident: i }) => { if (i.type === 'storm') this.weather.force('storm', 200); }); // a storm surge brings the storm
     this.bus.on('incident:end', ({ incident: i }) => { if (i.saved > 0) { this.fortress.gather(i.saved); this.life.noticed(Math.ceil(i.saved / 4)); } this.fortress.record({ type: i.type, place: i.place, saved: i.saved, lost: i.lost, at: Date.now() }); });
     this.fortressView = new FortressView(this.scene); // the base itself, once founded
+    this.interior = new InteriorMode(this.scene, this.buildings); // walk inside buildings, storey by storey
     this.audio = new GameAudio(this);
     const pushNews = (text) => { this.news.unshift({ t: this.clock.t, text }); if (this.news.length > 8) this.news.length = 8; };
     this.bus.on('incident:start', ({ incident: i }) => pushNews(`BREAKING: ${i.type === 'armored' ? 'armored truck on the run' : i.type === 'villain' ? 'machine rampaging' : i.type === 'hostage' ? 'hostage situation' : i.type === 'storm' ? 'storm surge' : i.type === 'flood' ? 'water main burst' : i.type === 'crash' ? 'multi-car pileup' : i.type === 'collapse' ? 'building failing' : 'tower on fire'} near ${i.place}`));
@@ -273,7 +275,7 @@ export class Game {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.terrain.setFrame(next); this.waterAction?.reset();this.underwater?.reset(next); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
+    this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
     this.director.reset(); // incident actors live in the old frame's coordinates, so they end here
@@ -391,8 +393,9 @@ export class Game {
     if (this.paused) { if (!this.skipRender) this.gfx.render(this.sky.uniforms.uNight.value); return; }
     this.clock.lon = this.state.hero.lon; this.clock.advance(dt);
     this.waterAction.advance(dt);
-    if (inp.interact && !this.fs.depth) this._toggleCar();
-    if (this.driving) this._driveCar(dt, inp); else this._drive(dt, inp);
+    if (!this.interior.active && !this.driving && !this.fs.depth && this._tryEnterBuilding(inp)) inp.interact = false; // E at a wall steps inside
+    if (this.interior.active) this._walkInside(dt, inp);
+    else { if (inp.interact && !this.fs.depth) this._toggleCar(); if (this.driving) this._driveCar(dt, inp); else this._drive(dt, inp); }
     const fs = this.fs, hero = this.state.hero;
     this.powers.update(dt, fs, this.aim, inp);
     this.physics.step(dt);
@@ -416,7 +419,13 @@ export class Game {
     this.chase.update(dt, fs, this.aim, this.env);
     const inCar = this.driving && this.cockpit; this.carInterior ||= new CarInterior(this.scene); this.carInterior.group.visible = !!inCar; if (this.driving) this.driving.agent.hidden = !!inCar; // from the driver's seat, the interior replaces the car's outside
     if (inCar) { const v = this.driving.veh, w = this.driving.agent.car?.model?.w || 1.85, side=this.driving.agent.driverSide??-1, e = this.carInterior.eye(v, w, side); this.carInterior.update(v, w, this.driving.agent.car?.paint,side); this.camera.position.set(...e.p); this.camera.lookAt(...e.look); if (this.camera.near !== 0.05) { this._near0 ??= this.camera.near; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); } /* the dash is closer than a metre */ if (Math.abs(this.camera.fov - 72) > 0.05) { this.camera.fov = 72; this.camera.updateProjectionMatrix(); } }
-    if (!inCar && this._near0 != null && this.camera.near !== this._near0) { this.camera.near = this._near0; this.camera.updateProjectionMatrix(); }
+    if (this.interior.active) { // first person inside a building
+      const [ex, ey, ez] = this.interior.eye(), a = this.aim; this.camera.position.set(ex, ey, ez);
+      this.camera.lookAt(ex + Math.sin(a.yaw) * Math.cos(a.pitch), ey + Math.sin(a.pitch), ez - Math.cos(a.yaw) * Math.cos(a.pitch));
+      if (this.camera.near !== 0.05) { this._near0 ??= this.camera.near; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
+      if (this.avatar.root) this.avatar.root.visible = false; this._hidHero = true;
+    } else if (this._hidHero && !this.driving) { if (this.avatar.root) this.avatar.root.visible = true; this._hidHero = false; }
+    if (!inCar && !this.interior.active && this._near0 != null && this.camera.near !== this._near0) { this.camera.near = this._near0; this.camera.updateProjectionMatrix(); }
     fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
     this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.update(dt);
     this.city.xray.value.set(fs.x, fs.y, fs.z, this.powers.xray ? 70 : 0);
@@ -521,6 +530,45 @@ export class Game {
     const k = 1 - Math.exp(-4 * dt); this.aim.yaw += Math.atan2(Math.sin(v.yaw - this.aim.yaw), Math.cos(v.yaw - this.aim.yaw)) * k; fs.yaw = this.aim.yaw;
     this.aim.pitch += (-0.18 - this.aim.pitch) * k;
     this.impacts = [];
+  }
+
+  /** People still in danger in building i (an open fire, collapse or hostage emergency there). */
+  _trappedIn(i) { for (const inc of this.director.active()) if (inc.status === 'open' && this.director.rt.get(inc.id)?.buildingId === i) return { inc, left: Math.max(0, inc.civilians - inc.saved - inc.lost) }; return null; }
+
+  /** On foot: E facing a wall within reach, or standing inside a building you broke into, steps you inside. */
+  _tryEnterBuilding(inp) {
+    const fs = this.fs; if (fs.mode === 'fly') return false;
+    let i = -1;
+    if (fs.phasing >= 0 && this.buildings.valid[fs.phasing] && this.buildings.inside(fs.phasing, fs.x, fs.y, fs.z)) i = fs.phasing;
+    else if (inp.interact) {
+      const fx = Math.sin(this.aim.yaw), fz = -Math.cos(this.aim.yaw), hit = this.buildings.raycast(fs.x, fs.y, fs.z, fs.x + fx * 3, fs.y, fs.z + fz * 3);
+      if (hit && hit.i >= 0) i = hit.i;
+    }
+    if (i < 0 || !this.buildings.alive[i]) return false;
+    const T = this._trappedIn(i);
+    if (!this.interior.enter(i, fs.x + Math.sin(this.aim.yaw) * 1.5, fs.y, fs.z - Math.cos(this.aim.yaw) * 1.5, T?.left || 0)) return false;
+    fs.vx = fs.vy = fs.vz = 0; fs.phasing = i; this.aim.pitch = 0;
+    this.ui?.toast(T ? `Inside. ${T.left} people trapped here: find them (X-ray helps), hold E to carry them out.` : 'Inside. WASD to walk, mouse to look, stairs at the end of the corridor.', 5);
+    return true;
+  }
+
+  _walkInside(dt, inp) {
+    const a = this.aim, F = this.state.flags, sens = 0.0022 * (Number.isFinite(F.sens) ? F.sens : 1), inv = F.invertY ? -1 : 1;
+    a.turnV = a.turnV || 0; a.turnV += ((inp.turn || 0) * 2.1 - a.turnV) * (1 - Math.exp(-(inp.turn ? 7 : 12) * dt));
+    a.yaw += inp.lookX * sens + a.turnV * dt * (Number.isFinite(F.turn) ? F.turn : 1); a.pitch = Math.max(-1.3, Math.min(1.3, a.pitch - inp.lookY * sens * inv));
+    const I = this.interior, T = this._trappedIn(I.building);
+    const ev = I.step(dt, inp, a, { night: this.sky.uniforms.uNight.value, burning: T?.inc.type === 'fire' });
+    const fs = this.fs, [x, y, z] = I.eye(); fs.x = x; fs.z = z; fs.y = y - 0.62; fs.vx = fs.vy = fs.vz = 0; fs.mode = 'ground'; fs.yaw = a.yaw; fs.phasing = I.building;
+    for (const e of ev) {
+      if (e.kind === 'rescue' && T) { this.director.rescueOne(T.inc.id); this.ui?.toast(`Carried out. ${Math.max(0, T.left - 1)} still inside.`, 3); }
+      if (e.kind === 'exit') { const c = I.L.toW(...I.L.toL(fs.x, fs.z)); I.leave(); fs.phasing = -1; const o = this._outsideOf(I.building, fs.x, fs.z); fs.x = o[0]; fs.z = o[1]; fs.y = this.terrain.groundAt(fs.x, fs.z) + 1; void c; }
+      if (e.kind === 'fly') { I.leave(); fs.mode = 'fly'; const fx = Math.sin(a.yaw), fz = -Math.cos(a.yaw); fs.vx = fx * 30; fs.vz = fz * 30; fs.vy = 4; fs.phasing = I.building; } // through the window: the normal breach code makes the hole
+    }
+  }
+  /** A point just outside building i, nearest (x, z). */
+  _outsideOf(i, x, z) {
+    for (let r = 1; r < 60; r += 1) for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (this.buildings.containsAt(px, this.terrain.groundAt(px, pz) + 1, pz) < 0) return [px, pz]; }
+    return [x, z];
   }
 
   _drive(dt, inp) {
