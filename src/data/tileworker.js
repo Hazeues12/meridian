@@ -21,8 +21,12 @@ function overture() {
 async function overtureTile(z, x, y, want) {
   if (!want || z !== 14 || globalThis.navigator?.onLine === false) return null;
   try {
-    const pm = await overture();
-    const r = await Promise.race([pm.getZxy(14, x, y), new Promise((_, rej) => setTimeout(() => rej(Error('slow')), 10000))]);
+    // Extra building heights must not hold the base OpenStreetMap geometry.
+    // The same small budget includes both provider discovery and tile fetch.
+    let timer;
+    const rich=(async()=>{const pm=await overture();return pm?.getZxy(14,x,y);})();
+    const r=await Promise.race([rich,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),3500);})])
+      .finally(()=>clearTimeout(timer));
     return r?.data ? new Uint8Array(r.data) : null;
   } catch { return null; } // Overture is extra detail: without it the tile still loads from OpenStreetMap alone
 }

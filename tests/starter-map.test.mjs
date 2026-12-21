@@ -45,3 +45,12 @@ test('uses project-relative assets only for bundled tiles and tolerates missing 
   fetchMock.mock.mockImplementation(async () => new Response(null,{status:404}));
   assert.equal(await fetchStarterMap('vector',14,1,2,root),null);
 });
+test('every bundled street-level tile pairs with fine ground and an overview',()=>{
+ const all=new Set(manifest.entries);
+ const streets=manifest.entries.filter(k=>k.startsWith('vector/14/'));
+ assert.ok(streets.length>=38);
+ for(const k of streets){
+   const [,,x,y]=k.split('/').map(Number);
+   for(const z of [12,9])assert.ok(all.has(`terrain/${z}/${x>>(14-z)}/${y>>(14-z)}`),k);
+ }
+});

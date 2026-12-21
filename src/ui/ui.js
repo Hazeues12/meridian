@@ -143,13 +143,14 @@ export class UI {
     this.placeB = h('b'); this.placeS = h('span'); this.placeEl = h('div', { class: 'place', style: 'opacity:0' }, this.placeB, this.placeS);
     // speed, height and energy in one small corner panel; trust and fear only show up when they change
     this.speedB = h('b'); this.speedS = h('div', { class: 'sub' }); this.wxLine = h('div', { class: 'sub' }); this.eBar = bar('#46d6ff'); this.eLabel = h('div', { class: 'sub', style: 'font-size:11px;opacity:.8;margin-top:2px' }); this.repEl = h('div', { class: 'rep', style: 'opacity:0' });
+    this.detailS=h('div',{class:'sub',hidden:true,style:'color:#a8d0e4'});
     this.roadS=h('div',{class:'sub road-name',style:'color:#dcecff',hidden:true});
     this.wildlifeS = h('div', { class: 'sub x', style: 'color:#d7ebbe' });
     this.aviationS = h('div', { role:'status', class:'sub x', style:'color:#c3eaff' });
     this.shipS=h('div',{role:'status',class:'sub x',style:'color:#a7e9dc'});
     this.civicS=h('div',{role:'status',class:'sub x',style:'color:#d4d7e8'});
     this.regionS=h('div',{class:'sub x',style:'color:#d6e3ff'});
-    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.roadS, this.wxLine, this.eLabel, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS, this.shipS, this.civicS, this.regionS);
+    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.roadS, this.detailS, this.wxLine, this.eLabel, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS, this.shipS, this.civicS, this.regionS);
     // the emergency card only exists while there is an emergency
     this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { class: 'goal', style: 'opacity:.85;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:2px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
     this.objEl = h('div', { class: 'box top', style: 'display:none' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta);
@@ -291,6 +292,10 @@ export class UI {
     this.placeT -= dt;
     if (this.placeT <= 0) {
       this.placeT = 1;
+      const mode=g.stream.coverageAt(hero.lat,hero.lon).mode;
+      const localDetail=mode==='loading'?'Loading local map…':mode==='overview'?'Overview · no local map tile':'';
+      this.detailS.hidden=!localDetail;
+      if(this.detailS.textContent!==localDetail)this.detailS.textContent=localDetail;
       const street=g.driving||fs.mode!=='fly'?g.traffic?.roadNear(fs.x,fs.z,fs.y):'';
       this.roadS.hidden=!street;
       if(street&&this.roadS.textContent!==street)this.roadS.textContent=street;
@@ -309,6 +314,14 @@ export class UI {
     this.cross.style.display = p.heat.on || p.freeze.on || p.held ? 'block' : 'none';
   }
 
+
+  _mapDetail(){
+    const g=this.g,h=g.state.hero,r=g.stream.coverageAt(h.lat,h.lon);
+    if(r.mode==='mapped')return `Current tile: ${r.roads} mapped road sections · ${r.buildings} mapped building footprints.`;
+    if(r.mode==='open')return 'Current tile: mapped water or open land; no roads or buildings in this tile.';
+    if(r.mode==='loading')return 'Current tile: requesting local map detail. The global overview is already available.';
+    return 'Current tile: global overview only. Local detail is unavailable here right now.';
+  }
 
   _placeName(profile) {
     const g = this.g, ll = g.state.hero, p = g.stream?.placeNear(g.fs.x, g.fs.z);
@@ -694,6 +707,7 @@ export class UI {
       offlineStatus().then(s=>{if(s?.ready){download.textContent='Offline pack ready';download.disabled=true;offline.textContent='City and rural map packs are ready on this device.';}}).catch(()=>{});
     } else this._offlineRow=h('div',{class:'muted'},'Standalone build: global overview and bundled city and rural map detail are already in this file.');
     this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, 'Close (M)')),
+      h('div',{class:'muted'},this._mapDetail()),
       h('div', { class: 'muted' }, 'Tap anywhere to travel. Detailed buildings, roads and elevation stream where mapped; recently visited tiles may be kept on this device. The global overview is built in.'),
       this._offlineRow,
       h('h3', {}, 'Find a place'), h('div', {style:'margin:8px 0'},inp,h('button',{style:'margin-left:8px',onclick:()=>go(40.758,-73.9855,'Times Square, New York')},'Home: New York')),mapStatus,list,cv,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readPack } from '../src/data/pack.js';
 import { Frame } from '../src/core/geo.js';
+import { tileKey,lon2tx,lat2ty } from '../src/core/tiles.js';
 import { BakedTiles } from '../src/data/bakedtiles.js';
 import { decodeTile } from '../src/data/tiledecode.js';
 import { BuildingIndex } from '../src/sim/buildings.js';
@@ -79,4 +80,16 @@ test('mergeRoads concatenates tiles into one valid road network', async () => {
 test('old saves that stored baked building ids map to location keys', () => {
   assert.match(baked.keyOfId(0), /^\d+\.\d{5},-\d+\.\d{5},\d+,\d+$/);
   assert.equal(baked.keyOfId(-1), null); assert.equal(baked.keyOfId(1e9), null); assert.equal(baked.keyOfId('x'), null);
+});
+test('the current tile reports mapped, open land, overview or loading on its own merits',()=>{
+ const s=new WorldStream({});
+ const lat=40.75,lon=-73.98;
+ const actual=tileKey(14,lon2tx(lon,14),lat2ty(lat,14));
+ assert.equal(s.coverageAt(lat,lon).mode,'loading');
+ s.recs.set(actual,{state:'failed'});
+ assert.equal(s.coverageAt(lat,lon).mode,'overview');
+ s.recs.set(actual,{state:'ready',tile:{arrays:{r_class:[],p_poly:[0,1]}},blk:{n:0}});
+ assert.equal(s.coverageAt(lat,lon).mode,'open');
+ s.recs.set(actual,{state:'ready',tile:{arrays:{r_class:[3,4]}},blk:{n:10}});
+ assert.deepEqual(s.coverageAt(lat,lon),{mode:'mapped',roads:2,buildings:10});
 });

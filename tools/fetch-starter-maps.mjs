@@ -26,6 +26,13 @@ for (const c of ruralCorridors) for (const key of c.tiles) {
 }
 wanted.add(`vector/14/${lon2tx(-123.19,14)}/${lat2ty(46.1825,14)}`); // NOAA Columbia river dive waypoint
 wanted.add(`terrain/12/${lon2tx(-87.62436,12)}/${lat2ty(41.88886,12)}`); // DuSable Bridge and lower Riverwalk, east of Chicago city-center tile
+// Every detailed road/building tile needs matching fine ground and an overview
+// parent, including individually added landmarks and coastal routes.
+for(const key of [...wanted]){
+ const [kind,z,x,y]=key.split('/');
+ if(kind!=='vector'||Number(z)!==14)continue;
+ for(const zoom of [12,9])wanted.add(`terrain/${zoom}/${Number(x)>>(14-zoom)}/${Number(y)>>(14-zoom)}`);
+}
 const entries = [...wanted].sort();
 let total = 0;
 for(const key of entries) {

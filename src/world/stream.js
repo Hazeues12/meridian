@@ -116,13 +116,22 @@ export class WorldStream {
     return r?.state==='ready'?[r]:[];
   }
 
+  coverageAt(lat,lon){
+    const r=this.recs.get(tileKey(Z,wrapTileX(lon2tx(lon,Z),Z),lat2ty(lat,Z)));
+    if(!r||r.state==='idle'||r.state==='loading')return {mode:'loading',roads:0,buildings:0};
+    if(r.state!=='ready')return {mode:'overview',roads:0,buildings:0};
+    const roads=r.tile?.arrays?.r_class?.length??0,buildings=r.blk?.n??0;
+    const natural=(r.tile?.arrays?.w_poly?.length??0)>1||(r.tile?.arrays?.p_poly?.length??0)>1;
+    return {mode:roads||buildings?'mapped':natural?'open':'overview',roads,buildings};
+  }
+
   /** Loaded tiles whose box comes within m metres of (x,z). */
   near(x, z, m = 0) { const out = []; for (const r of this.recs.values()) if (r.state === 'ready' && x > r.b.x0 - m && x < r.b.x1 + m && z > r.b.z0 - m && z < r.b.z1 + m) out.push(r); return out; }
 
   /** Nearest named place in loaded tiles (best rank wins within ~2.5 km), or null. */
   placeNear(x, z) {
     let best = null, bs = Infinity;
-    for (const r of this.near(x, z, 4000)) for (const p of r.tile.places) { const s = Math.hypot(p.x - x, p.z - z) + p.rank * 350; if (s < bs) { bs = s; best = p; } }
+    for (const r of this.near(x, z, 4000)) for (const p of r.tile.places) { const d=Math.hypot(p.x-x,p.z-z); if(d>2500)continue; const s=d+p.rank*350; if (s < bs) { bs = s; best = p; } }
     return best;
   }
 
