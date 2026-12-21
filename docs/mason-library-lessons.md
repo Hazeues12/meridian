@@ -209,7 +209,3 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
 - Six original meshes: cantilever street lamp, slatted bench, bike rack, lidded bin, planted concrete pot, and utility cabinet. Lamps have separate instanced lenses, with warm/neutral tints and a day/night fade; one batched at-night ground-spill pass, no point-light cost per pole.
 - Road side, mapped width where available, implied urban context and actual terrain determine the placement. Stay out of traffic lanes, bridge decks, building footprints and water. Fixture positions are generated, not exact street inventories.
 - Use one instanced batch per type plus lenses, hard-capped on phones. Shorter draw distance for small props and no street kit at high altitude or underwater. Cache the layout until its tile / elevation changes; first-party generated assets need no download.
-
-### Building frontages at walking scale
-- Pick a footprint edge only if it faces a nearby mapped surface street with matching alignment and enough room for the asset. Check nearby road widths, terrain and adjacent buildings before placing it. Balancing exterior detail with data fidelity means these are inferred entrances and storefronts, not a record of actual businesses.
-- Render doors, frames and canopy shapes in three shared instanced batches. Keep existing building shaders, footprints, street lanes and interior access intact. Suppress detail underwater, indoors, in X-ray mode, at high altitude, and around damaged façades.
