@@ -7,7 +7,7 @@ import { PbfReader } from 'pbf';
 import { Frame } from '../core/geo.js';
 import { tileBounds } from '../core/tiles.js';
 
-import {roadAccess,clipRoad} from './road-rules.js';
+import {roadAccess,clipRoad,walkAccess} from './road-rules.js';
 export {ROAD} from './road-rules.js';
 const PLACE_RANK = { city: 1, town: 2, borough: 2, suburb: 3, quarter: 4, village: 4, neighbourhood: 5, hamlet: 6, isolated_dwelling: 7 };
 // Untagged buildings: OpenMapTiles fills render_height with 5 m when a building has no height or levels. Most of those are houses.
@@ -52,7 +52,7 @@ export function decodeTile(buf, x, y, z, origin) {
     return pts;
   };
   const bld = { anchor: [], h: [], minh: [], col: [], n: [], v: [], key: [] };
-  const road = { cls: [], flag: [], dir: [], vstart: [0], v: [] };
+  const road = { cls: [], flag: [], dir: [], walk: [], vstart: [0], v: [] };
   const water = new PolySet(), parks = new PolySet();
   const places = [];
   let seen = 0, untagged = 0;
@@ -95,7 +95,7 @@ export function decodeTile(buf, x, y, z, origin) {
         let cur=[];
         const flush=()=>{
           if(cur.length>=2){
-            road.cls.push(info.cls); road.flag.push(info.bridge); road.dir.push(info.dir);
+            road.cls.push(info.cls); road.flag.push(info.bridge); road.dir.push(info.dir); road.walk.push(walkAccess(p, info.cls));
             for(const q of cur) {const pos=frame.toLocal(q[1],q[0]);road.v.push(pos.x,pos.z);}
             road.vstart.push(road.v.length/2);
           }
@@ -131,7 +131,7 @@ export function decodeTile(buf, x, y, z, origin) {
   const arrays = {
     b_anchor: Int32Array.from(bld.anchor), b_h: Uint16Array.from(bld.h), b_minh: Uint16Array.from(bld.minh), b_col: Uint32Array.from(bld.col),
     b_n: Uint8Array.from(bld.n), b_v: Int16Array.from(bld.v),
-    r_class: Uint8Array.from(road.cls), r_dir: Int8Array.from(road.dir), r_flag: Uint8Array.from(road.flag), r_vstart: Uint32Array.from(road.vstart), r_v: Float32Array.from(road.v),
+    r_class: Uint8Array.from(road.cls), r_dir: Int8Array.from(road.dir), r_flag: Uint8Array.from(road.flag), r_walk: Uint8Array.from(road.walk), r_vstart: Uint32Array.from(road.vstart), r_v: Float32Array.from(road.v),
     ...water.arrays('w'), ...parks.arrays('p'),
   };
   return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays, keys: bld.key, places, stats: { buildings: bld.n.length, seen, untagged, roads: road.cls.length } };

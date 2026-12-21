@@ -1,3 +1,4 @@
+import { POP_CREDIT, POP_SOURCE } from '../data/crowd-population.js';
 import { SHIPPING_ROUTES } from '../data/shipping-routes.js';
 import { CIRCUITS } from '../sim/aviation.js';
 import { WORLD_HUBS,regionAt } from '../data/world-regions.js';
@@ -67,7 +68,7 @@ const CSS = `
 .mov button:hover{background:#243659}.mov button:disabled{opacity:.4;cursor:default}.mov .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.mov .tabs .on{background:#38507f}
 .mov .row{display:flex;gap:10px;align-items:baseline;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.07)}.mov .row b{min-width:240px}
 .mov .tag{font-size:11px;font-weight:700;padding:1px 7px;border-radius:8px;min-width:58px;text-align:center}.tag.live{background:#1f6b46}.tag.partial{background:#8a6a12}.tag.stub{background:#6b2a2a}
-.mov .card{background:#101a2e;border:1px solid #2b3f66;border-radius:9px;padding:10px 12px;margin:8px 0}.mov .muted{color:#8da0c4}
+.mov a{color:#9fc0ff}.mov .card{background:#101a2e;border:1px solid #2b3f66;border-radius:9px;padding:10px 12px;margin:8px 0}.mov .muted{color:#8da0c4}
 .mov .states{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px}.mov .states button{padding:8px 0}
 .map-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:7px 0}
 .mov canvas{max-width:100%;border:1px solid #38507f;border-radius:8px;cursor:crosshair}.mov pre{white-space:pre-wrap;margin:6px 0}
@@ -323,7 +324,12 @@ export class UI {
     b.append(h('p', { class: 'muted' }, 'What is playable now and what is reduced or missing. “Live” works; “partial” is a smaller version; “stub” is not connected.'));
     for (const st of [...STATUS].sort((a, c) => STATUS_ORDER[a.status] - STATUS_ORDER[c.status])) b.append(h('div', { class: 'row' }, h('span', { class: `tag ${st.status}` }, st.status), h('b', {}, st.name), h('span', { class: 'muted' }, st.note)));
     const di = g.traffic.dataInfo, pct = di ? Math.round((100 * di.matched) / Math.max(1, di.total)) : 0;
-    b.append(h('h3', {}, 'Traffic and crowds here'), h('div', { class: 'muted' }, di ? `Real daily traffic counts (FHWA HPMS ${di.years.join(', ')}, ${di.states.join(', ')}) on ${pct}% of the street segments around you; the rest, mostly small local streets, are estimated by road type. ${g.traffic.carTarget} cars and ${g.traffic.pedTarget} people for this hour. Crowds are estimated from the real floor area of nearby buildings.` : g.net?.ok ? 'Loading real traffic counts for this area…' : 'No traffic data offline: cars and crowds follow road types only.'));
+    b.append(h('h3', {}, 'Traffic and crowds here'),
+      h('div', { class: 'muted' }, di ? `Real daily vehicle counts (FHWA HPMS ${di.years.join(', ')}, ${di.states.join(', ')}) on ${pct}% of nearby segments; other streets are estimated by road type.` : 'Vehicle traffic here is estimated by road type.'),
+      h('div', {}, `${g.traffic.peds.length} pedestrians nearby · ${g.traffic.pedTarget} expected at this hour · ${g.traffic.maxPeds} device limit`),
+      h('div', { class: 'muted' }, g.populationDensity ? 'Crowds use 2020 resident density, mapped walking paths, nearby floor space and an estimated daily rhythm. These are simulated pedestrians, not live pedestrian counts.' : 'Population data is unavailable; crowds use mapped walking paths and nearby floor space.'),
+      h('a', { href: POP_SOURCE, target: '_blank', rel: 'noopener noreferrer' }, POP_CREDIT),
+      h('span', { class: 'muted' }, ' · ', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener noreferrer' }, 'License')));
     if (g.news.length) b.append(h('h3', {}, 'Latest news'), ...g.news.slice(0, 6).map((n) => h('div', { class: 'muted' }, n.text)));
     b.append(h('h3', {}, 'Your game so far'), h('div', {}, `Saved ${s.stats.saved} people · ${s.stats.incidentsDone} emergencies handled · ${s.stats.destroyed} buildings lost · ${(s.stats.distance / 1000).toFixed(1)} km flown · game time ${Math.floor(g.clock.hour)}:${String(Math.floor((g.clock.hour % 1) * 60)).padStart(2, '0')}`));
   }

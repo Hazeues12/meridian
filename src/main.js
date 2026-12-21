@@ -23,6 +23,7 @@ import { Renderer, QUALITY } from './world/quality.js';
 import { WorldStream, mergeRoads } from './world/stream.js';
 import { BakedTiles } from './data/bakedtiles.js';
 import { TileClient } from './data/tileclient.js';
+import { loadPopulationDensity, pedestrianWeight } from './data/crowd-population.js';
 import { TrafficCounts } from './data/trafficcounts.js';
 import { BuildingIndex } from './sim/buildings.js';
 import { haversine } from './core/geo.js';
@@ -100,7 +101,9 @@ export class Game {
   async init(onProgress = () => {}) {
     const { state, notice } = loadFromStorage(this._storage());
     this.state = state; this.notice = notice;
+    const population = loadPopulationDensity().catch((err) => { console.warn('Population data unavailable', err); return null; });
     this.packs = await loadPacks(undefined, onProgress);
+    this.populationDensity = await population;
     this.hf = new HeightField(this.packs.world, this.packs.nyc);
     this.elev = new ElevationStream({ onTile: (B) => { this.terrain?.invalidate(B); this.stream?.reseat(B); this.farCity?.reground(); } }); // real ground anywhere, when online
     this.hf.stream = this.elev;
@@ -297,7 +300,9 @@ export class Game {
 
   _newTraffic({ arrays, roadY }) {
     return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
-      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, groundAt: this.env.groundAt, maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
+      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, groundAt: this.env.groundAt,
+      pedClear: (x, y, z) => this.buildings.containsAt(x, y + .8, z) < 0,
+      maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
   }
   /** Cars and people run on the roads of the tiles around the hero; rebuild that network as the hero moves or tiles arrive. */
   _trafficRegion() {
@@ -306,17 +311,43 @@ export class Game {
     const busy = this.traffic.cars.some((c) => c.incident); // keep a crash or chase alive until it ends
     if (!(moved || grew) || (busy && !moved) || performance.now() - a.t < 1500) return;
     Object.assign(a, { x: fs.x, z: fs.z, n: near.length, t: performance.now() });
+    const previous = this.traffic;
     this.traffic = this._newTraffic(mergeRoads(near, (r) => this.city.recs.get(r.key)?.roadY));
+    if (!moved) this.traffic.carryPedestrians(previous);
     this.crowd.traffic = this.traffic; this.crowd.env = this.env; this._applyData(this.traffic);
   }
-  /** Real data onto a traffic network: daily counts per street (where loaded) and how busy the sidewalks are from real building floor area. */
+  /** Real vehicle counts and pedestrian weights from resident density, mapped foot access and building floor area. */
   _applyData(T) {
     if (this.counts.stats.segments > 0) this.counts.apply(T, this.frame);
-    // pedestrians per metre of street, from the floor area of buildings within ~90 m (offices and apartments fill sidewalks; houses barely do)
-    const I = this.buildings, cache = new Map(), nV = T.rv.length / 2, walk = new Float32Array(nV);
-    const floorArea = (x, z) => { const k = `${Math.floor(x / 64)},${Math.floor(z / 64)}`; let a = cache.get(k); if (a !== undefined) return a; a = 0; I.queryRadius(x, z, 90, (i) => { a += footprintArea(I, i) * Math.max(1, (I.top[i] - I.base[i]) / 3.4); }); cache.set(k, a); return a; };
-    for (let v = 0; v + 1 < nV; v++) { const x = (T.rv[2 * v] + T.rv[2 * v + 2]) / 2, z = (T.rv[2 * v + 1] + T.rv[2 * v + 3]) / 2; walk[v] = Math.min(0.25, 0.002 + floorArea(x, z) / 2e6); }
+    const I = this.buildings, cache = new Map(), walk = new Float32Array(T.rv.length / 2);
+    const floorArea = (x, z) => {
+      const k = `${Math.floor(x / 64)},${Math.floor(z / 64)}`;
+      if (cache.has(k)) return cache.get(k);
+      let area = 0;
+      I.queryRadius(x, z, 90, (i) => { area += footprintArea(I, i) * Math.max(1, (I.top[i] - I.base[i]) / 3.4); });
+      cache.set(k, area); return area;
+    };
+    const frame = this.frame, densityCache = new Map();
+    const densityAt = (x, z) => {
+      if (!this.populationDensity) return undefined;
+      const bx = Math.floor(x / 128), bz = Math.floor(z / 128), key = bx * 65537 + bz;
+      if (!densityCache.has(key)) {
+        const ll = frame.toLL((bx + .5) * 128, (bz + .5) * 128);
+        densityCache.set(key, this.populationDensity(ll.lat, ll.lon));
+      }
+      return densityCache.get(key);
+    };
+    for (let p = 0; p < T.cls.length; p++) {
+      const access = T.foot[p];
+      if (!access) continue;
+      for (let v = T.vs[p]; v + 1 < T.vs[p + 1]; v++) {
+        const x = (T.rv[2 * v] + T.rv[2 * v + 2]) / 2, z = (T.rv[2 * v + 1] + T.rv[2 * v + 3]) / 2;
+        walk[v] = pedestrianWeight(access, floorArea(x, z), densityAt(x, z));
+      }
+    }
     T.walk = walk;
+    T.cand.t = -1e9; // rebuild the weighted paths after replacing the data
+
   }
 
   /** Name of the place under (x,z): streamed place names, else the nearest world city. */

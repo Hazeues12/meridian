@@ -30,6 +30,8 @@ if (WEB) {
   const inline=process.argv.includes('--artifact')?{}:Object.fromEntries(mapManifest.entries.map(k=>[k,pack(mapSource+'/'+tileFile(k))]));
   data = `window.__MERIDIAN_DATA__={world:"${pack('data/world.pack')}",nyc:"${pack('data/nyc.pack')}"};window.__MERIDIAN_INLINE_MAP__=${JSON.stringify(inline)};`;
 }
+const population = fs.readFileSync('data/crowd-population.json', 'utf8').trim();
+data += 'window.__MERIDIAN_POPULATION__=' + population + ';';
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Meridian</title><meta name="description" content="Fly an original superhero over the real Earth: real buildings, roads and terrain streamed from OpenStreetMap.">
 <style>html,body{margin:0;height:100%;background:#0b1220;overflow:hidden;font-family:system-ui,sans-serif}</style></head><body>
 <script>${data}</script><script>${js}</script></body></html>`;

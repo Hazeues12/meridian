@@ -211,3 +211,9 @@ The built-in city and rural tiles use [OpenFreeMap](https://openfreemap.org/) an
 ### Rescue Dispatch
 
 Open **Menu → Rescue Dispatch** to track a call already in progress or request a nearby rescue. Calls use the buildings and roads already loaded around you, including the built-in New York map. Follow the orange beacon, descend to street level, then hold **E** or **Rescue** on touch to brace or evacuate. Hold continuously; releasing resets progress for the current person, not people already saved. You can also close the menu and keep exploring without accepting a call.
+
+### Real-data street crowds
+
+Pedestrian density uses the **European Commission Joint Research Centre [GHS-POP R2023A](https://human-settlement.emergency.copernicus.eu/ghs_pop2023.php), 2020 resident population grid** (CC BY 4.0). Meridian aggregates the source 1 km Mollweide cells into 16 km equal-area cells and quantizes density; rebuild with `tools/bake-population.py`. This bundled, offline field sets the neighborhood's rough crowd scale. It is **not** live footfall, a census of people on a street, or a per-neighborhood demographic profile.
+
+Within that area, OpenStreetMap contributors (ODbL) via OpenFreeMap/OpenMapTiles provide street and mapped path geometry; nearby building floor area further influences pedestrian placement. Crowds favor walkable blocks and pedestrian paths; where sidewalks are not mapped, qualifying street centerlines get inferred sidewalk offsets. Motorways, private/closed paths and cycle-only paths are excluded where tagged. In-game local hour changes the estimate, and phone/desktop limits cap the simulation. Menu → Status shows the local crowd count and source. Use `node tests/crowd-e2e.mjs` after `npm run build` to check offline crowd behavior.
