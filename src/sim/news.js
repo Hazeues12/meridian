@@ -23,7 +23,8 @@ export function makeHeadline(e, rng = Math.random, ai = null) {
   const noOne = !(e.saved > 0);
   const kind = e.outcome === 'success' && noOne ? 'stopped' : e.outcome === 'failed' && !(e.lost > 0) ? 'failedClean' : e.outcome === 'success' ? 'rescue' : e.outcome === 'partial' ? 'partial' : e.outcome === 'collateral' ? 'collateral' : e.outcome === 'flee' ? 'flee' : 'failed';
   const list = T[kind], tpl = list[Math.floor(rng() * list.length) % list.length];
-  const text = tpl.replace('{n}', String(e.saved ?? e.n ?? 0)).replace('{lost}', String(e.lost ?? 0)).replace('{what}', WHAT[e.type] || 'an emergency').replace('{place}', e.place || 'the city');
+  const minor = ['snatch', 'joyride', 'mugging', 'carjack', 'brawl'].includes(e.type); // people get hurt in a fight, not killed
+  const text = (minor ? tpl.replace('{lost} lost', '{lost} hurt') : tpl).replace('{n}', String(e.saved ?? e.n ?? 0)).replace('{lost}', String(e.lost ?? 0)).replace('{what}', WHAT[e.type] || 'an emergency').replace('{place}', e.place || 'the city');
   if (ai) { try { const r = ai(text, e); if (typeof r === 'string' && r.length > 3 && r.length < 200) return r; } catch { /* fall back to the authored line */ } }
   return text;
 }

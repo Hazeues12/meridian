@@ -80,6 +80,7 @@ import { UI } from './ui/ui.js';
 import { FrameGuard, errorText } from './core/guard.js';
 import { TOUCH, LOW_POWER } from './core/device.js';
 import { TouchControls } from './ui/touch.js';
+import { mapWaterAt } from './world/water-raster.js';
 
 function webglOk() {
   try {
@@ -244,9 +245,11 @@ export class Game {
     this.stream = new WorldStream({
       frame: this.frame, index: this.buildings, city: this.city, groundAt, elev: this.elev, baked: this.baked, net: this.net, destroyed: this.destroyed, radius: FAR + 600,
       onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); this.farCity?.nearChanged(); },
-      onLoaded: () => this.farCity?.nearChanged(),
+      onLoaded: (r) => { this.farCity?.nearChanged(); this._coastTile(r); },
       bakedBox: this.packs.nycLater ? { minLat: 40.65, maxLat: 40.88, minLon: -74.05, maxLon: -73.88 } : null, // hold New York tiles until its pack arrives, so keys stay consistent
     });
+    // the street map decides where the sea is (world/water-raster.js), so low coasts are not drawn under water
+    this.hf.mapWater = (lat, lon) => { const recs = this.stream.tileAt(lat, lon); if (!recs.length) return null; const p = this.frame.toLocal(lat, lon); return mapWaterAt(recs, p.x, p.z); };
     // low-detail skyline beyond the detailed city (scenery only), hidden tile by tile as the detailed city arrives
     this.farCity = new FarCity({ scene: this.scene, client: this.terrain.drape, frame: this.frame, groundAt, nearReady: (key) => this.stream.recs.get(key)?.state === 'ready' });
     if (this.packs.nycLater) this.packs.nycLater.then((nyc) => this._nycArrived(nyc)).catch(() => { this.stream.bakedBox = null; }); // no pack: stream New York like anywhere else
@@ -393,6 +396,14 @@ export class Game {
       pedClear: (x, y, z) => this.buildings.containsAt(x, y + .8, z) < 0,
       maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
   }
+  /** A tile arrived on or near a coast: redraw the ground there with the map's own shoreline, and re-seat its buildings. */
+  _coastTile(r) {
+    const L = r.b?.ll; if (!L || !this.terrain) return;
+    const wet = (r.tile?.arrays?.w_poly?.length ?? 0) > 1;
+    const low = [[L.north, L.west], [L.north, L.east], [L.south, L.west], [L.south, L.east], [(L.north + L.south) / 2, (L.west + L.east) / 2]].some(([a, b]) => this.hf._outside(a, b) < 1);
+    if (wet || low) { this.terrain.invalidate(L); this.stream.reseat(L); }
+  }
+
   /** Cars and people run on the roads of the tiles around the hero; rebuild that network as the hero moves or tiles arrive. */
   _trafficRegion() {
     const fs = this.fs, a = this._trafficAt, near = this.stream.near(fs.x, fs.z, 1600);

@@ -79,13 +79,22 @@ export class HeightField {
     const k = this.nycBlend(lat, lon);
     if (k === 1) return this._nyc(lat, lon);
     const w = this._outside(lat, lon);
-    return k === 0 ? w : k === 1 ? this._nyc(lat, lon) : w + (this._nyc(lat, lon) - w) * k;
+    const h = k === 0 ? w : w + (this._nyc(lat, lon) - w) * k;
+    // Low coasts (Miami, the Keys, the Gulf, the Outer Banks): elevation grids are noisy near zero and dip under the sea.
+    // Where the street map says land, keep it just above the water; real below-sea basins far inland are untouched.
+    if (h > -4 && h < 0.6 && this.mapWater?.(lat, lon) === 0) return 0.6;
+    // and the reverse: bad elevation samples in open water (a 99 m 'hill' in Biscayne Bay) where the map has sea
+    if (h >= 0.6 && this.bathymetry?.sea(lat, lon) && this.mapWater?.(lat, lon) === 1) return -1.5;
+    return h;
   }
 
   /** Preserve detailed mapped shallows; use NOAA's offline grids for shelf/open-ocean beds. */
   oceanColumn(lat,lon,knownHeight) {
     const d=knownHeight??this.heightAt(lat,lon);
-    if(this.isLand(lat,lon))return null;
+    const m=this.mapWater?.(lat,lon); // the street map's water polygons, where a tile is loaded
+    if(m!=null&&m!==1&&!mappedHarborWater(lat,lon))return null; // land, a river or a lake: never the sea
+    if(m===1&&!(d<-.35)){const ref=this.bathymetry?.sea(lat,lon);return {type:'sea',surface:0,bed:-(ref?.depth>1?ref.depth:2.5),source:ref?.label||'Mapped coastline',sourceKind:'compiled-grid'};}
+    if(m==null&&this.isLand(lat,lon))return null;
     const base=d<-.35?d:null;
     const ref=this.bathymetry?.sea(lat,lon);
     const harbor=lat>40.33&&lat<40.96&&lon>-74.31&&lon<-73.77&&mappedHarborWater(lat,lon);
@@ -103,6 +112,7 @@ export class HeightField {
     const sea=miamiSeaAt(lat,lon);
     if(sea!==null)return !sea;
     if(mappedHarborWater(lat,lon))return false;
+    const m=this.mapWater?.(lat,lon); if(m!=null)return m===0;
     if (this.nycBlend(lat, lon) > 0.5) return this._nyc(lat, lon) > 0;
     const g = this.wh.land;
     lat = clampLat(lat); lon = wrapLon(lon);

@@ -144,9 +144,14 @@ const WINDOWS_FRAG_BODY = `
       }
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, pane, win * wall * 0.85 * near);
-    if (glassT > 0.5) { // glass towers mirror the sky by day
-      vec3 Vg = normalize(vWPos - cameraPosition); float fr = pow(1.0 - clamp(abs(dot(Vg, wn)), 0.0, 1.0), 2.0);
-      totalEmissiveRadiance += mix(vec3(0.3, 0.42, 0.58), vec3(0.62, 0.74, 0.88), clamp(reflect(Vg, wn).y * 2.0, 0.0, 1.0)) * (0.12 + 0.5 * fr) * (1.0 - uNight) * win * wall;
+    if (glassT > 0.5) { // glass towers: tinted curtain walls at every distance (teal, blue, silver or bronze), mirroring the sky mostly at grazing angles
+      float gs = h21(id * 5.3 + 2.1);
+      vec3 tint = gs < 0.38 ? vec3(0.13, 0.27, 0.31) : gs < 0.7 ? vec3(0.14, 0.20, 0.30) : gs < 0.88 ? vec3(0.30, 0.32, 0.34) : vec3(0.22, 0.18, 0.14);
+      diffuseColor.rgb = mix(diffuseColor.rgb, tint, wall * 0.9); // the whole face is glass, near or far (no window speckle)
+      float slab = step(0.84, fract(yb / 3.4)) * (1.0 - smoothstep(0.25, 0.6, fwidth(yb / 3.4))); // floor slabs and balcony edges, fading out before they alias
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.79, 0.80), slab * wall * 0.7);
+      vec3 Vg = normalize(vWPos - cameraPosition); float fr = pow(1.0 - clamp(abs(dot(Vg, wn)), 0.0, 1.0), 3.0);
+      totalEmissiveRadiance += mix(vec3(0.3, 0.42, 0.58), vec3(0.62, 0.74, 0.88), clamp(reflect(Vg, wn).y * 2.0, 0.0, 1.0)) * (0.04 + 0.42 * fr) * (1.0 - uNight) * wall;
     }
     float lit = isLit * win * wall * uNight * (0.35 + 0.65 * near);
     totalEmissiveRadiance += glow * lit * 1.15;

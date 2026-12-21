@@ -196,11 +196,13 @@ export class Director {
     const weight = Math.max(1, i.saved);
     const stopped = i.civilians === 0 && i.status === 'success'; // a threat stopped with nobody to carry out still earns thanks
     // reputation is recorded by the Reputation owner via the bus (keeps this module free of rep internals)
+    // small crimes count for little either way: nobody expects you at every bag snatching, so missing a far-off one costs nothing
+    const tw = [1, 0.15, 0.35, 1, 1, 1.5, 2][INCIDENT_TYPES[i.type]?.tier ?? 3] ?? 1;
     if (i.training) { /* a fortress rehearsal: no reputation, no stats */ }
-    else if (fled) this.bus.emit('incident:rep', { kind: 'flee', district: i.district, weight: 4 });
+    else if (fled) { if (tw >= 1) this.bus.emit('incident:rep', { kind: 'flee', district: i.district, weight: 4 * tw }); }
     else {
-      if (i.saved > 0 || stopped) this.bus.emit('incident:rep', { kind: 'rescue', district: i.district, weight: stopped ? 2 : weight });
-      if (i.lost > 0) this.bus.emit('incident:rep', { kind: 'miss', district: i.district, weight: i.lost });
+      if (i.saved > 0 || stopped) this.bus.emit('incident:rep', { kind: 'rescue', district: i.district, weight: (stopped ? 2 : weight) * tw });
+      if (i.lost > 0) this.bus.emit('incident:rep', { kind: 'miss', district: i.district, weight: i.lost * tw });
     }
     if (!i.training) { this.state.stats.saved += i.saved; if (!fled) this.state.stats.incidentsDone++; }
     const headline = makeHeadline({ outcome, type: i.type, saved: i.saved, lost: i.lost, place: i.place }, this.rng);

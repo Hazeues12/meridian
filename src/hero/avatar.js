@@ -76,15 +76,15 @@ export class Avatar {
   // Real cloth hardly stretches: after each solve no link may exceed 110% of its length (enforced from the shoulders down).
   _initCape(scene) {
     const ROWS = 14, COLS = 9, N = ROWS * COLS;
-    this.cape = { ROWS, COLS, seg: 0.1, top: 0.52, hem: 0.86, p: new Float32Array(N * 3), q: new Float32Array(N * 3), n: new Float32Array(N * 3), ready: false, acc: 0, links: [] };
+    this.cape = { ROWS, COLS, seg: 0.1, top: 0.52, hem: 1.02, p: new Float32Array(N * 3), q: new Float32Array(N * 3), n: new Float32Array(N * 3), ready: false, acc: 0, links: [] };
     const C = this.cape, rowW = (r) => C.top + (C.hem - C.top) * (r / (ROWS - 1)), id = (r, c) => r * COLS + c;
     const restBetween = (r1, c1, r2, c2) => { const x1 = (c1 / (COLS - 1) - 0.5) * rowW(r1), x2 = (c2 / (COLS - 1) - 0.5) * rowW(r2); return Math.hypot(x2 - x1, (r2 - r1) * C.seg); };
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
       if (c < COLS - 1) C.links.push([id(r, c), id(r, c + 1), restBetween(r, c, r, c + 1), 1]);
       if (r < ROWS - 1) C.links.push([id(r, c), id(r + 1, c), restBetween(r, c, r + 1, c), 1]);
       if (r < ROWS - 1 && c < COLS - 1) { C.links.push([id(r, c), id(r + 1, c + 1), restBetween(r, c, r + 1, c + 1), 0.6]); C.links.push([id(r, c + 1), id(r + 1, c), restBetween(r, c + 1, r + 1, c), 0.6]); }
-      if (c < COLS - 2) C.links.push([id(r, c), id(r, c + 2), restBetween(r, c, r, c + 2), 0.15]); // light bending stiffness: folds, but does not crumple
-      if (r < ROWS - 2) C.links.push([id(r, c), id(r + 2, c), restBetween(r, c, r + 2, c), 0.15]);
+      if (c < COLS - 2) C.links.push([id(r, c), id(r, c + 2), restBetween(r, c, r, c + 2), 0.05]); // soft across: the edges fall over the sides instead of lying like a board
+      if (r < ROWS - 2) C.links.push([id(r, c), id(r + 2, c), restBetween(r, c, r + 2, c), 0.12]);
     }
     C.area = (((C.top + C.hem) / 2) * (ROWS - 1) * C.seg) / N; C.mass = 1.4 / N; // m2 and kg per particle: heavy wool, ~1.4 kg
     const geo = new THREE.BufferGeometry();
@@ -95,7 +95,8 @@ export class Avatar {
     geo.setIndex(idx);
     const base = new THREE.Color(HERO.cape), trim = new THREE.Color(HERO.capeTrim), col = geo.attributes.color;
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const t = r >= ROWS - 2 ? trim : base; const k = 1 - (r / ROWS) * 0.18; col.setXYZ(id(r, c), t.r * k, t.g * k, t.b * k); }
-    this.capeMesh = new THREE.Mesh(geo, new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: this.gradient, side: THREE.DoubleSide }));
+    // smooth cloth shading (not the body's cel bands), so folds and the curve over the back read as fabric
+    this.capeMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide }));
     this.capeMesh.frustumCulled = false; this.capeMesh.castShadow = true;
     scene.add(this.capeMesh);
   }
@@ -188,12 +189,16 @@ export class Avatar {
     const f = this._fly;
     this.root.position.set(s.x, s.y, s.z);
     this.root.rotation.y = -s.yaw;
-    this.root.rotation.x = -(Math.PI / 2 - s.pitch) * f; // lie along the flight direction
+    // hovering (barely moving) the hero stands upright in the air; flying, they lie along the flight direction
+    const sp3 = Math.hypot(s.hSpeed || 0, s.vy || 0), want = 1 - Math.max(0, Math.min(1, (sp3 - 3) / 11));
+    this._hover = (this._hover ?? 0) + (want - (this._hover ?? 0)) * (1 - Math.exp(-4 * dt));
+    this.root.rotation.x = -(Math.PI / 2 - s.pitch) * f * (1 - this._hover * 0.88);
     this.bank.rotation.y = -s.roll * f * 0.9;
     // pose. Flying fast: both arms out ahead. Flying slowly: one fist forward, the other arm along the body. Walking: counter-swing with bent elbows and knees.
     const swing = Math.sin(this._phase * 3.2) * Math.min(1, s.hSpeed / 8) * (1 - f);
     const both = Math.min(1, Math.max(0, (Math.hypot(s.vx, s.vy, s.vz) - 40) / 60)); // 0 at 40 m/s, 1 at 100 m/s
-    const rx = Math.PI * 0.97 * f, lx = Math.PI * 0.97 * f * both + 0.25 * f * (1 - both);
+    const fa = f * (1 - this._hover * 0.85); // hovering: arms rest by the sides instead of reaching ahead
+    const rx = Math.PI * 0.97 * fa, lx = Math.PI * 0.97 * fa * both + 0.25 * fa * (1 - both);
     this.armR.rotation.x = rx - swing * 0.9; this.armL.rotation.x = lx + swing * 0.9;
     this.armL.rotation.z = 0.08 * (1 - f) + 0.08 * f; this.armR.rotation.z = -0.08 * (1 - f) - 0.08 * f;
     this.armL.userData.elbow.rotation.x = 0.35 * (1 - f) + Math.max(0, swing) * 0.5 + 0.3 * f * (1 - both);

@@ -127,7 +127,7 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
         if(uSubmerged < .5){
           float baseSea=surfaceSwell(seaP,uWaterTime,uWaterRough);
           if(aWater.z<.5&&length(cameraPosition.xz-seaP)<2300.)baseSea+=clamp(impactWaves(seaP).x,-.8,.8)-.65*surfaceWake(seaP).x;
-          transformed.y+=baseSea*aWater.y;
+          transformed.y+=clamp(baseSea,-1.8,1.8)*aWater.y; // keep the surface a surface: no tall spikes on coarse far-off triangles
         }
       }` : ''}
       ${ocean ? 'if(uSubmerged > .5)transformed.y+=aBed;' : ''}

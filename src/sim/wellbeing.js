@@ -37,9 +37,9 @@ export class Wellbeing {
   /** An emergency ended. tier 1..6 scales how much the neighbourhood felt it. */
   incidentEnded({ district, saved = 0, lost = 0, outcome, tier = 3 }) {
     const scale = [0, 0.4, 0.7, 1, 1.5, 2.5, 4][clamp(tier | 0, 1, 6)];
-    let d = saved * 0.6 - lost * 2.2;
+    let d = saved * 0.6 - lost * (tier <= 2 ? 0.8 : 2.2); // at the small end, "lost" means hurt, not killed
     if (outcome === 'success' && !saved && !lost) d += 1.5; // stopped before anyone was hurt
-    if (outcome === 'flee') d -= 3;
+    if (outcome === 'flee' && tier >= 3) d -= 3;
     if (outcome === 'failed') d -= 2;
     return this.apply(district, d * scale, tier >= 4 ? 0.4 : 0);
   }
