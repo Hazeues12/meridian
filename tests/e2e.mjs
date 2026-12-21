@@ -95,8 +95,8 @@ async function open(args) {
   // menu and map open on their keys, are on screen, and pause the world
   await page.keyboard.press('Tab');
   await page.evaluate(() => window.__meridian.step(1 / 30));
-  const menu = await page.evaluate(() => { const g = window.__meridian, el = g.ui.menuO, r = el.getBoundingClientRect(); return { open: g.ui.open, paused: g.paused, shown: getComputedStyle(el).display !== 'none' && r.width > 300 && r.height > 200, text: g.ui.menuIn.textContent.length }; });
-  check('Tab opens the menu, visibly, and pauses', menu.open === 'menu' && menu.paused && menu.shown && menu.text > 500, JSON.stringify(menu));
+  const menu = await page.evaluate(() => { const g = window.__meridian, el = g.ui.menuO, r = el.getBoundingClientRect(); return { open: g.ui.open, paused: g.paused, shown: getComputedStyle(el).display !== 'none' && r.width > 300 && r.height > 200, dispatch: !!g.ui.menuIn.querySelector('#request-rescue') }; });
+  check('Tab opens the menu, visibly, and pauses', menu.open === 'menu' && menu.paused && menu.shown && menu.dispatch, JSON.stringify(menu));
   await page.screenshot({ path: '/tmp/e2e_menu.png' });
   await page.keyboard.press('Tab');
   await page.evaluate(() => window.__meridian.step(1 / 30));
