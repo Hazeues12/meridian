@@ -78,17 +78,23 @@ export class CoastalResponse {
  reset(){this.grid=null;this.event=null;this.time=0;this.acc=0;this.revision=0;}
  start(x,z,amp,label='Impact surge'){
   if(!Number.isFinite(x+z+amp)||amp<=0)return false;
+  if(this.event?.hold)return false; // an emergency's surge owns the coast until it is over
   if(this.grid&&this.event&&this.time-this.event.t<1.2)return false;
   const grid=new CoastGrid(x,z,this);
   if(grid.seaCount<8||grid.landCount<8)return false;
   this.grid=grid;this.event={x,z,amp:clamp(amp,1,6),label,t:this.time};this.acc=0;this.revision++;
   return true;
  }
+ /** Keep the current surge at full strength (an emergency or a villain is driving it). */
+ hold(amp){const e=this.event;if(!e)return false;e.hold=true;if(Number.isFinite(amp))e.amp=clamp(amp,.6,6);return true;}
+ /** Let it go: the water recedes and drains over the next minute or so. */
+ release(){const e=this.event;if(e?.hold){e.hold=false;e.t=this.time-16;}}
  advance(dt,wind){
   this.time+=dt;
   const grid=this.grid,e=this.event;
   if(!grid||!e)return;
   this.acc+=dt;
+  if(e.hold)e.t=Math.max(e.t,this.time-16); // held: stay at the peak
   const age=this.time-e.t;
   if(age>108){this.grid=null;this.event=null;this.revision++;return}
   const factor=clamp(age/4,0,1)*(1-clamp((age-16)/15,0,1));

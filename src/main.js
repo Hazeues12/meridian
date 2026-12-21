@@ -510,7 +510,7 @@ export class Game {
     for (const e of this.armor.update(dt, this.fs, inp, this.aim)) { // shells shove the hero about and cost a little energy
       if (e.kind === 'hero-hit') { this.fs.vx += e.dir.x * 28; this.fs.vy += e.dir.y * 28 + 6; this.fs.vz += e.dir.z * 28; this.state.hero.energy = Math.max(0, this.state.hero.energy - 12); if (!this._shellToast) { this._shellToast = true; this.ui?.toast('Shells can\'t hurt you, but they knock you around and drain energy.', 4); } }
     }
-    this.floodView.update(dt, this.director.active().filter((i) => i.type === 'flood' || i.type === 'storm' || i.type === 'v_undertow').map((i) => ({ incident: i.type === 'v_undertow' ? { ...i, type: 'storm' } : i, site: this.director.rt.get(i.id)?.site }))); // Undertow brings his own surge
+    this.floodView.update(dt, this.director.active().filter((i) => (i.type === 'flood' || i.type === 'storm' || i.type === 'v_undertow') && !this.director.rt.get(i.id)?.coastal).map((i) => ({ incident: i.type === 'v_undertow' ? { ...i, type: 'storm' } : i, site: this.director.rt.get(i.id)?.site }))); // Undertow brings his own surge
     for (const s of this.systems) s.update(dt, this);
     const diveWater=fs.depth>0||this.diveEyes?this.env.waterColumn(fs.x,fs.z):null;
     const diveHeight=diveWater?fs.y-diveWater.surface:Infinity;

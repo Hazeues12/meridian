@@ -10,7 +10,7 @@ const hyp3 = (a, b, c) => Math.hypot(a, b, c);
 export const CRIME_TYPES = ['snatch', 'joyride', 'mugging', 'carjack', 'brawl', 'falling'];
 export const isVillainType = (t) => typeof t === 'string' && t.startsWith('v_');
 
-export function makeCrimeAdapter(game) {
+export function makeCrimeAdapter(game, shared = {}) {
   const { buildings: B, damage: D, physics: P, fx, bus } = game;
   const T = () => game.traffic, groundAt = (x, z) => game.env.groundAt(x, z), hero = () => game.fs;
   const restraint = (kind, pos, extra = {}) => bus.emit('restraint', { kind, pos, ...extra });
@@ -92,6 +92,7 @@ export function makeCrimeAdapter(game) {
         const V = VILLAIN[t.slice(2)]; villainBody(inc, rt, s, V); rt.V = V;
         game.ui?.toast(`${V.name}: "${V.taunt}"`, 5);
         if (V.id === 'stormbringer') game.weather?.force('storm', 900);
+        if (V.id === 'undertow' && shared.surgeNear) { const p = shared.surgeNear(s.x, s.z, 5.5, 'Undertow'); if (p) { rt.coastal = true; rt.amp = 5.5; rt.home = { x: p.x, z: p.z }; } } // on a real coast he raises the sea itself
       }
     },
     tick(inc, rt, dt, hero_, input = {}) {
@@ -160,6 +161,7 @@ export function makeCrimeAdapter(game) {
     villainTick(inc, rt, dt) {
       const b = rt.boss, V = rt.V, f = hero(), s = rt.site; if (!b) return;
       rt.clock += dt;
+      if (rt.coastal) game.coastal.hold(b.hp > 0 ? Math.max(1.2, rt.amp * b.hp / rt.maxThreat) : 0.6); // his water rises and falls with his strength
       if (b.hp <= 0) { if (!b.dead) { b.dead = true; fx.emit('boom', [b.x, b.y, b.z], 14, [0, 4, 0], 10); P.remove(b); game.ui?.toast(V.defeat, 5); for (const o of rt.objects) if (o !== b && o.kind === 'threat') o.hp = 0; } return; }
       // movement: hover near home, keep some distance, dodge when the hero closes in
       const dx = f.x - b.x, dz = f.z - b.z, d = Math.hypot(dx, dz) || 1;

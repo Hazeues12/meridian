@@ -64,3 +64,14 @@ test('rain reduces cornering grip; flood drags a moving car and nudges a stopped
  parked.update(.04,{},{...env,coastalAt:()=>({depth:1.8,vx:3,vz:0})});
  assert.ok(parked.x>.01);
 });
+
+test('an emergency can hold a surge at full strength, then let it drain', async () => {
+  const { CoastalResponse } = await import('../src/sim/coastal.js');
+  const C = new CoastalResponse(() => 1, (x) => x < 0, 31);
+  assert.ok(C.start(0, 0, 4, 'Storm surge')); assert.ok(C.hold(4));
+  for (let t = 0; t < 200; t++) C.advance(1, { x: 0, z: 0 });
+  assert.ok(C.grid && C.grid.wet > 0, 'still flooded after 200 s while held');
+  assert.equal(C.start(10, 0, 3), false, 'nothing else can take the coast meanwhile');
+  C.release(); for (let t = 0; t < 120; t++) C.advance(1, { x: 0, z: 0 });
+  assert.equal(C.grid, null, 'gone once released');
+});

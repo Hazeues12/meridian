@@ -42,13 +42,22 @@ export function makeIncidentAdapter(game) {
     }
     return null;
   }
+  /** A storm surge on the real coast: the terrain flood model (sim/coastal.js) pushes sea water inland over the real ground. Returns where, or null if there is no sea within a couple of km. */
+  function surgeNear(x, z, amp, label) {
+    const C = game.coastal; if (!C || C.event?.hold) return null;
+    for (const r of [0, 450, 900, 1500, 2300]) for (let k = 0; k < (r ? 8 : 1); k++) {
+      const a = (k / 8) * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+      if (landAt(px, pz) && C.start(px, pz, amp, label)) { C.hold(amp); return { x: px, z: pz }; }
+    }
+    return null;
+  }
   const landAt = (x, z) => { const ll = game.frame.toLL(x, z); return game.hf.isLand(ll.lat, ll.lon); };
   const killCheck = (b) => { // a destroyed machine goes out with a bang and leaves the physics world
     if (b.dead || b.hp > 0) return;
     b.dead = true; fx.emit('boom', [b.x, b.y, b.z], b.data?.mech ? 10 : 3, [0, 4, 0], b.data?.mech ? 12 : 3); fx.emit('smoke', [b.x, b.y, b.z], 8, [0, 6, 0], 4); P.remove(b);
   };
 
-  const crime = makeCrimeAdapter(game), C = (inc) => crime.handles(inc.type);
+  const crime = makeCrimeAdapter(game, { surgeNear: (...a) => surgeNear(...a) }), C = (inc) => crime.handles(inc.type);
   return {
     crime,
     findSite(kind, x, z) {
@@ -78,6 +87,7 @@ export function makeIncidentAdapter(game) {
       return ok[0] ?? null;
     },
     begin(inc, rt, T) {
+      if (inc.type === 'storm') { const p = surgeNear(rt.site.x, rt.site.z, 4.5, 'Storm surge'); if (p) { rt.coastal = true; rt.amp = 4.5; Object.assign(rt.site, { x: p.x, z: p.z, gy: groundAt(p.x, p.z), y: groundAt(p.x, p.z) + 2 }); } } // inland, the old sheet of water stands in (world/floodview.js)
       if (C(inc)) { crime.begin(inc, rt, T); fx.emit('spark', [rt.site.x, rt.site.y, rt.site.z], 6, [0, 6, 0], 2); return; }
       const s = rt.site, rng = game.rng;
       switch (inc.type) {
@@ -104,6 +114,7 @@ export function makeIncidentAdapter(game) {
       fx.emit('spark', [s.x, s.y, s.z], 12, [0, 6, 0], 3);
     },
     tick(inc, rt, dt, hero, input) {
+      if (rt.coastal) game.coastal.hold(Math.max(0.8, rt.amp * (inc.status === 'open' ? Math.max(0.15, inc.hazard / 100) : 0.15))); // freezing it back lowers the water
       if (C(inc)) return crime.tick(inc, rt, dt, hero, input);
       const s = rt.site, t = inc.t;
       switch (inc.type) {
@@ -161,6 +172,7 @@ export function makeIncidentAdapter(game) {
       else if (inc.type === 'villain' || inc.type === 'hostage') fx.emit('boom', [s.x, s.y, s.z], 4, [0, 4, 0], 8);
     },
     end(inc, rt) {
+      if (rt.coastal) game.coastal.release();
       if (C(inc)) return crime.end(inc, rt);
       if (inc.type === 'tanks') { const keep = game.armor.driving; for (const u of rt.objects) if (u !== keep) game.armor.remove(u); rt.objects = []; return; }
       for (const o of rt.objects) {
