@@ -48,7 +48,7 @@ export const ARCHETYPES = [
     colors: { suit: 0x3e6b2c, accent: 0x5b3e8c, cape: 0x3e6b2c, trim: 0x5b3e8c },
     labels: { primary: 'Smash', secondary: 'Thunderclap', grab: 'Grab / throw', special: 'Super leap' },
     beam: { color: 0x9bd37a, range: 16, dps: 6, short: true, smash: true }, cone: 'dust',
-    controls: 'Arrows move · Space leaps (hold Shift as you jump for a kilometre-high bound) · left mouse smash (wrecks what's in front) · right mouse thunderclap (a 70 m shockwave: blows out fires, knocks everything flat) · Q lift almost anything',
+    controls: 'Arrows move · Space leaps (hold Shift as you jump for a kilometre-high bound) · left mouse smash (wrecks whatever is in front) · right mouse thunderclap (a 70 m shockwave: blows out fires, knocks everything flat) · Q lift almost anything',
   },
   {
     id: 'arcanist', style: 'mystic', name: 'Arcanist', kind: 'The sorcerer',
