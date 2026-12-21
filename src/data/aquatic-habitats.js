@@ -36,3 +36,17 @@ export function waterPalette(lat,lon,type) {
    :{tint:0x587f76,deep:0x365648,mix:.36,id:'inland'};
 }
 export const AQUATIC_NAMES={turtle:'Green turtle',clownfish:'Clownfish',dusky:'Dusky dolphin',seal:'New Zealand fur seal',boto:'Amazon river dolphin (boto)',perch:'Yellow perch',penguin:'African penguin',sardine:'Sardine',humpback:'Humpback whale (winter)',mackerel:'Mackerel'};
+
+// These records represent known ranges, not a guarantee of animals at a point.
+const DIVE_FAUNA=[
+ {id:'ny-shelf',type:'sea',lat:40.35,lon:-73.72,radius:115000,animal:['mackerel'],source:'https://www.fisheries.noaa.gov/species/atlantic-mackerel'},
+ {id:'ca-shelf',type:'sea',lat:34.13,lon:-120.72,radius:155000,animal:['pacificSardine'],source:'https://www.fisheries.noaa.gov/species/pacific-sardine'},
+ {id:'thames',type:'river',lat:51.506,lon:-.122,radius:26000,animal:['eel'],source:'https://www.zsl.org/what-we-do/projects/fish-conservation-in-tidal-thames'},
+];
+export function localDiveFauna(lat,lon,type) {
+ const known=aquaticHabitat(lat,lon,type);
+ if(known)return known;
+ if(!Number.isFinite(lat+lon))return null;
+ return DIVE_FAUNA.find(h=>h.type===type&&Math.hypot(lat-h.lat,(((lon-h.lon+540)%360)-180)*Math.cos((lat+h.lat)*.5*rad))*111200<h.radius)??null;
+}
+Object.assign(AQUATIC_NAMES,{pacificSardine:'Pacific sardine',eel:'European eel',mackerel:'Atlantic mackerel'});

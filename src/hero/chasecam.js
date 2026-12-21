@@ -1,4 +1,5 @@
 // Third-person camera: orbits the hero along the player's aim, widens FOV with speed, never ends up inside terrain or a building.
+import { waterColumn } from '../world/water-column.js';
 import { forwardOf } from './flight.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -37,14 +38,21 @@ export class ChaseCamera {
     }
     this.pull += (clear - this.pull) * (1 - Math.exp(-(clear < this.pull ? 25 : 2.5) * dt));
     let cx = hx + this.off[0] * this.pull, cy = hy + this.off[1] * this.pull + (1 - this.pull) * 0.8, cz = hz + this.off[2] * this.pull;
-    if (hero.depth > 1.8 && env.oceanBed) {
-      const bed=env.oceanBed(cx,cz);
-      if (bed == null) {cx=hx;cz=hz;}
-      cy = Math.max((bed ?? env.oceanBed(hx,hz) ?? -3)+1.15, Math.min(-.65,cy));
-    } else cy = Math.max(cy, env.groundAt(cx, cz) + 1.2);
+    if(hero.depth>.075){
+      const here=waterColumn(env,hx,hz);
+      if(here){
+        const shallow=clamp(hero.depth/4,.30,1);
+        cx=hx+(cx-hx)*shallow;cz=hz+(cz-hz)*shallow;
+        let w=waterColumn(env,cx,cz);
+        if(!w||Math.abs(w.surface-here.surface)>1.5){cx=hx;cz=hz;w=here;}
+        const gap=w.surface-w.bed;
+        cy=clamp(cy,w.bed+Math.min(.8,gap*.32),w.surface-Math.min(.24,gap*.19));
+        if(gap<12)cy=clamp(Math.min(cy,hero.y+.38),w.bed+Math.min(.8,gap*.32),w.surface-Math.min(.24,gap*.19));
+      }
+    }else cy=Math.max(cy,env.groundAt(cx,cz)+1.2);
     this.camera.position.set(cx, cy, cz);
     // look a little ahead of the hero so they sit low-centre in frame
-    this.camera.lookAt(hx + f[0] * 6, hy + f[1] * 6 + 0.9, hz + f[2] * 6);
+    this.camera.lookAt(hx+f[0]*6, hero.depth>.075?hero.y+f[1]*5-.10:hy+f[1]*6+.9, hz+f[2]*6);
     const wantFov = 66 + 20 * (1 - Math.exp(-sp / 350)); // a sense of speed without fish-eye
     this.fov += (wantFov - this.fov) * (1 - Math.exp(-3 * dt));
     if (Math.abs(this.camera.fov - this.fov) > 0.05) { this.camera.fov = this.fov; this.camera.updateProjectionMatrix(); }

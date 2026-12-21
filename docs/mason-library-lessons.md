@@ -13,3 +13,34 @@ Concrete, each from something that actually went wrong or right in this build.
 9. **Fuzz the save loader with wrong types, not only garbage.** 23 shapes (string where an array is expected, null sections, unknown ids, NaN, Infinity) all load to a valid state and are now a permanent test.
 10. **Software GL is for correctness, not speed.** Use a `skipRender` flag for many-step simulations and render only the frames you want to look at; long render loops make swiftshader lose its context.
 11. **Say what was not verified.** Audio was never listened to and frame rate was never measured on a real GPU; both are written in the README's Known limits instead of being implied.
+
+### Underwater player view: one water column for the camera and movement
+
+Water is not always at sea level. The game asks for a local water column (surface,
+bed, type and optional current) rather than treating every negative world Y as
+underwater. A mapped shoreline reduces available depth; holes remain dry. For
+inland water the mapped outline and elevation are real inputs, but the channel
+bed and flow speed are estimates for play, not surveyed depths or currents.
+Ocean bathymetry uses the existing elevation source. Keep flood impacts tied
+to the ocean, not to generic freshwater entry events.
+
+Keep the near camera plane and collision clearance relative to the local
+water column. In extremely shallow water the camera can remain below the
+surface and above the bottom. A diver view reuses the normal camera button.
+Keep optically clear water naturally lit; use the existing X-ray sensor for
+short-range assistance in murk, night or deep water instead of making
+every underwater scene bright. Particle, vegetation and rock counts are capped.
+
+Wildlife uses habitat ranges plus water type and checks the local bed and
+surface before it renders. Outside a reviewed range, leave identified
+species out rather than guessing. The global map has wider coverage than the
+species catalog. Records are simulated encounters, not live sightings.
+Source references: [NOAA light in the ocean](https://origin.oceanexplorer.noaa.gov/ocean-fact/light-distributed/),
+[ZSL tidal Thames fish](https://www.zsl.org/what-we-do/projects/fish-conservation-in-tidal-thames),
+[Wisconsin DNR yellow perch](https://dnr.wisconsin.gov/topic/Fishing/species/yperch.html),
+[NOAA Atlantic mackerel](https://www.fisheries.noaa.gov/species/atlantic-mackerel),
+and [NOAA Pacific sardine](https://www.fisheries.noaa.gov/species/pacific-sardine).
+
+Validate with `npm test` and `node tests/dive-view-e2e.mjs` using the desktop
+and touch builds with external HTTP blocked. Retest ocean entry, wakes,
+resurfacing and coastal surge after touching water-column physics.

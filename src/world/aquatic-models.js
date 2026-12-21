@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 
 const defs={
+ eel:[.77,0x5b6240,0x9e9870,'eel'],
+ pacificSardine:[.28,0x477d83,0xbfcacc,'fish'],
  turtle:[1.17,0x657547,0xa79e70,'turtle'],
  clownfish:[.32,0xef681c,0xfcf4e5,'fish'],
  dusky:[1.87,0x313e50,0xc7ced7,'dolphin'],
@@ -25,8 +27,12 @@ export function makeAquaticRig(id, assets){
   const m=new THREE.Mesh(geo,assets.mat(col));m.position.set(x,y,z);m.scale.set(sx,sy,sz);parent.add(m);return m;
  };
  const fin=(p,c,x,y,z,sx,sy,sz)=>put(p,c,x,y,z,sx,sy,sz,assets.cone);
+ const spine=[];
  const eye=(x,y,z)=>{for(const d of [-1,1]) put(body,0x151311,d*x,y,z,.018,.018,.021)};
- if(kind==='turtle'){
+ if(kind==='eel'){
+  put(body,coat,0,0,.355,.063,.067,.144);eye(.049,.027,.425);
+  for(let i=0;i<11;i++)spine.push(put(body,coat,0,0,.27-i*.064,.055*(1-i*.062),.062*(1-i*.06),.108-i*.003));
+ }else if(kind==='turtle'){
   put(body,coat,0,.034,0,.28,.145,.35);
   put(body,bottom,0,-.045,0,.271,.07,.33);
   for(let i=0;i<6;i++){const an=i*Math.PI/3;put(body,(i%2)?0x7e8551:0x8b8f57,.134*Math.sin(an),.139,.198*Math.cos(an),.079,.023,.088)}
@@ -99,6 +105,8 @@ export function makeAquaticRig(id, assets){
    const z=-.19+k*.071, r0=Math.sqrt(Math.max(.1,1-((z-.035)/.373)**2));
    put(body,0x2b525b,0,tall*.57*r0,z,.094*r0,.064,.018).rotation.x=.21;
   }
+  if(id==='pacificSardine')for(const d of [-1,1])for(let i=0;i<5;i++)
+   put(body,0x334757,d*(.102-i*.004),.036,.115-i*.064,.004,.009,.014);
   eye(.085,tall*.20,.292);
   fin(body,coat,0,tall*.82,-.041,.034,tall*.68,.137).rotation.x=-.28;
   for(const d of [-1,1])put(tail,coat,0,d*.085,-.137,.021,.11,.146).rotation.x=d*.50;
@@ -106,9 +114,10 @@ export function makeAquaticRig(id, assets){
  }
  root.scale.setScalar(length);
  root.userData.species=id;
- return {root,body,tail,flippers,kind};
+ return {root,body,tail,flippers,kind,spine};
 }
 export function poseAquatic(rig,t,phase=0){
+ for(let i=0;i<(rig.spine?.length??0);i++)rig.spine[i].position.x=i*.014*Math.sin(t*6.8-i*.47+phase);
  const slow=rig.kind==='turtle';
  const w=t*(slow?2.45:rig.kind==='whale'?1.56:rig.kind==='fish'?8.1:rig.kind==='penguin'?5.9:4.6)+phase;
  rig.tail.rotation.y=(rig.kind==='fish'?.40:rig.kind==='seal'?.22:.05)*Math.sin(w-.4);

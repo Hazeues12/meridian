@@ -1,6 +1,7 @@
 // Hero movement: speed-tiered flight and on-foot mode, with swept collision against real buildings and the analytic terrain.
 // Pure logic (no THREE) so it is unit-tested. Local frame: x east, y up, z south. Yaw 0 faces north (-z).
 // Fast enough, the hero punches through walls instead of bouncing (rules in sim/impact.js); env.wallResist(i) says how heavy a building is.
+import { immersed, waterColumn } from '../world/water-column.js';
 import { breach } from '../sim/impact.js';
 
 export const TIERS = [
@@ -91,30 +92,33 @@ function floorAt(s, env) {
 
 /** Below-water integration is opt-in so land/vehicle simulation still sees the ordinary dry floor. */
 function swimSubstep(s,h,env,events) {
-  const old = {x:s.x,y:s.y,z:s.z}, below = old.y < -.45 && env.oceanBed?.(old.x,old.z) != null;
-  const speed = Math.hypot(s.vx,s.vy,s.vz), down = -s.vy;
+  const old={x:s.x,y:s.y,z:s.z}, from=waterColumn(env,old.x,old.z);
+  const below=immersed(from,old.y), speed=Math.hypot(s.vx,s.vy,s.vz),down=-s.vy;
   moveWithCollision(s,h,env,events,false);
-  if (old.y >= 0 && s.y < 0 && down > 0 && env.oceanBed) {
-    const t = old.y / (old.y-s.y), x = old.x+(s.x-old.x)*t, z = old.z+(s.z-old.z)*t;
-    if (env.oceanBed(x,z) != null) {
-      events.push({kind:'water-enter',point:[x,0,z],speed,down});
-      // Restart the rest of the step at the waterline; a warp-speed step can't skip the surface impulse.
-      const k = Math.min(.62,100/Math.max(1,speed));
+  let to=from||s.y<old.y||s.y<2?waterColumn(env,s.x,s.z):null;
+  if (!immersed(from,old.y,0)&&immersed(to,s.y,0)&&down>0) {
+    const t=clamp((old.y-to.surface)/(old.y-s.y),0,1);
+    const x=old.x+(s.x-old.x)*t,z=old.z+(s.z-old.z)*t;
+    const cross=waterColumn(env,x,z);
+    if(cross){
+      events.push({kind:'water-enter',point:[x,cross.surface,z],speed,down,water:cross.type});
+      const k=Math.min(.62,100/Math.max(1,speed));
       s.vx*=k;s.vy*=k;s.vz*=k;
-      s.x=x+s.vx*h*(1-t);s.y=s.vy*h*(1-t);s.z=z+s.vz*h*(1-t);
+      s.x=x+s.vx*h*(1-t);s.y=cross.surface+s.vy*h*(1-t);s.z=z+s.vz*h*(1-t);
+      to=waterColumn(env,s.x,s.z);
     }
   }
-  const bed = s.y < 1.2 && env.oceanBed ? env.oceanBed(s.x,s.z) : null;
-  if (below && s.y < -.45 && bed == null) {
-    s.x=old.x;s.z=old.z;s.vx*=.16;s.vz*=.16; // swim into the bank: block instead of popping onto dry land
+  if(below&&!to&&s.y<from.surface){
+    s.x=old.x;s.z=old.z;s.vx*=.16;s.vz*=.16;to=from;
   }
-  const g = bed ?? (below && s.y < -.45 ? env.oceanBed?.(s.x,s.z) : null) ?? env.groundAt(s.x,s.z);
-  if (s.y < g+R) {
-    if (s.vy < 0) events.push({kind:g<0?'seabed':'ground',speed:-s.vy,point:[s.x,g,s.z],normal:[0,1,0]});
-    s.y=g+R;s.vy=Math.max(s.vy,0);s.vx*=.96;s.vz*=.96;s.grounded=true;
+  const g=to?.bed??env.groundAt(s.x,s.z);
+  const clearance=to?Math.min(R,(to.surface-to.bed)*.60):R;
+  if(s.y<g+clearance){
+    if(s.vy<0)events.push({kind:to?'seabed':'ground',speed:-s.vy,point:[s.x,g,s.z],normal:[0,1,0]});
+    s.y=g+clearance;s.vy=Math.max(0,s.vy);s.vx*=.96;s.vz*=.96;s.grounded=true;
   }
-  if (bed == null) popOut(s,env);
-  if (old.y<0 && s.y>=0 && env.oceanBed?.(old.x,old.z)!=null) events.push({kind:'water-exit',point:[s.x,0,s.z],speed});
+  if(!immersed(to,s.y,0))popOut(s,env);
+  if(below&&!immersed(to,s.y,0))events.push({kind:'water-exit',point:[s.x,from.surface,s.z],speed,water:from.type});
 }
 
 /** Advance the hero by dt. inp: {aimYaw, aimPitch, throttle, strafe, lift, brake, boost, run, jump(edge), toggleFly(edge)}. Returns impact events. */
@@ -126,7 +130,7 @@ export function stepFlight(s, inp, dtRaw, env) {
   const aimYaw = finite(inp.aimYaw, s.yaw), aimPitch = clamp(finite(inp.aimPitch, s.pitch), -1.5, 1.5);
   const thr = clamp(finite(inp.throttle, 0), -1, 1), str = clamp(finite(inp.strafe, 0), -1, 1), lift = clamp(finite(inp.lift, 0), -1, 1);
 
-  const submerged = s.y < -.45 && env.oceanBed?.(s.x,s.z) != null;
+  const column=waterColumn(env,s.x,s.z), submerged=immersed(column,s.y);
   if (submerged) s.mode = 'fly';
   if (inp.toggleFly && !submerged) { s.mode = s.mode === 'fly' ? 'ground' : 'fly'; if (s.mode === 'fly') s.vy += 4; }
 
@@ -143,7 +147,7 @@ export function stepFlight(s, inp, dtRaw, env) {
     const m = Math.hypot(tx, ty, tz);
     if (m > 1) { tx /= m; ty /= m; tz /= m; }
     tx *= cap; ty *= cap; tz *= cap;
-    if(submerged){ty+=.72;const drift=env.waterDrift?.(s.x,s.z)??[0,0];tx+=drift[0];tz+=drift[1];}
+    if(submerged){ty+=.72;const drift=column.flow?column.flow.map(v=>v*.6):env.waterDrift?.(s.x,s.z)??[0,0];tx+=drift[0];tz+=drift[1];}
     const idle = thr === 0 && str === 0 && lift === 0;
     // reach cruising speeds in about a third of a second; the top tiers still wind up so warp doesn't feel like a teleport
     const k = (tier <= 2 ? 3.4 : 4.2 / (1 + tier * 0.9)) * (inp.brake ? 3 : 1) * (idle ? 1.6 : 1);
@@ -190,6 +194,7 @@ export function stepFlight(s, inp, dtRaw, env) {
   }
   s.speed = Math.hypot(s.vx, s.vy, s.vz);
   s.hSpeed = Math.hypot(s.vx, s.vz);
-  s.depth = s.y < 0 && env.oceanBed?.(s.x,s.z) != null ? -s.y : 0;
+  const wet=waterColumn(env,s.x,s.z);
+  s.depth=immersed(wet,s.y,0)?wet.surface-s.y:0;
   return events;
 }

@@ -109,6 +109,11 @@ export class WorldStream {
   /** Location key of a building slot (for saving destruction), or null. */
   keyOf(i) { for (const r of this.recs.values()) if (r.blk && i >= r.blk.start && i < r.blk.start + r.blk.n) return r.tile.keys[i - r.blk.start] ?? null; return null; }
 
+  tileAt(lat,lon) {
+    const r=this.recs.get(tileKey(Z,wrapTileX(lon2tx(lon,Z),Z),lat2ty(lat,Z)));
+    return r?.state==='ready'?[r]:[];
+  }
+
   /** Loaded tiles whose box comes within m metres of (x,z). */
   near(x, z, m = 0) { const out = []; for (const r of this.recs.values()) if (r.state === 'ready' && x > r.b.x0 - m && x < r.b.x1 + m && z > r.b.z0 - m && z < r.b.z1 + m) out.push(r); return out; }
 

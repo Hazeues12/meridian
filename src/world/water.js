@@ -27,7 +27,7 @@ export class WaterSurface {
     this.roughness = .25;
     this.lowPower = lowPower;
     this.uniforms = {
-      uWaterTime: { value: 0 }, uSubmerged:{value:0}, uActionT:{value:0},
+      uWaterTime: { value: 0 }, uSubmerged:{value:0},uDiveLight:{value:new THREE.Vector3(1,0,0)}, uActionT:{value:0},
       uPulses:{value:Array.from({length:MAX_WATER_PULSES},()=>new THREE.Vector4())},
       uWakeA:{value:Array.from({length:8},()=>new THREE.Vector4())},
       uWakeB:{value:Array.from({length:8},()=>new THREE.Vector4())},
@@ -130,7 +130,7 @@ export function animateWater(material, ocean = false, lowPower = false) {
       uniform float uWaterTime, uWaterRough, uWaterRain, uWaterNight;
       uniform vec2 uWaterWind;
       uniform vec3 uWaterSky, uWaterHorizon, uWaterSun;
-      uniform vec3 uMarineColor, uMarineDeep, uRiverColor, uLakeColor, uHabitatMix;
+      uniform vec3 uMarineColor, uMarineDeep, uRiverColor, uLakeColor, uHabitatMix, uDiveLight;
       vec3 wave(vec2 p, vec2 d, float k, float speed, float a, float time) {
         float w = dot(p,d) * k - time * speed;
         return vec3(sin(w)*a, d * (cos(w)*a*k));
@@ -188,7 +188,7 @@ export function animateWater(material, ocean = false, lowPower = false) {
           + vec3(1.,.87,.60)*sun + vec3(.55,.69,.69)*(flecks*.36+rain);
       }`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-      ${ocean ? 'if (vWater.x > .54) { if(uSubmerged>.5){ vec2 p=vWaterPos.xz; float rip=.73+.19*sin(p.x*.8+sin(p.y*.5))+.09*sin(p.y*1.6-p.x*.42); float light=exp(min(0.,vWaterPos.y)*.031); outgoingLight=mix(vec3(.018,.047,.058), vec3(.27,.32,.23)*rip, light*.82); } else outgoingLight = mix(outgoingLight,shadeWater(outgoingLight,1.0),smoothstep(.54,.96,vWater.x)); }' :
+      ${ocean ? 'if (vWater.x > .54) { if(uSubmerged>.5){ vec2 p=vWaterPos.xz; float fines=sin(p.x*2.4+cos(p.y*2.1))*.08; float a=sin(p.x*.81+sin(p.y*.75+uWaterTime*.56)+uWaterTime*.9), b=sin(p.y*.95+cos(p.x*.61+uWaterTime*.5)-uWaterTime*.68); float caustic=pow(max(0.,a*b),5.)*exp(min(0.,vWaterPos.y)*.054); float lamp=uDiveLight.y*(1.-smoothstep(.8,max(2.,uDiveLight.z),length(cameraPosition-vWaterPos))); float contour=1.-smoothstep(.025,.12,abs(fract(vWaterPos.y*.9+.5)-.5)); vec3 sand=mix(vec3(.24,.26,.14),uMarineColor,.17); outgoingLight=sand*(.11+uDiveLight.x*(.66+caustic*.54)+fines)+lamp*(vec3(.06,.15,.15)+contour*vec3(.02,.045,.04)); } else outgoingLight = mix(outgoingLight,shadeWater(outgoingLight,1.0),smoothstep(.54,.96,vWater.x)); }' :
       'outgoingLight = shadeWater(outgoingLight,vWater.x);'}
       #include <opaque_fragment>`);
   };

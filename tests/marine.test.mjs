@@ -21,8 +21,8 @@ test('each original Three.js rig has a shape and visible movement at its intende
  for(const [id,name] of Object.entries(AQUATIC_NAMES)){
   const r=makeAquaticRig(id,assets);let meshes=0;r.root.traverse(q=>{if(q.isMesh)meshes++});
   assert.ok(meshes>5,name);assert.ok(!new Box3().setFromObject(r.root).isEmpty());
-  poseAquatic(r,.2,1);const first=[r.tail.rotation.x,r.tail.rotation.y,r.flippers[0].rotation.z];
-  poseAquatic(r,.7,1);assert.notDeepEqual([r.tail.rotation.x,r.tail.rotation.y,r.flippers[0].rotation.z],first);
+  poseAquatic(r,.2,1);const first=[r.tail.rotation.x,r.tail.rotation.y,r.flippers[0]?.rotation.z??r.spine[5]?.position.x];
+  poseAquatic(r,.7,1);assert.notDeepEqual([r.tail.rotation.x,r.tail.rotation.y,r.flippers[0]?.rotation.z??r.spine[5]?.position.x],first);
   const p=swimPath(id,.76);assert.ok(Number.isFinite(p.x+p.y+p.z+p.yaw));assert.notDeepEqual(p,swimPath(id,1.5));
  }
  assets.dispose();
