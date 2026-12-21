@@ -414,7 +414,7 @@ export class Game {
       const [hx, hz] = v.heading; const side=a.driverSide??-1; fs.x = v.x - hz * 2.6 * side; fs.z = v.z + hx * 2.6 * side; fs.y = v.y + 1; fs.vx = fs.vy = fs.vz = 0; fs.mode = 'walk';
       this.avatar.root && (this.avatar.root.visible = true); this.ui?.toast('Out of the car', 1.5); return;
     }
-    for (const i of this.director.active()) { const st = this.director.siteOf(i.id); if (st && i.status === 'open' && Math.hypot(st.x - fs.x, st.z - fs.z) < 60) return; } // at an emergency, E is for rescuing
+    for (const i of this.director.active()) { const zone = this.director.rescueAt(i, fs); if (zone?.atAltitude && i.status === 'open' && zone.distance < 60) return; } // at an emergency, E is for rescuing
     let best = null, bd = 9;
     for (const a of this.traffic.cars) { if (a.dead || a.gone) continue; const d = Math.hypot(a.x - fs.x, a.z - fs.z, (a.y || 0) - fs.y); if (d < bd) { bd = d; best = a; } }
     if (!best) { this.ui?.toast('No car close enough. Stand next to one and press E.', 2); return; }

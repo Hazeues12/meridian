@@ -42,7 +42,7 @@ test('saving everyone and containing the hazard is a success that raises trust a
   const r = rig(2); const inc = r.d.spawn('fire', 40.758, -73.9855);
   r.bus.emit('fire:extinguished', { id: r.d.rt.get(inc.id).buildingId });
   assert.equal(inc.hazard, 0);
-  const near = { x: 0, y: 50, z: 0 };
+  const near = { x: 0, y: 4, z: 0 };
   for (let t = 0; t < 120 && inc.status === 'open'; t += 0.1) r.d.update(0.1, near, { interactHeld: true });
   assert.equal(inc.status, 'success'); assert.equal(inc.saved, inc.civilians);
   assert.ok(r.rep.trust(inc.district) > 0);
@@ -84,4 +84,43 @@ test('NaN dt and a hostile hero position do not break the Director', () => {
   const r = rig(10); r.d.spawn('villain', 40.758, -73.9855);
   r.d.update(NaN, hero); r.d.update(1e9, { x: NaN, y: 0, z: NaN }); r.d.update(-1, hero);
   assert.ok(true);
+});
+
+test('dispatch is nearby, does not duplicate calls, and refuses to invent a site', () => {
+  const r = rig(11);
+  const i = r.d.dispatchRescue({ ...hero, yaw: 0 });
+  assert.equal(i.type, 'collapse');
+  assert.equal(Math.round(r.d.rescueAt(i, hero).distance), 350);
+  assert.equal(r.d.dispatchRescue(hero), i);
+  assert.equal(r.d.active().length, 1);
+  const ocean = rig(12);
+  ocean.adapter.findSite = () => null;
+  assert.equal(ocean.d.dispatchRescue(hero), null);
+  assert.equal(ocean.d.active().length, 0);
+});
+test('rescue requires street-level contact and uninterrupted hold', () => {
+  const r = rig(13);
+  const i = r.d.spawn('collapse', 40.758, -73.9855);
+  const near = { x: 0, y: 3, z: 0 };
+  for (let n = 0; n < 40; n++) r.d.update(.25, hero, { interactHeld: true });
+  assert.equal(i.hazard, 100);
+  assert.equal(i.saved, 0);
+  i.hazard = 0;
+  for (let n = 0; n < 5; n++) r.d.update(.25, near, { interactHeld: true });
+  assert.ok(r.d.rescueAt(i, near).progress > .8);
+  r.d.update(.25, near);
+  assert.equal(r.d.rescueAt(i, near).progress, 0);
+  for (let n = 0; n < 6; n++) r.d.update(.25, near, { interactHeld: true });
+  assert.equal(i.saved, 1);
+});
+
+test('a building rescue guides to its exterior access point, not the hazard in the tower', () => {
+  const r = rig(14);
+  r.adapter.findSite = () => ({ x: 0, y: 40, z: 0, gy: 0, id: 7, access: { x: 70, y: 2, z: 0 } });
+  const i = r.d.spawn('fire', 40.758, -73.9855);
+  assert.equal(r.d.guideTo(i).x, 0);
+  r.bus.emit('fire:extinguished', { id: 7 });
+  assert.equal(r.d.guideTo(i).x, 70);
+  assert.equal(r.d.rescueAt(i, { x: 0, y: 2, z: 0 }).canRescue, false);
+  assert.equal(r.d.rescueAt(i, { x: 70, y: 2, z: 0 }).canRescue, true);
 });

@@ -30,6 +30,17 @@ export function makeIncidentAdapter(game) {
     });
     return best;
   }
+  function accessPoint(i, x, z) {
+    const [minX, minZ, maxX, maxZ] = B.bb.subarray(i * 4, i * 4 + 4);
+    // The incident's fire/actors belong to the structure. Evacuation happens outside it.
+    for (const gap of [8, 16, 24]) {
+      for (const [px, pz] of [[x, maxZ + gap], [maxX + gap, z], [x, minZ - gap], [minX - gap, z]]) {
+        const py = groundAt(px, pz);
+        if (Number.isFinite(py) && landAt(px, pz) && B.containsAt(px, py + 2, pz) < 0 && B.containsAt(px, py + 12, pz) < 0) return { x: px, y: py, z: pz };
+      }
+    }
+    return null;
+  }
   const landAt = (x, z) => { const ll = game.frame.toLL(x, z); return game.hf.isLand(ll.lat, ll.lon); };
   const killCheck = (b) => { // a destroyed machine goes out with a bang and leaves the physics world
     if (b.dead || b.hp > 0) return;
@@ -42,7 +53,9 @@ export function makeIncidentAdapter(game) {
         if (!city(x, z)) return null;
         if (kind === 'building') {
           const i = nearestBuilding(x, z); if (i < 0) return null; const bb = B.bb;
-          return { x: (bb[4 * i] + bb[4 * i + 2]) / 2, z: (bb[4 * i + 1] + bb[4 * i + 3]) / 2, y: B.base[i] + (B.top[i] - B.base[i]) * 0.7, gy: B.base[i], id: i };
+          const bx = (bb[4 * i] + bb[4 * i + 2]) / 2, bz = (bb[4 * i + 1] + bb[4 * i + 3]) / 2;
+          const access = accessPoint(i, bx, bz);
+          return access ? { x: bx, z: bz, y: B.base[i] + (B.top[i] - B.base[i]) * 0.7, gy: B.base[i], id: i, access } : null;
         }
         const v = nearestRoad(x, z); if (v < 0) return null;
         const px = game.traffic.rv[2 * v], pz = game.traffic.rv[2 * v + 1], gy = groundAt(px, pz);

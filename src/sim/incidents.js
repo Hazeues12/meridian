@@ -17,6 +17,18 @@ export const INCIDENT_TYPES = {
 const TYPE_IDS = Object.keys(INCIDENT_TYPES);
 const RESCUE_RANGE = 45, RESCUE_SECONDS = 1.4, FREEZE_RATE = 24, BRACE_RATE = 14, RESCUE_HAZARD = 45;
 
+// Keep the on-screen instructions and the simulation on the same range rules.
+export function rescueState(incident, site, hero, progress = 0) {
+  const point = site.access ?? { x: site.x, z: site.z, y: site.gy ?? site.y ?? 0 };
+  const distance = Math.hypot(hero.x - point.x, hero.z - point.z);
+  const height = hero.y - point.y;
+  const atAltitude = Math.abs(height) <= 16;
+  const remaining = Math.max(0, incident.civilians - incident.saved - incident.lost);
+  const canBrace = INCIDENT_TYPES[incident.type]?.weak === 'brace' && incident.hazard > 0 && distance < 40 && atAltitude;
+  const canRescue = remaining > 0 && incident.hazard <= RESCUE_HAZARD && distance < RESCUE_RANGE && atAltitude;
+  return { point, distance, height, atAltitude, remaining, canBrace, canRescue, progress: canRescue ? Math.min(1, progress / RESCUE_SECONDS) : 0 };
+}
+
 export class Director {
   /** deps: { state, bus, rng, adapter, toLocal(lat,lon)->{x,z}, toLL(x,z)->{lat,lon} } */
   constructor({ state, bus, rng, adapter, toLocal, toLL }) {
@@ -37,20 +49,47 @@ export class Director {
   _summary(i) { return { id: i.id, type: i.type, status: i.status, saved: i.saved, lost: i.lost, t: i.t }; }
 
   /** Spawn a specific incident at (lat, lon), snapped to the nearest suitable spot. Returns the incident, or null when there is no land near enough. */
-  spawn(typeId, lat, lon) {
+  spawn(typeId, lat, lon, { dispatched = false } = {}) {
     const T = INCIDENT_TYPES[typeId]; if (!T) return null;
     const p = this.toLocal(lat, lon);
     let site = this.adapter.findSite(T.site, p.x, p.z, this.rng);
-    if (!site) return null;
+    if (!site || (dispatched && this.active().some((i) => {
+      const other = this.siteOf(i.id);
+      return other && i.status === 'open' && Math.hypot(site.x - other.x, site.z - other.z) < 100;
+    }))) return null;
     const rng = this.rng, id = this.state.incidents.seq++;
     const ll = this.toLL(site.x, site.z);
     const civ = T.civ[0] + Math.floor(rng() * (T.civ[1] - T.civ[0] + 1));
-    const inc = { id, type: typeId, lat: ll.lat, lon: ll.lon, phase: 'recon', t: 0, timer: T.timer[0] + rng() * (T.timer[1] - T.timer[0]), civilians: civ, saved: 0, lost: 0, hazard: 100, status: 'open', district: districtLL(ll.lat, ll.lon), place: this.adapter.nameOf(site.x, site.z) };
+    const inc = { id, type: typeId, dispatched, lat: ll.lat, lon: ll.lon, phase: 'recon', t: 0, timer: T.timer[0] + rng() * (T.timer[1] - T.timer[0]), civilians: civ, saved: 0, lost: 0, hazard: 100, status: 'open', district: districtLL(ll.lat, ll.lon), place: this.adapter.nameOf(site.x, site.z) };
     const rt = { site, buildingId: site.id ?? null, rescueAcc: 0, objects: [] };
     this.rt.set(id, rt); this.state.incidents.active.push(inc);
     this.adapter.begin(inc, rt, T);
     this.bus.emit('incident:start', { incident: inc });
     return inc;
+  }
+
+  /** An on-demand rescue, not another duplicate incident or a remote teleport. */
+  dispatchRescue(hero) {
+    const existing = this.active().find((i) => i.dispatched && i.status === 'open');
+    if (existing) return existing;
+    if (this.active().filter((i) => i.status === 'open').length >= 3) return null;
+    for (const distance of [350, 650, 1050]) {
+      const a = (Number.isFinite(hero.yaw) ? hero.yaw : 0);
+      for (const offset of [0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+        const ll = this.toLL(hero.x + Math.sin(a + offset) * distance, hero.z - Math.cos(a + offset) * distance);
+        // A brace-and-evacuate call takes one control; use a roadway if no suitable building is loaded.
+        for (const type of ['collapse', 'crash']) {
+          const incident = this.spawn(type, ll.lat, ll.lon, { dispatched: true });
+          if (incident) return incident;
+        }
+      }
+    }
+    return null;
+  }
+
+  rescueAt(incident, hero) {
+    const rt = this.rt.get(incident.id);
+    return rt ? rescueState(incident, rt.site, hero, rt.rescueAcc) : null;
   }
 
   _hazard(i, drop) { i.hazard = Math.max(0, i.hazard - drop); }
@@ -99,13 +138,13 @@ export class Director {
     const dist = Math.hypot(hero.x - site.x, hero.z - site.z);
     i.phase = dist > 400 && i.hazard > 0 ? 'recon' : 'intercept';
     this.adapter.tick(i, rt, dt, hero);               // type-specific behaviour (threat movement, burning, escapes)
-    if (T.weak === 'brace' && dist < 40 && input.interactHeld) this._hazard(i, BRACE_RATE * dt);
+    if (input.interactHeld && rescueState(i, site, hero).canBrace) this._hazard(i, BRACE_RATE * dt);
     if (T.weak === 'heat') i.hazard = Math.min(i.hazard, this.adapter.threatHazard(i, rt));
     // rescue: hold interact within range once the hazard is mostly contained
-    if (dist < RESCUE_RANGE && i.hazard <= RESCUE_HAZARD && input.interactHeld && i.saved + i.lost < i.civilians) {
+    if (input.interactHeld && rescueState(i, site, hero).canRescue) {
       rt.rescueAcc += dt;
       if (rt.rescueAcc >= RESCUE_SECONDS) { rt.rescueAcc = 0; i.saved++; this.adapter.rescued(i, rt); this.bus.emit('incident:rescued', { incident: i }); }
-    }
+    } else rt.rescueAcc = 0;
     if (i.saved + i.lost >= i.civilians && i.hazard <= 0) return this._resolve(i, 'done', dist);
     if (this.adapter.failed(i, rt)) return this._resolve(i, 'failed', dist);
     if (i.timer <= 0) return this._resolve(i, 'timeout', dist);
@@ -145,6 +184,11 @@ export class Director {
   /** True when this building belongs to a live incident, so its fall is the incident's business (not generic collateral). */
   ownsBuilding(id) { for (const r of this.rt.values()) if (r.buildingId === id) return true; return false; }
   siteOf(id) { return this.rt.get(id)?.site ?? null; }
+  guideTo(incident) {
+    const site = this.siteOf(incident.id);
+    if (!site?.access || (INCIDENT_TYPES[incident.type]?.weak !== 'brace' && incident.hazard > RESCUE_HAZARD)) return site;
+    return { ...site.access, gy: site.access.y };
+  }
   /** The local frame changed or the hero left the area: the 3D side of every incident is gone, so retire them without consequences. */
   reset() {
     for (const i of [...this.state.incidents.active]) { if (i.status === 'open') { i.status = 'expired'; i.phase = 'aftermath'; try { this.adapter.end(i, this.rt.get(i.id) || { objects: [] }); } catch { /* the world side is already gone */ } } this._retire(i); }

@@ -16,7 +16,7 @@ export class IncidentMarkers {
   update(cam, time) {
     const act = this.director.active();
     for (let k = 0; k < this.pool.length; k++) {
-      const m = this.pool[k], inc = act[k], s = inc && this.director.siteOf(inc.id);
+      const m = this.pool[k], inc = act[k], s = inc && this.director.guideTo(inc);
       if (!inc || !s) { m.visible = false; continue; }
       const d = Math.hypot(cam.x - s.x, cam.z - s.z), r = Math.min(70, Math.max(4, d * 0.006)), h = 700;
       m.visible = true; m.material.color.setHex(COLORS[inc.status] ?? COLORS.open);

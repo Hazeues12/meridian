@@ -207,3 +207,7 @@ Open **World map → Explore regions** to visit 16 hubs across the six inhabited
 ### Meridian map sources
 
 The built-in city and rural tiles use [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/) with [OpenStreetMap data (ODbL)](https://www.openstreetmap.org/copyright). Elevation uses [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). The versioned tile manifest identifies the vector snapshot; its original data tiles are included with the game and the offline download. Meridian constructs its own roads, terrain and 3D buildings from these sources.
+
+### Rescue Dispatch
+
+Open **Menu → Rescue Dispatch** to track a call already in progress or request a nearby rescue. Calls use the buildings and roads already loaded around you, including the built-in New York map. Follow the orange beacon, descend to street level, then hold **E** or **Rescue** on touch to brace or evacuate. Hold continuously; releasing resets progress for the current person, not people already saved. You can also close the menu and keep exploring without accepting a call.

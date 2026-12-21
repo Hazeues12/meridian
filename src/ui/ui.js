@@ -85,7 +85,7 @@ const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: t
 
 export class UI {
   constructor(game) {
-    this.g = game; this.open = null; this.tab = 'status'; this.t = 0; this.toastT = 0; this.hintT = 30; this.mmT = 0; this.placeT = 0; this.place = ''; this.range = { shell: 'medium', veh: 'medium', zone: 'front', slope: 30, v: null, log: [] }; this.lifeLog = [];
+    this.g = game; this.open = null; this.tab = 'dispatch'; this.t = 0; this.toastT = 0; this.hintT = 30; this.mmT = 0; this.placeT = 0; this.place = ''; this.range = { shell: 'medium', veh: 'medium', zone: 'front', slope: 30, v: null, log: [] }; this.lifeLog = [];
     document.head.append(h('style', {}, CSS));
     this._hud(); this._menu(); this._mapUi();
     const b = game.bus;
@@ -126,7 +126,7 @@ export class UI {
   setHud(on) { this.hudOn = on; this.hud.classList.toggle('off', !on); this.g.state.flags.hud = on; }
 
 
-  _overlay() { const o = h('div', { class: 'mov' }); const inn = h('div', { class: 'in' }); o.append(inn); document.body.append(o); return { o, inn }; }
+  _overlay() { const o = h('div', { class: 'mov', 'data-ui': '1' }); const inn = h('div', { class: 'in' }); o.append(inn); document.body.append(o); return { o, inn }; }
 
   _menu() {
     const { o, inn } = this._overlay(); this.menuO = o; this.menuIn = inn;
@@ -214,14 +214,33 @@ export class UI {
 
   _objective() {
     const g = this.g, fs = g.fs, hear = g.powers.hearing, reach = hear ? 40000 : 4000; let best = null, bd = 1e12;
-    for (const i of g.director.active()) { if (i.status !== 'open') continue; const s = g.director.siteOf(i.id); if (!s) continue; const d = Math.hypot(s.x - fs.x, s.z - fs.z); if (d < bd && d < reach) { bd = d; best = { i, s, d }; } }
+    for (const i of g.director.active()) {
+      if (i.status !== 'open') continue;
+      const s = g.director.guideTo(i);
+      if (!s) continue;
+      const d = Math.hypot(s.x - fs.x, s.z - fs.z);
+      if (i.id === this.trackedRescue) { best = { i, s, d }; break; }
+      if (d < bd && d < reach) { bd = d; best = { i, s, d }; }
+    }
     this.objEl.style.display = best ? 'block' : 'none';
-    if (!best) { this.arrow.style.visibility = 'hidden'; this.objTitle.textContent = 'No emergency in range'; this.objGoal.textContent = hear ? 'Listening… nothing out there right now.' : 'They find you in time. Fly over the city, or turn on super-hearing (V) to listen further out.'; this.objBar.wrap.style.visibility = 'hidden'; this.objMeta.textContent = `Saved ${g.state.stats.saved} · Buildings lost ${g.state.stats.destroyed}`; return; }
+    if (!best) return;
     const { i, s, d } = best, T = INCIDENT_TYPES[i.type], brg = Math.atan2(s.x - fs.x, -(s.z - fs.z));
     this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${brg - g.aim.yaw}rad)`;
-    this.objTitle.textContent = `${T.label}${T.status === 'partial' ? ' (partial)' : ''} · ${i.place}`; this.objGoal.textContent = TOUCH ? touchGoal(T.goal) : T.goal;
+    const rescue = g.director.rescueAt(i, fs);
+    const interact = TOUCH ? 'Rescue' : 'E';
+    const near = rescue?.distance < 45;
+    let goal = TOUCH ? touchGoal(T.goal) : T.goal;
+    if (near && rescue?.remaining) {
+      if (!rescue.atAltitude) goal = rescue.height > 0 ? 'Descend to street level to reach the rescue zone.' : 'Climb to the rescue zone.';
+      else if (rescue.canBrace) goal = `Hold ${interact} to brace the structure.`;
+      else if (rescue.canRescue) goal = `Hold ${interact} to evacuate people.`;
+    } else if (rescue?.remaining === 0 && i.civilians && i.hazard > 0 && T.weak === 'freeze') {
+      goal = TOUCH ? 'Everyone is out. Use Freeze to finish containing the hazard.' : 'Everyone is out. Use freeze breath (right mouse) to finish containing the hazard.';
+    }
+    this.objTitle.textContent = `${T.label}${T.status === 'partial' ? ' (partial)' : ''} · ${i.place}`;
+    this.objGoal.textContent = goal;
     this.objBar.wrap.style.visibility = 'visible'; this.objBar.i.style.width = `${Math.max(0, i.hazard)}%`;
-    this.objMeta.textContent = `${d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'} · ${fmtTime(i.timer)} left${i.civilians ? ` · ${i.saved}/${i.civilians} saved` : ''}${i.hazard <= 45 && d < 45 ? (TOUCH ? ' · HOLD RESCUE' : ' · HOLD E') : ''}`;
+    this.objMeta.textContent = `${d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'} · ${fmtTime(i.timer)} left${i.civilians ? ` · ${i.saved}/${i.civilians} saved` : ''}${rescue?.progress ? ` · Rescue ${Math.floor(rescue.progress * 100)}%` : ''}`;
   }
 
 
@@ -268,13 +287,36 @@ export class UI {
 
   // ---------- menu ----------
   renderMenu() {
-    const g = this.g, tabs = [['status', 'Status'], ['world', 'World'], ['range', 'Range'], ['life', 'Life'], ['fortress', 'Fortress'], ['controls', 'Controls'], ['options', 'Options'], ['about', 'About']];
-    const body = h('div'); const draw = { status: () => this._tStatus(body), world: () => this._tWorld(body), range: () => this._tRange(body), life: () => this._tLife(body), fortress: () => this._tFortress(body), controls: () => this._tControls(body), options: () => this._tOptions(body), about: () => this._tAbout(body) };
+    const g = this.g, tabs = [['dispatch', 'Rescue Dispatch'], ['status', 'Status'], ['world', 'World'], ['range', 'Range'], ['life', 'Life'], ['fortress', 'Fortress'], ['controls', 'Controls'], ['options', 'Options'], ['about', 'About']];
+    const body = h('div'); const draw = { dispatch: () => this._tDispatch(body), status: () => this._tStatus(body), world: () => this._tWorld(body), range: () => this._tRange(body), life: () => this._tLife(body), fortress: () => this._tFortress(body), controls: () => this._tControls(body), options: () => this._tOptions(body), about: () => this._tAbout(body) };
     (draw[this.tab] || draw.status)();
-    this.menuIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'Meridian'), h('button', { onclick: () => this.setOpen(null) }, 'Resume (Tab)')),
+    this.menuIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'Meridian'), h('button', { onclick: () => this.setOpen(null) }, TOUCH ? 'Resume' : 'Resume (Tab)')),
       h('div', { class: 'tabs' }, tabs.map(([id, label]) => h('button', { class: id === this.tab ? 'on' : '', onclick: () => { this.tab = id; this.renderMenu(); } }, label))), body);
   }
   _again() { this.renderMenu(); }
+
+  _tDispatch(b) {
+    const g = this.g;
+    const open = g.director.active().filter((i) => i.status === 'open');
+    const track = (i) => { this.trackedRescue = i.id; this.setOpen(null); this.toast('Follow the orange beacon', 3); };
+    b.append(h('h3', {}, 'Rescue Dispatch'),
+      h('p', { class: 'muted' }, 'Pick up a rescue call, follow its orange beacon, and get down to street level to help. Or resume and explore on your own.'));
+    for (const i of open) {
+      const r = g.director.rescueAt(i, g.fs);
+      b.append(h('div', { class: 'card' }, h('b', {}, `${INCIDENT_TYPES[i.type].label} · ${i.place}`),
+        h('div', { class: 'muted' }, `${Math.round(r.distance)} m away · ${fmtTime(i.timer)} left${i.civilians ? ` · ${i.saved}/${i.civilians} saved` : ''}`),
+        h('button', { 'data-track-call': i.id, onclick: () => track(i) }, this.trackedRescue === i.id ? 'Resume tracking' : 'Track call')));
+    }
+    b.append(h('button', { id: 'request-rescue', onclick: () => {
+      const call = g.director.dispatchRescue(g.fs);
+      if (call) track(call);
+      else {
+        result.textContent = open.length >= 3 ? 'Dispatch is busy. Pick an active call above.' : 'No suitable roads or buildings nearby. Resume to let the map load, or try from a city.';
+      }
+    } }, 'Request nearby rescue'));
+    const result = h('p', { role: 'status', class: 'muted' });
+    b.append(result, h('p', { class: 'muted' }, `Total people saved: ${g.state.stats.saved}`));
+  }
 
   _tStatus(b) {
     const g = this.g, s = g.state;
