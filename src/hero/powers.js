@@ -31,6 +31,8 @@ export class Powers {
       const t = tc - Math.sqrt(b.r * b.r - d2);
       if (!best || t < best.t) best = { kind: 'body', t, point: [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t], body: b };
     }
+    const plant=this.env.castFoliage?.(o,d,range);
+    if(plant&&(!best||plant.t<best.t))best=plant;
     if (d[1] < 0) { // ground: march, then bisect
       let t0 = 0, hit = -1; const step = Math.max(3, range / 200);
       for (let t = step; t <= range; t += step) { if (o[1] + d[1] * t < this.groundAt(o[0] + d[0] * t, o[2] + d[2] * t)) { hit = t; break; } t0 = t; }
@@ -64,6 +66,8 @@ export class Powers {
           const r = this.damage.damage(hit.id, HEAT_DPS_BUILDING * dt * (this.heatMul ?? 1), hit.point);
           if (r === 'burning') this.bus.emit('building:burning', { id: hit.id });
           this.fx.emit('smoke', hit.point, 1, [0, 3, 0], 1);
+        } else if (hit.kind==='foliage') {
+          this.env.heatFoliage?.(hit.plant,dt*1.7,dir[0],dir[2]);
         } else if (hit.kind === 'body') {
           if (hit.body.data?.heatImmune) this.fx.emit('smoke', hit.point, 2, [0, 2, 0], 1.2); else { hit.body.hp -= HEAT_DPS_BODY * dt * (this.heatMul ?? 1); this.bus.emit('body:hit', { body: hit.body, by: 'heat', hp: hit.body.hp }); }
           this.fx.emit('fire', hit.point, 2, [0, 3, 0], 0.8);
@@ -170,6 +174,8 @@ export class Powers {
       this.fx.emit('dust', e.point, 6, [0, 2, 0], 2); this.fx.emit('spark', e.point, 8, [0, 4, 0], 2);
       if (r === 'burning') this.bus.emit('building:burning', { id: e.id });
       if (e.body.thrown) { e.body.hp -= 60; this.bus.emit('body:hit', { body: e.body, by: 'impact', hp: e.body.hp }); }
+    } else if(e.kind==='ground'&&e.body.kind==='car'&&e.speed>6){
+      e.body.hp-=e.energy*.021;this.bus.emit('body:hit',{body:e.body,by:'impact',hp:e.body.hp});
     } else if (e.kind === 'body') {
       for (const b of [e.body, e.other]) { b.hp -= e.energy * 0.01; this.bus.emit('body:hit', { body: b, by: 'collision', hp: b.hp }); }
       this.fx.emit('spark', e.point, 6, [0, 3, 0], 1.5);

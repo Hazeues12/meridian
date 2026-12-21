@@ -3,6 +3,7 @@ import * as THREE from 'three';
 
 export const KINDS = {
   spray: {life:[.36,1.40],size:[.17,1.02],grow:.21,drag:1.1,g:18,c0:[.87,.98,.99],c1:[.46,.78,.89],a:.85,add:0},
+  leaf:{life:[.7,2.25],size:[.21,.49],grow:0,drag:2.3,g:3.8,c0:[.53,.67,.21],c1:[.28,.37,.12],a:.92,add:0},
   bubble:{life:[.58,2.35],size:[.11,.39],grow:.12,drag:2.2,g:-2.8,c0:[.70,.91,.95],c1:[.5,.82,.88],a:.62,add:0},
   //          life      size       grow   drag  gravity  color0            color1            alpha  additive
   fire:  { life: [0.5, 1.2], size: [3, 6],  grow: 1.6, drag: 0.8, g: -6,  c0: [1.0, 0.75, 0.25], c1: [0.8, 0.12, 0.02], a: 0.95, add: 1 },

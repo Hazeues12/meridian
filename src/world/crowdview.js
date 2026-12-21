@@ -5,7 +5,18 @@ import { CAR_MODELS, ARMORED, POLICE, RELIEF, SERVICE_PAINT, buildCarGeometry, p
 const TRUCK = CAR_MODELS.find((m) => m.id === 'truck');
 import { buildPersonParts, lookOf } from './people.js';
 
+import { vehicleHit, vehicleWeight } from '../sim/breakables.js';
+
 const BODY_NEAR = 85, BODY_FAR = 115, BODY_CAP = 30;
+function crumpledFront(geometry,model){
+ const g=geometry.clone(),p=g.attributes.position;
+ for(let i=0;i<p.count;i++){
+  const x=p.getX(i),y=p.getY(i),z=p.getZ(i),nose=Math.max(0,Math.min(1,(-z-model.L*.22)/(model.L*.28)));
+  const side=Math.max(0,Math.min(1,.54-x/model.w));
+  if(nose)p.setXYZ(i,x+.085*nose,y+nose*(.13-side*.37),z+nose*(.10+.37*side));
+ }
+ g.computeVertexNormals();g.computeBoundingSphere();return g;
+}
 
 export class CrowdView {
   constructor(scene, traffic, physics, bus, fx, maxCars = 320, maxPeds = 420) {
@@ -15,36 +26,77 @@ export class CrowdView {
     // glossy paint and glass that reflect the sky (the renderer keeps carMat.envMap current); tyres and rims stay matte
     this.carMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.45, roughness: 0.32, envMapIntensity: 0.9 });
     const wheelMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
-    this.carModels = [...CAR_MODELS, ARMORED, POLICE, RELIEF].map((m) => { const g = buildCarGeometry(m), cap = m.service || m.id === 'bus' || m.id === 'armored' || m.id === 'truck' ? 24 : maxCars; return { m, mesh: new THREE.InstancedMesh(g.body, this.carMat, cap), wheels: new THREE.InstancedMesh(g.wheels, wheelMat, cap), n: 0 }; });
+    this.carModels = [...CAR_MODELS, ARMORED, POLICE, RELIEF].map((m) => { const g = buildCarGeometry(m), cap = m.service || m.id === 'bus' || m.id === 'armored' || m.id === 'truck' ? 24 : maxCars; return { m, mesh: new THREE.InstancedMesh(g.body, this.carMat, cap), dent: new THREE.InstancedMesh(crumpledFront(g.body,m),this.carMat,cap), wheels: new THREE.InstancedMesh(g.wheels, wheelMat, cap), n: 0, nIntact:0, nDent:0 }; });
     this.carById = new Map(this.carModels.map((c) => [c.m.id, c]));
     // people: body, head, two arms and two legs, each instanced so limbs can swing as they walk
     const P = this.person = buildPersonParts(), pm = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
     this.pedParts = { body: new THREE.InstancedMesh(P.body, pm, maxPeds), head: new THREE.InstancedMesh(P.head, pm, maxPeds), armL: new THREE.InstancedMesh(P.arm, pm, maxPeds), armR: new THREE.InstancedMesh(P.arm, pm, maxPeds), legL: new THREE.InstancedMesh(P.leg, pm, maxPeds), legR: new THREE.InstancedMesh(P.leg, pm, maxPeds) };
     this.pedMesh = this.pedParts.body;
-    for (const m of [...this.carModels.flatMap((c) => [c.mesh, c.wheels]), ...Object.values(this.pedParts)]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.castShadow = true; scene.add(m); }
+    for (const m of [...this.carModels.flatMap((c) => [c.mesh, c.dent, c.wheels]), ...Object.values(this.pedParts)]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.castShadow = true; scene.add(m); }
     const thG = new THREE.BoxGeometry(1, 1, 1); this.threatMesh = new THREE.InstancedMesh(thG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x330808 }), 40);
     this.threatMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.threatMesh.frustumCulled = false; this.threatMesh.count = 0; scene.add(this.threatMesh);
     const dbG = new THREE.DodecahedronGeometry(1, 0); this.debrisMesh = new THREE.InstancedMesh(dbG, new THREE.MeshLambertMaterial({ color: 0xbdb7ac, emissive: 0x2e2b27, flatShading: true }), 160); // concrete chunks
     this.debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.debrisMesh.frustumCulled = false; this.debrisMesh.count = 0; scene.add(this.debrisMesh);
     this.signalMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(.57,.12,.23),new THREE.MeshBasicMaterial({color:0xffffff}),24);
     this.signalMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.signalMesh.frustumCulled=false;this.signalMesh.count=0;scene.add(this.signalMesh);
-    this.group = [...this.carModels.flatMap((c) => [c.mesh, c.wheels]), ...Object.values(this.pedParts), this.threatMesh, this.debrisMesh, this.signalMesh];
+    this.group = [...this.carModels.flatMap((c) => [c.mesh, c.dent, c.wheels]), ...Object.values(this.pedParts), this.threatMesh, this.debrisMesh, this.signalMesh];
     this._j = new THREE.Matrix4(); this._r = new THREE.Matrix4();
-    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(0, 0, 0, 'YXZ'); this._s = new THREE.Vector3(1, 1, 1); this._p = new THREE.Vector3(); this._c = new THREE.Color();
+    this._anchor=new THREE.Vector3(); this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(0, 0, 0, 'YXZ'); this._s = new THREE.Vector3(1, 1, 1); this._p = new THREE.Vector3(); this._c = new THREE.Color();
     this.bodies = new Map(); // agent -> physics body
     bus.on('power:grab', ({ body }) => { const a = body.data?.agent; if (a) { a.detached = true; a.speed = 0; } });
     // a struck person goes limp: hit by a car, a falling block, a shockwave or a thrown object
     bus.on('ped:struck', ({ agent: a, vel }) => this.ragdoll(a, vel));
-    bus.on('body:hit', ({ body, hp, by }) => { const a = body.data?.agent; if (a && hp <= 0 && !a.dead) this.destroy(a, by); });
+    bus.on('body:hit', ({ body, hp, by }) => { const a = body.data?.agent;
+      if(!a||a.dead)return;
+      if(hp<=0)this.destroy(a,by);
+      else if(hp<(a.bodyMax??120)*.55&&!a.scuffed){a.scuffed=true;this.fx.emit('spark',[a.x,a.y+.75,a.z],6,[0,1,0],1.5);} });
     bus.on('body:frozen', ({ body }) => { const a = body.data?.agent; if (a && !a.detached) a.frozenT = 8; });
   }
 
   setVisible(v) { for (const m of this.group) m.visible = v; }
 
+  assignCar(a) {
+    const T=this.traffic;
+    return a.car ||= a.armored ? { model: ARMORED, paint: ARMORED.paint } : a.service==='police' ? {model:POLICE,paint:SERVICE_PAINT[a.profile?.style]?.[0]??POLICE.paint} : a.service==='relief' ? {model:RELIEF,paint:SERVICE_PAINT[a.profile?.style]?.[1]??RELIEF.paint} : a.truck ? { model: TRUCK, paint: [0xf1f0ec, 0xd9d6cf, 0x9b2423, 0x234a86][a.id % 4] } : pickCar(a.id, T.cls[T.segPoly[a.v]] ?? 5,a.profile?.style);
+  }
+
+  ensureBody(a) {
+    if(a.body && this.physics.bodies.includes(a.body))return a.body;
+    const m=this.assignCar(a).model,hp=a.hp??120;
+    const b=this.physics.add({pos:[a.x,a.y,a.z],radius:2.1,mass:40*Math.sqrt(vehicleWeight(m)/1480),groundRadius:.75,kind:'car',hp,data:{agent:a,incident:a.incident},bounce:.19});
+    a.body=b;a.bodyMax=hp;if(b)b.pinned=true;return b;
+  }
+
+  shove(a,s) {
+    const m=this.assignCar(a).model,force=s.f*Math.sqrt(1480/vehicleWeight(m));
+    if(force<2.6)return;
+    const result=vehicleHit(a,force*3.65),b=this.ensureBody(a);
+    if(b){
+      const pinned=b.pinned;
+      if(pinned){b.vx=(a.hx||0)*a.speed;b.vz=(a.hz||0)*a.speed;}
+      b.pinned=false;b.asleep=false;b.sleepT=0;
+      this.physics.impulse(b,[s.x*force*b.m,force*.66*b.m,s.z*force*b.m]);
+      b.rollV=(b.rollV||0)+(s.x*.75+s.z*.43)*force*.12;
+      b.pitchV=(b.pitchV||0)+s.z*force*.075;
+      a.detached=true;a.speed=0;
+    }
+    if(result==='wreck')this.destroy(a,'blast');
+    else if(result==='dent'){a.scuffed=true;this.fx.emit('spark',[a.x,a.y+.85,a.z],6,[0,2,0],1.4);}
+  }
+
   destroy(a, by = 'hero') {
-    a.dead = true; a.speed = 0; a.deadT = 0;
-    this.fx.emit('boom', [a.x, a.y + 1, a.z], 3, [0, 3, 0], 3); this.fx.emit('fire', [a.x, a.y + 1, a.z], 8, [0, 5, 0], 2); this.fx.emit('smoke', [a.x, a.y + 2, a.z], 6, [0, 6, 0], 2);
-    this.bus.emit('collateral', { kind: 'vehicle', civilians: a.occupants, pos: [a.x, a.y, a.z], by });
+    if(a.dead)return;
+    this.assignCar(a);
+    const from=a.body;
+    this.breakables?.wreck(a,from,by);
+    if(from)this.physics.remove(from);
+    const pt=[a.x,a.y+1,a.z], hot=by==='heat'||by==='blast';
+    a.burning=hot;a.body=null;a.dead=true;a.speed=0;a.deadT=0;a.detached=true;
+    if(hot){this.fx.emit('boom',pt,3,[0,3,0],1.8);this.fx.emit('fire',pt,8,[0,5,0],1.4);}
+    else this.fx.emit('spark',pt,19,[0,4,0],1.9);
+    this.fx.emit('smoke',[a.x,a.y+2,a.z],6,[0,4,0],1.65);
+    this.bus.emit('material:break',{kind:hot?'blast':'metal',point:pt});
+    if(!a.yard)this.bus.emit('collateral',{kind:'vehicle',civilians:a.occupants,pos:[a.x,a.y,a.z],by});
   }
 
   ragdoll(a, vel) {
@@ -58,14 +110,21 @@ export class CrowdView {
   update(dt, hero) {
     const T = this.traffic, phys = this.physics;
     for (const b of phys.bodies) { // a thrown or tumbling car (or anything heavy) bowls people over
-      if (b.kind === 'debris' || b.asleep || b.pinned) continue; const sp = Math.hypot(b.vx, b.vy, b.vz); if (sp < 7) continue;
+      if (b.kind === 'debris' || b.data?.agent?.yard || b.asleep || b.pinned) continue; const sp = Math.hypot(b.vx, b.vy, b.vz); if (sp < 7) continue;
       for (const a of T.peds) { if (a.rag) continue; const dx = a.x - b.x, dz = a.z - b.z, dy = (a.y || 0) + 1 - b.y; if (dx * dx + dz * dz + dy * dy < (b.r + 0.8) ** 2) this.ragdoll(a, [b.vx * 0.8, Math.abs(sp) * 0.3, b.vz * 0.8]); }
     }
     for (const a of T.peds) if (a.rag) { a.rag.step(dt, this.env || { groundAt: () => 0 }); const c = a.rag.centre(); a.x = c[0]; a.z = c[2]; a.ragT += dt; if (a.rag.asleep && a.ragT > 40 && !a.dead) { a.rag = null; a.detached = false; } }
     // physics bodies for the nearest cars
     const near = [];
     for (const a of T.cars) {
-      if (a.detached) { const b = a.body; if (b) { a.x = b.x; a.y = b.y - 0.75; a.z = b.z; const sp = Math.hypot(b.vx, b.vz); if (sp > 3) { a.hx = b.vx / sp; a.hz = b.vz / sp; } if (b.asleep) a.sleepAge = (a.sleepAge || 0) + dt; else a.sleepAge = 0; if (a.sleepAge > 20 || b.y < -50) { phys.remove(b); a.gone = true; } } continue; }
+      if(a.yard&&!a.dead&&!a.detached){this.ensureBody(a);continue;}
+      if (a.detached) { const b = a.body; if (b) {
+        if(!phys.bodies.includes(b)&&!a.driven){a.body=null;a.gone=true;continue;}
+        const air=b.y-this.env.groundAt(b.x,b.z)-.76;
+        if(!b.pinned){b.roll=(b.roll||0)+(b.rollV||0)*dt;b.pitch=(b.pitch||0)+(b.pitchV||0)*dt;
+          const damp=Math.exp(-dt*(air>.2?.55:8));b.rollV=(b.rollV||0)*damp;b.pitchV=(b.pitchV||0)*damp;
+          if(air<.2){b.roll*=damp;b.pitch*=damp;}}
+        a.x = b.x; a.y = b.y; a.z = b.z; const sp = Math.hypot(b.vx, b.vz); if (sp > 3) { a.hx = b.vx / sp; a.hz = b.vz / sp; } if (b.asleep) a.sleepAge = (a.sleepAge || 0) + dt; else a.sleepAge = 0; if (a.sleepAge > 20 || b.y < -50) { phys.remove(b); a.gone = true; } } continue; }
       const d = Math.hypot(a.x - hero.x, a.z - hero.z);
       if (d < BODY_NEAR && !a.dead) near.push([d, a]); else if (d > BODY_FAR && a.body) { phys.remove(a.body); a.body = null; }
     }
@@ -73,11 +132,11 @@ export class CrowdView {
     for (let i = 0; i < near.length; i++) {
       const a = near[i][1];
       if (i >= BODY_CAP) { if (a.body) { phys.remove(a.body); a.body = null; } continue; }
-      if (!a.body) { a.body = phys.add({ pos: [a.x, a.y, a.z], radius: 2.1, mass: 40, kind: 'car', hp: a.hp ?? 120, data: { agent: a, incident: a.incident }, bounce: 0.2 }); if (a.body) a.body.pinned = true; }
+      if (!a.body||!phys.bodies.includes(a.body)) this.ensureBody(a);
       else if (a.body.pinned) { a.body.x = a.x; a.body.y = a.y; a.body.z = a.z; }
     }
     // a dead car keeps burning for a while
-    for (const a of T.cars) if (a.dead && a.deadT < 12 && Math.random() < dt * 5) { this.fx.emit('fire', [a.x, a.y + 1, a.z], 1, [0, 4, 0], 1.2); this.fx.emit('smoke', [a.x, a.y + 1.8, a.z], 1, [0, 5, 0], 1.2); }
+    for (const a of T.cars) if (a.dead && a.burning && a.deadT < 12 && Math.random() < dt * 5) { this.fx.emit('fire', [a.x, a.y + 1, a.z], 1, [0, 4, 0], 1.2); this.fx.emit('smoke', [a.x, a.y + 1.8, a.z], 1, [0, 5, 0], 1.2); }
     for (let i = T.cars.length - 1; i >= 0; i--) if (T.cars[i].gone) T.cars.splice(i, 1);
     this._draw();
   }
@@ -102,17 +161,18 @@ export class CrowdView {
 
   _draw() {
     const T = this.traffic, m = this._m, q = this._q, e = this._e, p = this._p, s = this._s, c = this._c;
-    for (const cm of this.carModels) cm.n = 0;
+    for (const cm of this.carModels) cm.n = cm.nIntact = cm.nDent = 0;
     let lights=0;
     for (const a of T.cars) {
-      if (a.hidden) continue; // the car you drive, seen from the driver's seat
-      if (!a.car) a.car = a.armored ? { model: ARMORED, paint: ARMORED.paint } : a.service==='police' ? {model:POLICE,paint:SERVICE_PAINT[a.profile?.style]?.[0]??POLICE.paint} : a.service==='relief' ? {model:RELIEF,paint:SERVICE_PAINT[a.profile?.style]?.[1]??RELIEF.paint} : a.truck ? { model: TRUCK, paint: [0xf1f0ec, 0xd9d6cf, 0x9b2423, 0x234a86][a.id % 4] } : pickCar(a.id, T.cls[T.segPoly[a.v]] ?? 5,a.profile?.style); // model and paint stay with the car
+      if (a.hidden || a.dead && this.breakables) continue; // the car you drive, seen from the driver's seat
+      this.assignCar(a);
       const cm = a.armored ? this.carById.get('armored') : this.carById.get(a.car.model.id);
       if (cm.n >= cm.mesh.instanceMatrix.count) continue;
-      e.set(0, -Math.atan2(a.hx, -a.hz), 0); q.setFromEuler(e); p.set(a.x, a.y - 0.75, a.z); m.compose(p, q, s); // y is the car's centre in the sim; models stand on their wheels
-      cm.mesh.setMatrixAt(cm.n, m); cm.wheels.setMatrixAt(cm.n, m);
-      if (a.dead) c.setHex(0x1a1a1a); else if (a.frozenT > 0) c.setHex(0xa9d8f0); else c.setHex(a.car.paint);
-      cm.mesh.setColorAt(cm.n, c); cm.n++;
+      e.set(a.body?.pitch||0, -Math.atan2(a.hx, -a.hz), a.body?.roll||0); q.setFromEuler(e); p.set(0,-.75,0).applyQuaternion(q).add(this._anchor.set(a.x,a.y,a.z)); m.compose(p, q, s); // y is the car's centre in the sim; models stand on their wheels
+      const shell=a.scuffed?cm.dent:cm.mesh, j=a.scuffed?cm.nDent++:cm.nIntact++;
+      shell.setMatrixAt(j,m); cm.wheels.setMatrixAt(cm.n, m);
+      if (a.dead) c.setHex(0x1a1a1a); else if(a.scuffed)c.setHex(a.car.paint).multiplyScalar(.58); else if (a.frozenT > 0) c.setHex(0xa9d8f0); else c.setHex(a.car.paint);
+      shell.setColorAt(j,c); cm.n++;
       if(a.service==='police'&&!a.dead&&!a.detached&&lights<22){
         for(const [x,color] of [[-.33,0xb64447],[.33,0x3976c2]]){
           this._j.makeTranslation(x,1.90,-.15).premultiply(m);
@@ -120,7 +180,7 @@ export class CrowdView {
         }
       }
     }
-    for (const cm of this.carModels) { cm.mesh.count = cm.wheels.count = cm.n; cm.mesh.instanceMatrix.needsUpdate = cm.wheels.instanceMatrix.needsUpdate = true; if (cm.mesh.instanceColor) cm.mesh.instanceColor.needsUpdate = true; }
+    for (const cm of this.carModels) { cm.mesh.count=cm.nIntact;cm.dent.count=cm.nDent;cm.wheels.count=cm.n; for(const m of [cm.mesh,cm.dent,cm.wheels]){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;} }
     this.signalMesh.count=lights;this.signalMesh.instanceMatrix.needsUpdate=true;if(this.signalMesh.instanceColor)this.signalMesh.instanceColor.needsUpdate=true;
     let k = 0; const t = performance.now() * 0.001, PP = this.pedParts, P = this.person, J = this._j, Rm = this._r;
     for (const a of T.peds) {

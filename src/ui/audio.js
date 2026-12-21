@@ -16,6 +16,14 @@ export class GameAudio {
       this._noise(t,.27,splash,'bandpass',e.kind==='water-enter'?1250:1750,this.master);
       if(e.kind==='water-enter')this._noise(t+.035,.56,splash*.76,'lowpass',340,this.master);
     });
+    bus.on('material:break',({kind,point})=>{
+      const d=Math.hypot(point[0]-game.fs.x,point[1]-game.fs.y,point[2]-game.fs.z);
+      if(kind==='blast'){this.boom(d,.64);return;}
+      if(!this.ctx||this.failed||this.muted||d>90)return;
+      const t=this.ctx.currentTime,a=1/(1+d*.055);
+      this._noise(t,kind==='brush'?.29:.19,a*(kind==='brush'?.085:.19),'bandpass',kind==='wood'?710:kind==='metal'?2250:1700,this.master);
+      if(kind==='wood')this._noise(t+.07,.24,a*.09,'lowpass',430,this.master);
+    });
     bus.on('power:throw', () => this.boom(30, 0.18));
     bus.on('incident:start', () => this.siren());
     bus.on('incident:end', ({ incident }) => this.chime(incident.status === 'success'));

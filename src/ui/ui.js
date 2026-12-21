@@ -655,6 +655,9 @@ export class UI {
       h('h3', {}, 'Built-in city maps'),
       h('p', {class:'muted'}, 'Real roads, buildings and elevation around these city centers. Included with the offline download. Detail beyond the bundled area may need internet.'),
       h('div', {class:'map-actions'}, ...offlineCities.map(c=>h('button',{type:'button',onclick:()=>go(c.lat,c.lon,c.name)},c.name))),
+      h('h3', {}, 'Destruction Lab'),
+      h('div',{class:'muted'},'A fictional test yard. Watch a blast knock around empty cars, snap saplings and strip bushes. No civilians or missions are part of the test.'),
+      h('button',{type:'button',id:'break-yard',onclick:()=>{g.startBreakYard();this.setOpen(null);this.toast('Destruction Lab · Test pulse in 2 seconds',3);}},'Run destruction test'),
       h('h3', {}, 'Water Watch'),
       h('div', { class: 'muted' }, 'Compare a flowing river, a wind-rippled lake and ocean swell from low altitude.'),
       h('div', { class: 'map-actions' }, [...WATER_WATCH,...SHORE_LIFE_SITES].map(site => h('button', {

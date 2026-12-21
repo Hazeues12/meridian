@@ -15,7 +15,7 @@ export class Physics {
       this.bodies.splice(k, 1);
     }
     const p = d.pos || [0, 0, 0], v = d.vel || [0, 0, 0];
-    const b = { id: nextId++, x: p[0], y: p[1], z: p[2], vx: v[0], vy: v[1], vz: v[2], r: d.radius ?? 1, m: d.mass ?? 1, kind: d.kind || 'debris', asleep: false, sleepT: 0, age: 0, pinned: false, hp: d.hp ?? 100, data: d.data || null, bounce: d.bounce ?? 0.35 };
+    const b = { id: nextId++, x: p[0], y: p[1], z: p[2], vx: v[0], vy: v[1], vz: v[2], r: d.radius ?? 1, m: d.mass ?? 1, floorR:d.groundRadius??d.radius??1, kind: d.kind || 'debris', asleep: false, sleepT: 0, age: 0, pinned: false, hp: d.hp ?? 100, data: d.data || null, bounce: d.bounce ?? 0.35 };
     this.bodies.push(b);
     return b;
   }
@@ -58,14 +58,14 @@ export class Physics {
           if (bs.containsAt(nx, ny, nz) >= 0) { ny = bs.topAt(nx, nz) + b.r; if (b.vy < 0) b.vy = 0; } // tunnelled into a volume: sit on its roof
         }
         const g = env.groundAt(nx, nz);
-        if (ny - b.r < g) {
-          ny = g + b.r;
+        if (ny - b.floorR < g) {
+          ny = g + b.floorR;
           if (b.vy < -2) { this.events.push({ kind: 'ground', body: b, speed: -b.vy, energy: 0.5 * b.m * b.vy * b.vy, point: [nx, g, nz], normal: [0, 1, 0] }); b.vy = -b.vy * b.bounce; } else b.vy = 0;
           const f = Math.exp(-3 * h); b.vx *= f; b.vz *= f;
         }
         b.x = nx; b.y = ny; b.z = nz;
       }
-      if (Math.hypot(b.vx, b.vy, b.vz) < 0.35 && b.y - b.r <= env.groundAt(b.x, b.z) + 0.05) { b.sleepT += dt; if (b.sleepT > 0.6) { b.asleep = true; b.vx = b.vy = b.vz = 0; } } else b.sleepT = 0;
+      if (Math.hypot(b.vx, b.vy, b.vz) < 0.35 && b.y - b.floorR <= env.groundAt(b.x, b.z) + 0.05) { b.sleepT += dt; if (b.sleepT > 0.6) { b.asleep = true; b.vx = b.vy = b.vz = 0; } } else b.sleepT = 0;
     }
     this._bodyPairs();
     for (const e of this.events) this.onImpact(e);
@@ -82,7 +82,7 @@ export class Physics {
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
         const a = grid.get((cx + dx) * 100003 + (cz + dz)); if (!a) continue;
         for (const o of a) {
-          if (o === b || o.id < b.id && !o.asleep) continue;
+          if (o === b || o.id < b.id && !o.asleep && !o.pinned) continue;
           const ddx = o.x - b.x, ddy = o.y - b.y, ddz = o.z - b.z, rr = b.r + o.r, d2 = ddx * ddx + ddy * ddy + ddz * ddz;
           if (d2 >= rr * rr || d2 < 1e-9) continue;
           const d = Math.sqrt(d2), nx = ddx / d, ny = ddy / d, nz = ddz / d, push = rr - d, ib=1/b.m, io=o.pinned?0:1/o.m, denom=ib+io;

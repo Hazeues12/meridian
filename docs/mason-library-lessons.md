@@ -151,3 +151,17 @@ Try World map → Water Watch → Reed beds · St. Clair Flats, or
 Underwater Flight → Reef garden · shallow dive. Preserve creative
 credits by shipping both MIT notices with the game. Upstream pins
 and the mesh generator belong beside the derived geometry.
+
+### Meridian: material-specific destruction (2026-12-21)
+- Grow instanced trees and scrub only in mapped park/vegetation polygons, excluding roads, buildings,
+  water, steep slopes and polygon holes. The plant locations are seeded scenery rather than individual surveyed trees.
+- Preserve spring reactions under everyday contact and wind; bushes strip into small twigs/leaves, while
+  woody trunks break, leave a stump and carry their crown over. Rigid debris uses the existing fixed-step
+  box solver against sloped terrain and buildings rather than a cosmetic cloud.
+- Keep a lightweight body on intact nearby cars; switch to distinct rigid parts once wrecked.
+  Metal uses a deformed body mesh before failure, glass shatters and wheels/doors/hood/bumper/chassis
+  separate with different inertia. Use delayed, bounded game pulses and distance falloff. Heat damage may
+  trigger a stylized explosion; a hard collision does not have to become a fireball.
+- Destruction Lab is a resettable empty-prop test. These are gameplay coefficients and simplified
+  geometry, not real-world failure-time predictions. Breakable vegetation is localized to loaded map
+  detail; effects reset on fast travel or world re-anchor. Smaller meshes and hard budgets protect mobile.

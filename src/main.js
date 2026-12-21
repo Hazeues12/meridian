@@ -24,6 +24,8 @@ import { HeightField } from './world/heightfield.js';
 import { Terrain } from './world/terrain.js';
 import { DrapeClient } from './world/drapeclient.js';
 import { FarCity } from './world/farcity.js';
+import { Breakables, BREAK_YARD } from './world/breakables.js';
+import { CAR_MODELS } from './world/cars.js';
 import { Debris } from './world/debris.js';
 import { Vehicle } from './sim/vehicle.js';
 import { CarInterior } from './world/carinterior.js';
@@ -253,6 +255,11 @@ export class Game {
     this.counts = new TrafficCounts(); this._countsT = 0; this._countsV = -1; // real daily traffic (FHWA HPMS) for the streets around you, when online
     this.traffic = this._newTraffic(mergeRoads([], () => null));
     this.crowd = new CrowdView(this.scene, this.traffic, this.physics, this.bus, this.fx); this.crowd.env = this.env;
+    this.breakables=new Breakables(this,LOW_POWER);
+    this.crowd.breakables=this.breakables;
+    this.env.castFoliage=(o,d,r)=>this.breakables.cast(o,d,r);
+    this.env.heatFoliage=(p,q,x,z)=>this.breakables.hitPlant(p,q,x,z);
+    this.bus.on('building:collapsed',e=>this.breakables.queue([e.x,e.base+1,e.z],Math.min(46,15+e.h*.35),Math.min(28,10+e.h*.23)));
     this.gfx.envTargets.push(this.crowd.carMat, this.debris.glassMat); this.gfx.envT = 1e9; // car paint reflects the sky
     this._trafficAt = { x: 1e12, z: 1e12, n: -1, t: -1e9 };
     this.rng = mulberry32((state.seed ^ 0xa17c) >>> 0);
@@ -320,11 +327,12 @@ export class Game {
   _applyFrame(next) {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
-    this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset(); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
+    this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.lat = next.lat0; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12;
     this.avatar.reset(); this.chase.reset();
     this.director.reset(); // incident actors live in the old frame's coordinates, so they end here
+    this.powers.held=null;this.powers.heldBuilding=null;
     this.physics.bodies.length = 0; this.fx.age.fill(1e9); // bodies and particles live in the old frame's coordinates
     this.traffic.cars.length = 0; this.traffic.peds.length = 0;
   }
@@ -337,6 +345,18 @@ export class Game {
     this._applyFrame(this._anchorFrame(lat, lon));
     this.elev.update(lat, lon); this.terrain.flush(this.fs.x, this.fs.z); // the city fills in over the next seconds as tiles arrive
     this.save(); return true;
+  }
+  startBreakYard() {
+    this.teleport(BREAK_YARD.lat,BREAK_YARD.lon,5.4);
+    const f=this.fs;
+    this.fs.y=this.env.groundAt(f.x,f.z)+5.4;
+    this.fs.yaw=this.aim.yaw=this.state.hero.yaw=0;this.aim.pitch=-.22;
+    this.clock.lon=this.state.hero.lon;this.clock.setLocalHour(13);
+    this.breakables.seedYard(f.x,f.z);
+    for(const [i,dx,dz,model] of [[1,-3.4,-13.2,'sedan'],[2,7.7,-14.5,'pickup'],[3,-4.8,-22.4,'suv']]){
+      const x=f.x+dx,z=f.z+dz,y=this.env.groundAt(x,z)+.75;
+      this.traffic.cars.push({id:-i,x,y,z,hx:0,hz:-1,kind:'car',speed:0,occupants:0,deadT:0,yard:true,base:0,target:0,stopT:1e9,v:0,detached:false,car:{model:CAR_MODELS.find(q=>q.id===model),paint:[0xd65c36,0x2c7eb6,0xe6b353][i-1]}});
+    }
   }
   /** Anchor the local frame exactly on the New York pack when near it so baked city coordinates line up. */
   _anchorFrame(lat, lon) {
@@ -380,7 +400,11 @@ export class Game {
     Object.assign(a, { x: fs.x, z: fs.z, n: near.length, t: performance.now() });
     const previous = this.traffic;
     this.traffic = this._newTraffic(mergeRoads(near, (r) => this.city.recs.get(r.key)?.roadY));
-    if (!moved) this.traffic.carryPedestrians(previous);
+    if (!moved)this.traffic.carryPedestrians(previous);
+    for(const c of previous.cars){
+      if(!c.gone&&(c.yard||c.detached)&&Math.hypot(c.x-fs.x,c.z-fs.z)<185)this.traffic.cars.push(c);
+      else if(c.body){if(this.powers.held===c.body)this.powers.held=null;this.physics.remove(c.body);}
+    }
     this.crowd.traffic = this.traffic; this.crowd.env = this.env; this._applyData(this.traffic);
   }
   /** Real vehicle counts and pedestrian weights from resident density, mapped foot access and building floor area. */
@@ -461,11 +485,17 @@ export class Game {
     else { if (inp.interact && !this.fs.depth) this._toggleCar(); if (this.driving) this._driveCar(dt, inp); else this._drive(dt, inp); }
     const fs = this.fs, hero = this.state.hero;
     this.powers.update(dt, fs, this.aim, this.armor.driving || this.interior.active || this.state.life.civilian ? { ...inp, fire1: false, fire2: false, grab: false, xray: false, hearing: false } : inp); // in a vehicle the mouse fires its gun; a civilian has no powers
+    const moving=this.physics.bodies.filter(b=>!b.pinned&&!b.asleep&&(b.kind==='car'||b.kind==='debris')&&Math.hypot(b.vx,b.vy,b.vz)>7).map(b=>[b,{x:b.x,y:b.y,z:b.z}]);
     this.physics.step(dt);
+    for(const [b,prior] of moving){
+      const p=this.breakables.contact(prior,b,[b.vx,b.vy,b.vz],dt,true);
+      if(p){b.x=prior.x;b.z=prior.z;b.vx*=-.24;b.vz*=-.24;}
+    }
     this._trafficRegion();
     if ((this._countsT -= dt) <= 0) { this._countsT = 2; if (this.net?.ok) this.counts.want(hero.lat, hero.lon); }
     if (this.counts.version !== this._countsV) { this._countsV = this.counts.version; this._applyData(this.traffic); }
     this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.update(dt, fs);
+    this.breakables.update(dt,fs,hero.lat,this.weather.wind,this.clock.winter(hero.lat));
     this.wildlife.update(dt, hero); this.aviation.update(dt, hero);
     this.director.update(dt, fs, inp); this.rep.tick(dt); this.crises.tick(dt);
     for (const c of this.crises.missionTick(dt, this.state.hero.lat, this.state.hero.lon, this.state.hero.alt ?? this.fs.y)) { this.ui?.toast(`Done in ${c.a}. ${c.resolved ? 'The crisis is defused.' : `Tension there is down to ${Math.round(c.tension)}.`}`, 5); this.news?.unshift?.({ t: this.clock.t, text: `${c.a} / ${c.b}: the hero stepped in` }); }
@@ -594,6 +624,7 @@ export class Game {
 
   /** People within r metres are thrown outward, harder the closer they are. */
   _shockwave(pt, r, strength) {
+    this.breakables.queue(pt,r,strength*1.8);
     for (const p of this.traffic.peds) { const dx = p.x - pt[0], dz = p.z - pt[2], d = Math.hypot(dx, dz); if (d > r || p.rag) continue; const f = strength * (1 - d / r); this.bus.emit('ped:struck', { agent: p, vel: [(dx / (d || 1)) * f, f * 0.5, (dz / (d || 1)) * f] }); }
   }
 
@@ -601,7 +632,7 @@ export class Game {
   _toggleCar() {
     const fs = this.fs;
     if (this.driving) {
-      const { agent: a, veh: v } = this.driving; a.speed = 0; a.hidden = false; this.driving = null; fs.driving = 0;
+      const { agent: a, veh: v } = this.driving; a.speed = 0; a.hidden = false; a.driven=false; this.driving = null; fs.driving = 0;
       const [hx, hz] = v.heading; const side=a.driverSide??-1; fs.x = v.x - hz * 2.6 * side; fs.z = v.z + hx * 2.6 * side; fs.y = v.y + 1; fs.vx = fs.vy = fs.vz = 0; fs.mode = 'walk';
       this.avatar.root && (this.avatar.root.visible = true); this.ui?.toast('Out of the car', 1.5); return;
     }
@@ -609,7 +640,7 @@ export class Game {
     let best = null, bd = 9;
     for (const a of this.traffic.cars) { if (a.dead || a.gone) continue; const d = Math.hypot(a.x - fs.x, a.z - fs.z, (a.y || 0) - fs.y); if (d < bd) { bd = d; best = a; } }
     if (!best) { this.ui?.toast('No car close enough. Stand next to one and press E.', 2); return; }
-    const a = best; a.detached = true; a.speed = 0; if (a.body) { this.physics.remove(a.body); a.body = null; }
+    const a = best; a.detached = true;a.driven=true; a.speed = 0; if (a.body) { this.physics.remove(a.body); a.body = null; }
     const model = a.armored ? 'armored' : a.car?.model?.id || 'sedan', yaw = Math.atan2(a.hx || 0, -(a.hz ?? -1));
     this.driving = { agent: a, veh: new Vehicle(model, a.x, this.terrain.groundAt(a.x, a.z), a.z, yaw) };
     this.aim.yaw = yaw; this.avatar.root && (this.avatar.root.visible = false);
@@ -619,13 +650,17 @@ export class Game {
 
   _driveCar(dt, inp) {
     const fs = this.fs, { agent: a, veh: v } = this.driving;
+    const prior={x:v.x,y:v.y+1,z:v.z};
     const evs = v.update(dt, { throttle: inp.throttle, steer: inp.strafe || inp.turn, brake: inp.brake, boost: inp.boost }, this.env);
     for (const e of evs) { // crashes: the building takes the car's real crash energy
       this.damage.damage(e.id, e.energy / 1.5e5, e.point, { fire: false, push: [v.heading[0] * e.speed, 0, v.heading[1] * e.speed] });
       if (e.speed > 6) { this.fx.emit('spark', e.point, 10, [0, 3, 0], 2); this.fx.emit('dust', e.point, 6, [0, 2, 0], 3); this.ui?.toast(e.speed > 25 ? 'Crash!' : 'Bump', 1); }
       this.bus.emit('collateral', { by: 'hero', pos: e.point, weight: Math.min(3, e.speed / 15) });
     }
-    if (v.hp <= 0 && !a.dead) { this.crowd.destroy?.(a, 'crash'); }
+    const [dx,dz]=v.heading;
+    const tree=this.breakables.contact(prior,{x:v.x,y:v.y+1,z:v.z},[dx*v.v,0,dz*v.v],dt,true);
+    if(tree){v.hp=Math.max(0,v.hp-Math.abs(v.v)*2.8);v.x=prior.x;v.z=prior.z;v.v*=-.22;}
+    if (v.hp <= 0 && !a.dead) { a.x=v.x;a.y=v.y+.75;a.z=v.z;a.speed=Math.abs(v.v);this.crowd.destroy(a,'crash');this._toggleCar();return; }
     // people in the way are thrown (they go limp; see ragdolls)
     const [hx, hz] = v.heading;
     if (Math.abs(v.v) > 4) for (const p of this.traffic.peds) { if (p.dead) continue; const dx = p.x - v.x, dz = p.z - v.z; if (dx * dx + dz * dz < 6) this.bus.emit('ped:struck', { agent: p, vel: [hx * v.v * 0.9, Math.abs(v.v) * 0.35, hz * v.v * 0.9] }); }
@@ -724,6 +759,8 @@ export class Game {
       aimYaw: this.aim.yaw, aimPitch: fs.mode === 'fly' ? flyPitch : 0,
       throttle: inp.throttle, strafe: inp.strafe, lift: inp.lift, brake: inp.brake, boost: inp.boost, run: inp.run, jump: inp.jump, toggleFly: inp.toggleFly,
     }, dt, this.env);
+    const p=this.breakables.contact({x:x0,y:y0,z:z0},fs,[fs.vx,fs.vy,fs.vz],dt);
+    if(p){fs.x=x0;fs.z=z0;fs.vx*=-.13;fs.vz*=-.13;}
     for (const e of this.impacts) { // impacts: energy-based (sim/impact.js). Breaking through leaves a hole; only big hits bring a building down
       if (e.kind === 'water-enter' || e.kind === 'water-exit') {
         this.bus.emit('water:surface',e);
