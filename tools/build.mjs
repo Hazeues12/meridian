@@ -97,7 +97,9 @@ fs.mkdirSync(out.replace(/[^/]+$/, '') || '.', { recursive: true });
 fs.writeFileSync(out, html);
 if(WEB) {
   const dir = out.replace(/[^/]+$/, '');
-  const files=['index.html','data/world.pack.z','data/nyc.pack.z','data/starter-map/manifest.json',...launchMapKeys.map(k=>'data/starter-map/'+tileFile(k))];
+  const files=['index.html','data/world.pack.z','data/nyc.pack.z','data/starter-map/manifest.json',...launchMapKeys.map(k=>'data/starter-map/'+tileFile(k)),
+    ...fs.readdirSync('public/street').filter(n=>n.endsWith('.bin')).sort().map(n=>'street/'+n),
+    ...fs.readdirSync('public/tex').filter(n=>/\.(jpg|png)$/.test(n)).sort().map(n=>'tex/'+n)];
   const template=fs.readFileSync('src/offline/sw.template.js','utf8');
   const h=createHash('sha256').update(template);
   for(const name of files) h.update(name).update(fs.readFileSync(dir+name));

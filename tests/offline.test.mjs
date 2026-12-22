@@ -8,11 +8,11 @@ import {inlineStarterTile,setInlineStarterMap} from '../src/data/starter-map.js'
 test('offline worker saves a complete release, handles reload, and ignores other sites',async()=>{
  const root='https://example.test/meridian/';
  const files=['index.html','data/world.pack.z','data/nyc.pack.z','data/starter-map/vector/14/1/2.pbf'];
- const cacheNames=new Map(),events={};let network=true,failInstall=false;
+ const cacheNames=new Map(),events={};let network=true,failInstall=false,downloaded=[];
  const net=async()=>{assert.ok(network,'unexpected network access');return new Response('live');};
  const caches={open:async k=>{
    const store=cacheNames.get(k)??new Map();cacheNames.set(k,store);
-   return {addAll:async list=>{if(failInstall) throw Error('disconnected'); for(const req of list) store.set(req.url,'saved');},match:async key=>store.has(key)?new Response(store.get(key)):undefined};
+   return {addAll:async list=>{if(failInstall) throw Error('disconnected'); for(const req of list){downloaded.push(req.url);store.set(req.url,'saved');}},match:async key=>store.has(key)?new Response(store.get(key)):undefined,put:async(key,response)=>store.set(key,await response.text())};
  },keys:async()=>[...cacheNames.keys()],delete:async key=>cacheNames.delete(key)};
  const self={registration:{scope:root},addEventListener:(key,fn)=>{events[key]=fn;},clients:{claim:async()=>{}},skipWaiting:async()=>{}};
  const text=readFileSync(new URL('../src/offline/sw.template.js',import.meta.url),'utf8').replace('__OFFLINE_RELEASE__','"test"').replace('__OFFLINE_FILES__',JSON.stringify(files));
@@ -37,6 +37,17 @@ test('offline worker saves a complete release, handles reload, and ignores other
  await run('message',{data:'meridian-offline-status',ports:[{postMessage:r=>{report=r;}}]});
  assert.equal(report.ready,true);
  assert.equal(report.files,files.length);
+ // Simulate partial browser eviction. Failed repair must keep remaining good files.
+ const shell=cacheNames.get('meridian-shell-/meridian/:test');
+ shell.delete(root+files[1]);downloaded=[];
+ await run('message',{data:'meridian-offline-status',ports:[{postMessage:r=>{report=r;}}]});
+ assert.equal(report.ready,false);assert.equal(report.missing,1);
+ failInstall=true;
+ await run('message',{data:'meridian-offline-prepare',ports:[{postMessage:r=>{report=r;}}]});
+ assert.equal(report.ready,false);assert.equal(shell.size,files.length-1);
+ failInstall=false;
+ await run('message',{data:'meridian-offline-prepare',ports:[{postMessage:r=>{report=r;}}]});
+ assert.equal(report.ready,true);assert.deepEqual(downloaded,[root+files[1]]);assert.equal(shell.size,files.length);
 });
 
 test('Claude-compatible inline tile works without fetch or a worker',async()=>{
@@ -91,4 +102,23 @@ test('saving an area pins actually cached extra buildings separately for offline
  assert.equal(stores.get(SAVED_BUILDING_AREAS).size,1);
  assert.equal(await (await worldTile('building',14,5500,6800,base,()=>{throw Error('offline')},{storage})).text(),'recorded footprints');
  assert.equal(await pinLoadedAreaBuildings(selection,base,storage),1);
+});
+
+test('pinned map count and clear respect game URL scope and preserve shell and recent tiles',async()=>{
+ const {savedAreaStatus,clearSavedAreas}=await import('../src/offline/area.js');
+ const {CACHE_PREFIX,SAVED_MAP_AREAS,SAVED_BUILDING_AREAS,worldTileKey}=await import('../src/data/world-tile-cache.js');
+ const base='https://example.test/meridian/',other='https://example.test/other/',stores=new Map();
+ const storage={open:async n=>{const m=stores.get(n)??new Map();stores.set(n,m);return {
+  keys:async()=>[...m.keys()].map(url=>({url})),put:async(k,r)=>m.set(k,r),delete:async k=>m.delete(k.url??k)};}};
+ const own=worldTileKey('vector',14,1,2,base),foreign=worldTileKey('vector',14,1,2,other),build=worldTileKey('building',14,1,2,base);
+ await(await storage.open(SAVED_MAP_AREAS)).put(own,new Response('road'));
+ await(await storage.open(SAVED_MAP_AREAS)).put(foreign,new Response('foreign'));
+ await(await storage.open(SAVED_BUILDING_AREAS)).put(build,new Response('building'));
+ await(await storage.open(CACHE_PREFIX+'vector')).put(own,new Response('recent'));
+ await(await storage.open('meridian-shell')).put(base,new Response('game'));
+ assert.deepEqual(await savedAreaStatus(base,storage),{tiles:1,buildings:1,limit:120});
+ assert.deepEqual(await clearSavedAreas(base,storage),{tiles:0,buildings:0,limit:120});
+ assert.equal(stores.get(SAVED_MAP_AREAS).has(foreign),true);
+ assert.equal(stores.get(CACHE_PREFIX+'vector').has(own),true);
+ assert.equal(stores.get('meridian-shell').has(base),true);
 });

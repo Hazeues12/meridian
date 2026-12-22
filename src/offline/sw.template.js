@@ -7,9 +7,21 @@ const CACHE = PREFIX + RELEASE;
 const url = name => new URL(name,SCOPE).href;
 const files = new Set(FILES.map(url));
 
+// Limit parallel downloads on phone connections. An interrupted install must
+// never promote a partial release, and repairing an active release keeps its good files.
+const BATCH=8;
+let repairTask;
+async function present(cache){
+ const missing=[];
+ for(const href of files) { const r=await cache.match(href); if(!r?.ok)missing.push(href); }
+ return missing;
+}
+async function fill(cache,missing){
+ for(let i=0;i<missing.length;i+=BATCH)await cache.addAll(missing.slice(i,i+BATCH).map(href=>new Request(href,{cache:'reload'})));
+}
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
-  try { await cache.addAll([...files].map(href=>new Request(href,{cache:'reload'}))); }
+  try { await fill(cache,[...files]); }
   catch(error) { await caches.delete(CACHE); throw error; }
   await self.skipWaiting();
 })()));
@@ -24,14 +36,27 @@ self.addEventListener('fetch',event=>{
   if(!home && !files.has(target.href)) return;
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE);
-    return (await cache.match(home?url('index.html'):target.href)) ?? fetch(req);
+    const key=home?url('index.html'):target.href;
+    const stored=await cache.match(key);
+    if(stored?.ok)return stored;
+    // A partially evicted shell can heal during normal online play.
+    const response=await fetch(req);
+    if(response.ok) { try{await cache.put(key,response.clone());}catch{/* Storage unavailable: play online anyway. */} }
+    return response;
   })());
 });
 self.addEventListener('message',event=>{
-  if(event.data!=='meridian-offline-status'||!event.ports[0]) return;
+  if(!['meridian-offline-status','meridian-offline-prepare'].includes(event.data)||!event.ports[0]) return;
   event.waitUntil((async()=>{
-    const cache=await caches.open(CACHE);
-    const ready=(await Promise.all([...files].map(href=>cache.match(href)))).every(Boolean);
-    event.ports[0].postMessage({ready,files:files.size});
+    let missing=files.size;
+    try {
+      const cache=await caches.open(CACHE);
+      if(event.data==='meridian-offline-prepare'){
+        repairTask??=(async()=>{try{await fill(cache,await present(cache));}finally{repairTask=null;}})();
+        await repairTask.catch(()=>{});
+      }
+      missing=(await present(cache)).length;
+    }catch{/* Do not claim readiness when storage fails. */}
+    event.ports[0].postMessage({ready:missing===0,files:files.size,missing,release:RELEASE});
   })());
 });

@@ -24,7 +24,7 @@ import { PhotoMode } from './photomode.js';
 import ruralCorridors from '../data/rural-corridors.json';
 import { PLACE_COUNT, findPlaces, parseMapCoordinates, indexedPlaceNear } from '../data/place-search.js';
 import {createExpandedSearch,mergeExpandedPlaces} from '../data/expanded-places.js';
-import { saveCurrentArea } from '../offline/area.js';
+import { saveCurrentArea, savedAreaStatus, clearSavedAreas } from '../offline/area.js';
 import { canPrepareOffline, offlineStatus, prepareOffline } from '../offline/install.js';
 import hydro from '../data/world-hydro.json';
 // All on-screen UI: HUD, objective + compass arrow, minimap, news feed, menu (status, world crises, firing range, life, fortress, controls, options, about) and the world map.
@@ -944,12 +944,14 @@ export class UI {
     if(canPrepareOffline()){
       const download=h('button',{onclick:async()=>{
         download.disabled=true;
-        offline.textContent='Downloading the game and map packs…';
-        try { await prepareOffline(); offline.textContent='Ready offline on this device: world overview, city packs and three rural corridors.'; download.textContent='Offline pack ready'; }
+        offline.textContent='Verifying the game, starter maps, street details and planet textures… Keep this tab open.';
+        try { const r=await prepareOffline(); offline.textContent='Ready offline on this device · '+r.files+' game and map files verified. Other places may need internet.'; download.textContent='Offline pack ready'; }
         catch { offline.textContent='Offline download wasn’t verified. Check storage and your connection, then try again.'; download.disabled=false; }
       }},'Download for offline play');
-      const status=h('div',{class:'muted'}, 'Save the game, world overview, and bundled city and rural map detail on this device.');
+      const status=h('div',{class:'muted'}, 'Download the game, global overview, starter city/rural packs, bundled street details and planet textures. This is not a complete offline Earth map.');
       const saved=h('div',{class:'muted',role:'status'});
+      const counter=h('div',{class:'muted',role:'status'});
+      const refreshCount=()=>savedAreaStatus(document.baseURI).then(r=>{if(r)counter.textContent=r.tiles+' / '+r.limit+' pinned map tiles · '+r.buildings+' supplemental building tiles. Browser storage may be cleared by the device.';}).catch(()=>{counter.textContent='Saved area storage unavailable on this device.';});
       const area=h('button',{onclick:async()=>{
         area.disabled=true; saved.textContent='Downloading map detail around your current location…';
         const {lat,lon}=g.state.hero;
@@ -957,10 +959,18 @@ export class UI {
           saved.textContent=r.missing?`Saved ${r.tiles-r.missing} of ${r.tiles} tiles. Some map detail isn’t available offline.`:`Area ready: ${r.tiles} detail and overview tiles saved on this device.`;
           if(r.buildingTiles)saved.textContent+=` Extra buildings saved for ${r.buildingTiles} loaded map tiles.`;
         } catch(e) { saved.textContent=e?.message || 'Could not save this area'; }
-        finally {area.disabled=false;}
+        finally {area.disabled=false;void refreshCount();}
       }},'Save current area');
-      this._offlineRow=h('div',{style:'margin:8px 0'},download,area,status,offline,saved);
-      offlineStatus().then(s=>{if(s?.ready){download.textContent='Offline pack ready';download.disabled=true;offline.textContent='City and rural map packs are ready on this device.';}}).catch(()=>{});
+      const clear=h('button',{onclick:async()=>{
+        if(clear.dataset.confirm!=='yes'){clear.dataset.confirm='yes';clear.textContent='Confirm clear saved map areas';return;}
+        clear.disabled=true;
+        try{await clearSavedAreas(document.baseURI);saved.textContent='Pinned map areas cleared. Game progress and offline starter pack kept.';}
+        catch(e){saved.textContent=e.message||'Could not clear saved maps';}
+        finally{clear.disabled=false;delete clear.dataset.confirm;clear.textContent='Clear saved areas';void refreshCount();}
+      }},'Clear saved areas');
+      this._offlineRow=h('div',{style:'margin:8px 0'},download,area,clear,status,offline,saved,counter);
+      void refreshCount();
+      offlineStatus().then(s=>{if(s?.ready){download.textContent='Offline pack ready';download.disabled=true;offline.textContent='Offline game pack ready · '+s.files+' files verified. Other locations may need internet.';}else if(s?.missing){download.textContent='Repair offline pack';offline.textContent=s.missing+' game files missing. Reconnect and repair before playing offline.';}}).catch(()=>{});
     } else this._offlineRow=h('div',{class:'muted'},'Standalone build: global overview and bundled city and rural map detail are already in this file.');
     this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, TOUCH ? 'Close' : 'Close (Esc)')),
       h('div',{class:'muted'},this._mapDetail()), routeCard,

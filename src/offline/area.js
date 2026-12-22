@@ -2,7 +2,8 @@ import {lon2tx,lat2ty} from '../core/tiles.js';
 import {fetchStarterMap} from '../data/starter-map.js';
 import {readCachedWorldTile,cachedTileResponse,worldTileKey,SAVED_MAP_AREAS,SAVED_BUILDING_AREAS,CACHE_PREFIX} from '../data/world-tile-cache.js';
 const TILEJSON='https://tiles.openfreemap.org/planet';
-const MAX_ENTRY=512*1024, MAX_COUNT=120;
+const MAX_ENTRY=512*1024;
+export const MAX_COUNT=120;
 let busy=false;
 
 export function areaTiles(lat,lon){
@@ -52,9 +53,9 @@ export async function pinLoadedAreaBuildings(list,base,storage=globalThis.caches
 
 export async function saveAreaTiles(list,base,{storage=globalThis.caches,request=globalThis.fetch,starter=fetchStarterMap}={}){
   const cache=await storage.open(SAVED_MAP_AREAS);
-  const existing=await cache.keys(), have=new Set(existing.map(k=>k.url));
+  const existing=(await cache.keys()).filter(k=>k.url.startsWith(areaPrefix(base))), have=new Set(existing.map(k=>k.url));
   const need=list.map(t=>({...t,key:worldTileKey(t.kind,t.z,t.x,t.y,base)})).filter(t=>t.key&&!have.has(t.key));
-  if(existing.length+need.length>MAX_COUNT)throw Error('Offline area storage is full');
+  if(existing.length+need.length>MAX_COUNT)throw Error('Saved map storage is full. Clear saved areas or keep exploring online.');
   if(!need.length)return {tiles:list.length,missing:0};
   let catalogPromise;
   const vectorTemplate=()=>catalogPromise??=(async()=>{
@@ -84,4 +85,26 @@ export async function saveAreaTiles(list,base,{storage=globalThis.caches,request
     }
   }));
   return {tiles:list.length,missing:need.length-saved};
+}
+
+// Count and remove explicitly pinned map tiles only, scoped to this game.
+// Player saves, shell, other apps and rolling recently visited maps are untouched.
+const areaPrefix=base=>new URL('./__meridian_tiles__/',base).href;
+export async function savedAreaStatus(base,storage=globalThis.caches){
+ if(!storage)return null;
+ const prefix=areaPrefix(base), names=[SAVED_MAP_AREAS,SAVED_BUILDING_AREAS];
+ const counts=await Promise.all(names.map(async n=>(await (await storage.open(n)).keys()).filter(k=>k.url.startsWith(prefix)).length));
+ return {tiles:counts[0],buildings:counts[1],limit:MAX_COUNT};
+}
+export async function clearSavedAreas(base,storage=globalThis.caches){
+ if(busy)throw Error('Wait for the current area download to finish');
+ busy=true;
+ try{
+  const prefix=areaPrefix(base);
+  for(const n of [SAVED_MAP_AREAS,SAVED_BUILDING_AREAS]){
+   const cache=await storage.open(n),keys=(await cache.keys()).filter(k=>k.url.startsWith(prefix));
+   await Promise.all(keys.map(k=>cache.delete(k)));
+  }
+  return savedAreaStatus(base,storage);
+ }finally{busy=false;}
 }
