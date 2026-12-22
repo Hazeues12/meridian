@@ -85,9 +85,9 @@ export class HeightField {
   }
 
   /** Elevation grids see a bridge's deck as a hill standing in the river. Discs under real bridges bring mapped water back down. */
-  addCarve(lat, lon, r, level) { this.carve ??= new Map(); if (this.carve.size > 6000) this.carve.clear(); const k = Math.floor(lat * 500) * 1e6 + Math.floor(lon * 500); (this.carve.get(k) ?? this.carve.set(k, []).get(k)).push([lat, lon, r, level]); }
+  addCarve(lat, lon, r, level) { this.carve ??= new Map(); this.carveNear ??= new Set(); if (this.carve.size > 6000) { this.carve.clear(); this.carveNear.clear(); } for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) this.carveNear.add(Math.floor(lat * 100 + i * 0.2) * 1e5 + Math.floor(lon * 100 + j * 0.2)); const k = Math.floor(lat * 500) * 1e6 + Math.floor(lon * 500); (this.carve.get(k) ?? this.carve.set(k, []).get(k)).push([lat, lon, r, level]); }
   heightAt(lat, lon) {
-    const h = this._height(lat, lon); if (!this.carve || h < 0.3) return h; let low = h; const a = Math.floor(lat * 500), b = Math.floor(lon * 500), kx = 111320 * Math.cos(lat * Math.PI / 180);
+    const h = this._height(lat, lon); if (h < 0.3 || !this.carve || !this.carveNear.has(Math.floor(lat * 100) * 1e5 + Math.floor(lon * 100))) return h; let low = h; const a = Math.floor(lat * 500), b = Math.floor(lon * 500), kx = 111320 * Math.cos(lat * Math.PI / 180);
     for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) for (const d of this.carve.get(i * 1e6 + j) ?? []) if (d[3] < low && Math.hypot((d[0] - lat) * 111320, (d[1] - lon) * kx) < d[2]) low = d[3];
     return low < h && this.mapWater?.(lat, lon) > 0 ? low : h;
   }

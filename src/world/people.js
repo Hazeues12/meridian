@@ -119,8 +119,8 @@ export class PeopleMesh {
 }
 /** The simplest walker, for whole streets seen from afar (crowd-far.js): attribute aPart = [limb, what it is made of]. */
 export function buildFarPerson() {
-  const D = new Dummy(5), T = 0, B = 1, S = 2, H = 3; D.tube([[0.8, 0.14, 0.1], [1.06, 0.15, 0.1], [1.36, 0.19, 0.105], [1.46, 0.07, 0.06]], T, 0, 0, { cap: 0 }); D.tube([[1.47, 0.045, 0.05], [1.56, 0.066, 0.086], [1.65, 0.07, 0.09]], S, 0, 0, { cap: 0 }); D.tube([[1.648, 0.074, 0.094, 0.006], [1.7, 0.068, 0.086, 0.008], [1.742, 0.034, 0.044, 0.008]], H, 0, 0, { cap: 2 });
-  for (const [x, a, l] of [[-1, 3, 1], [1, 4, 2]]) { D.tube([[0.8, 0.026, 0.034, 0, x * 0.05], [1.4, 0.05, 0.055]], [S, T], a, 0, { seg: 4, x: x * 0.2, cap: 0 }); D.tube([[0, 0.045, 0.11, -0.03], [0.1, 0.045, 0.05], [0.88, 0.08, 0.09]], B, l, 0, { seg: 4, x: x * 0.09, cap: 0 }); }
+  const D = new Dummy(4), T = 0, B = 1, S = 2, H = 3; D.tube([[0.8, 0.15, 0.11], [1.36, 0.19, 0.105], [1.46, 0.07, 0.06]], T, 0, 0, { cap: 0 }); D.tube([[1.47, 0.045, 0.05], [1.56, 0.066, 0.086], [1.65, 0.07, 0.09]], S, 0, 0, { cap: 0 }); D.tube([[1.648, 0.074, 0.094, 0.006], [1.7, 0.068, 0.086, 0.008], [1.742, 0.034, 0.044, 0.008]], H, 0, 0, { cap: 2 });
+  for (const [x, a, l] of [[-1, 3, 1], [1, 4, 2]]) { D.tube([[0.8, 0.026, 0.034, 0, x * 0.05], [1.4, 0.05, 0.055]], [S, T], a, 0, { seg: 3, x: x * 0.2, cap: 0 }); D.tube([[0, 0.045, 0.11, -0.03], [0.1, 0.045, 0.05], [0.88, 0.08, 0.09]], B, l, 0, { seg: 4, x: x * 0.09, cap: 0 }); }
   const g = D.geometry(), k = g.attributes.aKind, a = new Float32Array(k.count * 2); for (let i = 0; i < k.count; i++) { a[2 * i] = k.getY(i); a[2 * i + 1] = k.getX(i); } g.setAttribute('aPart', new THREE.BufferAttribute(a, 2)); g.deleteAttribute('aKind'); return g;
 }
 /** For the model sheet: a row of people walking, standing and running. */
