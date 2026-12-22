@@ -4,6 +4,8 @@
 import { ARCHETYPE, ensureCharacter, padFor, hasSenses } from './archetypes.js';
 import { Abilities } from './abilities.js';
 import { SkillBook, TREES } from './skills.js';
+import { JumpScars, rememberPlace, jumpCost } from '../world/jumpscar.js';
+import { findPlaces } from '../data/place-search.js';
 
 const MACH = 343;
 // speedster top speed per speed tier (the same 1–5 keys as flight): jog, highway, race car, past sound, Mach 3
@@ -41,7 +43,7 @@ export function swingStep(s, anchor, L, dt) {
 }
 
 export class Kits {
-  constructor(game) { this.g = game; this.skills = new SkillBook(game.state); this._xpHooks(); this.abilities = new Abilities(game); this.a = ARCHETYPE.paragon; this._shift = false; this._fire = false; this.swing = null; this.slow = false; }
+  constructor(game) { this.g = game; this.scars = new JumpScars(game); this.skills = new SkillBook(game.state); this._xpHooks(); this.abilities = new Abilities(game); this.a = ARCHETYPE.paragon; this._shift = false; this._fire = false; this.swing = null; this.slow = false; }
 
   /** Applies a saved character: movement, powers, look. */
   apply(c) {
@@ -122,14 +124,17 @@ export class Kits {
       if (!spend(cost)) return;
       let hit = g.powers?.castRay?.(eye, dir, range); if (hit && (hit.kind === 'foliage' || hit.kind === 'body')) hit = null; // you blink past trees and people, not through walls
       const t = blinkTarget(eye, dir, range, hit ? Math.hypot(hit.point[0] - eye[0], hit.point[1] - eye[1], hit.point[2] - eye[2]) : null, ground);
-      g.fx?.emit(kind, [fs.x, fs.y, fs.z], 30, [0, 2, 0], 3);
+      const from = [fs.x, fs.y, fs.z], big = a.id === 'blink' ? Math.min(2, 0.6 + t.d / 1500) : 0;
+      if (big) this.scars.open(from, dir, big); else g.fx?.emit(kind, from, 30, [0, 2, 0], 3); // the Blink tears the air where it was
       fs.x = t.x; fs.y = t.y; fs.z = t.z; fs.vx *= 0.2; fs.vy = 0; fs.vz *= 0.2;
-      g.fx?.emit(kind, [fs.x, fs.y, fs.z], 30, [0, 2, 0], 3);
+      if (big) this.scars.arrive([fs.x, fs.y, fs.z], big); else g.fx?.emit(kind, [fs.x, fs.y, fs.z], 30, [0, 2, 0], 3);
       g.bus?.emit('hero:blink', { d: t.d, kind: a.id });
     };
     if (a.id === 'blink') {
       if (fireEdge && !(g.state.hero.energy >= 5 && this.abilities.blinkStrike(eye, dir) && (g.state.hero.energy -= 5, true))) jump(a.beam.range * this.skill('p1Range'), 4 * this.skill('p1Cost'), 'magic');
-      if (shiftEdge) jump(3000 * this.skill('special'), 18, 'magic');
+      // long jump: tap for 3 km straight ahead; hold to pick anywhere on Earth you have been (or seen on the map)
+      if (shiftEdge) this._shiftT = 0; if (inp.boost && this._shiftT != null) { this._shiftT += dt; if (this._shiftT > 0.35) { this._shiftT = null; this.openJumps(); } }
+      if (!inp.boost && this._shiftT != null) { this._shiftT = null; jump(3000 * this.skill('special'), 18, 'magic'); }
       if (fire2Edge) this.snatch();
     }
     if (a.id === 'arcanist' && shiftEdge) jump(2000 * this.skill('special'), 20, 'magic');
@@ -145,7 +150,7 @@ export class Kits {
     }
     this._air = !fs.grounded && fs.mode !== 'fly'; this._airVy = fs.vy;
     this.abilities.update(dt, inp, a);
-    this._regen(dt, inp);
+    this._regen(dt, inp); this._rememberHere(dt);
     if (this.slow) g.state.hero.energy = Math.max(0, g.state.hero.energy - 4 * dt); // bullet time burns momentum
     // mastery: using a power is how you learn it (hero/skills.js)
     if (inp.fire1 && !this._f1u) this.skills.use(a.id, 0); if (inp.fire2 && !this._f2u) this.skills.use(a.id, 1); this._f1u = !!inp.fire1; this._f2u = !!inp.fire2;
@@ -154,6 +159,47 @@ export class Kits {
     if (held && a.grab?.line && Math.random() < dt * 40) { const t = Math.random(); g.fx?.emit('web', [fs.x + (held.x - fs.x) * t, fs.y + (held.y - fs.y) * t, fs.z + (held.z - fs.z) * t], 1, [0, 0, 0], 0.2); }
     if (held && a.grab?.float && Math.random() < dt * 30) g.fx?.emit('magic', [held.x, held.y, held.z], 1, [0, 1, 0], 1.5);
     if (a.id === 'velocity' && fs.grounded && fs.hSpeed > 40 && Math.random() < dt * 20) g.fx?.emit('spark', [fs.x, fs.y - 0.6, fs.z], 2, [-fs.vx * 0.05, 2, -fs.vz * 0.05], 1);
+  }
+
+  /** Every few seconds: a place you stop in is remembered, so the Blink can jump back to it from anywhere. */
+  _rememberHere(dt) {
+    const g = this.g, fs = g.fs; this.scars.update(dt); this._remT = (this._remT || 0) + dt; if (this._remT < 3) return; this._remT = 0;
+    if (g.space?.active || fs.hSpeed > 40 || fs.y > (g.env?.groundAt?.(fs.x, fs.z) ?? 0) + 400) { this._stay = 0; return; }
+    this._stay = (this._stay || 0) + 3; if (this._stay < 6) return;
+    const name = g.ui?.place, ll = g.frame?.toLL(fs.x, fs.z); if (name && ll) rememberPlace(g.state.jumpPlaces ||= [], name, ll.lat, ll.lon);
+  }
+
+  /** The Blink's jump list: places you have been first (cheap), then a search of every place on the map (dearer). */
+  openJumps() {
+    const g = this.g, fs = g.fs, here = g.frame.toLL(fs.x, fs.z), places = g.state.jumpPlaces || [];
+    if (!this.jp) { this.jp = document.createElement('div'); this.jp.dataset.ui = '1'; this.jp.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,94vw);max-height:80vh;overflow:auto;background:rgba(6,10,20,.95);border:1px solid #1f6a64;border-radius:14px;padding:14px 16px;z-index:86;color:#e6fffb;font:14px/1.4 system-ui,sans-serif'; document.body.append(this.jp); }
+    const km = (p) => { const R = 6371, D = Math.PI / 180, a = Math.sin(((p.lat - here.lat) * D) / 2) ** 2 + Math.cos(here.lat * D) * Math.cos(p.lat * D) * Math.sin(((p.lon - here.lon) * D) / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(a)); };
+    const row = (p, known) => { const d = km(p), c = Math.round(jumpCost(d, known) * this.skill('p1Cost')); return `<button data-lat="${p.lat}" data-lon="${p.lon}" data-name="${(p.name + (p.country ? ', ' + p.country : '')).replace(/"/g, '')}" data-known="${known ? 1 : 0}" style="display:block;width:100%;text-align:left;font:inherit;color:inherit;background:rgba(41,224,200,${known ? 0.1 : 0.04});border:1px solid rgba(41,224,200,.25);border-radius:9px;padding:8px 10px;margin-top:6px"><b>${p.name}</b>${p.country ? `<span style="opacity:.7">, ${p.country}</span>` : ''}<span style="float:right;opacity:.75">${Math.round(d).toLocaleString('en-US')} km · ${c}</span></button>`; };
+    const draw = (q = '') => {
+      const found = q.trim().length > 1 ? findPlaces(q, 8) : [];
+      this.jp.innerHTML = `<b style="font-size:16px">Jump anywhere</b><div style="opacity:.7;font-size:12.5px;margin:2px 0 8px">Places you have been cost little stamina. Anywhere else on the map costs more. You have ${Math.round(g.state.hero.energy)}.</div>
+        <input id="mjq" placeholder="Search any town or city…" value="${q.replace(/"/g, '')}" style="width:100%;box-sizing:border-box;padding:9px 11px;border-radius:9px;border:1px solid #2a5;background:#0b1722;color:#fff;font:inherit;font-size:16px">
+        ${found.map((p) => row(p, false)).join('')}${places.length ? `<div style="margin-top:10px;opacity:.75;font-size:12px">PLACES YOU HAVE BEEN</div>${places.slice(0, 20).map((p) => row(p, true)).join('')}` : '<div style="margin-top:10px;opacity:.6;font-size:12.5px">Stop somewhere for a few seconds and it is remembered here.</div>'}
+        <div style="text-align:right;margin-top:10px"><button data-close style="font:inherit;background:#13222c;color:#e6fffb;border:1px solid #2b5;border-radius:8px;padding:6px 12px">Cancel</button></div>`;
+      const inp2 = this.jp.querySelector('#mjq'); inp2.oninput = () => { const v = inp2.value, pos = inp2.selectionStart; draw(v); const n = this.jp.querySelector('#mjq'); n.focus(); n.setSelectionRange(pos, pos); };
+      this.jp.querySelectorAll('[data-lat]').forEach((b) => b.onclick = () => { this.jp.style.display = 'none'; this.globalJump(+b.dataset.lat, +b.dataset.lon, b.dataset.name, b.dataset.known === '1'); });
+      this.jp.querySelector('[data-close]').onclick = () => { this.jp.style.display = 'none'; };
+    };
+    draw(); this.jp.style.display = 'block'; setTimeout(() => this.jp.querySelector('#mjq')?.focus({ preventScroll: true }), 30);
+  }
+
+  /** Teleport to any point on Earth: a scar where you were, a burst of air where you land. */
+  globalJump(lat, lon, name, known) {
+    const g = this.g, fs = g.fs, here = g.frame.toLL(fs.x, fs.z), D = Math.PI / 180, R = 6371;
+    const km = 2 * R * Math.asin(Math.sqrt(Math.sin(((lat - here.lat) * D) / 2) ** 2 + Math.cos(here.lat * D) * Math.cos(lat * D) * Math.sin(((lon - here.lon) * D) / 2) ** 2));
+    const cost = jumpCost(km, known) * this.skill('p1Cost'), h = g.state.hero;
+    if (h.energy < cost) { g.ui?.toast?.(`Not enough stamina for a ${Math.round(km).toLocaleString('en-US')} km jump (needs ${Math.round(cost)})`, 3); return false; }
+    h.energy -= cost; const cp = Math.cos(g.aim.pitch); this.scars.open([fs.x, fs.y, fs.z], [Math.sin(g.aim.yaw) * cp, 0, -Math.cos(g.aim.yaw) * cp], 2);
+    const wasWet = fs.depth > 0.2;
+    g.teleport(lat, lon, 1.5); fs.vx = fs.vy = fs.vz = 0; fs.mode = 'ground';
+    setTimeout(() => { this.scars.arrive([fs.x, fs.y, fs.z], 1.8); if (wasWet) g.fx?.emit('spray', [fs.x, fs.y, fs.z], 40, [0, 2, 0], 3); }, 60); // water you jumped out of comes with you
+    this.skills.use(this.a.id, 0, 2); g.ui?.toast?.(`Jumped ${Math.round(km).toLocaleString('en-US')} km to ${name}`, 4); g.bus?.emit('hero:jump', { km, name });
+    return true;
   }
 
   /** Weaver: climb walls you walk into; hold Shift in the air to swing from the nearest roof edge ahead. */

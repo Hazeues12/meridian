@@ -275,7 +275,7 @@ export class UI {
     if ((this._wxT = (this._wxT || 0) - dt) <= 0) { // local time and weather where you are
       this._wxT = 1; const lt = g.clock.local(hero.lat, hero.lon), w = g.weather, h12 = lt.hours % 12 || 12;
       const deg = Math.round((Math.atan2(w.wind.x, -w.wind.z) * 180) / Math.PI + 540) % 360, from = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
-      this.wxLine.textContent = `${h12}:${String(lt.minutes).padStart(2, '0')} ${lt.hours < 12 ? 'AM' : 'PM'} ${lt.zone} · ${weatherName(w.kind)} · ${Math.round(w.temp)}°C · wind ${Math.round(w.windSpeed)} m/s from ${from}${w.source === 'simulated' ? ' (simulated)' : ''}`;
+      this.wxLine.textContent = `${h12}:${String(lt.minutes).padStart(2, '0')} ${lt.hours < 12 ? 'AM' : 'PM'} ${lt.zone} · ${weatherName(w.kind)} · ${Math.round(w.temp)}°C · wind ${Math.round(w.windSpeed)} m/s from ${from}${w.source === 'simulated' ? ' (simulated)' : ''}${this.g.seaState?.now && (this.g.fs.depth > 0.1 || this.g.env?.waterColumn?.(this.g.fs.x, this.g.fs.z) || (this.g.env?.groundAt?.(this.g.fs.x, this.g.fs.z) ?? 1) < 1) ? ' · ' + this.g.seaState.words() : ''}`;
     }
     const airLabel=g.aviation?.nearby??'';
     if(airLabel!==this._airLabel){this._airLabel=airLabel;this.aviationS.textContent=airLabel;}

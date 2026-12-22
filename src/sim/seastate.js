@@ -1,0 +1,30 @@
+// Real sea state: wave height, direction and period where the hero is, from the Open-Meteo Marine API (free, no key;
+// https://open-meteo.com/en/docs/marine-weather-api, data from national weather services' wave models).
+// It drives how rough the water is and which way the swell runs, so a storm in the North Atlantic looks like one
+// and the Caribbean on a calm day looks calm. Offline, the sea falls back to the wind.
+
+export const MARINE_URL = (lat, lon) => `https://marine-api.open-meteo.com/v1/marine?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction&timezone=GMT`;
+
+/** Roughness for the water shader from a real significant wave height (m): 1 is a strong breeze sea, up to 3 for a storm. Pure. */
+export const roughFromWaves = (hs) => Math.max(0, Math.min(3, hs / 2.2));
+/** Unit (x east, z south) vector of the way waves travel, from the meteorological "coming from" direction. Pure. */
+export function travelVector(fromDeg) { const b = ((fromDeg + 180) % 360) * Math.PI / 180; return { x: Math.sin(b), z: -Math.cos(b) }; }
+/** Compass word for a "from" direction. Pure. */
+export const compass = (deg) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+
+export class SeaState {
+  constructor(fetchJson = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(String(r.status)); return r.json(); }) { this.fetchJson = fetchJson; this.now = null; this.at = null; this.busy = false; this.t = 1e9; }
+  /** Call every frame with the hero's place; it asks again every 15 minutes or after moving 40 km. */
+  update(dt, lat, lon) {
+    this.t += dt; if (this.busy) return;
+    const moved = this.at ? Math.hypot(lat - this.at.lat, (lon - this.at.lon) * Math.cos(lat * Math.PI / 180)) * 111 : 1e9;
+    if (this.t < 900 && moved < 40) return;
+    this.t = 0; this.busy = true; const at = { lat, lon };
+    this.fetchJson(MARINE_URL(lat, lon)).then((j) => {
+      const c = j?.current; this.at = at;
+      this.now = c && Number.isFinite(c.wave_height) ? { hs: c.wave_height, dir: c.wave_direction, period: c.wave_period, swell: c.swell_wave_height, swellDir: c.swell_wave_direction } : null; // inland points come back empty
+    }).catch(() => { this.at = at; this.now = null; }).finally(() => { this.busy = false; });
+  }
+  /** Words for the HUD, or '' when there is no sea data here. */
+  words() { const s = this.now; if (!s) return ''; return `sea ${s.hs.toFixed(1)} m from ${compass(s.dir)}${s.period ? `, every ${Math.round(s.period)} s` : ''}`; }
+}

@@ -1,6 +1,7 @@
 import { MAX_WATER_PULSES } from '../sim/water-response.js';
 import { waterPalette } from '../data/aquatic-habitats.js';
 import * as THREE from 'three';
+import { roughFromWaves, travelVector } from '../sim/seastate.js';
 
 // One wave field for the water shader and vessel motion, in local metres/seconds.
 const SWELLS = [
@@ -57,8 +58,9 @@ export class WaterSurface {
   }
   update(dt, weather, hero) {
     this.time += dt; this.uniforms.uWaterTime.value = this.time;
-    this.roughness = this.uniforms.uWaterRough.value = waterRoughness(weather.windSpeed, weather.wet);
-    if (weather.windSpeed > .01) this.uniforms.uWaterWind.value.set(weather.wind.x, weather.wind.z).normalize();
+    this.roughness = this.uniforms.uWaterRough.value = Math.max(waterRoughness(weather.windSpeed, weather.wet), this.sea?.hs != null ? roughFromWaves(this.sea.hs) : 0); // real waves where there is sea data (sim/seastate.js)
+    if (this.sea?.dir != null) { const v = travelVector(this.sea.dir); this.uniforms.uWaterWind.value.set(v.x, v.z); }
+    else if (weather.windSpeed > .01) this.uniforms.uWaterWind.value.set(weather.wind.x, weather.wind.z).normalize();
     this.uniforms.uWaterRain.value = weather.wet;
     if (hero && this.time >= (this.paletteAfter ?? 0)) {
       this.paletteAfter=this.time+.25;

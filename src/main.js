@@ -87,6 +87,9 @@ import { FrameGuard, errorText } from './core/guard.js';
 import { TOUCH, LOW_POWER, LIGHT } from './core/device.js';
 import { CrashWatch } from './core/crashwatch.js';
 import { Space } from './space/space.js';
+import { Landmarks } from './world/landmarks.js';
+import { Secrets } from './sim/secrets.js';
+import { SeaState } from './sim/seastate.js';
 import { TouchControls } from './ui/touch.js';
 import { mapWaterAt } from './world/water-raster.js';
 import { Kits } from './hero/kits.js';
@@ -332,6 +335,9 @@ export class Game {
     addEventListener('pagehide', () => this.save());
     this.heroics = new Heroics(this); this.systems.push(this.heroics); // the crime ladder, villains, wellbeing, restraint, solar power, story
     this.space = new Space(this); // past the atmosphere: the real solar system (space/)
+    this.landmarks = new Landmarks(this); // famous landmarks you can break (world/landmarks.js)
+    this.seaState = new SeaState(); // real wave height and direction (sim/seastate.js)
+    this.secrets = new Secrets(this); // hidden places with a piece of the story (sim/secrets.js)
     this.ui = new UI(this);
     if (TOUCH) this.touch = new TouchControls(this);
     this.kits = new Kits(this); this.kits.apply(this.state.character); // the hero type you created (hero/archetypes.js)
@@ -538,7 +544,7 @@ export class Game {
     const inp = this.input.snapshot(dt);
     if (this.photo?.active) { this.photo.step(dt, inp); return; } // photo mode: the world holds still while you frame the shot
     if (this.heroics?.hitStop > 0) { this.heroics.hitStop -= dt; dt *= 0.15; } // a big hit lands with a beat of slow motion
-    this.crashWatch?.update(dt);
+    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.secrets?.update(dt);
     if (this.creator?.open) { for (const k in inp) inp[k] = typeof inp[k] === 'number' ? 0 : typeof inp[k] === 'boolean' ? false : inp[k]; Object.assign(this.fs, { vx: 0, vy: 0, vz: 0 }); } // the character creator: the world keeps loading, the hero holds still
     const slowF = this.kits ? this.kits.slowFactor(inp) : 1; dt *= slowF; // the speedster's bullet time: the world slows, the hero doesn't
     if(this.marine?.active){
@@ -659,6 +665,7 @@ export class Game {
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
     this.markers.update(this.camera.position, performance.now() * 0.001);
     this._weather(dt);
+    if (!navigator.webdriver || this._seaTest) this.seaState.update(dt, hero.lat, hero.lon); this.water.sea = this.seaState.now; // real sea state (not fetched during automated tests)
     this.water.update(dt, this.weather, hero);
     this.sky.hemi.color.setHex(0xc4d6ee);this.sky.hemi.groundColor.setHex(0x6b6253);
     this.underwater.update(dt,this.camera,hero,fs,this.water,this.env,this.waterAction,

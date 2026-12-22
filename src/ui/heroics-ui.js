@@ -3,6 +3,7 @@
 import { CAST, ACTS } from '../sim/story.js';
 import { MOVE_WORD, kitWords } from '../hero/archetypes.js';
 import { TREES, MASTERY, xpForLevel } from '../hero/skills.js';
+import { SECRETS } from '../sim/secrets.js';
 import { VILLAINS, VILLAIN } from '../data/villains.js';
 import { KINDS } from '../sim/catastrophe.js';
 import { ALERT_SECONDS } from '../sim/villains.js';
@@ -25,6 +26,14 @@ export class HeroicsUI {
   }
   tabs() { return [['threats', 'Threats'], ['phone', `Phone${this.g.heroics.story.s.choices.length ? ' (!)' : ''}`], ['powers', 'Powers'], ['skills', `Skills${this.g.kits?.skills.of(this.g.kits.a.id).points ? ' (!)' : ''}`]]; }
   draw(id, b) { if (id === 'threats') return this._threats(b), true; if (id === 'phone') return this._phone(b), true; if (id === 'powers') return this._powers(b), true; if (id === 'skills') return this._skills(b), true; return false; }
+
+  /** Discoveries found, and rumours of the rest. */
+  _secrets(b, h) {
+    const st = this.g.state.secrets || {}, found = SECRETS.filter((s) => st[s.id]), left = SECRETS.filter((s) => !st[s.id]);
+    b.append(h('h3', {}, `Discoveries (${found.length} of ${SECRETS.length})`));
+    for (const s of found) b.append(h('div', { style: 'margin:6px 0' }, h('b', {}, s.name), h('div', { style: 'font-size:13px;opacity:.85' }, s.lore)));
+    if (left.length) { b.append(h('div', { class: 'muted', style: 'margin-top:8px' }, 'Rumours:')); for (const s of left.slice(0, 5)) b.append(h('div', { style: 'font-size:13px;opacity:.75;margin:3px 0' }, `· ${s.hint}`)); }
+  }
 
   /** The hero type's skill tree: three branches, learned with points (from deeds) and mastery (from use). */
   _skills(b) {
@@ -113,6 +122,7 @@ export class HeroicsUI {
     for (const r0 of H.growth.rows()) { if (KA && KA.id !== 'paragon' && r0.id === 'hearing') continue; const r = { ...r0, name: (KA && KA.id !== 'paragon' && rename[r0.id]) || r0.name }; b.append(h('div', { class: 'row' }, h('b', { style: 'min-width:130px' }, `${r.name} ${r.level}`), h('div', { class: 'bar', style: 'width:160px;display:inline-block' }, h('i', { style: `width:${r.need ? Math.round(100 * r.xp / r.need) : 100}%;background:#46d6ff` })), h('span', { style: 'opacity:.75;margin-left:8px' }, `+${r.bonus}% · ${r.how}`))); }
     b.append(h('h3', {}, 'Sunlight'), h('p', { style: 'margin:4px 0' }, `Right now: ${s.solarWord} (recharge ×${s.solar.toFixed(2)}). You run on the sun: energy comes back fastest in clear midday light, slowly at night and under cloud. Above the clouds (3 km) the sky is always clear. In orbit, in sunlight, you overcharge up to 150 energy: faster flight while it lasts.`));
     b.append(h('h3', {}, 'Restraint'), h('p', { style: 'margin:4px 0' }, `Care: ${s.careWord} (${Math.round(s.care)}). Clean catches ${R.clean} · rough ${R.rough} · lethal ${R.lethal} · sonic booms over people ${R.boom}.`), h('p', { style: 'opacity:.8;margin:4px 0' }, 'Reach people at under 18 m/s and nobody is hurt; up to 45 m/s they are injured; faster than that kills. Catch falling people while matching their speed (under 12 m/s difference). Stay below Mach 1 low over the city.'));
+    this._secrets(b, h);
   }
 
   options(b, row) {

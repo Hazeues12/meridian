@@ -73,7 +73,7 @@ export const ARCHETYPES = [
     colors: { suit: 0x1c1c22, accent: 0x29e0c8, cape: 0x1c1c22, trim: 0x29e0c8 },
     labels: { primary: 'Blink', secondary: 'Snatch', grab: 'Grab / throw', special: 'Long blink' },
     beam: { color: 0x29e0c8, range: 300 }, cone: 'magic',
-    controls: 'Arrows move · left mouse blinks to where you aim (300 m); aim at a threat to blink-strike it · Shift blinks 3 km ahead · right mouse snatches the nearest person in danger to safety · Q grab',
+    controls: 'Arrows move · left mouse blinks to where you aim (300 m); aim at a threat to blink-strike it · tap Shift to jump 3 km ahead, hold Shift to jump anywhere on Earth you have been (or find on the map) · right mouse snatches the nearest person in danger to safety · Q grab',
   },
   {
     id: 'kinetic', style: 'psychic', name: 'Kinetic', kind: 'The telekinetic',
@@ -113,7 +113,7 @@ export function ensureCharacter(c) {
 /** The on-screen touch pad for a hero type: [label, kind, code, class]. Fliers climb and dive; ground heroes jump. */
 export function padFor(a) {
   const L = a.labels, P = ['bit', 1, 'pri'], S = ['bit', 4, 'sec'];
-  const special = { velocity: ['Slow time', 'toggle'], tidecaller: ['Surge', 'toggle'], weaver: ['Swing', 'hold'], colossus: ['Super leap', 'hold'], blink: ['Long blink', 'tap'], arcanist: ['Portal', 'tap'] }[a.id] || [L.special, 'toggle'];
+  const special = { velocity: ['Slow time', 'toggle'], tidecaller: ['Surge', 'toggle'], weaver: ['Swing', 'hold'], colossus: ['Super leap', 'hold'], blink: ['Long jump', 'hold'], arcanist: ['Portal', 'tap'] }[a.id] || [L.special, 'toggle'];
   const fly = a.move === 'fly';
   return [
     fly ? ['Up', 'hold', 'Space', 'move'] : ['Jump', 'hold', 'Space', 'move'], [L.primary, ...P], [L.secondary, ...S],
