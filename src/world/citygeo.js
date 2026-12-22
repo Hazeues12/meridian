@@ -1,3 +1,5 @@
+import {sourceLinearColor,roofColors,facadeColors,ROOF} from '../data/building-architecture.js';
+import {roofHeightAt} from '../data/building-roofs.js';
 import {signedArea} from '../data/building-rings.js';
 import {markingCode} from '../data/road-local.js';
 import {causewayLift} from './miami-causeways.js';
@@ -90,7 +92,8 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const n = index.vn[i];
     if (!index.alive[i] || n < 3) continue;
     const holes=index.courtyards?.get(i)??[],hn=holes.reduce((sum,r)=>sum+r.length/2,0);
-    maxV += 4 * n + 2*hn + 12; maxI += 18 * n + 3 * (n - 2) + 9*hn + 6*holes.length + 24; // room for a pitched or hipped roof
+    const plan=index.roofPlans?.get(i);
+    maxV += 4 * n + 3*hn + 12 + (plan?12*n+3*plan.triangles.length:0); maxI += 18 * n + 3 * (n - 2) + 9*hn + 6*holes.length + 24+(plan?12*n+3*plan.triangles.length:0); // room for a pitched or hipped roof
   }
   const pos = new Float32Array(maxV * 3), col = new Uint8Array(maxV * 3), idx = new Uint32Array(maxI), bh = new Float32Array(maxV * 3); // bh: building base y, height and style, for facades and roofs
   const ranges = new Uint32Array(ids.length * 2);
@@ -104,11 +107,15 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const top = index.top[i], bot = index.bot[i];
     // footprint box, to decide on a pitched roof: houses whose footprint is close to a rectangle get a gable along their long side
     let area0 = 0; for (let j = 0; j < n; j++) { const a = 2 * (o + j), b = 2 * (o + ((j + 1) % n)); area0 += index.xz[a] * index.xz[b + 1] - index.xz[b] * index.xz[a + 1]; } area0 = Math.abs(area0) / 2;
-    const holeRings=index.courtyards?.get(i)??[];
+    const holeRings=index.courtyards?.get(i)??[],arch=index.architecture?.get(i),plan=index.roofPlans?.get(i);
     const height = top - bot, style = holeRings.length ? 0 : styleOf(height, area0);
     const b0 = i * 4, xMid = (index.bb[b0] + index.bb[b0 + 2]) * 0.5, zMid = (index.bb[b0 + 1] + index.bb[b0 + 3]) * 0.5;
-    const local = height < 22 && area0 < 1600 ? districts.find(d => (d.x-xMid)**2 + (d.z-zMid)**2 <= d.radius**2) : null;
-    const facadeStyle=style+((local?.material??0)*.1);
+    const local=districts.find(d=>height<(d.maxHeight??22)&&area0<(d.maxArea??1600)&&(d.x-xMid)**2+(d.z-zMid)**2<=d.radius**2);
+    const material=arch?.[5]||local?.material||0;
+    const facadeStyle=style+material*.01;
+    const mappedRoofColor=sourceLinearColor(arch?.[2])??roofColors[arch?.[4]]??null;
+    const roofStyle=style+(20+(arch?.[4]??0))*.01;
+    const taggedRoof=!!(arch?.[0]||mappedRoofColor),paintRoof=taggedRoof||!!local?.flatRoofs;
     const ll = frame && (local || style === 2) ? frame.toLL(xMid,zMid) : null;
     // Geographic seed, not the index slot (which changes on tile reload).
     const seed = ll ? Math.round(ll.lat*1e5)*31 + Math.round(ll.lon*1e5)*17 : i;
@@ -116,9 +123,9 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     // latitude alone used to assign this palette to the entire Southern Hemisphere.
     const usSouth = ll && ll.lat >= 24 && ll.lat <= 31.5 && ll.lon >= -115 && ll.lon <= -80;
     const roofs = local?.roofs ?? (usSouth && hash(seed) < .6 ? TILE : SHINGLE);
-    const roofColor = roofs[Math.floor(hash(seed+7)*roofs.length)];
+    const roofColor = mappedRoofColor??(taggedRoof&&!plan?[137,135,130]:roofs[Math.floor(hash(seed+7)*roofs.length)]);
     let gable = null, hip=null;
-    if (style === 2) {
+    if (style === 2 && !taggedRoof) {
       let mx = 0, mz = 0; for (let j = 0; j < n; j++) { mx += index.xz[2 * (o + j)]; mz += index.xz[2 * (o + j) + 1]; } mx /= n; mz /= n;
       let sxx = 0, szz = 0, sxz = 0; for (let j = 0; j < n; j++) { const dx = index.xz[2 * (o + j)] - mx, dz = index.xz[2 * (o + j) + 1] - mz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
       const ix = (j)=>2*(o+j), at=(j)=>[index.xz[ix(j)],index.xz[ix(j)+1]];
@@ -142,23 +149,35 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
       }
     }
     const wallTop = gable ? top-gable.rh : hip?top-hip.rh:top;
-    const [r, g, b] = local && !index.col[i] ? local.walls[Math.floor(hash(seed+19)*local.walls.length)] : paletteColor(i, height, index.col[i]);
+    const [r, g, b] = sourceLinearColor(arch?.[3])??(index.col[i]?paletteColor(i,height,index.col[i]):facadeColors[arch?.[5]]??(local?local.walls[Math.floor(hash(seed+19)*local.walls.length)]:paletteColor(i,height,0)));
+    if(plan){
+      const roofRgb=mappedRoofColor??roofColor,wallRgb=[r,g,b];
+      const V=(x,y,z,rgb,styleCode)=>{const v=nv++;pos.set([x-cx,y,z-cz],v*3);col.set(rgb,v*3);bh.set([bot,height,styleCode],v*3);idx[ni++]=v;};
+      const outer=Array.from(index.xz.subarray(2*o,2*(o+n))),positive=signedArea(outer)>0;
+      const wall=(a,b2)=>{
+        const A=[a[0],bot,a[1]],B=[b2[0],bot,b2[1]],C=[b2[0],roofHeightAt(plan,...b2)??plan.eave,b2[1]],D=[a[0],roofHeightAt(plan,...a)??plan.eave,a[1]];
+        for(const p of positive?[A,C,B,A,D,C]:[A,B,C,A,C,D])V(...p,wallRgb,facadeStyle);
+      };
+      for(let j=0;j<n;j++){const k=(j+1)%n,a=[outer[2*j],outer[2*j+1]],b2=[outer[2*k],outer[2*k+1]],m=[(a[0]+b2[0])/2,(a[1]+b2[1])/2];wall(a,m);wall(m,b2);}
+      for(const t of plan.triangles)for(let v=0;v<9;v+=3)V(t[v],t[v+1],t[v+2],roofRgb,roofStyle);
+      ranges[2*k]=start;ranges[2*k+1]=ni-start;continue;
+    }
     if(holeRings.length){
       // Closed exterior walls, reversed inner walls, and a genuinely open roof.
       // Keep the same building slot/range so destruction and selection still work.
       const outer=Array.from(index.xz.subarray(2*o,2*(o+n))),rings=[outer,...holeRings];
-      const flat=[],offsets=[];
+      const flat=[],offsets=[],stride=paintRoof?3:2;
       for(let q=0;q<rings.length;q++){
         const rr=rings[q],v0=flat.length/2,m=rr.length/2;
         if(q)offsets.push(v0);
         const positive=signedArea(rr)>0,flip=q? !positive:positive;
         for(let j=0;j<m;j++){
-          const x=rr[2*j]-cx,z=rr[2*j+1]-cz,base=nv+2*(v0+j);
+          const x=rr[2*j]-cx,z=rr[2*j+1]-cz,base=nv+stride*(v0+j);
           flat.push(x,z);
-          for(let k=0;k<2;k++){const v=base+k;pos.set([x,k?top:bot,z],3*v);col.set(k?[r,g,b]:[r*.72,g*.72,b*.72],3*v);bh.set([bot,height,facadeStyle],3*v);}
+          for(let k=0;k<stride;k++){const v=base+k;pos.set([x,k?top:bot,z],3*v);col.set(k===2?(mappedRoofColor??roofColor):k?[r,g,b]:[r*.72,g*.72,b*.72],3*v);bh.set([bot,height,k===2?roofStyle:facadeStyle],3*v);}
         }
         for(let j=0;j<m;j++){
-          const a=nv+2*(v0+j),b2=nv+2*(v0+(j+1)%m);
+          const a=nv+stride*(v0+j),b2=nv+stride*(v0+(j+1)%m);
           for(const v of flip?[a,b2+1,b2,a,a+1,b2+1]:[a,b2,b2+1,a,b2+1,a+1])idx[ni++]=v;
         }
       }
@@ -167,9 +186,9 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
         let a=tri[t],b2=tri[t+1],c=tri[t+2];
         const ux=flat[2*b2]-flat[2*a],uz=flat[2*b2+1]-flat[2*a+1],vx=flat[2*c]-flat[2*a],vz=flat[2*c+1]-flat[2*a+1];
         if(uz*vx-ux*vz<0)[b2,c]=[c,b2];
-        for(const v of [a,b2,c])idx[ni++]=nv+2*v+1;
+        for(const v of [a,b2,c])idx[ni++]=nv+stride*v+stride-1;
       }
-      ranges[2*k]=start;ranges[2*k+1]=ni-start;nv+=flat.length;
+      ranges[2*k]=start;ranges[2*k+1]=ni-start;nv+=flat.length/2*stride;
       continue;
     }
     ring.length = 0;
@@ -226,16 +245,18 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
       nv += 4 * n;
       continue;
     }
+    const roofBase=nv+(paintRoof?2*n:n);
+    if(paintRoof)for(let j=0;j<n;j++){const v=roofBase+j;pos.set([ring[2*j],top,ring[2*j+1]],3*v);col.set(mappedRoofColor??roofColor,3*v);bh.set([bot,height,roofStyle],3*v);}
     const tri = earcut(ring, null, 2);
     for (let t = 0; t < tri.length; t += 3) {
       let a = tri[t], bb = tri[t + 1], c = tri[t + 2];
       const ux = ring[2 * bb] - ring[2 * a], uz = ring[2 * bb + 1] - ring[2 * a + 1];
       const vx = ring[2 * c] - ring[2 * a], vz = ring[2 * c + 1] - ring[2 * a + 1];
       if (uz * vx - ux * vz < 0) { const tmp = bb; bb = c; c = tmp; }
-      idx[ni++] = nv + n + a; idx[ni++] = nv + n + bb; idx[ni++] = nv + n + c;
+      idx[ni++] = roofBase + a; idx[ni++] = roofBase + bb; idx[ni++] = roofBase + c;
     }
     ranges[2 * k] = start; ranges[2 * k + 1] = ni - start;
-    nv += 2 * n;
+    nv += (paintRoof?3:2)*n;
   }
   return { pos: pos.slice(0, nv * 3), col: col.slice(0, nv * 3), idx: idx.slice(0, ni), ranges, bh: bh.slice(0, nv * 3) };
 }

@@ -1,3 +1,5 @@
+import {mappedRoofPlan,roofHeightAt,rayRoof} from '../data/building-roofs.js';
+import {archRecords} from '../data/building-architecture.js';
 import {holeRecords,ringContains} from '../data/building-rings.js';
 // Pure spatial index over the baked building footprints (no THREE). Used by flight collision,
 // powers (raycast), incidents (queries) and damage (kill/revive). Coordinates are game-local meters.
@@ -19,7 +21,7 @@ export class BuildingIndex {
     this.grid = new Map(); // cell key -> array of slots
     this.free = [];        // [{start,n,vstart,vn}] freed ranges for reuse
     this._stamp = 0;
-    this.blocks = new Set();this.courtyards=new Map();
+    this.blocks = new Set();this.courtyards=new Map();this.architecture=new Map();this.roofPlans=new Map();
     if (pack) this.addBlock(pack.arrays, groundAt);
   }
 
@@ -61,11 +63,12 @@ export class BuildingIndex {
   addBlock(a, groundAt = () => 0) {
     const N = a.b_n.length;
     let V = 0; for (let i = 0; i < N; i++) V += a.b_n[i];
-    const blk = this._alloc(N, V),holes=holeRecords(a);
+    const blk = this._alloc(N, V),holes=holeRecords(a),arch=archRecords(a);
     let k = 0;
     for (let j = 0; j < N; j++) {
       const i = blk.start + j, n = a.b_n[j], vo = blk.vstart + k;
       this.vo[i] = vo; this.vn[i] = n;
+      if(arch.has(j))this.architecture.set(i,arch.get(j));else this.architecture.delete(i);
       const rs=holes.get(j);if(rs?.length)this.courtyards.set(i,rs.map(r=>Float32Array.from(r,x=>x/10)));else this.courtyards.delete(i);
       let px = a.b_anchor[2 * j] / 10, pz = a.b_anchor[2 * j + 1] / 10;
       let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
@@ -97,7 +100,15 @@ export class BuildingIndex {
     for (let k = 0; k < n; k += step) low = Math.min(low, groundAt(this.xz[2 * (o + k)], this.xz[2 * (o + k) + 1]));
     this.base[i] = base; this.top[i] = base + this.hgt[i];
     this.bot[i] = this.minh[i] > 0 ? base + this.minh[i] : low - 2;
+    this._planRoof(i);
   }
+  _planRoof(i){
+    const a=this.architecture.get(i),o=this.vo[i],n=this.vn[i];
+    const plan=a&&!this.courtyards.has(i)?mappedRoofPlan(this.xz.subarray(2*o,2*(o+n)),a,this.top[i],this.base[i],this.minh[i]):null;
+    if(plan)this.roofPlans.set(i,plan);else this.roofPlans.delete(i);
+  }
+  setArchitecture(i,a){if(this.valid[i]){this.architecture.set(i,a);this._planRoof(i);}}
+  roofAt(i,x,z){return roofHeightAt(this.roofPlans.get(i),x,z)??this.top[i];}
   /** Ground changed under a block (finer elevation arrived): seat its buildings again. */
   reseatBlock(blk, groundAt) { for (let i = blk.start; i < blk.start + blk.n; i++) if (this.valid[i]) this._seat(i, groundAt); }
 
@@ -106,7 +117,7 @@ export class BuildingIndex {
     if (!this.blocks.delete(blk)) return;
     const touched = new Set();
     for (let i = blk.start; i < blk.start + blk.n; i++) {
-      this.valid[i] = 0; this.alive[i] = 0; this.courtyards.delete(i);
+      this.valid[i] = 0; this.alive[i] = 0; this.courtyards.delete(i);this.architecture.delete(i);this.roofPlans.delete(i);
       const b = 4 * i;
       for (let cz = Math.floor(this.bb[b + 1] / CELL); cz <= Math.floor(this.bb[b + 3] / CELL); cz++) for (let cx = Math.floor(this.bb[b] / CELL); cx <= Math.floor(this.bb[b + 2] / CELL); cx++) touched.add(this._key(cx, cz));
     }
@@ -115,7 +126,7 @@ export class BuildingIndex {
   }
 
   /** Remove everything (frame change). */
-  clear() { this.grid.clear(); this.free = []; this.blocks.clear(); this.courtyards.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
+  clear() { this.grid.clear(); this.free = []; this.blocks.clear(); this.courtyards.clear(); this.architecture.clear(); this.roofPlans.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
 
   kill(i) { this.alive[i] = 0; }
   revive(i) { this.alive[i] = 1; }
@@ -141,7 +152,7 @@ export class BuildingIndex {
       if (!this.alive[i] || this.top[i] <= best) continue;
       const b = 4 * i;
       if (x < this.bb[b] || x > this.bb[b + 2] || z < this.bb[b + 1] || z > this.bb[b + 3]) continue;
-      if (this._pip(i, x, z)) best = this.top[i];
+      if (this._pip(i, x, z)) best = Math.max(best,this.roofAt(i,x,z));
     }
     return best;
   }
@@ -154,7 +165,7 @@ export class BuildingIndex {
       if (!this.alive[i] || y > this.top[i] || y < this.bot[i]) continue;
       const b = 4 * i;
       if (x < this.bb[b] || x > this.bb[b + 2] || z < this.bb[b + 1] || z > this.bb[b + 3]) continue;
-      if (this._pip(i, x, z)) return i;
+      if (y<=this.roofAt(i,x,z)&&this._pip(i, x, z)) return i;
     }
     return -1;
   }
@@ -190,14 +201,15 @@ export class BuildingIndex {
         if(Math.abs(den)<1e-12)continue;
         const t=((px-ax)*ez-(pz-az)*ex)/den,s=((px-ax)*dz-(pz-az)*dx)/den;
         if(t<0||t>=bt||s<0||s>1)continue;
-        const y=ay+dy*t;if(y<bot||y>top)continue;
+        const y=ay+dy*t;if(y<bot||y>this.roofAt(i,ax+dx*t,az+dz*t))continue;
         let nx=ez,nz=-ex;const len=Math.hypot(nx,nz)||1;nx/=len;nz/=len;
         if(nx*dx+nz*dz>0){nx=-nx;nz=-nz;}
         bt=t;hx=nx;hy=0;hz=nz;found=true;
       }
     }
     // roof (from above only)
-    if (dy < 0 && ay >= top) {
+    const plan=this.roofPlans.get(i);if(plan){const h=rayRoof(plan,ax,ay,az,dx,dy,dz,bt);if(h){bt=h.t;hx=h.nx;hy=h.ny;hz=h.nz;found=true;}}
+    else if (dy < 0 && ay >= top) {
       const t = (top - ay) / dy;
       if (t >= 0 && t < bt && this._pip(i, ax + dx * t, az + dz * t)) { bt = t; hx = 0; hy = 1; hz = 0; found = true; }
     }
@@ -209,7 +221,7 @@ export class BuildingIndex {
   inside(i, x, y, z) {
     if (!this.valid[i] || y > this.top[i] || y < this.bot[i]) return false;
     const b = 4 * i; if (x < this.bb[b] || x > this.bb[b + 2] || z < this.bb[b + 1] || z > this.bb[b + 3]) return false;
-    return this._pip(i, x, z);
+    return y<=this.roofAt(i,x,z)&&this._pip(i, x, z);
   }
 
   raycast(ax, ay, az, bx, by, bz, exclude = -1) {

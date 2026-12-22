@@ -1,3 +1,4 @@
+import nycArchitecture from './local/architecture-nyc.js';
 // Serves the baked New York pack as z14 tiles in the same shape tiledecode.js produces, so the city streams the same way online
 // or offline (and inside the Claude artifact, which blocks network tiles). Tiles fully inside the baked area come from here first;
 // edge tiles that the bake only partly covers prefer the network and fall back to the partial baked tile.
@@ -46,13 +47,15 @@ export class BakedTiles {
     const ids = this.bTiles.get(key) || [];
     let V = 0; for (const i of ids) V += a.b_n[i];
     const b = { b_anchor: new Int32Array(ids.length * 2), b_h: new Uint16Array(ids.length), b_minh: new Uint16Array(ids.length), b_col: new Uint32Array(ids.length), b_n: new Uint8Array(ids.length), b_v: new Int16Array(V * 2) };
-    let o = 0;
+    let o = 0;const arch=[];
     ids.forEach((i, j) => {
       const [ax, az] = to(a.b_anchor[2 * i] / 10, a.b_anchor[2 * i + 1] / 10);
       b.b_anchor[2 * j] = Math.round(ax * 10); b.b_anchor[2 * j + 1] = Math.round(az * 10);
+      const meta=nycArchitecture[this.keys[i]];if(meta)arch.push(j,...meta);
       b.b_h[j] = a.b_h[i]; b.b_minh[j] = a.b_minh[i]; b.b_col[j] = a.b_col[i]; b.b_n[j] = a.b_n[i];
       b.b_v.set(a.b_v.subarray(2 * this.vStart[i], 2 * this.vStart[i + 1]), 2 * o); o += a.b_n[i];
     });
+    b.b_arch=Uint32Array.from(arch);
     // roads: consecutive segments of one polyline inside this tile become one polyline
     const segs = this.rTiles.get(key) || [];
     const cls = [], flag = [], vstart = [0], v = [];

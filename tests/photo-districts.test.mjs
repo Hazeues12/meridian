@@ -11,8 +11,8 @@ const color=(g,k)=>Array.from(g.col.slice(k*3,k*3+3));
 const matches=(palette,rgb)=>palette.some(c=>c.every((v,j)=>v===rgb[j]));
 const bounds=(x,z,r=50)=>({x0:x-r,z0:z-r,x1:x+r,z1:z+r});
 
-test('eleven independent photo districts affect only nearby mapped low-rises',()=>{
- assert.equal(PHOTO_DISTRICTS.length,11);
+test('thirteen independent photo districts affect only nearby mapped low-rises',()=>{
+ assert.equal(PHOTO_DISTRICTS.length,13);
  for(const d of PHOTO_DISTRICTS){
   const frame=new Frame(d.lat,d.lon),ds=photoDistrictsForTile(frame,bounds(0,0));
   assert.deepEqual(ds.map(d=>d.id),[d.id]);
@@ -20,10 +20,8 @@ test('eleven independent photo districts affect only nearby mapped low-rises',()
   const generic=buildBuildings(block(0,0),[0],{cx:0,cz:0,frame});
   assert.ok(matches(d.walls,color(g,4)),d.id+' facade');
   assert.ok(matches(d.roofs,color(g,8)),d.id+' roof');
-  assert.deepEqual(g.pos,generic.pos);
-  assert.deepEqual(g.idx,generic.idx);
-  assert.deepEqual(g.ranges,generic.ranges);
-  assert.ok(Math.abs(g.bh[2]-(2+(d.material??0)*.1))<1e-5,d.id+' material channel');
+  if(!d.flatRoofs){assert.deepEqual(g.pos,generic.pos);assert.deepEqual(g.idx,generic.idx);assert.deepEqual(g.ranges,generic.ranges);}
+  assert.ok(Math.abs(g.bh[2]-(2+(d.material??0)*.01))<1e-5,d.id+' material channel');
   const tagged=buildBuildings(block(0,0,8,0x7e96b2),[0],{cx:0,cz:0,frame,districts:ds});
   assert.deepEqual(color(tagged,4),[126,150,178]);
   const tall=block(0,0,43);

@@ -58,3 +58,15 @@ test('a late optional result cannot draw a previous town after teleport',async()
  assert.equal(s.detailCount,0);
  assert.equal(city.tiles.size,0);
 });
+
+test('late architecture matches the resident source ID and centroid, preserves destruction and road tile',async()=>{
+ const {s,r,index,city,finish}=rig(),slot=r.blk.start,oldTile=r.tile;
+ r.tile.arrays.b_id=Float64Array.from([1020]);r.tile.keys[0]='35.00000,9.00000,50,0';
+ let dirty=0;city.markDirty=k=>{assert.equal(k,'mock');dirty++;};
+ index.kill(slot);
+ const p=s._loadDetail(r),extra=tile([]);
+ extra.archUpdates=[[1020,'35.00001,9.00000',[1,0,0,0,0,0,0,0]],[1020,'35.00000,9.00000',[2,15,0,0,0,0,0,0]]];
+ finish(extra);await p;
+ assert.equal(dirty,1);assert.equal(r.tile,oldTile);assert.equal(index.alive[slot],0);assert.equal(index.architecture.get(slot)[0],2);
+ assert.equal(index.roofPlans.size,1);assert.equal(s.stats.buildings,1);assert.equal(city.tiles.size,1);assert.equal(r.detailRetry,Infinity);
+});

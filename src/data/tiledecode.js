@@ -1,4 +1,6 @@
+import buildingStyles from './local/architecture-spots.js';
 import linzMurchison from './local/linz-murchison.json' with {type:'json'};
+import {architectureOf,boundsOf,similarFootprint} from './building-architecture.js';
 import {holeArrays,validCourtyards} from './building-rings.js';
 import {roadMeta,createRoadLabels} from './road-detail.js';
 import { mappedWaterType } from './water-types.js';
@@ -56,8 +58,9 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
     if (pts.length > 1 && Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.z - b.z) < 1e-6) pts.pop();
     return pts;
   };
-  const holeOwner=[],holeN=[],holeV=[];
-  const bld = { anchor: [], h: [], minh: [], col: [], n: [], v: [], key: [] };
+  const holeOwner=[],holeN=[],holeV=[],arch=[];
+  const styleRows=buildingStyles[x+'/'+y]??{},archUpdates=[];
+  const bld = { id:[],anchor: [], h: [], minh: [], col: [], n: [], v: [], key: [] };
   const road = { cls: [], flag: [], dir: [], walk: [], layer:[], form:[], lanes:[], surface:[], names:[], vstart: [0], v: [] };
   const water = new PolySet(), parks = new PolySet(), flow = [];
   const places = [];
@@ -68,7 +71,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
     const vt = new VectorTile(new PbfReader(bytes));
     const L = vt.layers;
     // One footprint into the arrays. ring: [[lon, lat], ...]; h: metres or NaN when nobody knows; colour: 0xRRGGBB or 0.
-    const emit = (ring, h, mhIn, colour, cx, cy, holes=[]) => {
+    const emit = (ring, h, mhIn, colour, cx, cy, holes=[],meta=null,id=0) => {
       seen++;
       const rawPts=toLocalRing(ring);
       // Do not simplify across tiny connecting walls of a courtyard polygon.
@@ -104,7 +107,8 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
       const valid=validCourtyards(outerDm,candidates);
       rejectedCourtyards+=candidates.length-valid.length;
       for(const coords of valid){holeOwner.push(bld.n.length);holeN.push(coords.length/2);holeV.push(...coords);}
-      bld.n.push(pts.length);
+      if(meta?.some(Boolean))arch.push(bld.n.length,...meta);
+      bld.id.push(Number(id)||0);bld.n.push(pts.length);
       bld.key.push(`${cy.toFixed(5)},${cx.toFixed(5)},${Math.round(h * 10)},${Math.round(mh * 10)}`); // stable across data updates: where it is and its size (stacked parts share a centre), not its order in the tile
     };
     const ov = overtureFootprints(extra?.overture, x, y, z), osmGrid = new FootprintGrid();
@@ -119,11 +123,16 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
         if(here||localRings.length)osmGrid.add(outer); // buffered neighbour also suppresses duplicate LINZ roofs
         if(!here)continue; // the neighbouring tile owns it
         let h = Number(p.render_height), mh = Number(p.render_min_height) || 0;
+        const native=architectureOf(p),match=ov.match(outer,h,mh);
+        const coord=cy.toFixed(5)+','+cx.toFixed(5),id=Number(ft.id)||0;
+        const saved=z===14?styleRows[id+'|'+coord]:null;
+        const meta=native??match?.arch??saved??null;
+        if(extra?.onlyNew&&meta&&id)archUpdates.push([id,coord,meta]);
         if (!(Number.isFinite(h) && h > 0 && h !== DEFAULT_H)) { // OpenMapTiles' 5 m stands for "unknown": ask Overture
           const o = ov.at(cx, cy);
           if (o) { h = o.h; mh = o.minh; heightsFromOverture++; } else h = NaN;
         }
-        if (!extra?.onlyNew) emit(outer, h, mh, typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? parseInt(p.colour.slice(1), 16) : 0, cx, cy, poly.slice(1));
+        if (!extra?.onlyNew) emit(outer, h, mh, typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? parseInt(p.colour.slice(1), 16) : 0, cx, cy, poly.slice(1),meta,id);
       }
     }
     const linzGrid=new FootprintGrid();
@@ -144,7 +153,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
     if (!extra?.heightsOnly) for (const o of ov.list) {
       if (o.fromOsm || !inTile(o.cx, o.cy) || osmGrid.covers(o.cx, o.cy) || linzGrid.overlapsBox(o.ring)) continue;
       const before = bld.n.length;
-      emit(o.ring, o.h, o.minh, 0, o.cx, o.cy, o.holes); addedFromOverture += bld.n.length-before;
+      emit(o.ring, o.h, o.minh, 0, o.cx, o.cy, o.holes,o.arch); addedFromOverture += bld.n.length-before;
     }
     if (!extra?.onlyNew) {
     const labels=createRoadLabels(L.transportation_name);
@@ -204,12 +213,12 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
   }
   const arrays = {
     b_anchor: Int32Array.from(bld.anchor), b_h: Uint16Array.from(bld.h), b_minh: Uint16Array.from(bld.minh), b_col: Uint32Array.from(bld.col),
-    b_n: Uint8Array.from(bld.n), b_v: Int16Array.from(bld.v), ...holeArrays(holeOwner,holeN,holeV),
+    b_id:Float64Array.from(bld.id), b_n: Uint8Array.from(bld.n), b_v: Int16Array.from(bld.v), ...holeArrays(holeOwner,holeN,holeV), b_arch:Uint32Array.from(arch),
     r_class: Uint8Array.from(road.cls), r_dir: Int8Array.from(road.dir), r_flag: Uint8Array.from(road.flag), r_walk: Uint8Array.from(road.walk), r_vstart: Uint32Array.from(road.vstart), r_v: Float32Array.from(road.v),
     r_layer:Int8Array.from(road.layer),r_form:Uint8Array.from(road.form),r_lanes:Uint8Array.from(road.lanes),r_surface:Uint8Array.from(road.surface),
     w_line: Float32Array.from(flow), ...water.arrays('w'), ...parks.arrays('p'),
   };
-  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays, roadNames:road.names, keys: bld.key, places, stats: { buildings: bld.n.length, courtyardRings:holeN.length,rejectedCourtyards, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, roads: road.cls.length } };
+  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays,archUpdates, roadNames:road.names, keys: bld.key, places, stats: { buildings: bld.n.length, courtyardRings:holeN.length,architectureBuildings:arch.length/9,rejectedCourtyards, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, roads: road.cls.length } };
 }
 
 /** Typed arrays to hand to postMessage as transferables. */
@@ -250,7 +259,7 @@ export class FootprintGrid {
 }
 /** Decode an Overture buildings tile: [{ ring, cx, cy, h, minh, fromOsm }] plus a lookup by point. Empty when there is none. */
 export function overtureFootprints(buf, x, y, z) {
-  const list = [], grid = new FootprintGrid();
+  const list = [], grid = new FootprintGrid(),rich=new FootprintGrid();
   const bytes = buf instanceof Uint8Array ? buf : buf ? new Uint8Array(buf) : null;
   if (bytes?.length) {
     const vt = new VectorTile(new PbfReader(bytes));
@@ -263,10 +272,24 @@ export function overtureFootprints(buf, x, y, z) {
         const minh = Math.max(0, Number(p.min_height) || 0), fromOsm = /OpenStreetMap/i.test(String(p['@geometry_source'] || ''));
         for (const poly of polysOf(f.toGeoJSON(x, y, z).geometry)) {
           const ring = poly[0]; let cx = 0, cy = 0; for (const q of ring) { cx += q[0]; cy += q[1]; } cx /= ring.length; cy /= ring.length;
-          const o = { ring, holes:poly.slice(1), cx, cy, h, minh, fromOsm }; list.push(o); if (h > 0) grid.add(ring, o);
+          const arch=architectureOf(p);
+          const o = { ring, holes:poly.slice(1), cx, cy, h, minh, fromOsm,arch }; list.push(o); if (h > 0) grid.add(ring, o);
+          if(arch){o.bounds=boundsOf(ring);rich.add(ring,o);}
         }
       }
     }
   }
-  return { list, at: (lon, lat) => grid.find(lon, lat) };
+  return { list, at: (lon, lat) => grid.find(lon, lat),match:(ring,h,mh)=>{
+    if(!rich.cells.size)return null;
+    const b=boundsOf(ring),x=(b.w+b.e)/2,y=(b.s+b.n)/2;
+    let best=null,score=0,ambiguous=false;
+    for(const [,o]of rich.cells.get(cellKey(x,y))??[]){
+      if(Math.abs(o.minh-mh)>1.1)continue;
+      if(h>5&&o.h>0&&Math.abs(h-o.h)>Math.max(3,h*.25))continue;
+      const a=similarFootprint(b,o.bounds);
+      if(a>score+.005){best=o;score=a;ambiguous=false;}
+      else if(a>0&&Math.abs(a-score)<=.005&&best&&String(best.arch)!==String(o.arch))ambiguous=true;
+    }
+    return ambiguous?null:best;
+  } };
 }

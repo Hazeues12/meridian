@@ -383,3 +383,22 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
 - Actual photos help identify architecture; source geometry alone does not
   establish facade materials or ground-level access. Reuse the A/B visual
   harness and four in-game reviewed spots for future improvements.
+
+### Dec 22 full building-attribute layer
+- Check the actual provider payload, not only the advertised schema. Overture
+  December PMTiles really carries roof shape/height/direction, roof and facade
+  material/color, including in Vienna, Paris, Barcelona, Tokyo, Hong Kong,
+  Nairobi, Sydney, São Paulo and Midtown. OpenMapTiles alone drops these tags.
+- Preserve existing map topology, feature slots, traffic and destruction state.
+  Match only geometrically compatible footprints with compatible vertical
+  levels; reject conflicting ambiguous choices. Optional later data must
+  enrich exact resident IDs and centroids rather than rebuild the city.
+- Render roof geometry and collision from the same slope triangles; cap
+  construction within the actual mapped footprint and tagged total height.
+  Do not fill courtyards, invent unknown roof types or infer exact façades.
+  Explicit tagged color beats local photographic palettes. Municipal photos
+  guided bounded Paris/Barcelona palettes, not image texture copying.
+- Avoid shipping the full Overture tiles. The compact identity/coordinate
+  codec round-trips exact attributes and saves hundreds of kilobytes in the
+  standalone HTML (tested under 16 MiB). Legacy NYC uses the stable baked
+  footprint key and separate snapshot.

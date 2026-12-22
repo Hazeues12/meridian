@@ -26,7 +26,7 @@ try{
  if(i<0){if(Date.now()-started>720000||process.argv.includes('--available-only'))break;await new Promise(r=>setTimeout(r,2000));continue;}
  const row=queue.splice(i,1)[0];
  try{const r=await p.evaluate(r=>window.renderAnchor(r),row);
- for(const tag of ['overview','street','courtyardAfter','courtyardBefore'])if(r[tag]){fs.writeFileSync(shots+'/'+row.id+'-'+tag+'.png',Buffer.from(r[tag],'base64'));delete r[tag];}
+ for(const tag of ['overview','street','courtyardAfter','courtyardBefore','architectureAfter','architectureBefore'])if(r[tag]){fs.writeFileSync(shots+'/'+row.id+'-'+tag+'.png',Buffer.from(r[tag],'base64'));delete r[tag];}
  fs.writeFileSync(shots+'/'+row.id+'.json',JSON.stringify({...row,...r,status:'rendered'}));complete++;if(complete%10===0||complete===1)console.log(complete,row.entry,r.roads,r.buildings);
  }catch(e){fs.writeFileSync(shots+'/'+row.id+'.json',JSON.stringify({...row,status:'render-error',error:e.message.slice(0,300)}));console.log('ERROR',row.entry,e.message.slice(0,150));}
  if(errors.length){console.log('Browser errors',errors.slice(0,5));break;}

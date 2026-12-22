@@ -64,17 +64,20 @@ const WINDOWS_FRAG_BODY = `
   }
   vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));
   float wall = gl_FrontFacing ? 1.0 - smoothstep(0.35, 0.6, abs(wn.y)) : 0.0;
-  float materialCode=floor(fract(vBH.z)*10.+.5); // windows and rooms only on the outside
-  if (gl_FrontFacing && wn.y > 0.6 && wn.y < 0.97) { // pitched roofs: courses of shingles or tiles running along the slope
+  float code=floor(fract(vBH.z)*100.+.5);
+  float materialCode=code;bool mappedRoof=code>=20.;
+  if(mappedRoof){wall=0.;materialCode=code-20.;} // windows and rooms only on the outside
+  if (gl_FrontFacing && (mappedRoof || wn.y > 0.6) && wn.y < 0.97) { // pitched roofs: courses of shingles or tiles running along the slope
     float course = fract(vWPos.y * 4.2 + 0.0); diffuseColor.rgb *= 0.88 + 0.12 * step(0.3, course) + 0.05 * h21(floor(vWPos.xz * 1.5));
-    if(materialCode==2.||materialCode==3.){
+    if((mappedRoof&&(materialCode==2.||materialCode==3.||materialCode==4.))||(!mappedRoof&&(materialCode==2.||materialCode==3.))){
       float coord=(abs(wn.x)>abs(wn.z)?vWPos.z:vWPos.x)*6.;
       float ribs=pow(.5+.5*cos(coord*6.283),6.)*(1.-smoothstep(.12,.7,fwidth(coord)));
       diffuseColor.rgb*=.91+.12*ribs;
     }
   } else if (gl_FrontFacing && wn.y >= 0.97) { // flat roofs: gravel, with darker plant rooms and water tanks here and there
     vec2 rc = floor(vWPos.xz / 6.0); float unit = step(0.82, h21(rc + 3.7)) * step(0.15, fract(vWPos.x / 6.0)) * step(fract(vWPos.x / 6.0), 0.75) * step(0.2, fract(vWPos.z / 6.0)) * step(fract(vWPos.z / 6.0), 0.7);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.43, 0.42, 0.4) * (0.92 + 0.16 * h21(floor(vWPos.xz * 0.8))), 0.65) * (1.0 - 0.35 * unit);
+    if(mappedRoof)diffuseColor.rgb*=.95+.08*h21(floor(vWPos.xz*2.));
+    else diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.43, 0.42, 0.4) * (0.92 + 0.16 * h21(floor(vWPos.xz * 0.8))), 0.65) * (1.0 - 0.35 * unit);
   }
   // the real roof from the aerial photo, on low buildings only: a tall tower leans in the photo, so its roof would land beside it
   if (gl_FrontFacing && wn.y > 0.6 && uRoofBox.w > 0.0 && vBH.y > 0.0 && vBH.y < 40.0) {
@@ -87,7 +90,7 @@ const WINDOWS_FRAG_BODY = `
   if (wall > 0.0) {
     vec3 tng = normalize(vec3(-wn.z, 0.0, wn.x));
     // facade style from the building's real height: glass curtain walls on towers, punched windows on offices and flats, small windows on houses
-    float H = vBH.y, yb = vWPos.y - vBH.x, glassT = step(55.0, H), house = step(1.5, vBH.z), shed = step(0.5, vBH.z) * (1.0 - house); // style: inferred from size (house, warehouse/factory, other)
+    float H = vBH.y, yb = vWPos.y - vBH.x, glassT = materialCode==6.?1.:materialCode>0.?0.:step(55.0, H), house = step(1.5, vBH.z), shed = step(0.5, vBH.z) * (1.0 - house); // style: inferred from size (house, warehouse/factory, other)
     vec2 csz = glassT > 0.5 ? vec2(1.8, 3.8) : house > 0.5 ? vec2(3.0, 3.0) : vec2(3.6, 3.4);
     vec2 cell = vec2(dot(vWPos, tng) / csz.x, (H > 0.0 ? yb : vWPos.y) / csz.y);
     vec2 f = fract(cell), id = floor(cell);
@@ -120,8 +123,8 @@ const WINDOWS_FRAG_BODY = `
       }else if(materialCode==2.||materialCode==3.){
         float aaStucco=1.-smoothstep(.22,.9,max(fwidth(along*9.),fwidth(yb*9.)));
         base*=.98+.065*h21(floor(vec2(along,yb)*9.))*aaStucco;
-      }else if(materialCode==4.){
-        vec2 blocks=vec2(along*1.9+mod(floor(yb*2.9),2.)*.5,yb*2.9);
+      }else if(materialCode==4.||materialCode==5.){
+        float scale=materialCode==5.?2.4:1.;vec2 blocks=vec2(along*1.9*scale+mod(floor(yb*2.9*scale),2.)*.5,yb*2.9*scale);
         float seams=(1.-smoothstep(.035,.12,min(abs(fract(blocks.x)-.5),abs(fract(blocks.y)-.5))))*(1.-smoothstep(.12,.7,max(fwidth(blocks.x),fwidth(blocks.y))));
         base*=1.-.13*seams+.035*h21(floor(blocks));
       }
@@ -354,7 +357,7 @@ export class City {
     for (let k = 0; k < n; k++) ring.push(I.xz[2 * (o + k)], I.xz[2 * (o + k) + 1]);
     const offsets=[];for(const r of I.courtyards?.get(i)??[]){offsets.push(ring.length/2);ring.push(...r);}
     const tri = earcut(ring, offsets, 2); if (!tri.length) return;
-    const levels = Math.max(0, Math.min(160, Math.floor((I.top[i] - I.base[i] - 1) / STOREY)));
+    const levels = Math.max(0, Math.min(160, Math.floor(((I.roofPlans?.get(i)?.eave??I.top[i]) - I.base[i] - 1) / STOREY)));
     const pos = new Float32Array(tri.length * 3 * levels), cx = (I.bb[4 * i] + I.bb[4 * i + 2]) / 2, cz = (I.bb[4 * i + 1] + I.bb[4 * i + 3]) / 2;
     let q = 0;
     for (let L = 1; L <= levels; L++) {

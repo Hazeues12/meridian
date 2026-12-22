@@ -91,6 +91,19 @@ export class WorldStream {
       const raw=await this.net.getDetail(r.x,r.y,Z,origin);
       if(fid!==this.frameId||this.recs.get(r.key)!==r||r.state!=='ready'||!this.net.overture)return;
       if(!raw){r.detailRetry=Date.now()+60000;return;}
+      // Optional richer style data can arrive after the playable footprint.
+      // Update only the exact resident source feature + centroid, not the road
+      // graph, height, damage state or building slots.
+      if(raw.archUpdates?.length&&r.tile.arrays.b_id){
+        const updates=new Map(raw.archUpdates.map(([id,coord,meta])=>[id+'|'+coord,meta]));
+        let changed=false;
+        for(let j=0;j<r.blk.n;j++){
+          const id=r.tile.arrays.b_id[j];if(!id)continue;
+          const coord=r.tile.keys[j].split(',').slice(0,2).join(','),meta=updates.get(id+'|'+coord),slot=r.blk.start+j;
+          if(meta&&!this.index.architecture.has(slot)){this.index.setArchitecture(slot,meta);changed=true;}
+        }
+        if(changed)this.city?.markDirty?.(r.key);
+      }
       if(!raw.keys.length){r.detailRetry=Infinity;return;}
       const f=this.detailFocus,b=r.b;
       if(!f||f.speed>=75||Math.hypot(Math.max(0,b.x0-f.x,f.x-b.x1),Math.max(0,b.z0-f.z,f.z-b.z1))>550){

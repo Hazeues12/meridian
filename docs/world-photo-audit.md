@@ -166,3 +166,54 @@ holes. Destruction still collapses the entire building as one object.
 The baked legacy NYC city pack has no courtyard metadata; the new pipeline
 applies to streamed OpenStreetMap/OpenFreeMap and supplemental Overture
 building polygons, including the new on-demand hosted starter tiles.
+
+## Actual mapped roof shapes and façade attributes (Dec. 22)
+OpenMapTiles' building layer exports height, minimum height, colour and
+hide_3d, but not the full source architecture tags. The
+[Overture buildings schema](https://docs.overturemaps.org/schema/reference/buildings/building/)
+contains roof shape, height, orientation, direction, colour and material,
+plus façade colour/material. The actual December 16, 2026 PMTiles release
+was inspected in ten tiles: Vienna, Paris, Barcelona, western Tokyo,
+Marunouchi, Nairobi, Sydney, São Paulo, Midtown Manhattan and Hong Kong.
+The source records were present, not hypothetical.
+
+Metadata is admitted only when the footprint bounds overlap at least 82%,
+polygon area ratio is at least 84%, minimum-height and known height are
+compatible; ambiguous equally scored conflicting matches are rejected.
+Eight attributes are stored in a compact, losslessly delta-coded snapshot
+with the old OSM tile feature ID and rounded centroid as the lookup key.
+New map tiles can also retrieve and match Overture metadata live. A delayed
+optional result updates the existing slot, not the traffic/terrain graph or
+destroyed building state. Midtown's legacy offline pack is independently
+matched by stable original footprint key; it retains every original height.
+
+Audit of actual decoded geometry: 52,007 mapped building footprints across ten sampled tiles; 3,569 streamed footprints accepted mapped metadata,
+566 supported sloped roof plans triangulated and checked with zero residual
+mesh/ray-height discrepancies. The offline Midtown tile additionally contains
+1,873 source-matched baked records (an alternative source, not additional
+worldwide unique buildings). Supported simple roof types: flat, gabled,
+hipped, pyramidal, skillion where direction is known, mansard, gambrel,
+round and convex dome. Complex outlines, unsupported types and courtyards
+are retained conservatively rather than projecting a false roof across them.
+Roof slopes use the same triangles for exterior geometry, roof height,
+landing and raycast collision. Untagged roof height remains an estimate.
+Mapped façade and roof hex colors are converted from sRGB to linear vertex
+color; explicit colors take precedence over procedural material fallbacks.
+
+Two municipal photo documents were actually inspected:
+- [Paris panoramic rooftops, page 66](https://cdn.paris.fr/paris/2022/06/14/b38f5edb48890d5be1baf26b63077ded.pdf#page=66):
+  slate/zinc-blue-grey roofs, pale stone facades and dormers.
+- [Barcelona tourism management, page 12](https://ajuntament.barcelona.cat/turisme/sites/default/files/2025-12/Mesura%20de%20Govern%20per%20la%20Gesti%C3%B3%20Tur%C3%ADstica%202024-2027_compressed.pdf#page=12):
+  terracotta roof colors, pale walls and chamfered blocks.
+  The bounded historic-central Paris and Eixample-edge material palettes
+  only fill untagged colors. Not every block has been photo-matched, and
+  neither photograph is reproduced in the game.
+
+Source attribution: © OpenStreetMap contributors (ODbL 1.0), via OpenFreeMap
+and Overture Maps Foundation December 16, 2026 release. Compact snapshots
+architecture-spots.js and architecture-nyc.js are derived database extracts
+of those source architectural attributes and remain ODbL 1.0; the game's
+original rendering and collision code remains under its existing license.
+See https://www.openstreetmap.org/copyright and
+https://docs.overturemaps.org/attribution/ . The generator consumes the
+downloaded tiles separately; raw multi-megabyte Overture tiles are not embedded.

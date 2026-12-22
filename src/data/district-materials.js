@@ -15,6 +15,11 @@ export const PHOTO_DISTRICTS = [
  district('saint-pierre-harbour',46.7776,-56.1769,580,[[178,66,53],[182,139,66],[220,213,195],[89,133,152],[95,145,122]],[[65,74,78],[88,91,90],[110,103,94],[135,91,77]],1),
  district('moroni-old-town',-11.70373,43.25157,450,[[192,181,151],[207,198,172],[180,165,138],[199,191,169],[159,151,138]],[[112,115,108],[147,136,110],[113,106,99],[135,120,101]],4),
  district('avarua-market-waterfront',-21.20531,-159.78267,330,[[185,195,171],[205,193,166],[191,180,154],[192,205,191],[214,205,180]],[[95,111,115],[115,122,117],[144,130,115],[106,117,109]],3),
+ // Municipal aerial photographs confirm distinct roof/color families. This is
+ // a bounded photo-informed fallback only; source metadata takes precedence.
+ {...district('paris-louvre-historic-centre',48.86131,2.34057,950,[[197,187,169],[211,202,185],[184,178,161],[190,182,169]],[[101,108,118],[112,119,128],[87,96,109],[122,123,124]],4),flatRoofs:true,maxHeight:34,maxArea:2500},
+ {...district('barcelona-eixample-edge',41.38867,2.16798,900,[[218,199,175],[210,194,172],[199,174,149],[224,216,200]],[[158,100,72],[177,128,91],[141,91,69],[169,140,110]],2),flatRoofs:true,maxHeight:35,maxArea:2500},
+
 ];
 const intersectDistance = (q,b) => Math.hypot(Math.max(b.x0-q.x,0,q.x-b.x1),Math.max(b.z0-q.z,0,q.z-b.z1));
 
