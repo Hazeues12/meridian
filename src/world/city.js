@@ -1,3 +1,4 @@
+import { photoDistrictsForTile } from '../data/district-materials.js';
 import {regionAt} from '../data/world-regions.js';
 import { WATER, nearestFlow } from '../data/water-types.js';
 import { animateWater } from './water.js';
@@ -378,8 +379,8 @@ export class City {
     const { cx, cz, x0, z0, x1, z1, r } = rec.b, a = rec.tile.arrays, I = this.index;
     const all = []; for (let i = rec.blk.start; i < rec.blk.start + rec.blk.n; i++) if (I.valid[i]) all.push(i);
     const ids = detail === 0 ? all : all.filter((i) => { const b = 4 * i; return I.top[i] - I.bot[i] >= 36 || (I.bb[b + 2] - I.bb[b]) * (I.bb[b + 3] - I.bb[b + 1]) >= 1500; });
-    const parts = [];
-    for (let s = 0; s < ids.length; s += 350) { parts.push(buildBuildings(I, ids.slice(s, s + 350), { cx, cz, lat: this.lat ?? 40 })); yield; }
+    const parts = [], districts = photoDistrictsForTile(this.frame, rec.b);
+    for (let s = 0; s < ids.length; s += 350) { parts.push(buildBuildings(I, ids.slice(s, s + 350), { cx, cz, frame: this.frame, districts })); yield; }
     const bgeo = parts.length ? concat(parts) : null;
     const group = new THREE.Group();
     const mk = (geo, mat, indexed) => {

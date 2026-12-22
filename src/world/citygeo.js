@@ -80,11 +80,10 @@ export function paletteColor(i, h, col) {
 /** Extruded footprints for the given building ids. Output is indexed, shared top/bottom rings (flat shading uses derivatives). */
 // Roof colours: asphalt shingles across most of the US; clay and concrete tile in the hot south (Florida, the Gulf, the Southwest)
 const SHINGLE = [[74, 74, 76], [58, 60, 64], [90, 70, 54], [107, 102, 96], [77, 85, 96], [62, 52, 46]], TILE = [[166, 90, 60], [184, 111, 74], [196, 160, 120], [150, 76, 54]];
-const hashB = (i) => { const s = Math.sin(i * 12.9898) * 43758.5453; return s - Math.floor(s); };
 /** Style of a building from what is known about it (inferred: the map has no architecture data). 0 general, 1 warehouse or factory, 2 house. */
 export function styleOf(h, area) { return area > 2500 && h < 16 ? 1 : h <= 12 && area >= 35 && area <= 420 ? 2 : 0; }
 
-export function buildBuildings(index, ids, { cx, cz, lat = 40 }) {
+export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
   let maxV = 0, maxI = 0;
   for (const i of ids) {
     const n = index.vn[i];
@@ -103,7 +102,17 @@ export function buildBuildings(index, ids, { cx, cz, lat = 40 }) {
     const top = index.top[i], bot = index.bot[i];
     // footprint box, to decide on a pitched roof: houses whose footprint is close to a rectangle get a gable along their long side
     let area0 = 0; for (let j = 0; j < n; j++) { const a = 2 * (o + j), b = 2 * (o + ((j + 1) % n)); area0 += index.xz[a] * index.xz[b + 1] - index.xz[b] * index.xz[a + 1]; } area0 = Math.abs(area0) / 2;
-    const style = styleOf(top - bot, area0);
+    const height = top - bot, style = styleOf(height, area0);
+    const b0 = i * 4, xMid = (index.bb[b0] + index.bb[b0 + 2]) * 0.5, zMid = (index.bb[b0 + 1] + index.bb[b0 + 3]) * 0.5;
+    const local = height < 22 && area0 < 1600 ? districts.find(d => (d.x-xMid)**2 + (d.z-zMid)**2 <= d.radius**2) : null;
+    const ll = frame && (local || style === 2) ? frame.toLL(xMid,zMid) : null;
+    // Geographic seed, not the index slot (which changes on tile reload).
+    const seed = ll ? Math.round(ll.lat*1e5)*31 + Math.round(ll.lon*1e5)*17 : i;
+    // Keep the existing warm-climate exception local to southern US homes;
+    // latitude alone used to assign this palette to the entire Southern Hemisphere.
+    const usSouth = ll && ll.lat >= 24 && ll.lat <= 31.5 && ll.lon >= -115 && ll.lon <= -80;
+    const roofs = local?.roofs ?? (usSouth && hash(seed) < .6 ? TILE : SHINGLE);
+    const roofColor = roofs[Math.floor(hash(seed+7)*roofs.length)];
     let gable = null, hip=null;
     if (style === 2) {
       let mx = 0, mz = 0; for (let j = 0; j < n; j++) { mx += index.xz[2 * (o + j)]; mz += index.xz[2 * (o + j) + 1]; } mx /= n; mz /= n;
@@ -118,18 +127,18 @@ export function buildBuildings(index, ids, { cx, cz, lat = 40 }) {
       if(fill<=.82&&fill>.45){
         const outline=Array.from({length:n},(_,j)=>at(j)),core=roofKernel(outline);
         const rh=Math.min(Math.tan(.5)*(b1-b0)*.4,(top-bot)*.4);
-        if(core&&rh>.8)hip={rh,mx:core[0]-cx,mz:core[1]-cz,k:.3,col:SHINGLE[Math.floor(hashB(i+7)*SHINGLE.length)%SHINGLE.length]};
+        if(core&&rh>.8)hip={rh,mx:core[0]-cx,mz:core[1]-cz,k:.3,col:roofColor};
       }
       // The bounding rectangle may span courtyards or overhang clipped footprints.
       // Only an actual four-sided rectangle gets a generated gable.
       if (n===4&&fill>=.988) {
         const halfShort = (b1 - b0) / 2, rh = Math.min(Math.tan(0.55) * halfShort, (top - bot) * 0.45); // a pitch of about 30 degrees
         const c = (u, v) => [mx + ux * u - uz * v - cx, mz + uz * u + ux * v - cz];
-        gable = { rh, corners: [c(a0, b0), c(a1, b0), c(a1, b1), c(a0, b1)], ridge: [c(a0, (b0 + b1) / 2), c(a1, (b0 + b1) / 2)], col: (lat < 31.5 && hashB(i) < 0.6 ? TILE : SHINGLE)[Math.floor(hashB(i + 7) * 6) % (lat < 31.5 ? 4 : 6)] };
+        gable = { rh, corners: [c(a0, b0), c(a1, b0), c(a1, b1), c(a0, b1)], ridge: [c(a0, (b0 + b1) / 2), c(a1, (b0 + b1) / 2)], col: roofColor };
       }
     }
     const wallTop = gable ? top-gable.rh : hip?top-hip.rh:top;
-    const [r, g, b] = paletteColor(i, top - bot, index.col[i]);
+    const [r, g, b] = local && !index.col[i] ? local.walls[Math.floor(hash(seed+19)*local.walls.length)] : paletteColor(i, height, index.col[i]);
     ring.length = 0;
     let S = 0;
     for (let j = 0; j < n; j++) {

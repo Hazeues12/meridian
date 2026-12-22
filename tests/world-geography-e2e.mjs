@@ -10,8 +10,11 @@ import {deflateSync} from 'node:zlib';
 import puppeteer from 'puppeteer-core';
 import {VectorTile} from '@mapbox/vector-tile';
 import {PbfReader} from 'pbf';
+import {PHOTO_DISTRICTS} from '../src/data/district-materials.js';
 import {lon2tx,lat2ty,wrapTileX} from '../src/core/tiles.js';
-const stops=[
+const photoDir=process.env.MERIDIAN_PHOTO_AUDIT;
+if(photoDir)mkdirSync(photoDir,{recursive:true});
+const stops=photoDir ? PHOTO_DISTRICTS.map(d=>[d.id,d.lat,d.lon]) : [
  ['Miami',25.772,-80.191],['Iqaluit',63.7467,-68.5167],['London',51.5075,-.118],
  ['Nuuk',64.175,-51.738],['Ushuaia',-54.805,-68.315],['São Paulo',-23.550,-46.633],
  ['Nairobi',-1.286,36.821],['Sidi Bouzid',35.038,9.484],
@@ -70,16 +73,31 @@ try{
    const g=__meridian,t=performance.now();g.teleport(lat,lon,60);
    return {primeMs:performance.now()-t,primeChunks:g.terrain.chunks.size};
   },lat,lon);
-  await p.waitForFunction(()=>{const g=__meridian;g.step(.033);return [...g.city.recs.values()].some(r=>r.cell?.roads);},{timeout:30000,polling:80});
-  const after=await p.evaluate((lat,lon)=>{
+  await p.waitForFunction((photo)=>{const g=__meridian;g.step(.033);return [...g.city.recs.values()].some(r=>r.cell?.roads&&(!photo||r.cell.detail===0&&r.cell.bMesh));},{timeout:30000,polling:80},Boolean(photoDir));
+  const after=await p.evaluate((lat,lon,photoDir)=>{
    const g=__meridian;g.clock.setLocalHour(13);
    for(let i=0;i<30;i++)g.step(.033);
    const q=g.frame.toLocal(lat,lon),y=g.terrain.groundAt(q.x,q.z);
-   g.camera.position.set(q.x-55,y+74,q.z+65);g.camera.lookAt(q.x+170,y,q.z-260);
+   if (photoDir) {
+    const near=[...g.city.recs.values()].filter(r=>r.cell?.bMesh && r.cell.detail===0);
+    let pick=null;
+    for(const r of near)for(const i of r.cell.slot.keys()){
+     const a=g.buildings.bb,j=i*4,x=(a[j]+a[j+2])/2,z=(a[j+1]+a[j+3])/2,d=Math.hypot(x-q.x,z-q.z);
+     const h=g.buildings.top[i]-g.buildings.bot[i],area=(a[j+2]-a[j])*(a[j+3]-a[j+1]);
+     if (h>=22||h<3||area>1600||area<25||g.buildings.col[i]||d>800)continue;
+     if (!pick||d<pick.d)pick={x,z,d,h};
+    }
+    const focus=pick??q,ground=g.terrain.groundAt(focus.x,focus.z);
+    g.camera.position.set(focus.x-32,ground+17,focus.z+29);
+    g.camera.lookAt(focus.x+12,ground+6,focus.z-22);
+   } else {
+    g.camera.position.set(q.x-55,y+74,q.z+65);g.camera.lookAt(q.x+170,y,q.z-260);
+   }
    g.gfx.render(g.sky.uniforms.uNight.value);
    const ll=g.frame.toLL(g.fs.x,g.fs.z);
    return {lat:ll.lat,lon:ll.lon,elevation:y,triangles:g.renderer?.info?.render?.triangles??g.gfx.renderer.info.render.triangles,tiles:g.city.recs.size};
-  },lat,lon);
+  },lat,lon,Boolean(photoDir));
+  if(photoDir)await p.screenshot({path:photoDir+'/'+name+'.png'});
   console.log('Rendered',name,JSON.stringify({...first,...after}));
   assert.ok(Number.isFinite(after.elevation)&&after.triangles>2000);
   assert.ok(Math.abs(after.lat-lat)<.001&&Math.abs(after.lon-lon)<.001);
