@@ -42,7 +42,7 @@ export class Forest {
         for (let i = -n; i <= n; i++) {
           const gi = i0 + i, gj = j0 + J.j, x = (gi + (hash(gi, gj, 1) - 0.5) * 0.86) * S, z = (gj + (hash(gi, gj, 2) - 0.5) * 0.86) * S, d = Math.hypot(x - J.x, z - J.z); if (d < r0 || d >= r1) continue; const c = cover.at(x, z), want = COVER_TREES[c]; if (!want) continue; const h = hash(gi, gj, 3); if (h > want * (size > 1 && want < 0.5 ? 0.75 : 1)) continue;
           if (d < 1650) { const rec = recs.find((r) => x >= r.b.x0 && x < r.b.x1 && z >= r.b.z0 && z < r.b.z1); if (rec) { const m = this._mask(rec), X = Math.floor(x / 10), Z = Math.floor(z / 10); if (m.has(X * 100003 + Z) || (size > 1 && (m.has((X + 1) * 100003 + Z) || m.has(X * 100003 + Z + 1) || m.has((X - 1) * 100003 + Z) || m.has(X * 100003 + Z - 1)))) continue; } }
-          const y = T.groundAt(x, z); if (y < 0.4 || y > treeline) continue; if (d < 1200 && B.containsAt(x, y + 1, z) >= 0) continue;
+          const y = T.groundAt(x, z); if (y < 0.4 || y > treeline) continue; if (d < 1650) { const q = g.frame.toLL(x, z); if (g.hf.mapWater?.(q.lat, q.lon) > 0) continue; } if (d < 1200 && B.containsAt(x, y + 1, z) >= 0) continue;
           const v = hash(gi, gj, 4), k = lat > 53 || y > treeline * 0.62 ? (v < 0.8 ? 1 : 0) : lat < 27 ? (c === 5 || c === 7 ? (v < 0.6 ? 2 : 0) : v < 0.12 ? 2 : 0) : v < 0.18 ? 1 : 0, H = (k === 1 ? 9 + hash(gi, gj, 5) * 10 : k === 2 ? 8 + hash(gi, gj, 5) * 7 : 7 + hash(gi, gj, 5) * 8) * (c === 2 ? 0.55 : 1) * (lat < 12 && c === 1 ? 1.7 : 1); J.out[k].push(x, y - 0.2, z, H * (size > 1 ? size * 0.95 : 1), H * (size > 1 ? 1.05 : 1), v);
         }
       }

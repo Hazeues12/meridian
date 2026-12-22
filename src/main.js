@@ -4,7 +4,7 @@ import {chicagoRiverLevel} from './world/chicago-water.js';
 import {CHICAGO_RUN,rescueDeckAt} from './sim/chicago-run.js';
 import {StreetKit} from './world/street-kit.js';
 import { TownLife } from './game/townlife.js';
-import { Suburbs } from './world/suburbs.js';
+import { Suburbs } from './world/suburbs.js'; import { carves, deckFloor } from './world/bridge-deck.js'; import { halfWidth, chainBridges } from './world/citygeo.js';
 import { Forest } from './world/forest.js';
 import { OceanLife } from './world/ocean-life.js';
 import {miamiCauseway} from './world/miami-causeways.js';
@@ -249,7 +249,7 @@ export class Game {
         return mapped;
       },
       waterDrift: () => [this.weather?.wind.x*.048||0,this.weather?.wind.z*.048||0],
-      groundAt: (x, z) => this.terrain.groundAt(x, z), heroDeckAt:(...p)=>rescueDeckAt(this._bridgeSite,...p)??dusableWalkAt(this.dusable?.layout,...p)??riverwalkFloor(this.riverwalk?.rows,...p), roadDeckAt: (...p) => this.traffic?.deckAt(...p), buildings: this.buildings, buildingsActive: true,
+      groundAt: (x, z) => this.terrain.groundAt(x, z), heroDeckAt:(...p)=>rescueDeckAt(this._bridgeSite,...p)??dusableWalkAt(this.dusable?.layout,...p)??riverwalkFloor(this.riverwalk?.rows,...p)??deckFloor(this.city.recs.values(),halfWidth,...p), roadDeckAt: (...p) => this.traffic?.deckAt(...p), buildings: this.buildings, buildingsActive: true,
       wallResist: (i) => wallResistance(this.buildings.top[i] - this.buildings.base[i], footprintArea(this.buildings, i)),
       holeAt: (x, y, z) => this.city.holeAt(x, y, z), // a hole you already made: fly back through it freely
     };
@@ -294,7 +294,7 @@ export class Game {
       frame: this.frame, index: this.buildings, city: this.city, groundAt, elev: this.elev, baked: this.baked, net: this.net, destroyed: this.destroyed, radius: FAR + 600,
       detailTileLimit:LIGHT?1250:LOW_POWER?2600:7000,detailResidentLimit:LIGHT?3600:LOW_POWER?9000:42000,
       onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); for(const q of [r.extra,r.est])if(q)this.damage.forget(q.blk.start,q.blk.n); this.farCity?.nearChanged();this.suburbs?.changed(r.b); },
-      onLoaded: (r) => { this.farCity?.nearChanged();this.suburbs?.changed(r.b); this._coastTile(r); },
+      onLoaded: (r) => { this.farCity?.nearChanged();this.suburbs?.changed(r.b); if (r.tile.arrays.r_flag?.includes(1)) for (const d of carves(chainBridges(r.tile.arrays), this.frame, this.hf)) this.hf.addCarve(...d); this._coastTile(r); },
       onRoadDetail: () => { if(this._trafficAt)this._trafficAt.n=-1; },
       bakedBox: this.packs.nycLater ? { minLat: 40.65, maxLat: 40.88, minLon: -74.05, maxLon: -73.88 } : null, // hold New York tiles until its pack arrives, so keys stay consistent
     });

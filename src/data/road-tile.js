@@ -4,10 +4,11 @@ import {Frame} from '../core/geo.js';
 import {tileBounds} from '../core/tiles.js';
 import {roadAccess,walkAccess,driveAccess,mapOnlyRoad,clipRoad,roadClass,ROAD} from './road-rules.js';
 import {roadMeta,createRoadLabels} from './road-detail.js';
+import {prepBridges,bridgeArrays} from './bridge-prep.js';
 const linesOf=g=>g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[];
 const lineSet=()=>({cls:[],flag:[],dir:[],walk:[],drive:[],layer:[],form:[],lanes:[],surface:[],names:[],vstart:[0],v:[],kind:[]});
 export function decodeRoadLayer(L,x,y,z,frame){
- const B=tileBounds(x,y,z),road=lineSet(),hidden=lineSet(),labels=createRoadLabels(L.transportation_name);
+ const B=tileBounds(x,y,z);let road=lineSet();const hidden=lineSet(),labels=createRoadLabels(L.transportation_name);
  const stats={roadFeatures:0,serviceFeatures:0,mapOnlyFeatures:0,restrictedFeatures:0,otherTransportFeatures:0};
  if(L.transportation)for(let i=0;i<L.transportation.length;i++){
   const f=L.transportation.feature(i),p=f.properties;
@@ -43,7 +44,13 @@ export function decodeRoadLayer(L,x,y,z,frame){
     if(reason)stats.mapOnlyFeatures++;else if(cls<=7&&!drive)stats.restrictedFeatures++;
   }
  }
- const arrays={r_class:Uint8Array.from(road.cls),r_dir:Int8Array.from(road.dir),r_flag:Uint8Array.from(road.flag),r_walk:Uint8Array.from(road.walk),r_drive:Uint8Array.from(road.drive),
+ if(road.flag.includes(1)){ // find what each bridge crosses and set its ramps aside (bridge-prep.js)
+  const line=[];
+  if(L.waterway)for(let i=0;i<L.waterway.length;i++){const f=L.waterway.feature(i);if(!['river','canal','stream'].includes(f.properties.class)||f.properties.brunnel==='tunnel')continue;
+   for(const l of linesOf(f.toGeoJSON(x,y,z).geometry))for(let k=1;k<l.length;k++)for(const [lon,lat] of [l[k-1],l[k]]){const q=frame.toLocal(lat,lon);line.push(q.x,q.z);}}
+  road=prepBridges(road,{line});
+ }
+ const arrays={...(road.bank&&bridgeArrays(road)),r_class:Uint8Array.from(road.cls),r_dir:Int8Array.from(road.dir),r_flag:Uint8Array.from(road.flag),r_walk:Uint8Array.from(road.walk),r_drive:Uint8Array.from(road.drive),
   r_vstart:Uint32Array.from(road.vstart),r_v:Float32Array.from(road.v),r_layer:Int8Array.from(road.layer),r_form:Uint8Array.from(road.form),r_lanes:Uint8Array.from(road.lanes),r_surface:Uint8Array.from(road.surface),
   u_class:Uint8Array.from(hidden.cls),u_kind:Uint8Array.from(hidden.kind),u_vstart:Uint32Array.from(hidden.vstart),u_v:Float32Array.from(hidden.v)};
  return {arrays,roadNames:road.names,hiddenRoadNames:hidden.names,stats:{...stats,roads:road.cls.length,mapOnlyRoads:hidden.cls.length,serviceRoads:road.cls.filter(c=>c===6).length,restrictedRoads:road.cls.filter((c,i)=>c<=7&&!road.drive[i]).length}};

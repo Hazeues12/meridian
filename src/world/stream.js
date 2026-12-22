@@ -248,11 +248,11 @@ export function mergeRoads(recs, roadYOf) {
   let nP = 0, nV = 0;
   for (const r of recs) { nP += r.tile.arrays.r_class.length; nV += r.tile.arrays.r_v.length / 2; }
   const r_class = new Uint8Array(nP), r_dir = new Int8Array(nP), r_flag = new Uint8Array(nP), r_walk = new Uint8Array(nP), r_drive = new Uint8Array(nP), r_vstart = new Uint32Array(nP + 1), r_v = new Float32Array(nV * 2), roadY = new Float32Array(nV);
-  const r_layer=new Int8Array(nP),r_form=new Uint8Array(nP),r_lanes=new Uint8Array(nP),r_surface=new Uint8Array(nP),r_tile=new Uint16Array(nP),r_seam=new Uint8Array(nV),roadNames=new Array(nP);
+  const r_layer=new Int8Array(nP),r_form=new Uint8Array(nP),r_lanes=new Uint8Array(nP),r_surface=new Uint8Array(nP),r_tile=new Uint16Array(nP),r_seam=new Uint8Array(nV),r_bank=new Uint8Array(nP),roadNames=new Array(nP);
   let p0 = 0, v0 = 0, id=0;
   for (const r of recs) {
     const a = r.tile.arrays, n = a.r_class.length, y = roadYOf(r);
-    r_class.set(a.r_class, p0); r_flag.set(a.r_flag, p0); if(a.r_dir)r_dir.set(a.r_dir,p0);
+    r_class.set(a.r_class, p0); r_flag.set(a.r_flag, p0); if(a.r_bank)r_bank.set(a.r_bank,p0); if(a.r_dir)r_dir.set(a.r_dir,p0);
     let bounds=r.b;
     if(!bounds&&r.tile.origin&&Number.isInteger(r.tile.z)){
       const ll=tileBounds(r.tile.x,r.tile.y,r.tile.z),f=new Frame(r.tile.origin.lat,r.tile.origin.lon);
@@ -270,5 +270,5 @@ export function mergeRoads(recs, roadYOf) {
     p0 += n; v0 += a.r_v.length / 2;
   }
   r_vstart[nP] = v0;
-  return { arrays: { r_class, ...(recs.some(r=>r.tile.arrays.r_dir)?{r_dir}:{}), r_flag, r_walk, r_drive, r_layer,r_form,r_lanes,r_surface,r_tile,r_seam,r_vstart, r_v }, roadY,roadNames };
+  return { arrays: { r_class, ...(recs.some(r=>r.tile.arrays.r_dir)?{r_dir}:{}), r_flag, r_walk, r_drive, r_layer,r_form,r_lanes,r_surface,r_tile,r_seam,r_bank,r_vstart, r_v }, roadY,roadNames };
 }

@@ -84,7 +84,14 @@ export class HeightField {
     return d <= 0 ? 0 : smooth(d / FEATHER_DEG) >= 0.999 ? 1 : smooth(d / FEATHER_DEG);
   }
 
+  /** Elevation grids see a bridge's deck as a hill standing in the river. Discs under real bridges bring mapped water back down. */
+  addCarve(lat, lon, r, level) { this.carve ??= new Map(); if (this.carve.size > 6000) this.carve.clear(); const k = Math.floor(lat * 500) * 1e6 + Math.floor(lon * 500); (this.carve.get(k) ?? this.carve.set(k, []).get(k)).push([lat, lon, r, level]); }
   heightAt(lat, lon) {
+    const h = this._height(lat, lon); if (!this.carve || h < 0.3) return h; let low = h; const a = Math.floor(lat * 500), b = Math.floor(lon * 500), kx = 111320 * Math.cos(lat * Math.PI / 180);
+    for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) for (const d of this.carve.get(i * 1e6 + j) ?? []) if (d[3] < low && Math.hypot((d[0] - lat) * 111320, (d[1] - lon) * kx) < d[2]) low = d[3];
+    return low < h && this.mapWater?.(lat, lon) > 0 ? low : h;
+  }
+  _height(lat, lon) {
     const river=chicagoRiverLevel(lat,lon);
     if(river!=null&&this.mapWater?.(lat,lon)===WATER.RIVER)return river-.19;
     // Coarse global elevation can place positive-height land in narrow coastal
@@ -94,7 +101,8 @@ export class HeightField {
     if(mappedHarborWater(lat,lon)||coast===true)return Math.min(-2,this._outside(lat,lon));
     if(coast===null&&coastSeaAt(southFlorida,lat,lon)===true&&this.mapWater?.(lat,lon)!==0)return Math.min(-1.1,this._outside(lat,lon));
     const k = this.nycBlend(lat, lon);
-    if (k === 1) return this._nyc(lat, lon);
+    if (k === 1) { // a hill standing in New York's water is a bridge tower the survey hit: take the water beside it
+      let v = this._nyc(lat, lon); if (v > 2.5 && this.mapWater?.(lat, lon) > 0) for (const [a, b] of [[0.0016, 0], [-0.0016, 0], [0, 0.0021], [0, -0.0021]]) { const u = this._nyc(lat + a, lon + b); if (u < v - 2 && this.mapWater(lat + a, lon + b) > 0) v = u; } return v; }
     const w = this._outside(lat, lon);
     const h = k === 0 ? w : w + (this._nyc(lat, lon) - w) * k;
     if(faroe===false&&h<.6)return .6; // mapped quay/land, not the coarse offshore basin

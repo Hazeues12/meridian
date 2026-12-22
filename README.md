@@ -146,6 +146,7 @@ The [starter manifest](data/starter-map/manifest.json) lists the exact source sn
 | partial | Estimated houses | Where satellites see a town, or the map names a village, but no open map has its buildings, the game adds houses along the real streets. These are guesses: the street is real, the houses are not. |
 | live | Forests and trees | Trees stand where satellite land cover (ESA WorldCover through Overture) shows woods, scrub, farms or gardens, out to 3.6 km (1.1 km on phones). The kind of ground is real; each tree is not surveyed, except mapped street trees in 87 city centres. |
 | live | Shops, signs and parody brands | Every named shop in the map data gets a sign on the wall it stands behind, almost anywhere on Earth: real position and kind of business, goofy changed name. Coverage is as good as OpenStreetMap is there: dense in big cities, thin in many towns and villages. Business details, slogans and founders are invented. No real logos. |
+| live | Bridges, ramps and interchanges | 7,278 real bridges carry their recorded kind, main span and height (Wikidata): suspension and cable-stayed towers and cables, arches, stone viaducts, trusses, lifting, swing and bascule spans, covered sheds. All other mapped bridges are beam bridges with girders, parapets and piers. Decks clear what they cross, the streets that meet them ramp up, long bridges run level across map edges, and you can land on any of them. Member sizes are engineering estimates, towers and cables are not solid, and in a check of 80 random places, 198 of 1,199 crossings still lack full headroom, three in four of them footpaths. |
 | live | LED screens, tickers and billboards | Adverts play on big screens where shops crowd together, and on nearly every street-facing wall in 24 famous districts (Times Square, Shibuya, Dotonbori, the Strip and more). Scrolling tickers, rooftop and roadside boards, neon bulb signs, and tall buildings with lit crowns and running lights at night. Screen positions are inferred, not surveyed. |
 | live | Interiors that match the business | Restaurants, shops, wards, classrooms, theatres, places of worship, garages, gyms, banks and more are furnished for what they are, with a counter where you can buy things. The layouts are invented: no public data shows real interiors. |
 | live | Traffic lights | Real mapped positions in the middle of 87 cities (about 173,000 signals). Elsewhere they are placed where busy streets cross. Cars stop at red and people wait at the kerb. Timings are invented. |
@@ -164,7 +165,7 @@ The same table is in the game under Tab → Status, generated from `src/config/s
 - Audio has not been heard by a person: the sound code runs and its controls work, but I could not listen to it.
 - Streaming needs the free OpenFreeMap and AWS Terrain Tiles services. If they are slow or down, cities fill in late or not at all; New York still works.
 - Buildings without a height in OpenStreetMap (most houses, and many buildings in smaller cities) get an estimated height from their footprint.
-- Long bridges that cross tile edges can dip at the edge, and tidal flats (Cook Inlet in Alaska, for example) show small false ridges from the elevation data.
+- Tidal flats (Cook Inlet in Alaska, for example) can show small false ridges from the elevation data.
 - Traffic and crowds reset when you move more than about 1.4 km. FHWA service data in the US and official British DfT annual road estimates supplement the global modeled traffic; crowd numbers are modeled from aggregated census-derived resident density, mapped paths, nearby floor area and time of day, not live phone-location or pedestrian tracking.
 - Graphics has three levels (Tab → Options → Graphics). Shadows and bloom are only on Medium and High; phones start on Low.
 - The painted ground map uses about 150–250 MB of graphics memory on desktop (a quarter on phones). Very wide views show a visible step where the map changes detail level, and full-detail 3D buildings only appear within about 7.6 km (simple boxes beyond that, to about 14 km).
@@ -198,6 +199,7 @@ and include the logdepth chunks in custom shaders; `game.skipRender = true` make
 
 ## Data and credits
 
+- Bridges: kind, span, height and clearance from [Wikidata](https://www.wikidata.org/) (CC0), fetched with `tools/fetch-bridges.py`; `tools/audit-roads.mjs` checks headroom and grades on random real tiles.
 - Buildings, roads, water, parks and place names: © OpenStreetMap contributors (ODbL), served by OpenFreeMap. Elevation: AWS Terrain Tiles (USGS 3DEP, SRTM, GEBCO and others).
 - Supplemental building footprints and heights: [Overture Maps Foundation, Buildings theme (ODbL)](https://docs.overturemaps.org/guides/buildings/).
 - World: AWS Terrain Tiles; Natural Earth (public domain) via world-atlas.

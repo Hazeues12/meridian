@@ -1,3 +1,4 @@
+import { prepArrays } from './bridge-prep.js';
 import nycPublicPlaces from './local/nyc-public-places.json' with {type:'json'};
 import nycArchitecture from './local/architecture-nyc.js';
 // Serves the baked New York pack as z14 tiles in the same shape tiledecode.js produces, so the city streams the same way online
@@ -90,7 +91,7 @@ export class BakedTiles {
     const places = this.places.filter((p) => lon2tx(p.lon, Z) === x && lat2ty(p.lat, Z) === y).map((p) => { const q = f.toLocal(p.lat, p.lon); return { ...p, x: q.x, z: q.z }; });
     return {
       x, y, z: Z, origin: { lat: origin.lat, lon: origin.lon }, baked: true,
-      arrays: { ...b, r_class: Uint8Array.from(cls), r_flag: Uint8Array.from(flag), r_vstart: Uint32Array.from(vstart), r_v: Float32Array.from(v), ...polys('w'), ...polys('p') },
+      arrays: prepArrays({ ...b, r_class: Uint8Array.from(cls), r_flag: Uint8Array.from(flag), r_vstart: Uint32Array.from(vstart), r_v: Float32Array.from(v), ...polys('w'), ...polys('p') }).arrays,
       keys: ids.map((i) => this.keys[i]), places,pois:(nycPublicPlaces[x+'/'+y]??[]).map(p=>({...p,...f.toLocal(p.lat,p.lon)})),
       shops: (this.shopRows[x + '/' + y] ?? []).map((r) => [...at(r[0], r[1]), r[2], r[3], r[4] || '']), statues: (this.statueRows[x + '/' + y] ?? []).map((r) => at(r[0], r[1])), stats: { buildings: ids.length, roads: cls.length },
     };

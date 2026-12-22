@@ -266,13 +266,13 @@ const keyOf = (ix, iz) => `${ix},${iz}`;
 
 /** Join bridge polylines that share endpoints into chains, ordered end to end. */
 export function chainBridges(arrays) {
-  const { r_flag: flag, r_vstart: vs, r_v: rv } = arrays;
+  const { r_flag: flag, r_vstart: vs, r_v: rv, r_bank: bank } = arrays;
   const P = flag.length;
   const q = (x, z) => `${Math.round(x * 2)},${Math.round(z * 2)}`;
   const ends = new Map(); // key -> [poly ids]
   const bridges = [];
   for (let p = 0; p < P; p++) {
-    if (flag[p] !== 1) continue;
+    if (flag[p] !== 1 || bank?.[p]) continue; // ramps are not decks
     bridges.push(p);
     for (const v of [vs[p], vs[p + 1] - 1]) { const k = q(rv[2 * v], rv[2 * v + 1]); (ends.get(k) ?? ends.set(k, []).get(k)).push(p); }
   }
@@ -378,6 +378,8 @@ export function roadYFor(arrays, groundAt) {
   return y;
 }
 
+/** Half the drawn width of a road piece. */
+export function halfWidth(a, p) { const c = a.r_class[p], form = a.r_form?.[p] ?? 0, lanes = a.r_lanes?.[p] ?? 0; return lanes && c < 6 ? Math.min(16, (lanes * 3.3 + (form === 1 ? 2.4 : 0.7)) * 0.5) : form === 3 ? 2.8 : form === 1 && a.r_dir?.[p] ? 6.9 : (ROAD_W[c] || 6) * 0.5; }
 function polyOf(vs, v) { // binary search: polyline containing global vertex v
   let lo = 0, hi = vs.length - 2;
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (vs[mid] <= v) lo = mid; else hi = mid - 1; }
@@ -385,7 +387,7 @@ function polyOf(vs, v) { // binary search: polyline containing global vertex v
 }
 
 /** Rounded joined road surfaces. At-grade vertices follow the terrain's actual triangles. */
-export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, surfaceStep=0, bounds=null, bridgeBedAt=null, yellowCenter=false, countryId=0 }){
+export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, surfaceStep=0, bounds=null, bridgeBedAt=null, noPier=null, yellowCenter=false, countryId=0 }){
  const {r_class:cls,r_flag:flag,r_vstart:vs,r_v:rv}=arrays, pos=[],col=[],idx=[],paint=[],deckPos=[],deckCol=[],deckIdx=[];
  const at=(v)=>[rv[v*2],rv[v*2+1]], diff=(a,b)=>[b[0]-a[0],b[1]-a[1]];
  const dir=(a,b)=>{const d=diff(a,b),l=Math.hypot(...d);return l>.045?d.map(x=>x/l):null;};
@@ -406,8 +408,8 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
   [[a,ya],[b,yb],[b,yb-.65],[a,ya-.65]].forEach(([p,y])=>vertex(p,y,gray,deckPos,deckCol));
   deckIdx.push(n,n+1,n+2,n,n+2,n+3,n,n+2,n+1,n,n+3,n+2);
  }
- function pier(x,z,h,base,dir,w){
-  const n=deckPos.length/3,r=Math.min(1.05,w*.22),d=Math.min(1.35,w*.27);
+ function pier(x,z,h,base,dir,w,R=0,D=0){
+  const n=deckPos.length/3,r=R||Math.min(1.05,w*.22),d=D||Math.min(1.35,w*.27);
   const rgb=[83,82,76],u=dir[0],v=dir[1];
   for(const ly of [base,h])for(const [a,b] of [[-d,-r],[-d,r],[d,r],[d,-r]])
     vertex([x+a*u-b*v,z+a*v+b*u],ly,rgb,deckPos,deckCol);
@@ -423,6 +425,20 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
   }
   return n.map(x=>x*w);
  }
+ // A box along an edge a-b: parapets, kerb rails and girders. y0/y1 are offsets from the deck; in/out are metres from the edge toward the middle.
+ function along(a,b,h,n,y0,y1,s0,s1,rgb){
+  if(bounds){const f=rectLine(a,b,bounds);if(!f)return;[a,b]=f;}
+  const k=deckPos.length/3,ya=h(...a),yb=h(...b);
+  for(const [p,y] of [[a,ya],[b,yb]])for(const [s,o] of [[s0,y0],[s0,y1],[s1,y1],[s1,y0]])vertex([p[0]+n[0]*s,p[1]+n[1]*s],y+o,rgb,deckPos,deckCol);
+  for(let i=0;i<4;i++){const j=(i+1)%4;deckIdx.push(k+i,k+j,k+4+j,k+i,k+4+j,k+4+i,k+i,k+4+j,k+j,k+i,k+4+i,k+4+j);}
+ }
+ const bank=arrays.r_bank,xat=arrays.x_at??[],grid=new Map(); // bridge pieces in a grid: a parapet must not run across a lane that joins
+ const cellKey=(x,z)=>Math.floor(x/40)+','+Math.floor(z/40);
+ if(detail===0&&bank)for(const v of segs){const p=polyOf(vs,v);if(flag[p]!==1)continue;const w=halfWidth(arrays,p),a=at(v),b=at(v+1),r={p,a,b,w,y:roadY?.[v]??0};
+  const ks=new Set([cellKey(...a),cellKey(...b),cellKey((a[0]+b[0])/2,(a[1]+b[1])/2)]);for(const k of ks){const l=grid.get(k);if(l)l.push(r);else grid.set(k,[r]);}}
+ const open=(x,z,y,p)=>{const X=Math.floor(x/40),Z=Math.floor(z/40);for(let i=X-1;i<=X+1;i++)for(let j=Z-1;j<=Z+1;j++)for(const r of grid.get(i+','+j)??[]){
+  if(r.p===p||Math.abs(r.y-y)>1.6)continue;const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],t=Math.max(0,Math.min(1,((x-r.a[0])*dx+(z-r.a[1])*dz)/(dx*dx+dz*dz||1)));if(Math.hypot(r.a[0]+dx*t-x,r.a[1]+dz*t-z)<r.w-.35)return true;}return false;};
+ const nearCrossing=(x,z)=>{for(let i=0;i<xat.length;i+=4)if(xat[i+2]>2&&Math.abs(xat[i]-x)<8&&Math.abs(xat[i+1]-z)<8)return true;return false;};
  const roadOrder=ROAD_DRAW_ORDER;
  // Canonical duplicate segments are drawn once. Wider roads carry their own stable
  // material and layer, so strings of tiny segments no longer flicker at the junction.
@@ -435,7 +451,7 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
   if(pts.has(sig))continue;pts.set(sig,true);
   const form=arrays.r_form?.[p]??0,surface=arrays.r_surface?.[p]??0,oneWay=!!arrays.r_dir?.[p];
   const lanes=arrays.r_lanes?.[p]??0;
-  const w=lanes&&c<6?Math.min(16,(lanes*3.3+(form===1?2.4:.7))*.5):form===3?2.8:form===1&&oneWay?6.9:(ROAD_W[c]||6)*.5;
+  const w=halfWidth(arrays,p);
   const rgb=surface===2?[108,94,75]:surface===3?[101,101,98]:ROAD_C[c]||[60,60,64];
   const aOff=ends(v,d,w,v>vs[p]?v-1:-1,v+1),bOff=ends(v+1,d,w,v,v+2<vs[p+1]?v+2:-1);
   const cross=(pt,n,s)=>[pt[0]+n[0]*s,pt[1]+n[1]*s],q=[cross(a,aOff,-1),cross(a,aOff,1),cross(b,bOff,1),cross(b,bOff,-1)];
@@ -457,26 +473,50 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
     const items=bridgeTips.get(k)??[];
     items.push({pt,w,c,y:h(...pt),along,off});bridgeTips.set(k,items);
    }
-   for(const [i,j] of [[0,3],[2,1]]){
-    const a=q[i],b=q[j];fas(a,b,h,rgb);
+   const isBank=bank?.[p]===1,rock=c===9?[104,100,92]:form===1||form===2?[92,98,66]:[134,131,123];
+   for(const [i,j,sd] of [[0,3,1],[2,1,-1]]){
+    const a=q[i],b=q[j];
+    if(isBank){ // a ramp: earth sides on main roads, a wall in town, down to the ground
+     let A=a,B=b;if(bounds){const f=rectLine(a,b,bounds);if(!f)continue;[A,B]=f;}
+     const ya=h(...A),yb=h(...B),ga=terrain(...A),gb=terrain(...B);if(ya-ga<.12&&yb-gb<.12)continue;
+     const sl=form===1||form===2?1.1:.06,oa=-sd*Math.max(0,ya-ga)*sl,ob=-sd*Math.max(0,yb-gb)*sl,k=deckPos.length/3;
+     vertex(A,ya,rock,deckPos,deckCol);vertex(B,yb,rock,deckPos,deckCol);
+     const fb=[B[0]+n[0]*ob,B[1]+n[1]*ob],fa=[A[0]+n[0]*oa,A[1]+n[1]*oa];
+     vertex(fb,Math.min(yb,terrain(...fb))-.4,rock.map(v=>v*.86),deckPos,deckCol);vertex(fa,Math.min(ya,terrain(...fa))-.4,rock.map(v=>v*.86),deckPos,deckCol);
+     deckIdx.push(k,k+1,k+2,k,k+2,k+3,k,k+2,k+1,k,k+3,k+2);
+    }else fas(a,b,h,rgb);
+    if(detail===0&&bank){
+     const m=[(a[0]+b[0])/2,(a[1]+b[1])/2],y=h(...m),lift=y-terrain(...m);
+     if((isBank?lift>1.4:true)&&!open(m[0],m[1],y,p)){
+      if(c===9||isBank&&(form===1||form===2)){along(a,b,h,n,.5,.62,0,sd*.07,[150,152,150]);along(a,b,h,n,c===9?1.02:.68,c===9?1.1:.8,0,sd*.07,[150,152,150]);}
+      else if(c<=5)along(a,b,h,n,-.02,.86,0,sd*.28,[172,169,160]);
+     }
+    }
    }
+   if(isBank)continue;
    const floor=bounds?rectClip(q,bounds.x0,bounds.z0,bounds.x1,bounds.z1):q;
    surfaceTriangles(floor,0,(a,b,c)=>{
     const i=deckPos.length/3;for(const p of [a,c,b])vertex(p,h(...p)-.65,[50,49,48],deckPos,deckCol);
     deckIdx.push(i,i+1,i+2);
    });
-   // Fictional engineering detail, not a surveyed bridge structure. Place a few
+   if(detail===0&&bank&&w>2){const deep=Math.min(2.6,.9+w*.09),sb=w>7?[-.62,0,.62]:[-.55,.55];for(const k of sb){const e=w*k; // girders under the deck
+     along([a[0]+n[0]*e,a[1]+n[1]*e],[b[0]+n[0]*e,b[1]+n[1]*e],h,n,-.65-deep*.6,-.64,-.35,.35,[96,95,90]);}}
+   // Ordinary beam bridges: the piers are engineering guesses, not surveyed. Place a few
    // supports only under high road decks, on a world-aligned spacing that survives streaming.
-   if(detail===0&&c<=5&&supports.size<72){
+   if(detail===0&&(c<=5||c===8)&&supports.size<(bank?260:72)){
     const k=Math.abs(dx)>=Math.abs(dz)?0:1, span=b[k]-a[k];
     for(let mark=Math.ceil(Math.min(a[k],b[k])/61)*61;mark<Math.max(a[k],b[k]);mark+=61){
      const t=(mark-a[k])/span;if(t<.025||t>.975)continue;
      const x=a[0]+dx*t,z=a[1]+dz*t,g=terrain(x,z),top=h(x,z)-.5;
      if(top-g<2.35||bounds&&(x<bounds.x0||x>=bounds.x1||z<bounds.z0||z>=bounds.z1))continue;
      const supportKey=Math.round(x/18)+','+Math.round(z/18);
-     if(supports.has(supportKey))continue;supports.add(supportKey);
+     if(supports.has(supportKey)||bank&&(nearCrossing(x,z)||noPier?.(x,z)))continue;supports.add(supportKey);
      const bed=bridgeBedAt?.(x,z);
-     pier(x,z,top,Number.isFinite(bed)?Math.max(g-32,Math.min(g,bed))-.25:g-.25,d,w);
+     const foot=Number.isFinite(bed)?Math.max(g-32,Math.min(g,bed))-.25:g-.25;
+     if(!bank)pier(x,z,top,foot,d,w);
+     else{const cap=Math.min(top-.3,top-.5),n=[-d[1],d[0]],s=w*.5; // a crossbeam on one or two columns
+      pier(x,z,cap,cap-1.1,d,w,w*.86,.8);
+      if(w<5)pier(x,z,cap-1.05,foot,d,w,Math.min(1,w*.3),.7);else for(const k of w>10?[-1,0,1]:[-1,1])pier(x+n[0]*s*k,z+n[1]*s*k,cap-1.05,foot,d,w,.75,.75);}
     }
    }
   }else for(const [pt,k] of [[a,ka],[b,kb]]){

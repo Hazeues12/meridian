@@ -6,8 +6,10 @@ import { animateWater } from './water.js';
 // Tiles arrive from WorldStream (network or the baked New York pack); cells build incrementally under a per-frame time budget so flying never hitches.
 import * as THREE from 'three';
 import { applyCurvature, NEAR_SURFACE_STEP } from './terrain.js';
-import { buildBuildings, buildRibbons, buildFlatPolys, roadYFor } from './citygeo.js';
+import { buildBuildings, buildRibbons, buildFlatPolys, roadYFor, halfWidth } from './citygeo.js';
 import earcut from 'earcut';
+import { KnownBridges, knownFor, layDecks } from './bridge-deck.js';
+import { spanClear, tileWorks } from './bridge-works.js';
 
 const STOREY = 3.4, MAX_INTERIORS = 4;
 const hashI = (n) => { const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return s - Math.floor(s); };
@@ -364,14 +366,22 @@ export class City {
   addTile(key, tile, blk, b) {
     const a = tile.arrays, segs = [];
     for (let p = 0; p + 1 < a.r_vstart.length; p++) for (let v = a.r_vstart[p]; v + 1 < a.r_vstart[p + 1]; v++) segs.push(v);
-    const rec = { key, tile, blk, b, segs, roadY: roadYFor(a, this.groundAt), cell: null, task: null };
+    const rec = { key, tile, blk, b, segs, cell: null, task: null, due: true }, city = this; let y = null, br = null; // decks are worked out when first needed, and again only when the ground under them has settled
+    Object.defineProperties(rec, { roadY: { get() { if (rec.due) city._decks(rec); return y; }, set(v) { y = v; } }, bridges: { get() { return br; }, set(v) { br = v; } } });
     this.removeTile(key);
     this.recs.set(key, rec);
     return rec;
   }
   replaceRoads(key){const r=this.recs.get(key);if(!r)return;const a=r.tile.arrays,segs=[];for(let p=0;p+1<a.r_vstart.length;p++)for(let v=a.r_vstart[p];v+1<a.r_vstart[p+1];v++)segs.push(v);r.segs=segs;r.task=null;this.markDirty(key);}
   /** Rebuild a tile's cell (its ground changed); the old cell stays on screen until the new one is ready. */
-  markDirty(key) { const r = this.recs.get(key); if (!r) return; r.roadY = roadYFor(r.tile.arrays, this.groundAt); r.dirty = true; }
+  markDirty(key) { const r = this.recs.get(key); if (!r) return; r.due = true; r.dirty = true; }
+  /** Bridge decks of a tile, solved together with the tiles around it. */
+  _decks(rec) {
+    rec.due = false;
+    if (!rec.tile.arrays.r_flag?.includes(1) || !this.frame) { rec.bridges = []; rec.roadY = roadYFor(rec.tile.arrays, this.groundAt); return; }
+    this.known ??= new KnownBridges(); rec.known = knownFor(this.known, this.frame, rec.b, this.groundAt); rec.noPier = spanClear(rec.known);
+    for (const r of layDecks(rec, [...this.recs.values()], this.groundAt, rec.known).moved) if (r.cell || r.task) r.dirty = true;
+  }
   removeTile(key) {
     const r = this.recs.get(key); if (!r) return;
     for (const i of [...this.rubble.keys()]) if (i >= r.blk.start && i < r.blk.start + r.blk.n) this._dropRubble(i);
@@ -457,7 +467,7 @@ export class City {
   addHole(p, r) { this.holes.value[this.holeN++ % MAX_HOLES].set(p[0], p[1], p[2], r); }
 
   *_build(rec, detail) {
-    const { cx, cz, x0, z0, x1, z1, r } = rec.b, a = rec.tile.arrays, I = this.index;
+    const { cx, cz, x0, z0, x1, z1, r } = rec.b, a = rec.tile.arrays, I = this.index; if (rec.due) this._decks(rec);
     const all = []; for (let i = rec.blk.start; i < rec.blk.start + rec.blk.n; i++) if (I.valid[i]) all.push(i);
     const ids = detail === 0 ? all : all.filter((i) => { const b = 4 * i; return I.top[i] - I.bot[i] >= 36 || (I.bb[b + 2] - I.bb[b]) * (I.bb[b + 3] - I.bb[b + 1]) >= 1500; });
     const parts = [], districts = photoDistrictsForTile(this.frame, rec.b);
@@ -489,12 +499,13 @@ export class City {
       const rStrips = detail === 0 ? 8 : 1, rw = (rec.b.x1 - rec.b.x0) / rStrips, rparts = [];
       for (let k = 0; k < rStrips; k++) {
         const bx0 = rec.b.x0 + k * rw, bounds = rStrips === 1 ? rec.b : { ...rec.b, x0: bx0, x1: k === rStrips - 1 ? rec.b.x1 : bx0 + rw };
-        rparts.push(buildRibbons(a,rec.segs,{cx,cz,countryId:region.id,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds}));
+        rparts.push(buildRibbons(a,rec.segs,{cx,cz,countryId:region.id,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,noPier:rec.noPier,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds}));
         if (rStrips > 1) yield 'roads';
       }
       const rg = rparts.length === 1 ? rparts[0] : { ...joinIndexed(rparts), deck: joinIndexed(rparts.map((r) => r.deck)) };
       if(rg.idx.length)cell.roads=mk(rg,this.matRoad,true);
       if(rg.deck.idx.length)cell.bridgeWalls=mk(rg.deck,this.matF,true);
+      if (rec.known?.length && rec.bridges?.length) { const w = tileWorks(rec, this.groundAt, this.bridgeBedAt, (p) => halfWidth(a, p), detail === 0); cell.works = w.sites; if (w.idx.length) { const m = mk(w, this.matF, true); m.geometry.boundingSphere.radius += 1200; m.castShadow = detail === 0; } }
     }
     yield 'roads';
     const all2 = (prefix) => { const n = a[prefix + '_poly'].length - 1, o = []; for (let k = 0; k < n; k++) o.push(k); return o; };

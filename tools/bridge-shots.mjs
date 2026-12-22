@@ -1,0 +1,15 @@
+// Photograph real bridges by name: node tools/bridge-shots.mjs outdir "Golden Gate Bridge" "Millau Viaduct" ...   (serves dist/ itself)
+import http from 'node:http'; import fs from 'node:fs'; import puppeteer from 'puppeteer-core';
+const [out, ...names] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true }); const rows = JSON.parse(fs.readFileSync('src/data/local/bridges.json', 'utf8')).rows;
+const srv = http.createServer((q, r) => { const f = 'dist' + decodeURIComponent(q.url.split('?')[0]); fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); r.end(d); }); }).listen(8124);
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'], defaultViewport: { width: 1000, height: 580 }, protocolTimeout: 300000 });
+const page = await browser.newPage(); page.on('pageerror', (e) => console.log('ERR', e.message));
+await page.goto('http://127.0.0.1:8124/meridian.html?nocreator'); await page.waitForFunction('window.__meridian?.ui && window.__meridian.buildings.count > 0', { timeout: 180000 });
+await page.evaluate(() => { const g = window.__meridian; cancelAnimationFrame(g._raf); g.skipRender = true; g.director.nextSpawn = 1e9; document.getElementById('mhud').style.display = 'none'; });
+for (const n of names) { const r = rows.find((x) => x[7] === n) ?? rows.find((x) => x[7].includes(n)) ?? (n.includes(',') ? [...n.split(',').map(Number), '', 60, 60, 0, 0, n] : null); if (!r) { console.log('no record', n); continue; }
+  await page.evaluate((a, b) => window.__meridian.teleport(a, b, 150), r[0], r[1]);
+  for (let i = 0; i < (Number(process.env.WAIT) || 34); i++) { await page.evaluate(() => { const g = window.__meridian; g.clock.setLocalHour(13); for (let k = 0; k < 6; k++) { g.step(1 / 30); g.fs.vx = g.fs.vy = g.fs.vz = 0; } }); await new Promise((f) => setTimeout(f, 250)); }
+  const info = await page.evaluate((name, span, len, near) => { const g = window.__meridian; let s = null; for (const r of g.city.recs.values()) for (const w of r.cell?.works ?? []) if (w.r.name === name) s = w; const D = Math.max(26, Math.min(900, near || (s?.r.span ?? span) * 0.95)), p = s ? s.at(0) : [g.fs.x, g.terrain.groundAt(g.fs.x, g.fs.z), g.fs.z], ux = s?.ux ?? 1, uz = s?.uz ?? 0; let cx = p[0] - uz * D * 0.8 - ux * D * 0.45, cz = p[2] + ux * D * 0.8 - uz * D * 0.45; const cy = Math.max(p[1] + D * 0.16, g.terrain.groundAt(cx, cz) + 3); g.camera.position.set(cx, cy, cz); g.camera.lookAt(p[0], p[1] + D * 0.05, p[2]); g.camera.updateMatrixWorld(); g.skipRender = false; g.gfx.render(g.sky.uniforms.uNight.value); g.skipRender = true;
+    return { site: !!s, kind: s?.r.kind, span: s?.r.span, cl: s?.r.cl, h: s?.r.h, deck: +p[1].toFixed(1), hw: s?.hw, base: s?.r.base }; }, r[7], r[4] || r[3] * 0.6, r[3], Number(process.env.D) || 0);
+  await page.screenshot({ path: `${out}/${n.replace(/[^\w]+/g, '_')}.png` }); console.log(n, JSON.stringify(info)); }
+await browser.close(); srv.close();

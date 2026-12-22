@@ -14,7 +14,7 @@ const drivable = canDriveClass;
 export class Traffic {
   /** arrays: nyc pack arrays. opts: { roadY: Float32Array per vertex (optional), rng: ()=>[0,1), maxCars, maxPeds } */
   constructor(arrays, opts = {}) {
-    this.cls = arrays.r_class; this.drive=arrays.r_drive; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.foot = arrays.r_walk ?? Uint8Array.from(this.cls, inferredWalk); this.vs = arrays.r_vstart; this.rv = arrays.r_v;
+    this.cls = arrays.r_class; this.drive=arrays.r_drive; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.bank = arrays.r_bank; this.foot = arrays.r_walk ?? Uint8Array.from(this.cls, inferredWalk); this.vs = arrays.r_vstart; this.rv = arrays.r_v;
     this.layer=arrays.r_layer;this.form=arrays.r_form;this.lanes=arrays.r_lanes;this.surface=arrays.r_surface;this.tile=arrays.r_tile;this.seam=arrays.r_seam;this.names=opts.roadNames;
     this.roadY = opts.roadY || null; this.groundAt = opts.groundAt || null; this.rng = opts.rng || Math.random;
     this.surfaceAt=opts.surfaceAt;
@@ -262,7 +262,7 @@ export class Traffic {
       if(gap>radius)continue;
       const endpoint=(v,p)=>v===this.vs[p]||v===this.vs[p+1]-1;
       const ends=endpoint(endV,p)&&endpoint(o.point,o.p);
-      const differentStructure=(this.flags?.[p]??0)!==(this.flags?.[o.p]??0);
+      const deck=(q)=>this.bank?.[q]?0:this.flags?.[q]??0, differentStructure=deck(p)!==deck(o.p); // a ramp up to a bridge is still the street
       const gradeDiff=(this.layer?.[p]??0)!==(this.layer?.[o.p]??0);
       // Retain the intentional endpoint behaviour of the unmodified legacy NYC pack.
       if(!this.dir&&!this.tile){if(!differentStructure||this.roadY)opts.push(o);continue;}
@@ -281,6 +281,8 @@ export class Traffic {
     return opts;
   }
 
+  /** Is this road up in the air at a vertex: a bridge, or a ramp that has left the ground? */
+  lifted(p, v) { return !!this.flags?.[p] && (!this.bank?.[p] || !this.roadY || this.roadY[v] - 0.22 - Math.max(0, this.groundAt?.(this.rv[2 * v], this.rv[2 * v + 1]) ?? 0) > 0.7); }
   deckAt(x,z,y,hx,hz){
     if(!this.bridgeGrid.size)return null;
     const cx=Math.floor(x/GRID),cz=Math.floor(z/GRID);
