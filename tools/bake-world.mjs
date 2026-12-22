@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { PNG } from 'pngjs';
 import { feature, mesh } from 'topojson-client';
 import { writePack } from '../src/data/pack.js';
+import {correctCountryAnchor} from '../src/data/country-anchors.js';
 import { fillPolygon } from './raster.mjs';
 
 const require = createRequire(import.meta.url);
@@ -101,7 +102,7 @@ const header = {
   sources: 'AWS Terrain Tiles (GEBCO, SRTM, et al.); Natural Earth (public domain) via world-atlas',
   grid: { w: GW, h: GH, lat0: 90, lon0: -180, d: GD },
   land: { w: LW, h: LH, lat0: 90, lon0: -180, d: LD },
-  countries, cities,
+  countries: countries.map(correctCountryAnchor), cities,
 };
 const bytes = writePack(header, { elev, land, borders });
 fs.writeFileSync('data/world.pack', bytes);

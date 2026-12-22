@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PLACE_COUNT, findPlaces, parseMapCoordinates } from '../src/data/place-search.js';
 
 test('offline gazetteer finds real small and remote places in several regions', () => {
-  assert.equal(PLACE_COUNT, 7346);
+  assert.equal(PLACE_COUNT, 7349);
   for (const [query, country, sign] of [
     ['Wasilla Alaska', 'United States of America', 1], ['Iqaluit Nunavut', 'Canada', 1],
     ['Ushuaia Argentina', 'Argentina', -1], ['Timbuktu Mali', 'Mali', 1],
@@ -83,4 +83,10 @@ test('arrival-area lookup uses bundled rural points and refuses a distant or for
  assert.equal(indexedPlaceNear(-41.805558,172.32797,'New Zealand')?.name,'Murchison');
  assert.equal(indexedPlaceNear(-41.805558,172.32797,'Australia'),null);
  assert.equal(indexedPlaceNear(-41.87,172.46,'New Zealand'),null);
+});
+
+test('small Pacific arrivals are searchable from the bundled index',()=>{
+ for(const [query,country] of [['Majuro','Marshall Islands'],['Koror','Palau'],['Bairiki','Kiribati']]){
+  assert.equal(findPlaces(query)[0]?.country,country,query);
+ }
 });

@@ -45,3 +45,34 @@ Regression references: `tests/location-hud.test.mjs`,
 `tests/location-hud-e2e.mjs`, `tests/road-drive-e2e.mjs`,
 `tests/rural-corridors.test.mjs`, and `tests/world-coverage-e2e.mjs`.
 For previous photo and source coverage checks see [World photo audit](world-photo-audit.md).
+
+## Dec. 21, 2026: all 241 catalog entries
+- `node tools/audit-world-coverage.mjs [output.csv] [--tiles]` separates
+  source-boundary agreement, old alert markers, approximate offline land,
+  and street/elevation tiles. It checks a representative point per Natural
+  Earth country/territory/map entry, not every place within it.
+- The old low-resolution lookup matched 194 of 241 sample labels. The
+  1:50m replacement matched all 241 of the same sample points using the
+  [Natural Earth map convention](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/50m-admin-0-countries-2/).
+  Date-line edges are unwrapped and six off-region alert points were moved
+  inside their map entries. This is not a claim about borders or sovereignty.
+- Primary sample at every entry: 231 yielded roads, 222 named road sections,
+  228 building footprints, and 240 detailed terrain tiles in the
+  [OpenFreeMap](https://tiles.openfreemap.org/planet) and
+  [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) probe.
+  Empty tiles can be expected over natural or uninhabited areas. A missing
+  elevation response is not proof there is no terrain source.
+- Three empty primary samples had street data at an alternate inhabited point:
+  [Majuro](https://www.geonames.org/2113779/majuro.html) 59 road sections /
+  950 footprints, [Koror](https://www.geonames.org/1559446/koror.html) 27 /
+  165 (no named road sections in its sample), and
+  [South Tarawa / Bairiki](https://www.geonames.org/2110257/tarawa.html) 44 /
+  860. These GeoNames CC BY 4.0 points are searchable offline, but their
+  street tiles still stream. Tarawa uses the [Natural Earth 1:10m shapes](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/)
+  locally plus a short fallback near the mapped Bairiki arrival on the narrow atoll.
+- `tests/country-coverage-e2e.mjs` checks 11 phone-width arrivals using real
+  streamed terrain and roads, including these three, plus Geneva, Vaduz,
+  Apia, Port Vila, Tórshavn, Hagåtña, Brazzaville and Jamestown.
+  Near a named map point now reads **Near** rather than asserting a town
+  boundary. No building-façade, entire-road-network or physical-iPhone
+  verification follows from this check.

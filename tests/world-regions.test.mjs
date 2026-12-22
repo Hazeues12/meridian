@@ -86,3 +86,35 @@ test('ferry departure previews put the viewer over mapped water at both Hong Kon
   assert.equal(sim.sample().find(s=>s.id==='EA420').phase,'Departing');
  }
 });
+
+test('finer country geometry retains small states and prevents date-line claims across an ocean',()=>{
+ for(const [name,lat,lon,side] of [
+  ['Switzerland',46.21,6.14,1],['Faroe Islands',62.03002,-6.82003,1],
+  ['Vanuatu',-17.733,168.317,1],['Samoa',-13.842,-171.739,-1],
+  ['Saint Helena',-15.959,-5.717,-1],['Guam',13.47,144.75,1],
+  ['Republic of the Congo',-4.25724,15.28274,1],
+  ['Liechtenstein',47.134,9.517,1],['Monaco',43.753,7.407,1],
+  ['Vatican City',41.902,12.434,1],['Macao',22.223,113.509,-1],
+  ['Kiribati',1.32780,172.97696,-1],['Marshall Islands',7.08971,171.38027,1],
+  ['Fiji',-17.6161,177.46662,-1],['Fiji',-17.6161,-182.53338,-1],
+  ['Antarctica',-77.73228,166.86942,null],
+ ]){
+  const p=regionAt(lat,lon);
+  assert.equal(p.country,name,lat+','+lon);
+  assert.equal(p.side,side,name);
+ }
+ assert.equal(regionAt(-16.5,-29.175).id,0,'Fiji does not extend into the Atlantic');
+ assert.equal(regionAt(0,-140).id,0);
+});
+
+test('known centroid errors in the world pack get valid local map display points',async()=>{
+ const {correctCountryAnchor}=await import('../src/data/country-anchors.js');
+ for(const [name,lat,lon] of [
+  ['Fiji',-16.522,-29.175],['Russia',56.382,193.216],['Vietnam',16.651,106.301],
+  ['Marshall Is.',7.106,171.188],['Br. Indian Ocean Ter.',-7.331,72.445],['Israel',31.461,35.004],
+ ]){
+  const a=correctCountryAnchor({name,lat,lon});
+  assert.ok(Math.abs(a.lon)<=180,'canonical longitude');
+  assert.equal(regionAt(a.lat,a.lon).sourceName,name);
+ }
+});

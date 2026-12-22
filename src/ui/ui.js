@@ -350,8 +350,9 @@ export class UI {
     const district=g.stream?.placeNear(g.fs.x,g.fs.z);
     const settlement=g.stream?.placeNear(g.fs.x,g.fs.z,true);
     const labels=[];
-    if(district && district!==settlement)labels.push(placeLabel(district));
-    if(settlement)labels.push(placeLabel(settlement));
+    const nearby=p=>(Math.hypot(p.x-g.fs.x,p.z-g.fs.z)>420?'Near ':'')+placeLabel(p);
+    if(district && district!==settlement)labels.push(nearby(district));
+    if(settlement)labels.push(nearby(settlement));
     const indexed=profile.id&&!settlement?indexedPlaceNear(ll.lat,ll.lon,profile.country):null;
     if(indexed)labels.push((indexed.distance>420?'Near ':'')+indexed.name);
     if(!settlement&&!indexed&&profile.id){

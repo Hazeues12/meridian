@@ -1,6 +1,7 @@
 // Loads the baked packs. Browser build: base64(deflate(pack)) inlined on window.__MERIDIAN_DATA__.
 // Tests/dev: pass raw pack bytes (Uint8Array) instead of strings.
 import { readPack, inflate } from './pack.js';
+import {correctCountryAnchor} from './country-anchors.js';
 
 function b64ToBytes(s) {
   const bin = atob(s);
@@ -27,6 +28,7 @@ export async function loadPacks(src = globalThis.__MERIDIAN_DATA__, onProgress =
   if (!src || !src.world || !src.nyc) throw new Error('Baked world data is missing from this build.');
   onProgress('Unpacking world map…');
   const world = await one(src.world);
+  if(Array.isArray(world.header.countries))world.header.countries=world.header.countries.map(correctCountryAnchor);
   if (src.nyc.lazy) return { world, nyc: null, nycLater: one(src.nyc) };
   onProgress('Unpacking New York…');
   const nyc = await one(src.nyc);

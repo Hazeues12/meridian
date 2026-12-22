@@ -12,6 +12,10 @@ export const localPlaceRows = [
   const entry=corridors.find(r=>r.name.startsWith(name+','));
   return [name,region,country,...entry.town,0,''];
  }),
+ // GeoNames CC BY 4.0: 2113779 (Majuro), 1559446 (Koror), 2110257 (Tarawa).
+ ['Majuro','Majuro Atoll','Marshall Islands',7.08971,171.38027,25400,''],
+ ['Koror','Koror State','Palau',7.33978,134.47326,14000,''],
+ ['South Tarawa','Gilbert Islands','Kiribati',1.32780,172.97696,0,'Tarawa|Bairiki'],
  ['Chamonix-Mont-Blanc','Haute-Savoie','France',45.923665,6.869431,0,'Chamonix'],
 ];
 

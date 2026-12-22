@@ -243,3 +243,14 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
 ### Building rubble: bounded sampling without a frame crash
 - A requested fragment count is a budget. Corner samples can clamp to the same position, and a tiny piece may not have space for that many distinct sites. Switch to whole-piece sampling after repeated misses, use only accepted sites for clipping, and keep existing debris if there is no usable cut.
 - Verify the real game pipeline as well as the math. `tests/rubble-crash-e2e.mjs` uses mapped buildings in Bihar Colony, Karachi, at phone width. It lifts and throws one, forces a repeatable corner hit on its rubble, then checks 90 more game updates and a render. The unfixed build throws a TypeError from the shatter path; the fixed build continues. This is not a physical-iPhone test.
+
+### Country labels are not town surveys
+- Check one anchor per map entry before checking routes. Use higher-detail
+  source shapes for small islands and enclaves, unwrap the date line before
+  polygon tests, and distinguish offshore fallback from an actual match.
+- An empty vector tile at an inland or coastal centroid does not prove a
+  country lacks street data. Check an independently sourced inhabited
+  point, then test its actual arrival and HUD in the game.
+- Compact topology by packing the original quantized deltas, not by
+  throwing away already sparse shoreline coordinates. Keep the single-file
+  build under budget and test the bundled and streamed paths separately.
