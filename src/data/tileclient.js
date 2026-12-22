@@ -69,12 +69,17 @@ export class TileClient {
       return this.getInline(x,y,z,origin).catch(()=>{throw original;});
     });
   }
-  _request(x,y,z,origin,detail){
+  /** Building boxes ('boxes') or ground cover ('cover') of one tile. */
+  area(kind,x,y,z,origin,cap){
+    if(!this.workers.length||globalThis.navigator?.onLine===false)return Promise.reject(new Error('offline'));
+    return this._request(x,y,z,origin,false,{kind,cap});
+  }
+  _request(x,y,z,origin,detail,more){
     const id=++this.seq,w=this.workers[this.next++%this.workers.length];
     return new Promise((res,rej)=>{
       const timer=setTimeout(()=>this._settle(id,new Error('Map tile request timed out')),this.timeout);
       this.pending.set(id,{res,rej,w,timer});
-      try{w.postMessage({id,x,y,z,origin,base:this.base,overture:this.overture,detail});}
+      try{w.postMessage({id,x,y,z,origin,base:this.base,overture:this.overture,detail,...more});}
       catch{this._drop(w);}
     });
   }

@@ -4,6 +4,8 @@ import {chicagoRiverLevel} from './world/chicago-water.js';
 import {CHICAGO_RUN,rescueDeckAt} from './sim/chicago-run.js';
 import {StreetKit} from './world/street-kit.js';
 import { TownLife } from './game/townlife.js';
+import { Suburbs } from './world/suburbs.js';
+import { Forest } from './world/forest.js';
 import { OceanLife } from './world/ocean-life.js';
 import {miamiCauseway} from './world/miami-causeways.js';
 import { Bathymetry,loadBathymetry } from './data/bathymetry.js';
@@ -290,9 +292,9 @@ export class Game {
     };
     this.stream = new WorldStream({
       frame: this.frame, index: this.buildings, city: this.city, groundAt, elev: this.elev, baked: this.baked, net: this.net, destroyed: this.destroyed, radius: FAR + 600,
-      detailTileLimit:LOW_POWER?1250:3000,detailResidentLimit:LOW_POWER?3600:10000,
-      onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); if(r.extra)this.damage.forget(r.extra.blk.start,r.extra.blk.n); this.farCity?.nearChanged(); },
-      onLoaded: (r) => { this.farCity?.nearChanged(); this._coastTile(r); },
+      detailTileLimit:LIGHT?1250:LOW_POWER?2600:7000,detailResidentLimit:LIGHT?3600:LOW_POWER?9000:42000,
+      onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); for(const q of [r.extra,r.est])if(q)this.damage.forget(q.blk.start,q.blk.n); this.farCity?.nearChanged();this.suburbs?.changed(r.b); },
+      onLoaded: (r) => { this.farCity?.nearChanged();this.suburbs?.changed(r.b); this._coastTile(r); },
       bakedBox: this.packs.nycLater ? { minLat: 40.65, maxLat: 40.88, minLon: -74.05, maxLon: -73.88 } : null, // hold New York tiles until its pack arrives, so keys stay consistent
     });
     // the street map decides where the sea is (world/water-raster.js), so low coasts are not drawn under water
@@ -334,6 +336,8 @@ export class Game {
     this.fortressView = new FortressView(this.scene); // the base itself, once founded
     this.interior = new InteriorMode(this.scene, this.buildings); // walk inside buildings, storey by storey
     this.armor = new ArmorColumn({ scene: this.scene, physics: this.physics, buildings: this.buildings, damage: this.damage, fx: this.fx, bus: this.bus, groundAt }); // runaway armor columns
+    this.areaNet = new TileClient(1); this.suburbs = new Suburbs(this, this.areaNet, { low: LOW_POWER, light: LIGHT }); this.forest = new Forest(this, { low: LOW_POWER, light: LIGHT }); // the land between the cities
+    Object.assign(this.stream, { detailReach: LIGHT ? 325 : LOW_POWER ? 1100 : 2600, detailParallel: LOW_POWER ? 1 : 2, onDetail: (r) => this.suburbs.changed(r.b) });
     this.ocean = new OceanLife(this.scene, { low: LOW_POWER, light: LIGHT }); this.ocean.reset(this.frame); this.ocean.drawn = (x, z) => (this.terrain.group.visible ? this.terrain.surfaceAt(x, z) : NaN);
     this.town = new TownLife(this); // shops, signs, traffic lights, people and their days
     this.audio = new GameAudio(this); this.audio.restoreCatalog?.();
@@ -400,7 +404,7 @@ export class Game {
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();this.town?.reset(this.frame);this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();
+    this.streetKit?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.chase.reset();
@@ -728,6 +732,7 @@ export class Game {
     this.debris.update(dt, fs);
     { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0); if (sp > 90 && !this.driving && !fs.depth) this._flyby(fs, sp); }
     this.farCity.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), this.sky.uniforms.uNight.value);
+    { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), alt = this.camera.position.y; this.suburbs.update(dt, hero, fs, sp, alt); this.forest.update(dt, this.camera.position, sp); }
     this.city.update(fs.x, fs.z, LOW_POWER ? 4 : 6); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
     const elev = this.clock.sunElevation(hero.lat);
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);

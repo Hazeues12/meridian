@@ -29,7 +29,7 @@ export class WorldStream {
   reset(frame) {
     for (const r of this.recs.values()) if (r.state === 'ready') this._drop(r);
     this.recs.clear(); this.frame = frame; this.frameId++;
-    this.inflight=0;this.detailJob=null;this.detailFocus=null;this.lastNetError=null;
+    this.inflight=0;this.detailJob=null;this.detailJobs=0;this.detailCount=0;this.detailFocus=null;this.lastNetError=null;
     this.net?.recenter?.();
   }
 
@@ -65,18 +65,18 @@ export class WorldStream {
     const target=tileKey(Z,wrapTileX(lon2tx(lon,Z),Z),lat2ty(lat,Z));
     want.sort((a,b)=>Number(b.r.key===target)-Number(a.r.key===target)||a.d-b.d);
     for (const { r } of want) { if (this.inflight >= MAX_INFLIGHT) break; this._load(r); }
-    if(speed<75)this._nearbyDetail(lon2tx(lon,Z),lat2ty(lat,Z),hx,hz);
+    if(speed<420)this._nearbyDetail(lon2tx(lon,Z),lat2ty(lat,Z),hx,hz);
   }
 
   _nearbyDetail(x,y,hx,hz){
-    if(this.detailJob||!this.net?.overture||!this.net.getDetail||this.detailResidentLimit-this.detailCount<120)return;
+    if(this.detailJobs>=(this.detailParallel??1)||!this.net?.overture||!this.net.getDetail||this.detailResidentLimit-this.detailCount<120)return;
     const here=this.recs.get(tileKey(Z,wrapTileX(x,Z),y));
     if(here?.state!=='ready')return; // never queue ahead of the playable base tile
-    const due=r=>r?.state==='ready'&&r.vecOnline&&!r.extra&&Date.now()>=(r.detailRetry??0);
+    const due=r=>r?.state==='ready'&&!r.detailBusy&&r.vecOnline&&!r.extra&&Date.now()>=(r.detailRetry??0);
     let next=due(here)?here:null;
     if(!next){
-      let best=325;
-      for(const r of this.near(hx,hz,325)){
+      const reach=this.detailReach??325;let best=reach;
+      for(const r of this.near(hx,hz,reach)){
         if(!due(r))continue;
         const b=r.b,d=Math.hypot(Math.max(0,b.x0-hx,hx-b.x1),Math.max(0,b.z0-hz,hz-b.z1));
         if(d<best){best=d;next=r;}
@@ -87,11 +87,12 @@ export class WorldStream {
 
   async _loadDetail(r){
     const fid=this.frameId, origin={lat:this.frame.lat0,lon:this.frame.lon0};
-    this.detailJob=r;
+    this.detailJob=r;r.detailBusy=true;this.detailJobs=(this.detailJobs||0)+1;
     try{
       const raw=await this.net.getDetail(r.x,r.y,Z,origin);
       if(fid!==this.frameId||this.recs.get(r.key)!==r||r.state!=='ready'||!this.net.overture)return;
       if(!raw){r.detailRetry=Date.now()+60000;return;}
+      r.detailDone=true;
       // Optional richer style data can arrive after the playable footprint.
       // Update only the exact resident source feature + centroid, not the road
       // graph, height, damage state or building slots.
@@ -107,19 +108,27 @@ export class WorldStream {
       }
       if(!raw.keys.length){r.detailRetry=Infinity;return;}
       const f=this.detailFocus,b=r.b;
-      if(!f||f.speed>=75||Math.hypot(Math.max(0,b.x0-f.x,f.x-b.x1),Math.max(0,b.z0-f.z,f.z-b.z1))>550){
+      if(!f||Math.hypot(Math.max(0,b.x0-f.x,f.x-b.x1),Math.max(0,b.z0-f.z,f.z-b.z1))>(this.detailReach??325)+700){
         r.detailRetry=Date.now()+3000;return;
       }
       const limit=Math.min(this.detailTileLimit,this.detailResidentLimit-this.detailCount);
       if(limit<120)return;
       const tile=pickDetails(raw,f.x,f.z,limit);
       if(!tile.keys.length){r.detailRetry=Date.now()+8000;return;}
+      r.detailCut=tile.keys.length<raw.keys.length;
       const blk=this.index.addBlock(tile.arrays,this.groundAt), key=r.key+':detail';
       r.extra={tile,blk,key}; this.detailCount+=blk.n; this.stats.buildings+=blk.n;
       if(this.destroyed?.size)for(let k=0;k<tile.keys.length;k++)if(this.destroyed.has(tile.keys[k]))this.index.kill(blk.start+k);
-      this.city?.addTile(key,tile,blk,r.b);
+      this.city?.addTile(key,tile,blk,r.b);this.onDetail?.(r);
     }catch{r.detailRetry=Date.now()+60000;}
-    finally{if(this.detailJob===r)this.detailJob=null;}
+    finally{r.detailBusy=false;if(fid===this.frameId)this.detailJobs=Math.max(0,this.detailJobs-1);if(this.detailJob===r)this.detailJob=null;}
+  }
+
+  /** Estimated houses for a mapped town without mapped buildings (world/suburbs.js decides where). */
+  addEstimated(r,tile){
+    if(r.est||r.state!=='ready')return;const blk=this.index.addBlock(tile.arrays,this.groundAt),key=r.key+':est';r.est={tile,blk,key};this.stats.buildings+=blk.n;
+    if(this.destroyed?.size)for(let k=0;k<tile.keys.length;k++)if(this.destroyed.has(tile.keys[k]))this.index.kill(blk.start+k);
+    this.city?.addTile(key,tile,blk,r.b);
   }
 
   async _fetch(r, origin) {
@@ -159,6 +168,8 @@ export class WorldStream {
     this.onDropped?.(r);
     this.city?.removeTile(r.key);
     if(r.extra){const {key,blk}=r.extra;this.city?.removeTile(key);this.index.removeBlock(blk);this.detailCount-=blk.n;this.stats.buildings-=blk.n;r.extra=null;}
+    if(r.est){this.city?.removeTile(r.est.key);this.index.removeBlock(r.est.blk);this.stats.buildings-=r.est.blk.n;r.est=null;}
+    r.detailDone=r.detailCut=r.estDone=false;r.detailRetry=0;
     if (r.blk) { this.index.removeBlock(r.blk); this.stats.buildings -= r.blk.n; }
     r.state = 'idle'; r.tile = null; r.blk = null;
   }
@@ -171,12 +182,12 @@ export class WorldStream {
       if (r.state !== 'ready') continue;
       const L = r.b.ll; if (L.east < B.west || L.west > B.east || L.north < B.south || L.south > B.north) continue;
       this.index.reseatBlock(r.blk, this.groundAt); this.city?.markDirty?.(r.key);
-      if(r.extra){this.index.reseatBlock(r.extra.blk,this.groundAt);this.city?.markDirty?.(r.extra.key);}
+      for(const q of [r.extra,r.est])if(q){this.index.reseatBlock(q.blk,this.groundAt);this.city?.markDirty?.(q.key);}
     }
   }
 
   /** Location key of a building slot (for saving destruction), or null. */
-  keyOf(i) { for (const r of this.recs.values()) for(const part of [r,r.extra]) if (part?.blk && i >= part.blk.start && i < part.blk.start + part.blk.n) return part.tile.keys[i - part.blk.start] ?? null; return null; }
+  keyOf(i) { for (const r of this.recs.values()) for(const part of [r,r.extra,r.est]) if (part?.blk && i >= part.blk.start && i < part.blk.start + part.blk.n) return part.tile.keys[i - part.blk.start] ?? null; return null; }
 
   tileAt(lat,lon) {
     const r=this.recs.get(tileKey(Z,wrapTileX(lon2tx(lon,Z),Z),lat2ty(lat,Z)));

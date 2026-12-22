@@ -3,17 +3,18 @@ import { fetchStarterMap, setInlineStarterMap } from './starter-map.js';
 // Web Worker: fetches OpenFreeMap vector tiles and decodes them off the main thread, so flying never hitches on a big city tile.
 import { decodeTile, transferablesOf } from './tiledecode.js';
 import { PMTiles } from 'pmtiles';
+import { boxesOf, coverOf } from './suburb-tile.js';
 
 // Overture buildings (OpenStreetMap merged with Microsoft and Google machine-mapped footprints, most with heights).
 // Overture keeps about three monthly releases online, so the release is looked up in its catalog, newest first.
 const OV_CATALOG = 'https://stac.overturemaps.org/catalog.json';
-const ovUrl = (rel) => `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${rel}/buildings.pmtiles`;
-let ovP = null, ovRetryAt = 0;
+const ovUrl = (rel, theme = 'buildings') => `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${rel}/${theme}.pmtiles`;
+let ovP = null, ovRetryAt = 0, ovRel = null, baseP = null;
 function overture() {
   if (!ovP && Date.now() >= ovRetryAt) ovP = (async () => {
     const j = await (await fetch(OV_CATALOG, { signal: AbortSignal.timeout(8000) })).json();
     const rels = [j.latest, ...(j.links || []).filter((l) => l.rel === 'child').map((l) => (l.href.match(/(\d{4}-\d{2}-\d{2}\.\d+)/) || [])[1]).filter(Boolean).reverse()];
-    for (const rel of [...new Set(rels.filter(Boolean))]) { try { const pm = new PMTiles(ovUrl(rel)); await pm.getHeader(); return pm; } catch { /* that release is gone: try the one before */ } }
+    for (const rel of [...new Set(rels.filter(Boolean))]) { try { const pm = new PMTiles(ovUrl(rel)); await pm.getHeader(); ovRel = rel; return pm; } catch { /* that release is gone: try the one before */ } }
     throw Error('no Overture release reachable');
   })().catch((e) => { ovP = null; ovRetryAt = Date.now() + 300000; throw e; });
   return ovP;
@@ -36,8 +37,14 @@ function overtureTile(z,x,y,want,base) {
     return saved.ok?new Uint8Array(await saved.arrayBuffer()):null;
   })().catch(()=>null);
   richTiles.set(key,{promise,expires:Date.now()+30000});
-  if(richTiles.size>10)richTiles.delete(richTiles.keys().next().value);
+  if(richTiles.size>14)richTiles.delete(richTiles.keys().next().value);
   return promise;
+}
+/** Lighter jobs for the land between cities: building boxes at any zoom, and ground cover. */
+async function areaJob(d) {
+  const { id, kind, x, y, z, origin, base, cap } = d;
+  if (kind === 'boxes') { let buf; if (z === 14) buf = await overtureTile(14, x, y, true, base); else { const pm = await overture(); buf = (await pm.getZxy(z, x, y, AbortSignal.timeout(15000)))?.data; } const t = boxesOf(buf ? new Uint8Array(buf) : null, x, y, z, origin, cap); self.postMessage({ id, tile: t }, [t.box.buffer, t.big.buffer]); return; }
+  await overture(); baseP ??= new PMTiles(ovUrl(ovRel, 'base')); const row = await baseP.getZxy(z, x, y, AbortSignal.timeout(15000)), g = coverOf(row?.data ? new Uint8Array(row.data) : null); self.postMessage({ id, tile: g }, [g.buffer]);
 }
 async function bounded(promise,ms){
  let timer;
@@ -57,6 +64,7 @@ async function urlFor(z, x, y) {
 
 self.onmessage = async (e) => {
   if(e.data.inlineStarter){ setInlineStarterMap(e.data.inlineStarter); return; }
+  if (e.data.kind) { try { await areaJob(e.data); } catch (err) { self.postMessage({ id: e.data.id, error: String(err?.message || err) }); } return; }
   const { id, x, y, z, origin, base, overture: wantOverture = true, detail = false } = e.data;
   // Preserve fast-source heights on ordinary arrivals. Only the explicitly requested
   // nearby detail job waits longer for the optional polygons.

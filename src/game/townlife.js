@@ -9,23 +9,26 @@ import { CivicView } from '../world/civic-view.js';
 import { FarCrowd } from '../world/crowd-far.js';
 import { CATS, profile, economyOf } from '../data/businesses.js';
 import { regionAt } from '../data/world-regions.js';
-import { LED } from '../world/city.js';
+import { LED, ROOF_TONE } from '../world/city.js';
 import { LOW_POWER, LIGHT } from '../core/device.js';
 
+// what low roofs are mostly made of: clay tile, metal sheet, dark tile, or gravel and felt
+const TONES = { 'Latin America & Caribbean': [0.55, 0.27, 0.17, 0.72], Europe: [0.5, 0.25, 0.17, 0.5], Africa: [0.42, 0.33, 0.28, 0.6], Asia: [0.36, 0.34, 0.33, 0.55], 'North America': [0.27, 0.26, 0.26, 0.45], Oceania: [0.38, 0.27, 0.24, 0.55] };
+const toneFor = (r) => ROOF_TONE.value.set(...(TONES[r?.region] ?? [0.43, 0.42, 0.4, 0]));
 export class TownLife {
   constructor(g) {
     this.g = g; const o = { low: LOW_POWER, light: LIGHT }; this.street = new StreetData(); this.street.reset(g.frame);
-    this.signals = new Signals({ real: (x, z, r) => this.street.near('signals', x, z, r), urban: (x, z) => g.stream.near(x, z, 0).some((r) => (r.tile.stats?.buildings ?? 0) > 350) });
+    this.signals = new Signals({ real: (x, z, r) => this.street.near('signals', x, z, r), urban: (x, z) => g.stream.near(x, z, 0).some((r) => (r.blk.n + (r.extra?.blk.n ?? 0)) > 350) });
     this.signs = new Signs(g.scene, g.sky.uniforms.uNight, o); this.signalView = new SignalView(g.scene, o); this.civic = new CivicView(g.scene, o); this.far = new FarCrowd(g.scene, o); this.people = new Citizens({ max: LIGHT ? 800 : LOW_POWER ? 1800 : 4000 });
-    this.region = regionAt(g.frame.lat0, g.frame.lon0); this.seen = new Map(); this.t = 0; this.tidy = 0;
+    this.region = regionAt(g.frame.lat0, g.frame.lon0); toneFor(this.region); this.seen = new Map(); this.t = 0; this.tidy = 0;
   }
-  reset(frame) { this.street.reset(frame); this.signals.reset(); this.signs.reset(); this.civic.reset(); this.far.reset(); this.people.reset(); this.at = null; this.region = regionAt(frame.lat0, frame.lon0); }
+  reset(frame) { this.street.reset(frame); this.signals.reset(); this.signs.reset(); this.civic.reset(); this.far.reset(); this.people.reset(); this.at = null; this.region = regionAt(frame.lat0, frame.lon0); toneFor(this.region); }
 
   /** Who lives and works within walking distance. */
   _settle(fs) {
     const g = this.g, B = g.buildings, recs = g.stream.near(fs.x, fs.z, 650); if (!recs.length) return; const homes = [], jobs = [], busy = new Set();
     for (const [, s] of this.signs.near(g.stream, fs.x, fs.z, 900)) { jobs.push(s); if (['school', 'hospital', 'office', 'civic', 'worship', 'museum'].includes(s.cat) && s.at) busy.add(s.at.i); if (jobs.length > 900) break; }
-    for (const r of recs) for (let k = 0; k < r.blk.n; k++) { const i = r.blk.start + k; if (!B.alive[i] || busy.has(i)) continue; const q = 4 * i, x = (B.bb[q] + B.bb[q + 2]) / 2, z = (B.bb[q + 1] + B.bb[q + 3]) / 2, d = Math.hypot(x - fs.x, z - fs.z); if (d > 650) continue;
+    for (const rec of recs) for (const r of [rec, rec.extra, rec.est]) for (let k = 0; k < (r?.blk.n ?? 0); k++) { const i = r.blk.start + k; if (!B.alive[i] || busy.has(i)) continue; const q = 4 * i, x = (B.bb[q] + B.bb[q + 2]) / 2, z = (B.bb[q + 1] + B.bb[q + 3]) / 2, d = Math.hypot(x - fs.x, z - fs.z); if (d > 650) continue;
       const area = (B.bb[q + 2] - B.bb[q]) * (B.bb[q + 3] - B.bb[q + 1]) * 0.7, h = B.top[i] - B.base[i]; if (area < 30 || h < 2.6) continue; if (area > 700 && h < 14) { if (jobs.length < 60) jobs.push({ x, z, cat: 'office', name: 'the works' }); continue; } homes.push({ d, x, z, i, key: r.tile.keys[k], area, floors: Math.max(1, Math.round(h / 3.4)) }); }
     homes.sort((a, b) => a.d - b.d); homes.length = Math.min(homes.length, 1500); const ll = g.frame.toLL(fs.x, fs.z);
     this.people.hour = g.clock.hour; this.people.settle(homes, jobs, this.region.id, g.populationDensity?.(ll.lat, ll.lon) || 3000); for (const a of g.traffic.peds) if (!a.keep) this.people.bind(a);
@@ -40,7 +43,7 @@ export class TownLife {
     this.signs.update(dt, cam, { stream: g.stream, B: g.buildings, hour: g.clock.hour, region: this.region.id, above, hidden, traffic: T, ground, frame: g.frame, news: g.news?.map?.((n) => n.text ?? n.headline ?? n.title ?? (typeof n === 'string' ? n : '')).filter(Boolean) });
     this.civic.update(dt, cam, { street: this.street, stream: g.stream, signs: this.signs, B: g.buildings, ground, above, hidden });
     this.far.update(dt, T, fs, { ground, clear: T.pedClear, above, hidden });
-    const a = this.at, n = g.stream.near(fs.x, fs.z, 650).length; if ((this.t -= dt) <= 0) { this.t = 1.5; if (above < 400 && (!a || Math.hypot(fs.x - a.x, fs.z - a.z) > 380 || a.n !== n || a.stream !== this.street.frame)) { this.at = { x: fs.x, z: fs.z, n, stream: this.street.frame }; this._settle(fs); } }
+    const a = this.at, n = g.stream.near(fs.x, fs.z, 650).reduce((q, r) => q + 1 + (r.extra ? 1 : 0) + (r.est ? 1 : 0), 0); if ((this.t -= dt) <= 0) { this.t = 1.5; if (above < 400 && (!a || Math.hypot(fs.x - a.x, fs.z - a.z) > 380 || a.n !== n || a.stream !== this.street.frame)) { this.at = { x: fs.x, z: fs.z, n, stream: this.street.frame }; this._settle(fs); } }
     this.people.sweep(g.clock.hour); const lit = Math.min(1, this.signs.stats.shops / (LOW_POWER ? 50 : 130)); this.glow = (this.glow ?? 0) + (lit - (this.glow ?? 0)) * Math.min(1, dt * 0.8); // shopfronts light the street
     if ((this.tidy -= dt) <= 0) { // walkers who have arrived go indoors; people whose walker is gone are free to go out again
       this.tidy = 0.6; for (let i = T.peds.length - 1; i >= 0; i--) { const p = T.peds[i]; if (!p.dest || p.keep || p.rag || p.detached || p.talkT > 0) continue; if (Math.hypot(p.x - p.dest.x, p.z - p.dest.z) < 12) { if (p.citizen) p.citizen.ped = null; T.peds.splice(i, 1); this.arrived = (this.arrived || 0) + 1; } }

@@ -112,6 +112,7 @@ export function botany(kind){
  return [merge(wood),crown];
 }
 
+import { COVER_TREES } from './forest.js';
 export class Breakables{
  constructor(game,low){
   this.g=game;this.low=low;this.root=new THREE.Group();game.scene.add(this.root);
@@ -149,7 +150,7 @@ export class Breakables{
  refresh(fs,lat){
   if(this.t<(this.next??0))return;this.next=this.t+.55;
   const x0=Math.round(fs.x/28),z0=Math.round(fs.z/28),near=this.g.stream.near(fs.x,fs.z,180);
-  const signature=x0+':'+z0+':'+near.map(q=>q.key).join(',')+':'+(this.g.town?.street.version??0);
+  const signature=x0+':'+z0+':'+near.map(q=>q.key).join(',')+':'+(this.g.town?.street.version??0)+':'+(this.g.suburbs?.cover.version??0);
   if(signature===this.center)return;this.center=signature;
   const data=near.map(q=>({a:q.tile.arrays,b:q.b,p:polys(q.tile.arrays)})),out=[];
   const step=this.low?12:10, reach=this.low?110:150, count=this.low?215:390;
@@ -159,7 +160,10 @@ export class Breakables{
    if(Math.hypot(x-fs.x,z-fs.z)>reach||this.yard&&Math.hypot(x-this.yard.x,z-this.yard.z)<33)continue;
    const t=data.find(d=>x>=d.b.x0&&x<d.b.x1&&z>=d.b.z0&&z<d.b.z1);
    if(!t)continue;
-   const p=t.p.find(q=>q.has(x,z));
+   let p=t.p.find(q=>q.has(x,z));
+   if(!p){ // nothing drawn on the map here: go by the satellite land cover
+    const c=this.g.suburbs?.cover.at(x,z)??-1,chance=COVER_TREES[c]??0;if(r<chance)p={kind:c===1||c===8?2:1};
+   }
    if(!p||r>(p.kind===2?.93:p.kind===0?.48:.34)||roadsNear(t.a,x,z))continue;
    const y=this.g.env.groundAt(x,z);
    if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))continue;

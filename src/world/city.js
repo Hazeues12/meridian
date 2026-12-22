@@ -39,10 +39,11 @@ export function rubbleGeometry(I, i) {
 import { LOW_POWER, LIGHT } from '../core/device.js';
 export const NEAR = LIGHT ? 900 : LOW_POWER ? 1300 : 2200, FAR = LIGHT ? 2600 : LOW_POWER ? 4000 : 7000; // lighter mode after a crash loads far less // detail-0 radius / outer load radius (meters); phones load far less
 
+export const ROOF_TONE = { value: new THREE.Vector4(0.43, 0.42, 0.4, 0) }; // rgb: the local roofing, w: how common it is on low flat-topped buildings
 export const LED = { value: 0 }; // seconds, for the lights that run on tall buildings at night
 const WINDOWS_VERT_DECL = 'varying vec3 vWPos; attribute vec3 aBH; flat varying vec3 vBH;';
 export const MAX_HOLES = 24;
-const WINDOWS_FRAG_DECL = `varying vec3 vWPos; flat varying vec3 vBH; uniform float uNight, uLed; uniform vec4 uXray; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
+const WINDOWS_FRAG_DECL = `varying vec3 vWPos; flat varying vec3 vBH; uniform float uNight, uLed; uniform vec4 uTone; uniform vec4 uXray; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }`;
 const WINDOWS_FRAG_BODY = `
 {
@@ -78,7 +79,7 @@ const WINDOWS_FRAG_BODY = `
   } else if (gl_FrontFacing && wn.y >= 0.97) { // flat roofs: gravel, with darker plant rooms and water tanks here and there
     vec2 rc = floor(vWPos.xz / 6.0); float unit = step(0.82, h21(rc + 3.7)) * step(0.15, fract(vWPos.x / 6.0)) * step(fract(vWPos.x / 6.0), 0.75) * step(0.2, fract(vWPos.z / 6.0)) * step(fract(vWPos.z / 6.0), 0.7);
     if(mappedRoof)diffuseColor.rgb*=.95+.08*h21(floor(vWPos.xz*2.));
-    else diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.43, 0.42, 0.4) * (0.92 + 0.16 * h21(floor(vWPos.xz * 0.8))), 0.65) * (1.0 - 0.35 * unit);
+    else diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.43, 0.42, 0.4), uTone.rgb * (0.75 + 0.45 * h21(vBH.xy + 2.7)), step(h21(vBH.yx * 1.7 + 0.3), uTone.w) * step(vBH.y, 13.0)) * (0.92 + 0.16 * h21(floor(vWPos.xz * 0.8))), 0.65) * (1.0 - 0.35 * unit);
   }
   // the real roof from the aerial photo, on low buildings only: a tall tower leans in the photo, so its roof would land beside it
   if (gl_FrontFacing && wn.y > 0.6 && uRoofBox.w > 0.0 && vBH.y > 0.0 && vBH.y < 40.0) {
@@ -220,7 +221,7 @@ function buildingMaterial(night, xray, holes) {
   const curv = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     curv(shader, r);
-    shader.uniforms.uLed = LED; shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes; shader.uniforms.uRoof = ROOF_TEX; shader.uniforms.uRoofBox = ROOF_BOX;
+    shader.uniforms.uLed = LED; shader.uniforms.uTone = ROOF_TONE; shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes; shader.uniforms.uRoof = ROOF_TEX; shader.uniforms.uRoofBox = ROOF_BOX;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_VERT_DECL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -231,7 +232,7 @@ function buildingMaterial(night, xray, holes) {
       .replace('#include <common>', '#include <common>\n' + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'cityf';
+  m.customProgramCacheKey = () => 'cityg';
   return m;
 }
 

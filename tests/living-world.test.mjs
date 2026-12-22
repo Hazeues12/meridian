@@ -4,7 +4,7 @@ import { goofy, businessRow, CATS, CAT_IDS, CHAINS, profile, priceLevel, isOpen 
 import { Signals, phase } from '../src/sim/signals.js'; import { Traffic } from '../src/sim/traffic.js'; import { Citizens } from '../src/sim/citizens.js';
 import { layoutStorey, OPEN } from '../src/world/interior.js'; import { BuildingIndex } from '../src/sim/buildings.js'; import { facadeOf } from '../src/world/signs.js';
 import { recorded, speciesAt, zoneAt, bottomCover, ROWS } from '../src/world/ocean-life.js'; import { readStreetGroup } from '../src/data/street-data.js'; import { readPack } from '../src/data/pack.js';
-import { SkillBook, pathsOf, TREES, PATH_LEVELS } from '../src/hero/skills.js';
+import { inferHouses, bareSettlements, boxesOf, coverOf } from '../src/data/suburb-tile.js'; import { SkillBook, pathsOf, TREES, PATH_LEVELS } from '../src/hero/skills.js';
 
 test('a shop never keeps its real name, and always gets the same new one', () => {
   for (const n of ["McDonald's", 'Starbucks', "Joe's Pizza", 'Blue Bottle Coffee', 'The Smith', 'Bar', 'Zara', '一蘭', '渋谷珈琲店', 'ร้านอาหาร', 'Ølhallen', 'Chez Paul', 'Hilton Garden Inn', 'A', '99', "Ray's"]) { const g = goofy(n); assert.notEqual(g.toLowerCase(), n.toLowerCase(), n); assert.equal(goofy(n), g); assert.ok(g.length > 0 && g.length <= 40); }
@@ -41,6 +41,13 @@ test('sea animals live where they have been recorded, at depths they swim', () =
   const k = (n) => ROWS.find((r) => r.name === n).k; assert.ok(recorded(k('Antarctic krill'), -64, -60) && !recorded(k('Antarctic krill'), 20, -60)); assert.ok(recorded(k('Humpback whale'), 21, -157)); assert.ok(!speciesAt(-64, -60, 400).some((r) => r.name === 'Whale shark')); assert.ok(speciesAt(-16.8, 146.2, 40).length > 8); assert.ok(!speciesAt(-16.8, 146.2, 40).some((r) => r.name === 'Humpback anglerfish'));
   assert.equal(zoneAt(50), 'Sunlight zone'); assert.equal(zoneAt(10900), 'Hadal trenches'); assert.equal(bottomCover(20, -17), 'reef'); assert.equal(bottomCover(15, 36), 'kelp'); assert.equal(bottomCover(4000, 0), 'abyss');
 });
+test('towns nobody mapped get houses along their streets, never on known buildings or outside built-up ground', () => {
+  const a = { r_class: Uint8Array.from([5, 1]), r_flag: new Uint8Array(2), r_vstart: Uint32Array.from([0, 2, 4]), r_v: Float32Array.from([0, 0, 400, 0, 0, 300, 400, 300]) }, T = inferHouses(a, (x) => x < 200, (x, z) => !(x < 60 && z > 0)); assert.ok(T.keys.length > 8);
+  const I = new BuildingIndex(null), blk = I.addBlock(T.arrays, () => 0); for (let i = blk.start; i < blk.start + blk.n; i++) { const x = (I.bb[4 * i] + I.bb[4 * i + 2]) / 2, z = (I.bb[4 * i + 1] + I.bb[4 * i + 3]) / 2; assert.ok(x < 206 && Math.abs(z) > 7 && Math.abs(z) < 25, `${x},${z}`); assert.ok(!(x < 55 && z > 0)); }
+  assert.equal(inferHouses(a, () => false, () => true), null); const V = inferHouses({ ...a, r_class: new Uint8Array(0), r_vstart: Uint32Array.of(0) }, () => false, () => true, 500, bareSettlements([{ cls: 'village', x: 50, z: 50 }, { cls: 'suburb', x: 0, z: 0 }], () => 0)); assert.ok(V.keys.length >= 40 && V.keys.length <= 60);
+  assert.equal(bareSettlements([{ cls: 'town', x: 0, z: 0 }], () => 900).length, 0);
+});
+test('empty map squares decode to nothing', () => { assert.equal(boxesOf(null, 1, 1, 14, { lat: 0, lon: 0 }).big.length, 0); assert.ok(coverOf(null).every((v) => v === 0)); });
 test('hero paths: one at a time, levels needed, points come back', () => {
   const names = new Set(); for (const id of Object.keys(TREES)) for (const p of pathsOf(id)) { assert.ok(!/ of the /.test(p.title), id + ' has its own titles'); names.add(p.title); assert.equal(p.steps.length, PATH_LEVELS.length); } assert.equal(names.size, Object.keys(TREES).length * 3);
   const B = new SkillBook({}), s = B.of('paragon'); assert.match(B.pathBlocked('paragon', 1), /level 6/); s.level = 20; s.points = 9; s.have = ['pa1', 'pa2', 'pa3']; const before = B.effect('paragon', 'p1'); assert.ok(B.walk('paragon', 1)); assert.ok(B.effect('paragon', 'p1') > before); assert.equal(B.walk('paragon', 0), false); assert.ok(B.leavePath('paragon')); assert.equal(s.points, 9); assert.equal(B.effect('paragon', 'p1'), before);

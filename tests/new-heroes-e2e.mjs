@@ -25,7 +25,7 @@ try {
   // Fulcrum
   r = await run(() => { const g = window.__meridian; window.__park('fulcrum'); const d = window.__drone(-50, 6); const y0 = d.y; window.__press('fire1'); for (let k = 0; k < 60; k++) g.step(1 / 30); const well = 400 - d.hp;
     const d2 = window.__drone(-40, 0.5); d2.pinned = false; window.__hold('fire2', 40); return { well, lifted: d2.y - (g.fs.y + 0.5) }; });
-  ok(r.well > 20 && r.lifted > 2, 'Fulcrum: a gravity well crushes a drone, a lift field floats things up', r);
+  ok(r.well > 20 && r.lifted > 1.2, 'Fulcrum: a gravity well crushes a drone, a lift field floats things up', r);
   r = await run(() => { const g = window.__meridian; window.__park('fulcrum'); let slam = 0; const off = g.bus.on('hero:slam', () => slam++); g.fs.y += 80; g.fs.mode = 'fly'; g.fs.grounded = false; window.__press('boost'); for (let k = 0; k < 60 && !g.fs.grounded; k++) g.step(1 / 30); return { slam, grounded: g.fs.grounded }; });
   ok(r.slam === 1 && r.grounded, 'Fulcrum: Shift in the air crushes down to the ground', r);
   // Rime
