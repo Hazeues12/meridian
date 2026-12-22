@@ -3,6 +3,9 @@
 // "Save picture" downloads a PNG. P or Esc goes back to the game exactly as you left it.
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+let _dl; // the Claude app's file saving, when the game runs inside it (null elsewhere: a plain download is used)
+const savePlace = () => (_dl ??= (async () => { try { return (await window.claude?.use?.('downloads')) || null; } catch { return null; } })());
+
 export class PhotoMode {
   constructor(game) {
     this.g = game; this.active = false;
@@ -50,6 +53,12 @@ export class PhotoMode {
   }
   save() {
     const g = this.g; g.gfx.render(g.sky.uniforms.uNight.value); // draw and read back in the same task, so the picture is there
-    g.renderer.domElement.toBlob((b) => { if (!b) { g.ui?.toast('Could not save the picture in this browser.', 3); return; } const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `meridian-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); g.ui?.toast('Picture saved.', 2); }, 'image/png');
+    const name = `meridian-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`;
+    g.renderer.domElement.toBlob(async (b) => {
+      if (!b) { g.ui?.toast('Could not save the picture in this browser.', 3); return; }
+      const dl = await savePlace(); // inside the Claude app, saving goes through the app (it asks you first)
+      if (dl) { try { await dl.save({ filename: name, data: b }); g.ui?.toast('Picture saved', 2); } catch (e) { if (e?.code === 'declined') return; if (e?.code === 'host_unavailable') g.ui?.toast('This app cannot save files: open the game in a browser to save pictures.', 4); else g.ui?.toast('Could not save the picture here.', 3); } return; }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); g.ui?.toast('Picture saved to your downloads', 2.5);
+    }, 'image/png');
   }
 }

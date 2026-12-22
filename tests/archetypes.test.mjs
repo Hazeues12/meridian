@@ -6,8 +6,8 @@ import { stepFlight } from '../src/hero/flight.js';
 
 const BANNED = /superman|flash|aquaman|spider|hulk|strange|torch|krypton|marvel|\bdc\b|nightcrawler|jean grey/i;
 
-test('thirteen original hero types, no publisher names anywhere', () => {
-  assert.equal(ARCHETYPES.length, 13);
+test('twenty-one original hero types, no publisher names anywhere', () => {
+  assert.equal(ARCHETYPES.length, 21);
   for (const a of ARCHETYPES) { assert.ok(TREES[a.id]?.length === 3, a.id + ' has a skill tree'); }
   for (const a of ARCHETYPES) {
     assert.ok(!BANNED.test(JSON.stringify(a)), a.id);

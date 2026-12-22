@@ -21,7 +21,7 @@ export function makeFlightState(x, y, z, yaw = 0) {
 }
 
 function popOut(s, env) {
-  if (!env.buildingsActive || !env.buildings || s.phasing >= 0) return; // inside a building we broke into: that's allowed
+  if (!env.buildingsActive || !env.buildings || s.phasing >= 0 || s.ghost) return; // inside a building we broke into (or phased through): that's allowed
   if (env.buildings.containsAt(s.x, s.y, s.z) >= 0) { // stacked parts: climb to the highest roof over this spot
     s.y = env.buildings.topAt(s.x, s.z) + R; s.vy = Math.max(s.vy, 0);
   }
@@ -30,7 +30,7 @@ function popOut(s, env) {
 function moveWithCollision(s, h, env, events, groundMode) {
   const x0 = s.x, y0 = s.y, z0 = s.z;
   let x1 = x0 + s.vx * h, y1 = y0 + s.vy * h, z1 = z0 + s.vz * h;
-  if (env.buildingsActive && env.buildings) {
+  if (env.buildingsActive && env.buildings && !s.ghost) { // a phased hero passes through walls without touching them
     const len = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
     if (len > 1e-9) {
       const ux = (x1 - x0) / len, uy = (y1 - y0) / len, uz = (z1 - z0) / len;

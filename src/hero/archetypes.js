@@ -148,6 +148,99 @@ export const ARCHETYPES = [
     beam: { color: 0x9fd8ff, range: 250 }, cone: 'magic',
     controls: 'Arrows move · Space leaps · Shift dashes as a bolt of lightning where you aim (up to 400 m) · left mouse chain lightning (jumps to three more targets; stuns thieves) · right mouse electromagnetic pulse (drones drop, stolen cars die) · Q grab',
   },
+  {
+    id: 'kaida', style: 'ki', name: 'Kaida', kind: 'The spirit-energy fighter',
+    space: { can: true, how: 'Wrap yourself in your aura and fly straight up: it holds air and warmth around you all the way into space.' },
+    resource: { name: 'Spirit', color: 0xffd76a, how: 'Comes back fastest standing still on the ground and gathering yourself; slowly while hovering; hardly at all on the move.' }, rescue: { range: 70, secs: 1.0, alt: 40, batch: 1, verb: 'catch them in a cushion of spirit energy' }, grab: { range: 45, throw: 1.4 },
+    blurb: 'Trained until her life energy became a weapon: she flies on her aura, fires rapid spirit shots, charges a wave that blasts through everything in a line, and instant-steps across a battle in a blink.',
+    move: 'fly', flyMul: 0.9, scale: 1, cape: false, strength: 1.5,
+    colors: { suit: 0xd8651f, accent: 0xffd76a, cape: 0xd8651f, trim: 0x1e2a5a },
+    labels: { primary: 'Spirit shots', secondary: 'Spirit wave', grab: 'Grab / throw', special: 'Instant step' },
+    beam: { color: 0xffd76a, range: 600 }, cone: 'magic',
+    controls: 'F fly/walk · Space up · C down · hold left mouse for rapid spirit shots · hold right mouse to charge a spirit wave, let go to fire it (the longer you charge, the bigger) · Shift instant-steps 60 m where you aim · stand still on the ground to gather spirit',
+  },
+  {
+    id: 'wildform', style: 'beast', name: 'Wildform', kind: 'The shapeshifter',
+    space: { can: false, how: 'Every animal it can become needs air: Wildform cannot reach space.' },
+    resource: { name: 'Wild', color: 0x9ccf5a, how: 'Comes back fast in parks, woods and open country; slowly in the middle of a dense city.' }, rescue: { range: 40, secs: 1.1, alt: 20, batch: 1, verb: 'carry them out on its back' }, grab: { range: 20, throw: 1.2 },
+    blurb: 'Becomes animals: a hawk to fly, a cheetah to run, a bear to smash. Each form has its own claws, speed and strength, and a roar that stops a crowd of thieves in their tracks.',
+    move: 'run', runSpeeds: [8, 25, 45, 70, 95], jump: 12, scale: 1, cape: false,
+    forms: {
+      cheetah: { move: 'run', runSpeeds: [8, 25, 45, 70, 95], jump: 12, scale: 0.95, strength: 1 },
+      hawk: { move: 'fly', flyMul: 0.45, flyCap: 120, scale: 0.75, strength: 0.6 },
+      bear: { move: 'leap', jump: 18, leapFwd: 10, scale: 1.35, strength: 3 },
+    },
+    colors: { suit: 0x6b4a2b, accent: 0x9ccf5a, cape: 0x6b4a2b, trim: 0x2d2216 },
+    labels: { primary: 'Claws', secondary: 'Roar', grab: 'Grab / throw', special: 'Change form' },
+    beam: { color: 0x9ccf5a, range: 40 }, cone: 'magic',
+    controls: 'Shift changes form: cheetah (runs at highway speed), hawk (flies), bear (leaps, lifts cars) · left mouse claws whatever is in front of you (the bear hits hardest) · right mouse roars: thieves nearby freeze in fear, drones are knocked back · Q grab',
+  },
+  {
+    id: 'veil', style: 'phantom', name: 'Veil', kind: 'The phaser',
+    space: { can: false, how: 'Phasing lets you pass through things, not live without air: Veil cannot reach space.' },
+    resource: { name: 'Focus', color: 0xb9c7ff, how: 'Comes back while you are solid and still; phasing drains it.' }, rescue: { range: 45, secs: 1.0, alt: 20, batch: 1, verb: 'walk them out through the walls' }, grab: { range: 15, throw: 1 },
+    blurb: 'Turns intangible at will: walks and floats straight through walls, floors and anything thrown at it, reaches inside machines to tear out what makes them work, and puts thieves to sleep with a touch.',
+    move: 'leap', jump: 14, leapFwd: 8, scale: 1, cape: false,
+    colors: { suit: 0x2b3350, accent: 0xb9c7ff, cape: 0x2b3350, trim: 0x8a9be0 },
+    labels: { primary: 'Phase strike', secondary: 'Sleep touch', grab: 'Grab / throw', special: 'Phase' },
+    beam: { color: 0xb9c7ff, range: 20 }, cone: 'magic',
+    controls: 'Shift turns phasing on and off: while phased you pass through walls and floors and can float (Space up, C down) · left mouse phase strike: reaches inside a drone or car and wrecks it from within · right mouse sleep touch: thieves within reach fall asleep · Q grab',
+  },
+  {
+    id: 'nightjar', style: 'vigilante', name: 'Nightjar', kind: 'The gadget detective',
+    space: { can: false, how: 'No powers, just training and gadgets: Nightjar cannot reach space.' },
+    resource: { name: 'Gadgets', color: 0xe0c060, how: 'Restocks from hidden caches: stand still on a rooftop to reload fast; slowly anywhere else.' }, rescue: { range: 35, secs: 1.3, alt: 30, batch: 1, verb: 'rappel them down on a line' }, grab: { range: 12, throw: 1 },
+    blurb: 'No powers at all: years of training, a grapple line that zips you up to rooftops, a cape that glides, fists that end fights, and smoke bombs that leave a street of thieves cuffed in the haze.',
+    move: 'leap', jump: 9, leapFwd: 10, scale: 1, cape: true, glide: true,
+    colors: { suit: 0x1c1f26, accent: 0xe0c060, cape: 0x14161b, trim: 0x3a3f4a },
+    labels: { primary: 'Strike', secondary: 'Smoke bomb', grab: 'Grab / throw', special: 'Grapple' },
+    beam: { color: 0xe0c060, range: 150 }, cone: 'smoke',
+    controls: 'Arrows move · Space jumps; hold Space in the air to glide on the cape · Shift fires the grapple where you aim and zips you there (up to 150 m) · left mouse strikes (thieves go down and get cuffed) · right mouse smoke bomb: thieves inside are cuffed, drones lose sight of you · stand still on a roof to restock',
+  },
+  {
+    id: 'verdant', style: 'sylvan', name: 'Verdant', kind: 'The green guardian',
+    space: { can: false, how: 'Plants need air, water and soil: Verdant cannot reach space.' },
+    resource: { name: 'Growth', color: 0x63c25a, how: 'Sunlight feeds it: fast in bright sun, slowly in shade and at night.' }, rescue: { range: 55, secs: 1.2, alt: 40, batch: 2, verb: 'lower them in a cradle of vines' }, grab: { range: 30, throw: 1.1 },
+    blurb: 'Speaks to anything green: fires volleys of thorns that tangle thieves, bursts roots out of the street to hold cars and drones in place, and rides a living vine up the side of any building.',
+    move: 'leap', jump: 16, leapFwd: 12, scale: 1, cape: false,
+    colors: { suit: 0x2f6b34, accent: 0x9be06a, cape: 0x2f6b34, trim: 0x6b4a2b },
+    labels: { primary: 'Thorn volley', secondary: 'Roots', grab: 'Grab / throw', special: 'Vine lift' },
+    beam: { color: 0x9be06a, range: 120 }, cone: 'magic',
+    controls: 'Arrows move · Space leaps · hold Shift to grow a vine under you that carries you up (let go to drift down on leaves) · left mouse thorn volley (thieves get tangled) · right mouse roots burst up where you aim and hold cars, thieves and drones · Q grab',
+  },
+  {
+    id: 'umbra', style: 'shade', name: 'Umbra', kind: 'The shadow walker',
+    space: { can: false, how: 'Shadows need something to fall on: Umbra cannot reach space.' },
+    resource: { name: 'Shade', color: 0x7a5cff, how: 'Night is home: fast after dark, slow under the midday sun.' }, rescue: { range: 50, secs: 1.0, alt: 25, batch: 1, verb: 'pull them through the shadows to safety' }, grab: { range: 40, throw: 1.2 },
+    blurb: 'Steps into one shadow and out of another hundreds of metres away, lashes out with tendrils of darkness that drag thieves in, and drops a dome of night that leaves drones and gunmen blind.',
+    move: 'run', runSpeeds: [8, 20, 35, 55, 70], jump: 12, scale: 1, cape: true,
+    colors: { suit: 0x16121f, accent: 0x7a5cff, cape: 0x0d0a14, trim: 0x3b2d66 },
+    labels: { primary: 'Shadow tendrils', secondary: 'Darkness', grab: 'Grab / throw', special: 'Shadow step' },
+    beam: { color: 0x7a5cff, range: 40 }, cone: 'magic',
+    controls: 'Arrows move · Space jumps · Shift shadow-steps up to 250 m where you aim (twice the cost in daylight) · left mouse tendrils drag what you aim at in and hold thieves · right mouse drops a dome of darkness: everything inside is blinded · Q grab',
+  },
+  {
+    id: 'echo', style: 'sonic', name: 'Echo', kind: 'The sound bender',
+    space: { can: false, how: 'Sound needs air to travel: Echo cannot reach space.' },
+    resource: { name: 'Resonance', color: 0x5fe0c8, how: 'Feeds on noise: fast in a loud, busy city; slowly in quiet country.' }, rescue: { range: 50, secs: 0.9, alt: 25, batch: 1, verb: 'hear exactly where they are and lift them out' }, grab: { range: 20, throw: 1.2 },
+    blurb: 'Turns sound into force: a sonic blast that knocks drones out of the air and shatters glass, a boom that launches it over buildings, and echolocation that hears every trapped person for streets around.',
+    move: 'leap', jump: 20, leapFwd: 14, scale: 1, cape: false,
+    colors: { suit: 0x1b3a3a, accent: 0x5fe0c8, cape: 0x1b3a3a, trim: 0xe8f0ef },
+    labels: { primary: 'Sonic blast', secondary: 'Echolocation', grab: 'Grab / throw', special: 'Boom jump' },
+    beam: { color: 0x5fe0c8, range: 50 }, cone: 'magic',
+    controls: 'Arrows move · Space leaps · Shift boom jump: a sonic boom throws you up and forward · left mouse sonic blast in a cone (knocks drones back, breaks glass) · right mouse echolocation: hear everyone trapped nearby, and rescue faster for a while · Q grab',
+  },
+  {
+    id: 'minim', style: 'shrinker', name: 'Minim', kind: 'The size shifter',
+    space: { can: false, how: 'Big or small, you still need to breathe: Minim cannot reach space.' },
+    resource: { name: 'Particles', color: 0xff6a8a, how: 'The suit makes them slowly all the time, faster while you are small.' }, rescue: { range: 40, secs: 1.1, alt: 15, batch: 1, verb: 'grow and lift them clear' }, grab: { range: 25, throw: 1.3 },
+    blurb: 'Shrinks to the size of a bee to slip through any gap, stings with tiny charged darts, and grows into a giant to stamp out a fight in a few strides.',
+    move: 'leap', jump: 12, leapFwd: 10, scale: 1, cape: false,
+    colors: { suit: 0x8a1f3a, accent: 0xff6a8a, cape: 0x8a1f3a, trim: 0x2a2a30 },
+    labels: { primary: 'Sting', secondary: 'Grow', grab: 'Grab / throw', special: 'Shrink' },
+    beam: { color: 0xff6a8a, range: 120 }, cone: 'magic',
+    controls: 'Shift shrinks you to the size of a bee and back (small, you slip through gaps and your stings hit twice as hard) · left mouse sting darts (thieves are stunned) · hold right mouse to grow into a giant: every step shakes the ground, everything near your feet is knocked flat · Q grab',
+  },
 ];
 export const ARCHETYPE = Object.fromEntries(ARCHETYPES.map((a) => [a.id, a]));
 export const DEFAULT_ARCHETYPE = 'paragon';
@@ -167,7 +260,7 @@ export function ensureCharacter(c) {
 /** The on-screen touch pad for a hero type: [label, kind, code, class]. Fliers climb and dive; ground heroes jump. */
 export function padFor(a) {
   const L = a.labels, P = ['bit', 1, 'pri'], S = ['bit', 4, 'sec'];
-  const special = { velocity: ['Slow time', 'toggle'], tidecaller: ['Surge', 'toggle'], weaver: ['Swing', 'hold'], colossus: ['Super leap', 'hold'], blink: ['Long jump', 'hold'], arcanist: ['Portal', 'tap'], fulcrum: ['Crush', 'tap'], rime: ['Ice ramp', 'hold'], arclight: ['Bolt dash', 'tap'] }[a.id] || [L.special, 'toggle'];
+  const special = { velocity: ['Slow time', 'toggle'], tidecaller: ['Surge', 'toggle'], weaver: ['Swing', 'hold'], colossus: ['Super leap', 'hold'], blink: ['Long jump', 'hold'], arcanist: ['Portal', 'tap'], fulcrum: ['Crush', 'tap'], rime: ['Ice ramp', 'hold'], arclight: ['Bolt dash', 'tap'], kaida: ['Instant step', 'tap'], wildform: ['Change form', 'tap'], veil: ['Phase', 'toggle'], nightjar: ['Grapple', 'tap'], verdant: ['Vine lift', 'hold'], umbra: ['Shadow step', 'tap'], echo: ['Boom jump', 'tap'], minim: ['Shrink', 'toggle'] }[a.id] || [L.special, 'toggle'];
   const fly = a.move === 'fly';
   return [
     fly ? ['Up', 'hold', 'Space', 'move'] : ['Jump', 'hold', 'Space', 'move'], [L.primary, ...P], [L.secondary, ...S],
@@ -175,11 +268,11 @@ export function padFor(a) {
     ...(fly ? [[FLY_WORD[a.id] || 'Fly / walk', 'tap', 'KeyF', 'mode'], [special[0], special[1], 'ShiftLeft', 'mode']] : []), ['Brake', 'hold', 'KeyB', 'mode'],
   ];
 }
-const FLY_WORD = { arcanist: 'Levitate / walk', kinetic: 'Levitate / walk', pyre: 'Flame on / off', bastion: 'Thrusters on / off', fulcrum: 'Fall-fly / walk' };
+const FLY_WORD = { arcanist: 'Levitate / walk', kinetic: 'Levitate / walk', pyre: 'Flame on / off', bastion: 'Thrusters on / off', fulcrum: 'Fall-fly / walk', kaida: 'Aura flight / walk' };
 /** Only the Paragon has x-ray and super-hearing. */
 export const hasSenses = (a) => a.id === 'paragon';
 /** What moving is called for each type, for the speed readout and the growth list. */
-export const MOVE_WORD = { paragon: 'Flight', velocity: 'Running', tidecaller: 'Swimming', weaver: 'Swinging', colossus: 'Leaping', arcanist: 'Levitation', blink: 'Teleporting', kinetic: 'Levitation', pyre: 'Flame flight', bastion: 'Thruster flight', fulcrum: 'Gravity flight', rime: 'Skating', arclight: 'Leaping' };
+export const MOVE_WORD = { paragon: 'Flight', velocity: 'Running', tidecaller: 'Swimming', weaver: 'Swinging', colossus: 'Leaping', arcanist: 'Levitation', blink: 'Teleporting', kinetic: 'Levitation', pyre: 'Flame flight', bastion: 'Thruster flight', fulcrum: 'Gravity flight', rime: 'Skating', arclight: 'Leaping', kaida: 'Aura flight', wildform: 'Animal forms', veil: 'Phasing', nightjar: 'Grapple and glide', verdant: 'Vines', umbra: 'Shadows', echo: 'Sonic leaps', minim: 'Size shifting' };
 
 /** Mission and alert text is written for the Paragon's powers; this names the chosen hero's instead. Pure. */
 export function kitWords(text, a, touch = false) {

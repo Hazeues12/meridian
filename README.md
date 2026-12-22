@@ -45,7 +45,7 @@ Leave a fire alone and the building eventually comes down. How people in each di
 | Tab | Menu |
 | H | Help |
 | Tab → Options | Invert vertical look (off by default), look speed, turn speed |
-| Tab → Options → Keys | Move any action to another key; larger text; copy or load a save code to play on another device |
+| Tab → Options → Keys | Move any action to another key; larger text; copy, paste, save or load a save file to play on another device |
 
 These are the Paragon's controls. Every key above can be changed in Options.
 
@@ -68,6 +68,14 @@ You create your hero at the start (and can change it from Options). Each type mo
 | Fulcrum | Falls in any direction | Gravity well | Lift field (hold) | Crush down from the air | Pull (solid ground) | Falls upward |
 | Rime | Skates on ice, across water | Ice shards | Frost wave | Ice ramp and glide | Chill (water, cold, night) | Cannot |
 | Arclight | Leaps | Chain lightning | Electromagnetic pulse | Bolt dash (400 m) | Charge (storms, dense city) | Cannot |
+| Kaida | Aura flight | Spirit shots (hold) | Spirit wave (hold to charge, let go) | Instant step (60 m) | Spirit (stand still) | Flies up in her aura |
+| Wildform | Changes form: cheetah runs, hawk flies, bear leaps | Claws | Roar | Change form | Wild (parks, open country) | Cannot |
+| Veil | Leaps; phased, floats through walls | Phase strike | Sleep touch | Phase on/off | Focus (solid and still) | Cannot |
+| Nightjar | Leaps, glides on the cape | Strike combo | Smoke bomb | Grapple and zip | Gadgets (still on a rooftop) | Cannot |
+| Verdant | Leaps, rides vines up | Thorn volley | Roots | Vine lift (hold) | Growth (sunlight) | Cannot |
+| Umbra | Runs | Shadow tendrils | Darkness dome | Shadow step (250 m) | Shade (night) | Cannot |
+| Echo | Leaps | Sonic blast | Echolocation (faster rescues) | Boom jump | Resonance (noisy city) | Cannot |
+| Minim | Leaps | Sting darts | Grow into a giant (hold) | Shrink on/off | Particles (always, faster small) | Cannot |
 
 Phones show each hero's own buttons.
 

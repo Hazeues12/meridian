@@ -17,6 +17,6 @@ test('key bindings are swaps', () => {
 });
 test('space: some heroes can, some cannot, each with its own way', () => {
   const can = ARCHETYPES.filter((a) => a.space.can).map((a) => a.id).sort(), cant = ARCHETYPES.filter((a) => !a.space.can).map((a) => a.id).sort();
-  assert.deepEqual(can, ['arcanist', 'bastion', 'blink', 'fulcrum', 'kinetic', 'paragon', 'pyre']); assert.deepEqual(cant, ['arclight', 'colossus', 'rime', 'tidecaller', 'velocity', 'weaver']);
+  assert.deepEqual(can, ['arcanist', 'bastion', 'blink', 'fulcrum', 'kaida', 'kinetic', 'paragon', 'pyre']); assert.deepEqual(cant, ['arclight', 'colossus', 'echo', 'minim', 'nightjar', 'rime', 'tidecaller', 'umbra', 'veil', 'velocity', 'verdant', 'weaver', 'wildform']);
   for (const a of ARCHETYPES) assert.ok(a.space.how.length > 20);
 });

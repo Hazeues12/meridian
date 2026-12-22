@@ -16,6 +16,14 @@ const SPECIAL = {
   fulcrum: { text: 'Crush down from the sky: fly up, then press Shift', event: 'hero:slam', match: () => true },
   rime: { text: 'Launch off an ice ramp: skate fast and press Shift', event: 'hero:ramp', match: () => true },
   arclight: { text: 'Dash as a bolt of lightning: aim and press Shift', event: 'hero:blink', match: (e) => e.kind === 'arclight' },
+  kaida: { text: 'Charge a spirit wave: hold right mouse for a second, then let go', event: 'hero:wave', match: (e) => e.charge > 0.8 },
+  wildform: { text: 'Change form: press Shift to become a hawk', event: 'hero:form', match: (e) => e.form === 'hawk' },
+  veil: { text: 'Phase: press Shift and walk through a wall', event: 'hero:phase', match: () => true },
+  nightjar: { text: 'Fire the grapple at a rooftop (aim and press Shift)', event: 'hero:grapple', match: () => true },
+  verdant: { text: 'Ride a vine up: hold Shift', event: 'hero:vine', match: () => true },
+  umbra: { text: 'Shadow-step: aim and press Shift', event: 'hero:blink', match: (e) => e.kind === 'umbra' },
+  echo: { text: 'Boom jump: press Shift on the ground', event: 'hero:boom', match: () => true },
+  minim: { text: 'Shrink: press Shift', event: 'hero:shrink', match: () => true },
 };
 
 /** The steps for a hero type. Pure. */

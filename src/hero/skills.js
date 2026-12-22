@@ -79,6 +79,46 @@ export const TREES = {
     { name: 'Pulse', use: 'p2', skills: [sk('lb1', 'Wide pulse', 'Pulses spread 30 % further.', { p2: 1.3 }), sk('lb2', 'Recharge', 'Pulse again 40 % sooner.', { p2Cd: 0.6 }), sk('lb3', 'Blackout', 'Pulses spread 40 % further again.', { p2: 1.4 }), sk('lb4', 'Efficient', 'Pulses cost 40 % less.', { p2Cost: 0.6 })] },
     { name: 'Bolt dash', use: 'move', skills: [sk('lc1', 'Long bolt', 'Dash 40 % further.', { special: 1.4 }), sk('lc2', 'Cheap trip', 'Dashes cost 40 % less.', { p1Cost: 0.6 }), sk('lc3', 'Jump start', 'Get people out 40 % faster.', { rescueSecs: 0.6 }), sk('lc4', 'Lightning rod', 'Charge builds 50 % faster.', { regen: 1.5 })] },
   ],
+  kaida: [
+    { name: 'Spirit shots', use: 'p1', skills: [sk('kia1', 'Focused shots', 'Shots hit 40 % harder.', { p1: 1.4 }), sk('kia2', 'Rapid fire', 'Fire 35 % faster.', { p1Cd: 0.65 }), sk('kia3', 'Long reach', 'Shots fly 50 % further.', { p1Range: 1.5 }), sk('kia4', 'Overflow', 'Shots hit 40 % harder for a third less spirit.', { p1: 1.4, p1Cost: 0.66 })] },
+    { name: 'Spirit wave', use: 'p2', skills: [sk('kib1', 'Deep breath', 'Waves hit 30 % harder.', { p2: 1.3 }), sk('kib2', 'Long wave', 'Waves reach 50 % further.', { p2Range: 1.5 }), sk('kib3', 'Full power', 'Waves hit 40 % harder again.', { p2: 1.4 }), sk('kib4', 'Calm mind', 'Waves cost 40 % less.', { p2Cost: 0.6 })] },
+    { name: 'Aura flight', use: 'move', skills: [sk('kic1', 'Swift aura', 'Fly 20 % faster.', { move: 1.2 }), sk('kic2', 'Far step', 'Instant steps go 50 % further.', { special: 1.5 }), sk('kic3', 'Deep reserves', '40 more spirit.', { energyAdd: 40 }), sk('kic4', 'Meditation', 'Spirit comes back 50 % faster.', { regen: 1.5 })] },
+  ],
+  wildform: [
+    { name: 'Claws', use: 'p1', skills: [sk('wfa1', 'Sharp claws', 'Claws hit 40 % harder.', { p1: 1.4 }), sk('wfa2', 'Quick paws', 'Strike 35 % faster.', { p1Cd: 0.65 }), sk('wfa3', 'Long reach', 'Reach 50 % further.', { p1Range: 1.5 }), sk('wfa4', 'Apex', 'Claws hit 40 % harder again.', { p1: 1.4 })] },
+    { name: 'Roar', use: 'p2', skills: [sk('wfb1', 'Loud roar', 'Roars reach 30 % further.', { p2: 1.3 }), sk('wfb2', 'Short breath', 'Roar 40 % sooner.', { p2Cd: 0.6 }), sk('wfb3', 'Terror', 'Roars reach 40 % further again.', { p2: 1.4 }), sk('wfb4', 'Easy roar', 'Roars cost 40 % less.', { p2Cost: 0.6 })] },
+    { name: 'Animal forms', use: 'move', skills: [sk('wfc1', 'Fleet', 'Every form moves 20 % faster.', { move: 1.2 }), sk('wfc2', 'Strong back', 'Carry people out 40 % faster.', { rescueSecs: 0.6 }), sk('wfc3', 'Bigger bear', 'Lift 50 % more.', { lift: 1.5, throw: 1.3 }), sk('wfc4', 'Wild heart', 'Wild comes back 50 % faster.', { regen: 1.5 })] },
+  ],
+  veil: [
+    { name: 'Phase strike', use: 'p1', skills: [sk('vea1', 'Deep reach', 'Phase strikes hit 40 % harder.', { p1: 1.4 }), sk('vea2', 'Quick hands', 'Strike 40 % faster.', { p1Cd: 0.6 }), sk('vea3', 'Long arm', 'Reach 50 % further.', { p1Range: 1.5 }), sk('vea4', 'Unmake', 'Phase strikes hit 40 % harder again.', { p1: 1.4 })] },
+    { name: 'Sleep touch', use: 'p2', skills: [sk('veb1', 'Wide touch', 'Sleep reaches 30 % further.', { p2: 1.3 }), sk('veb2', 'Soft hands', 'Touch again 40 % sooner.', { p2Cd: 0.6 }), sk('veb3', 'Lullaby', 'Sleep reaches 40 % further again.', { p2: 1.4 }), sk('veb4', 'Gentle', 'Sleep costs 40 % less.', { p2Cost: 0.6 })] },
+    { name: 'Phasing', use: 'move', skills: [sk('vec1', 'Drift', 'Float 25 % faster while phased.', { move: 1.25 }), sk('vec2', 'Through walls', 'Walk people out 40 % faster.', { rescueSecs: 0.6 }), sk('vec3', 'Still mind', '40 more focus.', { energyAdd: 40 }), sk('vec4', 'Centered', 'Focus comes back 50 % faster.', { regen: 1.5 })] },
+  ],
+  nightjar: [
+    { name: 'Strike', use: 'p1', skills: [sk('nja1', 'Training', 'Strikes hit 40 % harder.', { p1: 1.4 }), sk('nja2', 'Speed drills', 'Strike 35 % faster.', { p1Cd: 0.65 }), sk('nja3', 'Weighted gloves', 'Strikes hit 30 % harder again.', { p1: 1.3 }), sk('nja4', 'Finisher', 'Strikes hit 40 % harder again.', { p1: 1.4 })] },
+    { name: 'Smoke bomb', use: 'p2', skills: [sk('njb1', 'Big cloud', 'Smoke spreads 30 % wider.', { p2: 1.3 }), sk('njb2', 'Quick draw', 'Throw again 40 % sooner.', { p2Cd: 0.6 }), sk('njb3', 'Thick smoke', 'Smoke spreads 40 % wider again.', { p2: 1.4 }), sk('njb4', 'Spare pouches', 'Smoke bombs cost 40 % less.', { p2Cost: 0.6 })] },
+    { name: 'Grapple and glide', use: 'move', skills: [sk('njc1', 'Long line', 'The grapple reaches 50 % further.', { special: 1.5 }), sk('njc2', 'Rappel', 'Get people down 40 % faster.', { rescueSecs: 0.6 }), sk('njc3', 'Fit', 'Move 20 % faster.', { move: 1.2 }), sk('njc4', 'Restock', 'Gadgets restock 50 % faster.', { regen: 1.5 })] },
+  ],
+  verdant: [
+    { name: 'Thorn volley', use: 'p1', skills: [sk('vda1', 'Sharp thorns', 'Thorns hit 40 % harder.', { p1: 1.4 }), sk('vda2', 'Quick growth', 'Fire 35 % faster.', { p1Cd: 0.65 }), sk('vda3', 'Long throw', 'Thorns fly 50 % further.', { p1Range: 1.5 }), sk('vda4', 'Briar', 'Thorns hit 40 % harder again.', { p1: 1.4 })] },
+    { name: 'Roots', use: 'p2', skills: [sk('vdb1', 'Deep roots', 'Roots spread 30 % wider.', { p2: 1.3 }), sk('vdb2', 'Fast roots', 'Roots grow 40 % sooner.', { p2Cd: 0.6 }), sk('vdb3', 'Old forest', 'Roots spread 40 % wider again.', { p2: 1.4 }), sk('vdb4', 'Seedling', 'Roots cost 40 % less.', { p2Cost: 0.6 })] },
+    { name: 'Vines', use: 'move', skills: [sk('vdc1', 'Tall vine', 'Vines carry you 50 % higher.', { special: 1.5 }), sk('vdc2', 'Vine cradle', 'Lower people 40 % faster, two more at a time.', { rescueSecs: 0.6 }), sk('vdc3', 'Spring step', 'Leap 30 % higher.', { jump: 1.3 }), sk('vdc4', 'Photosynthesis', 'Growth comes back 50 % faster.', { regen: 1.5 })] },
+  ],
+  umbra: [
+    { name: 'Shadow tendrils', use: 'p1', skills: [sk('uma1', 'Grasping dark', 'Tendrils hit 40 % harder.', { p1: 1.4 }), sk('uma2', 'Quick shadow', 'Lash out 40 % faster.', { p1Cd: 0.6 }), sk('uma3', 'Long shadow', 'Tendrils reach 50 % further.', { p1Range: 1.5 }), sk('uma4', 'Abyss', 'Tendrils hit 40 % harder again.', { p1: 1.4 })] },
+    { name: 'Darkness', use: 'p2', skills: [sk('umb1', 'Deep night', 'Domes are 30 % wider.', { p2: 1.3 }), sk('umb2', 'Dusk', 'Drop darkness 40 % sooner.', { p2Cd: 0.6 }), sk('umb3', 'Eclipse', 'Domes are 40 % wider again.', { p2: 1.4 }), sk('umb4', 'Cheap dark', 'Darkness costs 40 % less.', { p2Cost: 0.6 })] },
+    { name: 'Shadows', use: 'move', skills: [sk('umc1', 'Long step', 'Shadow steps go 50 % further.', { special: 1.5 }), sk('umc2', 'Light step', 'Shadow steps cost 40 % less.', { p1Cost: 0.6 }), sk('umc3', 'Quick feet', 'Run 20 % faster.', { move: 1.2 }), sk('umc4', 'Nocturne', 'Shade comes back 50 % faster.', { regen: 1.5 })] },
+  ],
+  echo: [
+    { name: 'Sonic blast', use: 'p1', skills: [sk('eca1', 'Loud', 'Blasts hit 40 % harder.', { p1: 1.4 }), sk('eca2', 'Rapid pulse', 'Blast 35 % faster.', { p1Cd: 0.65 }), sk('eca3', 'Long range', 'Blasts reach 50 % further.', { p1Range: 1.5 }), sk('eca4', 'Shatter', 'Blasts hit 40 % harder again.', { p1: 1.4 })] },
+    { name: 'Echolocation', use: 'p2', skills: [sk('ecb1', 'Keen ears', 'Hear 30 % further.', { p2: 1.3 }), sk('ecb2', 'Quick ping', 'Ping 40 % sooner.', { p2Cd: 0.6 }), sk('ecb3', 'Perfect pitch', 'Hear 40 % further again.', { p2: 1.4 }), sk('ecb4', 'Easy listening', 'Pings cost 40 % less.', { p2Cost: 0.6 })] },
+    { name: 'Sonic leaps', use: 'move', skills: [sk('ecc1', 'Big boom', 'Boom jumps go 40 % higher.', { special: 1.4 }), sk('ecc2', 'Spring', 'Leap 30 % higher.', { jump: 1.3 }), sk('ecc3', 'Steady hands', 'Lift people out 40 % faster.', { rescueSecs: 0.6 }), sk('ecc4', 'Feedback', 'Resonance builds 50 % faster.', { regen: 1.5 })] },
+  ],
+  minim: [
+    { name: 'Sting', use: 'p1', skills: [sk('mna1', 'Hot wire', 'Stings hit 40 % harder.', { p1: 1.4 }), sk('mna2', 'Rapid sting', 'Sting 35 % faster.', { p1Cd: 0.65 }), sk('mna3', 'Long dart', 'Darts fly 50 % further.', { p1Range: 1.5 }), sk('mna4', 'Overcharge', 'Stings hit 40 % harder again.', { p1: 1.4 })] },
+    { name: 'Grow', use: 'p2', skills: [sk('mnb1', 'Taller', 'Grow 25 % bigger; stomps reach further and hit harder.', { p2: 1.25 }), sk('mnb2', 'Efficient', 'Staying giant costs 40 % less.', { p2Cost: 0.6 }), sk('mnb3', 'Colossal', 'Grow 25 % bigger again.', { p2: 1.25 }), sk('mnb4', 'Gentle giant', 'Lift people out 40 % faster.', { rescueSecs: 0.6 })] },
+    { name: 'Size shifting', use: 'move', skills: [sk('mnc1', 'Spring', 'Leap 30 % higher.', { jump: 1.3 }), sk('mnc2', 'Quick feet', 'Move 20 % faster.', { move: 1.2 }), sk('mnc3', 'Bigger tank', '40 more particles.', { energyAdd: 40 }), sk('mnc4', 'Reactor', 'Particles build 50 % faster.', { regen: 1.5 })] },
+  ],
 };
 
 /** Every hero's progress, stored in state.skills[archetype]. */
