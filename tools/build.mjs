@@ -1,3 +1,4 @@
+import {bakeSouthAfricaStarters} from './bake-south-africa-starters.mjs';
 import {bakePublicPlaces} from './bake-public-places.mjs';
 import {bakeWorldStarters} from './bake-world-starters.mjs';
 import {bakeJapanStarters} from './bake-japan-starters.mjs';
@@ -27,6 +28,7 @@ if(WEB){
  fs.cpSync(mapSource,dir+'data/starter-map',{recursive:true});
  mapManifest=await bakeJapanStarters(dir+'data/starter-map',mapManifest);
  launchMapKeys=mapManifest.entries;
+ mapManifest=await bakeSouthAfricaStarters(dir+'data/starter-map',mapManifest);
  if(process.env.MERIDIAN_SKIP_WORLD_STARTERS!=='1')mapManifest=await bakeWorldStarters(dir+'data/starter-map',mapManifest);
  fs.writeFileSync(dir+'data/starter-map/manifest.json',JSON.stringify(mapManifest,null,2)+'\n');
  bakePublicPlaces(dir+'data/starter-map',dir+'data/public-places-v1',mapManifest);

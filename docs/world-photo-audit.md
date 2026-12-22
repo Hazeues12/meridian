@@ -278,3 +278,10 @@ src/data/local/landmark-source-footprints.json and nyc-public-places.json
 and the generated public-places-v1 index retain ODbL 1.0; original model
 and simulation code retain the repository's existing license.
 https://www.openstreetmap.org/copyright
+
+## Dec. 22 South Africa follow-up
+
+Inspected the [Gauteng Film Commission photograph of Maude Street (2009, p. 21)](https://gautengfilm.org.za/documents/AnnualReports/AnnualReport2009.pdf#page=21) and the [Eerste Pastorie heritage photograph in Winburg (2017, p. 1)](https://www.theheritageportal.co.za/files/notice%20attachments/Eerste%20Pastorie%20Brochure%202017.pdf#page=1). The former shows a landscaped, mixed brick/glass business district; the latter shows a particular historic sandstone building with a corrugated pitched roof, not every house in the town. These photographs are source references only, not bundled assets; their dates preclude treating them as current building surveys.
+
+The main verified local improvement is actual source footprint coverage: in the six sampled Overture source tiles, base and eligible supplementary footprints respectively:
+Winburg central 15 + 669; south 1 + 1,797; southwest 0 + 3,995; northwest 0 + 171; Sandton central 355 + 1,390; east 299 + 1,107. The engine loads a bounded nearby selection rather than every candidate at once. Winburg and Sandton phone-width renders still have generic elevations/roof shapes and lack much of the greenery, commercial street frontage and historic architecture visible in the references. Record that visual gap; do not label these districts photo-accurate. The source geometry preserves the actual street footprint pattern rather than inserting invented placeholder blocks.

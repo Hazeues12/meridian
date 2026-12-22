@@ -26,6 +26,8 @@ function overtureTile(z,x,y,want,base) {
   if(old&&old.expires>Date.now())return old.promise;
   const promise=(async()=>{
     const saved=await worldTile('building',z,x,y,base,async()=>{
+      const local=await fetchStarterMap('building',z,x,y,base);
+      if(local)return local;
       if(globalThis.navigator?.onLine===false)return new Response(null,{status:503});
       const pm=await overture();
       const row=await pm?.getZxy(14,x,y,AbortSignal.timeout(12000));

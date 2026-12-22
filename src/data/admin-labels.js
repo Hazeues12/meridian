@@ -54,6 +54,8 @@ export function adminAtPoint(cell,lat,lon,country='',countryAlias=''){
 // Known bundled centers: the short ranges remain within the stated region.
 // Leave the region blank outside those areas when the hosted index is absent.
 const bundled=[
+ [-28.51666777,27.01083183,14,'Free State','South Africa'],
+ [-26.107,28.055,8,'Gauteng','South Africa'],
  [41.881,-87.632,12,'Illinois','United States of America'],
  [34.052,-118.244,22,'California','United States of America'],
  [39.739,-104.990,18,'Colorado','United States of America'],

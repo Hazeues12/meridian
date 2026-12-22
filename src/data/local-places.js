@@ -2,6 +2,7 @@
 // municipality-verified Chamonix anchor. Lat/lon is an arrival point, not a boundary.
 import corridors from './rural-corridors.json' with { type: 'json' };
 import courtyardArrivals from './courtyard-arrivals.json' with {type:'json'};
+import southAfrica from './local/south-africa-arrivals.json' with {type:'json'};
 import reviewedArrivals from './reviewed-world-arrivals.json' with {type:'json'};
 
 const rural = [
@@ -10,6 +11,7 @@ const rural = [
  ['Murchison','Tasman','New Zealand'],
 ];
 export const localPlaceRows = [
+ ...[southAfrica.town,southAfrica.city].map(d=>[d.name,d.region,'South Africa',d.lat,d.lon,0,'']),
  ...rural.map(([name,region,country])=>{
   const entry=corridors.find(r=>r.name.startsWith(name+','));
   return [name,region,country,...entry.town,0,''];

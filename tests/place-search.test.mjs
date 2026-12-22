@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PLACE_COUNT, findPlaces, parseMapCoordinates } from '../src/data/place-search.js';
 
 test('offline gazetteer finds real small and remote places in several regions', () => {
-  assert.equal(PLACE_COUNT, 7355);
+  assert.equal(PLACE_COUNT, 7357);
   for (const [query, country, sign] of [
     ['Wasilla Alaska', 'United States of America', 1], ['Iqaluit Nunavut', 'Canada', 1],
     ['Ushuaia Argentina', 'Argentina', -1], ['Timbuktu Mali', 'Mali', 1],

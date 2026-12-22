@@ -150,3 +150,22 @@ arrivals using the real phone-size Map buttons with external requests
 deliberately stalled. `tests/torshavn-visual-e2e.mjs` checks the same
 harbor angle on desktop and phone, wet and dry sample heights, and the
 switch back to the previously fixed Miami mask.
+
+## Dec. 22 scheduled pass: Winburg and Sandton, South Africa
+
+Regional road authority [SANRAL's Winburg project](https://www.nra.co.za/publications/sanral-brings-r2-7-billion-worth-of-projects-to-winburg-in-the-free-state-sanral-stop-over) and the [Masilonyana municipal base map](https://www.masilonyana.fs.gov.za/wp-content/uploads/2013/04/Masilonyana-Base-Map.pdf) establish the N1 / N5 / R708 route context and the [municipal statistics](https://www.statssa.gov.za/?id=masilonyana-municipality&page_id=993) establish the Free State locality. The [South Africa tourism authority](https://www.southafrica.net/za/en/travel/article/nelson-mandela-square-an-urban-tribute-to-a-universal-icon) and the [Sandton tourism association](https://www.sandtontourism.com/members/members-listing/sandton-convention-centre/) establish the central Sandton district and Maude Street.
+
+- Winburg was absent from the bundled place index. Add its OSM town point (-28.51666777, 27.01083183); Sandton's central area (-26.107, 28.055) is a separate searchable place, not a replacement for Johannesburg. Bounded provincial fallback labels preserve Free State and Gauteng even if the admin index cannot load. Both use South Africa's left-side traffic convention.
+- The actual six-tile N1 corridor (start -28.53370, 26.98485 to Willem Kriel Street -28.51138, 27.00439) is connected by the existing directed road graph. Using the 20 Dec OpenFreeMap snapshot and AWS Terrarium heights, the graph traversal is 8,373 m/84 segments, crosses six tiles, and has a maximum matched join height step of 0.00464 m. This is one engine traversal, not real-world driving directions or proof of optimal routing.
+- Nine mapped vector tiles, required terrain parents and six supplemental building tiles are built into the hosted map inventory on demand (21 files / ~2.36 MB). They are not added to the launch precache or Claude single-file artifact. A separate same-site building tile serves sparse places before any Overture live fetch; the existing nearby/resident budgets, collision, destruction and saved-map caching still apply.
+
+Source: OpenStreetMap contributors via OpenFreeMap (ODbL 1.0, 20261220_080001_pt), AWS Terrain Tiles, Overture Maps Foundation building theme (2026-12-16.0, ODbL; see https://docs.overturemaps.org/attribution/). The optional hosted pack records the exact sources, counts and any failures. No private address data, Google Maps service, or invented road segments are used.
+
+Browser check: at 390×844 with external providers blocked, Winburg loaded 65 mapped roads and 681 buildings (15 base + 666 selected supplemental); Sandton loaded 904 mapped roads and 1,605 buildings (355 base + phone cap of 1,250). Search and actual ground road HUD displayed De Villiers Street · R709 / Free State and Maude Street / Gauteng; a spawned vehicle moved along each road in the engine. Nairobi returned as the independent KICC-area fixture with 1,228 mapped roads and 2,882 buildings, Uhuru Highway · A8 HUD and Nairobi County. No page/graphics/engine guard errors in these three tests. Population and traffic are modeled (not live passenger or car counts); the first short check saw rural and city NPCs and left-side traffic metadata. No physical iPhone benchmark.
+
+Remaining: source accurately locates many footprints but not exact façades, roof heights or roadside vegetation; some unpaved streets, bridges, curvature and exact current N1 construction lane changes are not surveyed. Photos in the parallel visual audit are not proof of every building.
+
+The final coordinate fast-travel regression also landed on the mapped N1
+near Makeleketle, displaying “N1” and “Near Makeleketle, Free State, South Africa”
+with zero guard errors while external providers remained blocked.
+448 automated tests passed.
