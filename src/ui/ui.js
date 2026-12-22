@@ -38,6 +38,8 @@ import { QUALITY } from '../world/quality.js';
 import { mappedHarborWater } from '../world/heightfield.js';
 import { kitWords, MOVE_WORD, hasSenses } from '../hero/archetypes.js';
 import { CrashWatch } from '../core/crashwatch.js';
+import { spaceSpeedWords, distWords } from '../space/space.js';
+import { BODIES as SPACE_BODIES } from '../space/ephemeris.js';
 
 /** Incident goals are written for keyboard and mouse; on a touch screen, name the on-screen buttons instead. */
 export function touchGoal(t,type) {
@@ -237,7 +239,7 @@ export class UI {
   // ---------- per-frame ----------
   update(dt, inp) {
     const g = this.g; this.t += dt;
-    if (inp.menu) this.setOpen('menu'); if (inp.map) this.setOpen('map'); if (inp.help) this.setOpen('help');
+    if (inp.menu) this.setOpen('menu'); if (inp.map) { if (this.g.space?.active) this.g.space.togglePanel(); else this.setOpen('map'); } if (inp.help) this.setOpen('help');
     if (inp.phone) { this.tab = 'phone'; this.setOpen('menu'); }
     if (inp.photo && !this.open && g.photo) { g.photo.toggle(true); return; }
     if (inp.hud) { this.setHud(!this.hudOn); this.toast(this.hudOn ? 'HUD on' : 'HUD hidden (press U to bring it back)', 2.5); }
@@ -248,6 +250,13 @@ export class UI {
     this.speedS.textContent = `${g.driving ? `Driving · ${g.driving.agent.car ? `${g.driving.agent.car.model.brand} ${g.driving.agent.car.model.model}` : 'car'}${g.driving.veh.skid > 0.3 ? ' · skidding' : ''}` : fs.depth > 1 && this.kit && this.kit.id !== 'paragon' ? 'Swimming' : fs.mode === 'fly' ? (this.kit && this.kit.id !== 'paragon' ? `${MOVE_WORD[this.kit.id]} · ${TIERS[fs.tier].name}` : TIERS[fs.tier].name) : this.kit?.id === 'velocity' && fs.hSpeed > 15 ? 'Running' : 'On foot'} · ${Math.round(Math.max(0, fs.y - g.env.groundAt(fs.x, fs.z)))} m up`;
     const flood=g.coastal?.at(fs.x,fs.z);
     if(flood&&fs.y<flood.level+2 && fs.depth<=.5)this.speedS.textContent+=` · Floodwater ${flood.depth.toFixed(1)} m`;
+    { const inSpace = !!this.g.space?.active; const mmBox = this.mm.parentElement; if (mmBox && (mmBox.style.visibility === 'hidden') !== inSpace) mmBox.style.visibility = inSpace ? 'hidden' : ''; if (inSpace) this.objEl.style.display = 'none'; } // the street map and Earth emergencies mean nothing out here
+    const SPc = this.g.space; if (SPc?.active && SPc.near) { // in space: speed against light, and the nearest world
+      const kms = Math.hypot(...SPc.vel), nb = SPACE_BODIES[SPc.near.id], txt = spaceSpeedWords(kms);
+      if (this.speedB.textContent !== txt) this.speedB.textContent = txt;
+      this.speedS.textContent = `${SPc.grounded ? `Standing on ${nb.name} · gravity ${nb.g} m/s²` : `${nb.name} ${distWords(SPc.near.d - nb.r)}`} · speed tier ${this.g.fs.tier + 1} · M solar system`;
+    }
+
     this.speedS.title='';
     if(fs.depth>.075){
       const dive=this.g.underwater,depth=fs.depth<10?fs.depth.toFixed(1):Math.round(fs.depth);
@@ -345,7 +354,7 @@ export class UI {
       if (i.id === this.trackedRescue) { best = { i, s, d }; break; }
       if (d < bd && d < reach) { bd = d; best = { i, s, d }; }
     }
-    this.objEl.style.display = best ? 'block' : 'none';
+    this.objEl.style.display = best && !this.g.space?.active ? 'block' : 'none';
     if (!best) return;
     const { i, s, d } = best, T = INCIDENT_TYPES[i.type], brg = Math.atan2(s.x - fs.x, -(s.z - fs.z));
     this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${brg - g.aim.yaw}rad)`;

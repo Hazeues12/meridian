@@ -90,7 +90,7 @@ export class Abilities {
     const g = this.g, fs = g.fs, P = (k) => !!inp[k] && !this.prev[k];
     this._warnT = Math.max(0, (this._warnT || 0) - dt); this.cd = Math.max(0, this.cd - dt); this.cd2 = Math.max(0, this.cd2 - dt);
     const cp = Math.cos(g.aim.pitch), dir = [Math.sin(g.aim.yaw) * cp, Math.sin(g.aim.pitch), -Math.cos(g.aim.yaw) * cp], eye = [fs.x, fs.y + 0.55 * (a.scale || 1), fs.z];
-    const busy = g.state.life.civilian || g.driving || g.interior?.active || g.creator?.open;
+    const busy = g.state.life.civilian || g.driving || g.interior?.active || g.creator?.open || g.space?.active;
     if (!busy) {
       const fn = this[a.id]; if (fn) fn.call(this, dt, inp, dir, eye, P, a);
     }

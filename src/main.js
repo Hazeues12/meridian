@@ -86,6 +86,7 @@ import { UI } from './ui/ui.js';
 import { FrameGuard, errorText } from './core/guard.js';
 import { TOUCH, LOW_POWER, LIGHT } from './core/device.js';
 import { CrashWatch } from './core/crashwatch.js';
+import { Space } from './space/space.js';
 import { TouchControls } from './ui/touch.js';
 import { mapWaterAt } from './world/water-raster.js';
 import { Kits } from './hero/kits.js';
@@ -329,6 +330,7 @@ export class Game {
     addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
     addEventListener('pagehide', () => this.save());
     this.heroics = new Heroics(this); this.systems.push(this.heroics); // the crime ladder, villains, wellbeing, restraint, solar power, story
+    this.space = new Space(this); // past the atmosphere: the real solar system (space/)
     this.ui = new UI(this);
     if (TOUCH) this.touch = new TouchControls(this);
     this.kits = new Kits(this); this.kits.apply(this.state.character); // the hero type you created (hero/archetypes.js)
@@ -563,7 +565,7 @@ export class Game {
     if (!this.interior.active && !this.driving && !this.armor.driving && !this.fs.depth && this._tryEnterBuilding(inp)) inp.interact = false; // E at a wall steps inside
     if (this.armor.driving) this._driveArmor(dt, inp);
     else if (this.interior.active) this._walkInside(dt, inp);
-    else { if (inp.interact && !this.fs.depth) this._toggleCar(); if (this.driving) this._driveCar(dt, inp); else { this._drive(dt / slowF, inp); this.kits?.update(dt / slowF, inp); } }
+    else { if (inp.interact && !this.fs.depth) this._toggleCar(); if (this.driving) this._driveCar(dt, inp); else if (this.space?.active) { this.space.drive(dt, inp); this.kits?.update(dt, inp); this.director.nextSpawn += dt; } else { this._drive(dt / slowF, inp); this.kits?.update(dt / slowF, inp); if (this.space?.shouldEnter(this.fs)) this.space.enter(); } }
     const fs = this.fs, hero = this.state.hero;
     this.powers.update(dt, fs, this.aim, this.armor.driving || this.interior.active || this.state.life.civilian ? { ...inp, fire1: false, fire2: false, grab: false, xray: false, hearing: false } : inp); // in a vehicle the mouse fires its gun; a civilian has no powers
     const moving=this.physics.bodies.filter(b=>!b.pinned&&!b.asleep&&(b.kind==='car'||b.kind==='debris')&&Math.hypot(b.vx,b.vy,b.vz)>7).map(b=>[b,{x:b.x,y:b.y,z:b.z}]);
@@ -678,7 +680,7 @@ export class Game {
     this.shipping.update(dt, hero); this.marine.updateSurface(dt,hero,this.water);
     this.audio.update(dt);
     this.gfx.update(dt, fs.x, fs.y, fs.z);
-    if (!this.skipRender) this.gfx.render(this.sky.uniforms.uNight.value); // tests simulate many frames without drawing them
+    if (!this.skipRender) { if (this.space?.active) this.space.render(); else this.gfx.render(this.sky.uniforms.uNight.value); } // tests simulate many frames without drawing them
   }
 
   _weather(dt) {

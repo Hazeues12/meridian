@@ -106,6 +106,8 @@ export class HeroicsUI {
 
   _powers(b) {
     const g = this.g, H = g.heroics, h = this.h, R = H.restraint.s, s = H.status();
+    { const KA0 = g.kits?.a; if (KA0 && (KA0.id === 'arcanist' || KA0.id === 'blink') && !g.space?.active) b.append(h('p', {}, h('button', { onclick: () => { g.ui?.setOpen?.(null); g.space?.portalUp(); } }, KA0.id === 'arcanist' ? 'Open a portal to space' : 'Blink up to orbit'))); }
+    if (g.kits?.a?.move === 'fly' && !g.space?.active) b.append(h('p', { class: 'muted', style: 'margin:4px 0' }, 'To reach space, fly straight up at top speed (tier 5): past 1,000 km you leave the atmosphere.'));
     b.append(h('p', { style: 'opacity:.85;margin:4px 0' }, 'Your powers grow by being used well. Each level adds 6% to that power, up to level 10.'));
     const KA = g.kits?.a, rename = { heat: KA?.labels.primary, freeze: KA?.labels.secondary, flight: KA && MOVE_WORD[KA.id] };
     for (const r0 of H.growth.rows()) { if (KA && KA.id !== 'paragon' && r0.id === 'hearing') continue; const r = { ...r0, name: (KA && KA.id !== 'paragon' && rename[r0.id]) || r0.name }; b.append(h('div', { class: 'row' }, h('b', { style: 'min-width:130px' }, `${r.name} ${r.level}`), h('div', { class: 'bar', style: 'width:160px;display:inline-block' }, h('i', { style: `width:${r.need ? Math.round(100 * r.xp / r.need) : 100}%;background:#46d6ff` })), h('span', { style: 'opacity:.75;margin-left:8px' }, `+${r.bonus}% · ${r.how}`))); }
