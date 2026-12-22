@@ -12,6 +12,10 @@ const SPECIAL = {
   blink: { text: 'Long jump: tap Shift', event: 'hero:blink', match: (e) => e.kind === 'blink' && e.d > 1000 },
   kinetic: { text: 'Lift something with your mind from far away (Q, more than 40 m)', test: (g) => { const b = g.powers?.held; return !!b && (b._grabD || 0) > 40; } },
   pyre: { text: 'Fly as a living flame at more than 250 m/s', test: (g) => g.fs.mode === 'fly' && Math.hypot(g.fs.vx, g.fs.vy, g.fs.vz) > 250 },
+  bastion: { text: 'Boost the suit past 300 m/s (Shift, speed 3 or higher)', test: (g) => g.fs.mode === 'fly' && Math.hypot(g.fs.vx, g.fs.vy, g.fs.vz) > 300 },
+  fulcrum: { text: 'Crush down from the sky: fly up, then press Shift', event: 'hero:slam', match: () => true },
+  rime: { text: 'Launch off an ice ramp: skate fast and press Shift', event: 'hero:ramp', match: () => true },
+  arclight: { text: 'Dash as a bolt of lightning: aim and press Shift', event: 'hero:blink', match: (e) => e.kind === 'arclight' },
 };
 
 /** The steps for a hero type. Pure. */

@@ -2,7 +2,7 @@
 // two beam/cone powers are recoloured and retuned through powers.kit, and the moves that are not a beam or a cone
 // (blink, portal, swing, wall climb, bullet time, rescue snatch, water weakness) run here each frame.
 import { ARCHETYPE, ensureCharacter, padFor, hasSenses } from './archetypes.js';
-import { Abilities, aimTarget, bind } from './abilities.js';
+import { Abilities, aimTarget, bind, targetsNear, strike } from './abilities.js';
 import { SkillBook, TREES } from './skills.js';
 import { JumpScars, rememberPlace, jumpCost } from '../world/jumpscar.js';
 import { findPlaces } from '../data/place-search.js';
@@ -15,7 +15,7 @@ export const RUN_SPEEDS = [12, 45, 120, 2 * MACH, 3 * MACH];
 export function movementFor(a, S = () => 1) {
   const k = { flyMul: a.flyMul || 1, swimMul: a.swimMul || 1, flyCap: a.flyCap ? a.flyCap * S('move') : undefined, moveMul: a.flyCap ? 1 : S('move') };
   if (a.move !== 'fly') k.noFly = true;
-  if (a.move === 'run') { k.runSpeed = (tier) => RUN_SPEEDS[Math.max(0, Math.min(4, tier | 0))]; k.waterRun = true; }
+  if (a.move === 'run') { const sp = a.runSpeeds || RUN_SPEEDS; k.runSpeed = (tier) => sp[Math.max(0, Math.min(4, tier | 0))] * (a.runSpeeds ? S('move') : 1); k.waterRun = true; } // the Rime skates on fresh ice, so water holds her too
   if (a.jump) k.jump = a.jump * S('jump');
   if (a.leapFwd) k.leapFwd = a.leapFwd * S('jump');
   if (a.superJump) k.superJump = a.superJump * S('special');
@@ -51,7 +51,7 @@ export class Kits {
     this.a = a; this.char = ch; g.state.character = ch;
     this.refresh();
     if (a.move !== 'fly' && g.fs.mode === 'fly' && !g.fs.depth) g.fs.mode = 'ground';
-    this.abilities.reset(); if (g.avatar) { g.avatar.style = a.style; g.avatar.onAct = (n) => g.audio?.sfx?.(({ velocity: { punch: 'punch', spin: 'whirl' }, tidecaller: { push: 'wave' }, weaver: { shoot: 'web' }, colossus: { smash: 'smash', clap: 'clap' }, arcanist: { cast: 'cast' }, blink: { punch: 'blink' }, kinetic: { push: 'push', hold: 'hold' }, pyre: { shoot: 'fireball', hold: 'absorb' } })[a.id]?.[n]); } if (g.chase) g.chase.scale = a.scale || 1;
+    this.abilities.reset(); if (g.avatar) { g.avatar.style = a.style; g.avatar.onAct = (n) => g.audio?.sfx?.(({ velocity: { punch: 'punch', spin: 'whirl' }, tidecaller: { push: 'wave' }, weaver: { shoot: 'web' }, colossus: { smash: 'smash', clap: 'clap' }, arcanist: { cast: 'cast' }, blink: { punch: 'blink' }, kinetic: { push: 'push', hold: 'hold' }, pyre: { shoot: 'fireball', hold: 'absorb' }, bastion: { shoot: 'pulse', cast: 'missile' }, fulcrum: { cast: 'grav', hold: 'hold' }, rime: { shoot: 'ice', push: 'frost' }, arclight: { cast: 'zap', push: 'emp' } })[a.id]?.[n]); } if (g.chase) g.chase.scale = a.scale || 1;
     this.abilities.reset(); if (g.avatar) g.avatar.style = a.style; if (g.chase) g.chase.scale = a.scale || 1;
     if (g.beam?.mesh) g.beam.mesh.material.color.setHex(a.beam.color);
     g.avatar?.setLook?.(ch, a);
@@ -102,6 +102,10 @@ export class Kits {
     else if (a.id === 'blink') r = fs.grounded ? 9 : 2;
     else if (a.id === 'kinetic') r = still ? 10 : sp > 40 ? 1 : 4;
     else if (a.id === 'pyre') r = 1.5 + 4 * (P.solarMul ?? 0.5);
+    else if (a.id === 'bastion') r = fs.grounded && still ? 14 : 1.5 * (P.solarMul ?? 0.5) - (fs.mode === 'fly' && sp > 250 ? 1 : 0); // docks to recharge; a solar skin trickles
+    else if (a.id === 'fulcrum') r = fs.grounded ? 8 : still ? 3 : 1;
+    else if (a.id === 'rime') { const w = g.weather, cold = (w?.temp ?? 15) < 5 || (w?.snow || 0) > 0.2, hot = (w?.temp ?? 15) > 30; r = nearWater || (w?.rain || 0) > 0.3 || cold ? 10 : (g.sky?.uniforms?.uNight?.value || 0) > 0.5 ? 6 : hot ? 0.5 : 3; }
+    else if (a.id === 'arclight') { const w = g.weather, storm = (w?.rain || 0) > 0.3 || /thunder|storm/i.test(w?.kind || ''); let city = 0; g.buildings?.queryRadius?.(fs.x, fs.z, 120, () => { city++; }); r = storm ? 12 : city > 25 ? 4 : 2; }
     if (wet) this._dryT = 0;
     if (r > 0) r *= mul;
     if (r > 0 ? h.energy < cap : h.energy > 0) h.energy = Math.max(0, Math.min(Math.max(cap, h.energy), h.energy + r * dt));
@@ -139,6 +143,10 @@ export class Kits {
     }
     if (a.id === 'arcanist' && shiftEdge) jump(2000 * this.skill('special'), 20, 'magic');
     if (a.id === 'weaver') this._weave(dt, inp, eye, dir);
+    if (a.id === 'arclight' && shiftEdge) this.boltDash(eye, dir, spend);
+    if (a.id === 'rime') this._skate(dt, inp, shiftEdge);
+    if (a.id === 'fulcrum') this._crush(dt, shiftEdge, spend);
+    if (a.id === 'bastion' && fs.mode === 'fly' && Math.random() < dt * 40) { const sp = Math.hypot(fs.vx, fs.vy, fs.vz); g.fx?.emit('thrust', [fs.x, fs.y - 1.1, fs.z], 1, [-fs.vx * 0.05, -6 - sp * 0.02, -fs.vz * 0.05], 0.5 + Math.min(1.5, sp / 200)); } // boot and palm thrusters
     if (a.id === 'pyre') { // water puts the flame out: energy drains while wet, and rain slowly wears it
       const h = g.state.hero; if (fs.depth > 0.3) h.energy = Math.max(0, h.energy - 25 * dt / this.skill('special'));
       else if ((g.weather?.rain || 0) > 0.3) h.energy = Math.max(0, h.energy - 2 * dt);
@@ -223,6 +231,49 @@ export class Kits {
         if (Math.random() < dt * 40) g.fx?.emit('web', this.swing.anchor, 1, [0, 0, 0], 0.2);
       }
     } else if (this.swing) { fs.vy += 6; this.swing = null; fs.swinging = false; } // letting go flings you up and on
+  }
+
+  /** Arclight: becomes a bolt of lightning along the aim, up to 400 m, stopping short of walls; keeps some speed. */
+  boltDash(eye, dir, spend) {
+    const g = this.g, fs = g.fs; if (!spend(8 * this.skill('p1Cost'))) return false;
+    let hit = g.powers?.castRay?.(eye, dir, 400 * this.skill('special')); if (hit && (hit.kind === 'foliage' || hit.kind === 'body')) hit = null;
+    const t = blinkTarget(eye, dir, 400 * this.skill('special'), hit ? Math.hypot(hit.point[0] - eye[0], hit.point[1] - eye[1], hit.point[2] - eye[2]) : null, (x, z) => g.env?.groundAt?.(x, z) ?? 0);
+    const from = [fs.x, fs.y, fs.z]; // a jagged streak from where you were to where you are
+    g.bolts?.add(from, [t.x, t.y, t.z], { life: 0.4 }); g.bolts?.add(from, [t.x, t.y, t.z], { life: 0.3 });
+    fs.x = t.x; fs.y = t.y; fs.z = t.z; fs.vx = dir[0] * 40; fs.vy = Math.max(0, dir[1] * 40); fs.vz = dir[2] * 40;
+    g.fx?.emit('zap', [fs.x, fs.y, fs.z], 12, [0, 3, 0], 0.5); g.audio?.sfx?.('zap'); if (g.weather) g.weather.flash = Math.max(g.weather.flash || 0, 0.25); // the sky lights up for a blink
+    for (const u of targetsNear(g, [fs.x, fs.y, fs.z], 8)) strike(g, u, 40 * this.skill('p1'), dir, { energy: true, push: 10 }); // arriving as lightning hurts whatever you land beside
+    g.bus?.emit('hero:blink', { d: t.d, kind: 'arclight' }); return true;
+  }
+
+  /** Rime: lays ice where she skates (and freezes water under her); Shift while moving launches off a ramp, then glides. */
+  _skate(dt, inp, shiftEdge) {
+    const g = this.g, fs = g.fs, h = g.state.hero;
+    if (fs.grounded && fs.hSpeed > 4 && Math.random() < dt * 30) g.fx?.emit('frost', [fs.x - fs.vx * 0.05, fs.y - 1.15, fs.z - fs.vz * 0.05], 1, [0, 0.2, 0], 0.22);
+    if (fs.depth > 0 || (g.env?.groundAt?.(fs.x, fs.z) ?? 1) < 0.2) { if (fs.hSpeed > 6 && Math.random() < dt * 25) g.fx?.emit('frost', [fs.x, 0.1, fs.z], 2, [0, 0, 0], 0.5); }
+    if (shiftEdge && fs.grounded && fs.hSpeed > 15 && h.energy >= 6) { // a ramp of ice grows under you and throws you up
+      h.energy -= 6; fs.vy = Math.min(45, 8 + fs.hSpeed * 0.45) * this.skill('special'); fs.grounded = false; this._glide = true;
+      for (let k = 0; k < 10; k++) g.fx?.emit('frost', [fs.x - fs.vx * 0.03 * k, fs.y - 1 + k * 0.4, fs.z - fs.vz * 0.03 * k], 2, [0, 1, 0], 0.5);
+      g.audio?.sfx?.('frost'); g.bus?.emit('hero:ramp', { speed: fs.hSpeed });
+    }
+    if (this._glide && inp.boost && !fs.grounded) { fs.vy = Math.max(fs.vy, -5); if (Math.random() < dt * 20) g.fx?.emit('frost', [fs.x, fs.y - 1, fs.z], 1, [0, -2, 0], 0.3); } // glide on a trail of frost
+    if (fs.grounded) this._glide = false;
+  }
+
+  /** Fulcrum: Shift in the air turns gravity up a hundredfold for a moment: you crush down, and the landing is a shockwave. */
+  _crush(dt, shiftEdge, spend) {
+    const g = this.g, fs = g.fs;
+    if (shiftEdge && !fs.grounded && !this._slam && fs.y - (g.env?.groundAt?.(fs.x, fs.z) ?? 0) > 15 && spend(12)) { this._slam = true; fs.mode = 'ground'; g.bus?.emit('hero:slam', { h: fs.y }); }
+    if (this._slam) {
+      const agl = fs.y - (g.env?.groundAt?.(fs.x, fs.z) ?? 0) - 1.2;
+      fs.vy = Math.min(fs.vy, -120); fs.vx *= 0.96; fs.vz *= 0.96; if (Math.random() < dt * 40) g.fx?.emit('grav', [fs.x, fs.y, fs.z], 1, [0, 10, 0], 1.5);
+      if (fs.grounded || agl < 1.5) {
+        this._slam = false; fs.vy = 0; fs.grounded = true; const c = [fs.x, fs.y, fs.z], R = 45 * this.skill('special');
+        g._shockwave?.(c, R, 25); g.fx?.emit('dust', c, 50, [0, 6, 0], 14); g.fx?.emit('grav', c, 40, [0, 4, 0], 6); if (g.heroics) g.heroics.shake = Math.max(g.heroics.shake, 1);
+        for (const t of targetsNear(g, c, R)) { const ox = t.x - c[0], oz = t.z - c[2], d = Math.hypot(ox, oz) || 1; if (t.kind === 'suspect') bind(g, t); else strike(g, t, 90 * (1 - d / R), [ox / d, 0.5, oz / d], { push: 25 }); }
+        g.bus?.emit('hero:impact', { point: c, energy: 600 }); g.audio?.sfx?.('smash');
+      }
+    }
   }
 
   /** Blink: grabs the nearest person in an open incident and drops them somewhere safe. */

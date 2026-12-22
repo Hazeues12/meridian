@@ -154,6 +154,13 @@ export class GameAudio {
       case 'hold': this._tone(55, t, 0.25, 'sine', 0.08, M); this._tone(82.5, t, 0.25, 'sine', 0.05, M); break;
       case 'fireball': this._noise(t, 0.45, 0.25, 'lowpass', 1200, M); sweep(300, 90, 0.4, 'sawtooth', 0.04, 900); break;
       case 'absorb': this._noise(t, 0.3, 0.12, 'bandpass', 500, M); break;
+      case 'pulse': sweep(1400, 400, 0.08, 'square', 0.05, 4000); break; // a palm cannon's snap
+      case 'missile': this._noise(t, 0.6, 0.18, 'bandpass', 1800, M); sweep(400, 1200, 0.5, 'sawtooth', 0.03, 3000); break;
+      case 'grav': sweep(90, 30, 0.9, 'sine', 0.4); this._tone(45, t, 0.9, 'triangle', 0.1, M); break; // a deep falling hum
+      case 'ice': this._noise(t, 0.15, 0.12, 'highpass', 5000, M); [0, 5, 9].forEach((s, i) => this._tone(1568 * 2 ** (s / 12), t + i * 0.02, 0.2, 'sine', 0.025, M)); break; // tinkle and crack
+      case 'frost': this._noise(t, 0.7, 0.2, 'highpass', 2500, M); break;
+      case 'zap': this._noise(t, 0.25, 0.35, 'highpass', 1800, M); sweep(3000, 200, 0.15, 'sawtooth', 0.08, 6000); this.boom(15, 0.4); break; // crack of lightning
+      case 'emp': sweep(60, 2000, 0.3, 'square', 0.06, 3000); this._noise(t, 0.5, 0.15, 'bandpass', 900, M); break;
       case 'heat': this._noise(t, 0.08, 0.04, 'bandpass', 3500, M); break;
     }
   }

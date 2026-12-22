@@ -59,6 +59,26 @@ export const TREES = {
     { name: 'Absorb', use: 'p2', skills: [sk('fb1', 'Draw', 'Absorb fires from 30 % further.', { p2: 1.3 }), sk('fb2', 'Feed', 'Absorbed fire gives 50 % more heat.', { regen: 1.5 }), sk('fb3', 'Firebreak', 'Absorb from 40 % further again.', { p2: 1.4 }), sk('fb4', 'Furnace', 'Hold 50 more heat.', { energyAdd: 50 })] },
     { name: 'Flame flight', use: 'move', skills: [sk('fc1', 'Afterburner', 'Fly 20 % faster.', { move: 1.2 }), sk('fc2', 'Steam shell', 'Water and rain drain half as much.', { special: 2 }), sk('fc3', 'Fire walker', 'Guide people out of fires 40 % faster.', { rescueSecs: 0.6 }), sk('fc4', 'Supernova', 'Fly 30 % faster again.', { move: 1.3 })] },
   ],
+  bastion: [
+    { name: 'Pulse cannon', use: 'p1', skills: [sk('ia1', 'Capacitors', 'Pulses hit 40 % harder.', { p1: 1.4 }), sk('ia2', 'Cooling fins', 'Fire 35 % faster.', { p1Cd: 0.65 }), sk('ia3', 'Focusing lens', 'Pulses reach 50 % further.', { p1Range: 1.5 }), sk('ia4', 'Overdrive', 'Pulses hit twice as hard for a third less power.', { p1: 1.45, p1Cost: 0.66 })] },
+    { name: 'Micro-missiles', use: 'p2', skills: [sk('ib1', 'Bigger rack', 'One more missile per salvo, and they hit harder.', { p2: 1.25 }), sk('ib2', 'Fast reload', 'Fire salvos 40 % sooner.', { p2Cd: 0.6 }), sk('ib3', 'Smart warheads', 'Missiles hit 40 % harder again.', { p2: 1.4 }), sk('ib4', 'Efficient tubes', 'Salvos cost 40 % less.', { p2Cost: 0.6 })] },
+    { name: 'Suit systems', use: 'move', skills: [sk('ic1', 'Thrust upgrade', 'Fly 20 % faster.', { move: 1.2 }), sk('ic2', 'Bigger battery', '40 more battery.', { energyAdd: 40 }), sk('ic3', 'Servo arms', 'Lift 50 % more and carry people out faster.', { lift: 1.5, rescueSecs: 0.7 }), sk('ic4', 'Fast dock', 'Recharge 50 % faster.', { regen: 1.5 })] },
+  ],
+  fulcrum: [
+    { name: 'Gravity well', use: 'p1', skills: [sk('ga1', 'Deeper well', 'Wells pull from 25 % further and crush harder.', { p1: 1.25 }), sk('ga2', 'Quick collapse', 'Drop wells 40 % sooner.', { p1Cd: 0.6 }), sk('ga3', 'Long reach', 'Place wells 50 % further away.', { p1Range: 1.5 }), sk('ga4', 'Event horizon', 'Wells are 40 % stronger again.', { p1: 1.4 })] },
+    { name: 'Lift field', use: 'p2', skills: [sk('gb1', 'Wide field', 'Lift fields are 30 % wider.', { p2: 1.3 }), sk('gb2', 'Light touch', 'Holding a field costs 40 % less.', { p2Cost: 0.6 }), sk('gb3', 'Zero-g zone', 'Fields are 40 % wider again.', { p2: 1.4 }), sk('gb4', 'Feather fall', 'Float people to safety two at a time more.', { rescueBatchAdd: 1 })] },
+    { name: 'Gravity flight', use: 'move', skills: [sk('gc1', 'Free fall', 'Fall-fly 25 % faster.', { move: 1.25 }), sk('gc2', 'Crater', 'Crush landings spread 40 % wider.', { special: 1.4 }), sk('gc3', 'Mass lift', 'Lift twice as much.', { lift: 2, throw: 1.3 }), sk('gc4', 'Anchor', 'Pull builds back 50 % faster.', { regen: 1.5 })] },
+  ],
+  rime: [
+    { name: 'Ice shards', use: 'p1', skills: [sk('ra1', 'Sharp ice', 'Shards hit 40 % harder and freeze longer.', { p1: 1.4 }), sk('ra2', 'Flurry', 'Throw shards 40 % faster.', { p1Cd: 0.6 }), sk('ra3', 'Long throw', 'Shards fly 50 % further.', { p1Range: 1.5 }), sk('ra4', 'Permafrost', 'Frozen things stay frozen twice as long.', { p1: 1.5 })] },
+    { name: 'Frost wave', use: 'p2', skills: [sk('rb1', 'Cold breath', 'Frost waves reach 30 % further.', { p2: 1.3 }), sk('rb2', 'Quick chill', 'Breathe frost 40 % sooner.', { p2Cd: 0.6 }), sk('rb3', 'Blizzard', 'Frost waves reach 40 % further again.', { p2: 1.4 }), sk('rb4', 'Cool head', 'Frost waves cost 40 % less.', { p2Cost: 0.6 })] },
+    { name: 'Skating', use: 'move', skills: [sk('rc1', 'Glide', 'Skate 20 % faster.', { move: 1.2 }), sk('rc2', 'Big air', 'Ice ramps throw you 40 % higher.', { special: 1.4 }), sk('rc3', 'Ice slide', 'Slide people out 40 % faster.', { rescueSecs: 0.6 }), sk('rc4', 'Deep cold', 'Chill comes back 50 % faster.', { regen: 1.5 })] },
+  ],
+  arclight: [
+    { name: 'Chain lightning', use: 'p1', skills: [sk('la1', 'High voltage', 'Lightning hits 30 % harder and jumps further down the chain.', { p1: 1.3 }), sk('la2', 'Quick discharge', 'Throw lightning 35 % faster.', { p1Cd: 0.65 }), sk('la3', 'Long arc', 'Reach targets 50 % further away.', { p1Range: 1.5 }), sk('la4', 'Storm chain', 'Lightning hits 40 % harder again.', { p1: 1.4 })] },
+    { name: 'Pulse', use: 'p2', skills: [sk('lb1', 'Wide pulse', 'Pulses spread 30 % further.', { p2: 1.3 }), sk('lb2', 'Recharge', 'Pulse again 40 % sooner.', { p2Cd: 0.6 }), sk('lb3', 'Blackout', 'Pulses spread 40 % further again.', { p2: 1.4 }), sk('lb4', 'Efficient', 'Pulses cost 40 % less.', { p2Cost: 0.6 })] },
+    { name: 'Bolt dash', use: 'move', skills: [sk('lc1', 'Long bolt', 'Dash 40 % further.', { special: 1.4 }), sk('lc2', 'Cheap trip', 'Dashes cost 40 % less.', { p1Cost: 0.6 }), sk('lc3', 'Jump start', 'Get people out 40 % faster.', { rescueSecs: 0.6 }), sk('lc4', 'Lightning rod', 'Charge builds 50 % faster.', { regen: 1.5 })] },
+  ],
 };
 
 /** Every hero's progress, stored in state.skills[archetype]. */

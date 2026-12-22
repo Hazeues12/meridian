@@ -104,6 +104,50 @@ export const ARCHETYPES = [
     beam: { color: 0xff8a1f, range: 500, dps: 1.4, fire: true }, cone: 'fire',
     controls: 'F flame on/walk · Space up · C down · Shift boost · left mouse fireballs that burst · right mouse draws fires into you (puts them out, restores energy) · stay out of water',
   },
+  {
+    id: 'bastion', style: 'armored', name: 'Bastion', kind: 'The armoured engineer',
+    space: { can: true, how: 'Seal the suit and fly straight up: its life support and thrusters carry you past 1,000 km into space.' },
+    resource: { name: 'Battery', color: 0x6fd3ff, how: 'Recharges fast when you land and stand still (the suit docks), slowly from its solar skin in daylight.' }, rescue: { range: 60, secs: 1.2, alt: 30, batch: 2, verb: 'carry them out two at a time in the suit\'s arms' }, grab: { range: 50, throw: 1.3 },
+    blurb: 'A built hero, not a born one: a flying suit of armour with a pulse cannon, homing micro-missiles, and the strength to lift trucks. Lands to recharge.',
+    move: 'fly', flyMul: 0.85, scale: 1.08, cape: false, strength: 2,
+    colors: { suit: 0x6e7680, accent: 0x2fb8ff, cape: 0x6e7680, trim: 0x2a2f36 },
+    labels: { primary: 'Pulse cannon', secondary: 'Micro-missiles', grab: 'Grab / throw', special: 'Boost' },
+    beam: { color: 0x6fd3ff, range: 700, dps: 1 }, cone: 'magic',
+    controls: 'F fly/walk · Space up · C down · Shift boost · hold left mouse for pulse cannon (stuns thieves, knocks drones out) · right mouse fires homing micro-missiles at up to four targets · Q grab and throw · land and stand still to recharge',
+  },
+  {
+    id: 'fulcrum', style: 'gravity', name: 'Fulcrum', kind: 'The gravity bender',
+    space: { can: true, how: 'Switch gravity off for yourself and fall upward: above 15 km, where the air thins, you rise at full speed.' },
+    resource: { name: 'Pull', color: 0xc08bff, how: 'Builds fastest standing on solid ground, slowly while hovering, hardly at all on the move.' }, rescue: { range: 150, secs: 1.6, alt: 120, batch: 2, verb: 'float them down in a pocket of low gravity' }, grab: { range: 120, throw: 1.6, float: true },
+    blurb: 'Bends gravity: falls in any direction (that is how Fulcrum flies), drops crushing gravity wells, lifts whole areas off the ground, and slams down from the sky.',
+    move: 'fly', flyMul: 0.6, flyCap: 200, scale: 1, cape: true,
+    colors: { suit: 0x22182e, accent: 0xc08bff, cape: 0x3a2350, trim: 0x8a5cd6 },
+    labels: { primary: 'Gravity well', secondary: 'Lift field', grab: 'Lift', special: 'Crush' },
+    beam: { color: 0xc08bff, range: 160 }, cone: 'magic',
+    controls: 'F fall-fly/walk · Space up · C down · left mouse drops a gravity well where you aim (pulls threats in, crushes drones, catches thieves) · hold right mouse for a lift field (everything inside floats up, falling people are caught) · Shift in the air crushes down with a shockwave · Q lifts from 120 m',
+  },
+  {
+    id: 'rime', style: 'skater', name: 'Rime', kind: 'The ice skater',
+    space: { can: false, how: 'Ice needs air and water to build on: the Rime cannot reach space.' },
+    resource: { name: 'Chill', color: 0xbfefff, how: 'Comes back fast near water, in rain or snow and at night; heat and dry sun slow it down.' }, rescue: { range: 40, secs: 1.0, alt: 12, batch: 1, verb: 'slide them out on a ramp of ice' }, grab: { range: 30, throw: 1.1 },
+    blurb: 'Skates on a track of ice it lays as it goes, over roads and straight across rivers and the sea. Throws ice shards that freeze threats in place and breathes frost that kills fires.',
+    move: 'run', runSpeeds: [10, 30, 60, 100, 140], jump: 16, scale: 1, cape: false, iceTrail: true,
+    colors: { suit: 0xe8f4fb, accent: 0x5fb7e6, cape: 0xe8f4fb, trim: 0x2a6f9a },
+    labels: { primary: 'Ice shards', secondary: 'Frost wave', grab: 'Grab / throw', special: 'Ice ramp' },
+    beam: { color: 0xbfefff, range: 160 }, cone: 'ice',
+    controls: 'Arrows skate (speed tiers set the top speed; you skate across water on fresh ice) · Space jumps · hold Shift while moving to launch off an ice ramp and glide · left mouse ice shards (freeze thieves and drones in place) · right mouse frost wave (puts out fires, freezes everything in front) · Q grab',
+  },
+  {
+    id: 'arclight', style: 'storm', name: 'Arclight', kind: 'The living storm',
+    space: { can: false, how: 'Lightning needs air to travel through: the Arclight cannot reach space.' },
+    resource: { name: 'Charge', color: 0x9fd8ff, how: 'Storms and rain charge you fast; a dense city hums with enough to top you up; open country, slowly.' }, rescue: { range: 50, secs: 0.9, alt: 20, batch: 1, verb: 'jolt the jammed doors open and get them out' }, grab: { range: 25, throw: 1.2 },
+    blurb: 'Turns into lightning to dash hundreds of metres in an instant, throws chain lightning that jumps from target to target, and lets out an electromagnetic pulse that drops drones and kills stolen cars.',
+    move: 'leap', jump: 30, leapFwd: 24, scale: 1, cape: false,
+    colors: { suit: 0x1b2440, accent: 0x9fd8ff, cape: 0x1b2440, trim: 0xf2e46a },
+    labels: { primary: 'Chain lightning', secondary: 'Pulse', grab: 'Grab / throw', special: 'Bolt dash' },
+    beam: { color: 0x9fd8ff, range: 250 }, cone: 'magic',
+    controls: 'Arrows move · Space leaps · Shift dashes as a bolt of lightning where you aim (up to 400 m) · left mouse chain lightning (jumps to three more targets; stuns thieves) · right mouse electromagnetic pulse (drones drop, stolen cars die) · Q grab',
+  },
 ];
 export const ARCHETYPE = Object.fromEntries(ARCHETYPES.map((a) => [a.id, a]));
 export const DEFAULT_ARCHETYPE = 'paragon';
@@ -123,7 +167,7 @@ export function ensureCharacter(c) {
 /** The on-screen touch pad for a hero type: [label, kind, code, class]. Fliers climb and dive; ground heroes jump. */
 export function padFor(a) {
   const L = a.labels, P = ['bit', 1, 'pri'], S = ['bit', 4, 'sec'];
-  const special = { velocity: ['Slow time', 'toggle'], tidecaller: ['Surge', 'toggle'], weaver: ['Swing', 'hold'], colossus: ['Super leap', 'hold'], blink: ['Long jump', 'hold'], arcanist: ['Portal', 'tap'] }[a.id] || [L.special, 'toggle'];
+  const special = { velocity: ['Slow time', 'toggle'], tidecaller: ['Surge', 'toggle'], weaver: ['Swing', 'hold'], colossus: ['Super leap', 'hold'], blink: ['Long jump', 'hold'], arcanist: ['Portal', 'tap'], fulcrum: ['Crush', 'tap'], rime: ['Ice ramp', 'hold'], arclight: ['Bolt dash', 'tap'] }[a.id] || [L.special, 'toggle'];
   const fly = a.move === 'fly';
   return [
     fly ? ['Up', 'hold', 'Space', 'move'] : ['Jump', 'hold', 'Space', 'move'], [L.primary, ...P], [L.secondary, ...S],
@@ -131,11 +175,11 @@ export function padFor(a) {
     ...(fly ? [[FLY_WORD[a.id] || 'Fly / walk', 'tap', 'KeyF', 'mode'], [special[0], special[1], 'ShiftLeft', 'mode']] : []), ['Brake', 'hold', 'KeyB', 'mode'],
   ];
 }
-const FLY_WORD = { arcanist: 'Levitate / walk', kinetic: 'Levitate / walk', pyre: 'Flame on / off' };
+const FLY_WORD = { arcanist: 'Levitate / walk', kinetic: 'Levitate / walk', pyre: 'Flame on / off', bastion: 'Thrusters on / off', fulcrum: 'Fall-fly / walk' };
 /** Only the Paragon has x-ray and super-hearing. */
 export const hasSenses = (a) => a.id === 'paragon';
 /** What moving is called for each type, for the speed readout and the growth list. */
-export const MOVE_WORD = { paragon: 'Flight', velocity: 'Running', tidecaller: 'Swimming', weaver: 'Swinging', colossus: 'Leaping', arcanist: 'Levitation', blink: 'Teleporting', kinetic: 'Levitation', pyre: 'Flame flight' };
+export const MOVE_WORD = { paragon: 'Flight', velocity: 'Running', tidecaller: 'Swimming', weaver: 'Swinging', colossus: 'Leaping', arcanist: 'Levitation', blink: 'Teleporting', kinetic: 'Levitation', pyre: 'Flame flight', bastion: 'Thruster flight', fulcrum: 'Gravity flight', rime: 'Skating', arclight: 'Leaping' };
 
 /** Mission and alert text is written for the Paragon's powers; this names the chosen hero's instead. Pure. */
 export function kitWords(text, a, touch = false) {

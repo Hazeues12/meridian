@@ -165,6 +165,8 @@ export function makeCrimeAdapter(game, shared = {}) {
       rt.clock += dt;
       if (rt.coastal) game.coastal.hold(b.hp > 0 ? Math.max(1.2, rt.amp * b.hp / rt.maxThreat) : 0.6); // his water rises and falls with his strength
       if (b.hp <= 0) { if (!b.dead) { b.dead = true; fx.emit('boom', [b.x, b.y, b.z], 14, [0, 4, 0], 10); P.remove(b); game.ui?.toast(V.defeat, 5); for (const o of rt.objects) if (o !== b && o.kind === 'threat') o.hp = 0; } return; }
+      // frozen, held in a field or knocked powerless (an electromagnetic pulse): it stops flying; powerless, it falls
+      if (b.frozen > 0 || b.powerless > 0) { b.frozen = Math.max(0, (b.frozen || 0) - dt); b.powerless = Math.max(0, (b.powerless || 0) - dt); if (b.powerless > 0) { b.pinned = false; b.asleep = false; } s.x = b.x; s.z = b.z; s.y = b.y; return; }
       // movement: hover near home, keep some distance, dodge when the hero closes in
       const dx = f.x - b.x, dz = f.z - b.z, d = Math.hypot(dx, dz) || 1;
       const orbit = rt.clock * 0.25, want = { x: rt.home.x + Math.cos(orbit) * 90, z: rt.home.z + Math.sin(orbit) * 90 };
@@ -195,7 +197,7 @@ export function makeCrimeAdapter(game, shared = {}) {
         const live = rt.objects.filter((o) => o !== b && o.kind === 'threat' && o.hp > 0).length, cap = 6 + Math.min(14, Math.floor(fallen / 2));
         for (let k = live; k < Math.min(cap, live + 3); k++) { const d2 = P.add({ pos: [b.x, b.y, b.z], radius: 1.2, mass: 25, kind: 'threat', hp: 120, data: { incident: inc.id, drone: true, phase: Math.random() * 6, color: 0x8fa07a } }); if (d2) { d2.pinned = true; rt.objects.push(d2); } }
       }
-      if (V.id === 'swarm') for (const o of rt.objects) { if (o === b || o.kind !== 'threat' || o.hp <= 0) { if (o.hp <= 0 && !o.dead && o !== b) { o.dead = true; fx.emit('boom', [o.x, o.y, o.z], 3, [0, 3, 0], 2); P.remove(o); } continue; } const p = o.data.phase + rt.clock * 1.4; o.x = b.x + Math.cos(p) * 22; o.z = b.z + Math.sin(p) * 22; o.y = b.y + Math.sin(p * 2) * 6; }
+      if (V.id === 'swarm') for (const o of rt.objects) { if (o.frozen > 0 || o.powerless > 0) { o.frozen = Math.max(0, (o.frozen || 0) - dt); o.powerless = Math.max(0, (o.powerless || 0) - dt); if (o.powerless > 0) { o.pinned = false; o.asleep = false; } continue; } if (o === b || o.kind !== 'threat' || o.hp <= 0) { if (o.hp <= 0 && !o.dead && o !== b) { o.dead = true; fx.emit('boom', [o.x, o.y, o.z], 3, [0, 3, 0], 2); P.remove(o); } continue; } const p = o.data.phase + rt.clock * 1.4; o.x = b.x + Math.cos(p) * 22; o.z = b.z + Math.sin(p) * 22; o.y = b.y + Math.sin(p * 2) * 6; }
       if (V.id === 'stormbringer' && every('bolt', 6)) { const i = otherBuilding(b.x, b.z, 300); if (i >= 0) { const c = centreOf(i); if (game.weather) game.weather.flash = 1; fx.emit('spark', [c.x, B.top[i], c.z], 40, [0, 30, 0], 6); const r = D.damage(i, 500, [c.x, B.top[i], c.z]); if (r === 'burning') bus.emit('building:burning', { id: i }); } }
     },
     threatHazard(inc, rt) {

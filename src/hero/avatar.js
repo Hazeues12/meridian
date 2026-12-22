@@ -43,7 +43,8 @@ export class Avatar {
     part(blob(0.125, 1, 1.15, 1.08), HERO.skin, 0, 0.82, -0.005);                     // head
     part(blob(0.1, 1, 0.55, 0.95), HERO.skin, 0, 0.735, -0.025, this.bank, 0);        // jaw
     const hair = part(blob(0.133, 1, 0.9, 1.1), HERO.hair, 0, 0.865, 0.02, this.bank, 0); hair.scale.y = 0.75;
-    part(blob(0.05, 1.4, 0.7, 1), HERO.hair, 0.02, 0.93, -0.09, this.bank, 0);        // front of the hair
+    const fringe = part(blob(0.05, 1.4, 0.7, 1), HERO.hair, 0.02, 0.93, -0.09, this.bank, 0);        // front of the hair
+    this.hairParts = [hair, fringe]; this._parts = { part, blob, cap, toon };
     const emblem = new THREE.Mesh(star4(0.12, 0.042), new THREE.MeshBasicMaterial({ color: HERO.accent, side: THREE.DoubleSide }));
     emblem.position.set(0, 0.44, -0.2); emblem.rotation.y = Math.PI; this.bank.add(emblem); this.emblem = emblem;
     const mkArm = (sx) => { // shoulder pivot -> upper arm -> elbow pivot -> forearm and glove
@@ -196,9 +197,41 @@ export class Avatar {
       this.capeMesh.material.color.setRGB(want.r / Math.max(0.05, base.r), want.g / Math.max(0.05, base.g), want.b / Math.max(0.05, base.b));
     }
     this.kitScale = (a?.scale || 1) * (ch.height || 1);
+    this._gear(a?.style, c);
+  }
+
+  /** Costume pieces that make a hero type read at a glance: armour plates, ice crystals, storm spikes, orbiting gravity stones. */
+  _gear(style, c) {
+    if (this.gear) { this.bank.remove(this.gear); this.gear.traverse((o) => { o.geometry?.dispose?.(); }); this.gear = null; } this.orbs = null;
+    for (const h of this.hairParts || []) h.visible = style !== 'armored';
+    if (!this._parts || !['armored', 'skater', 'storm', 'gravity'].includes(style)) return;
+    const G = this.gear = new THREE.Group(); this.bank.add(G);
+    const toon = (col) => new THREE.MeshToonMaterial({ color: col, gradientMap: this.gradient }), glow = (col) => new THREE.MeshBasicMaterial({ color: col });
+    const add = (geo, mat, x, y, z, outline = 1.06) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; G.add(m); if (outline) { const o = new THREE.Mesh(geo, this.outlineMat); o.scale.setScalar(outline); m.add(o); } return m; };
+    const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+    if (style === 'armored') { // a full suit: helmet with a lit visor slit, chest plate, big shoulder plates, gauntlets
+      const plate = toon(c.suit), trim = toon(c.trim ?? 0x2a2f36);
+      add(new THREE.SphereGeometry(0.15, 18, 14), plate, 0, 0.83, -0.005).scale.set(1, 1.12, 1.1);
+      add(box(0.2, 0.035, 0.05), glow(c.accent), 0, 0.84, -0.145, 0); // visor slit
+      add(box(0.5, 0.34, 0.12), plate, 0, 0.43, -0.13).rotation.x = 0.05;
+      for (const sx of [-1, 1]) { add(box(0.2, 0.09, 0.26), trim, sx * 0.34, 0.6, 0.01).rotation.z = sx * -0.25; add(box(0.03, 0.12, 0.03), glow(c.accent), sx * 0.12, 0.45, -0.2, 0); }
+      add(box(0.36, 0.08, 0.26), trim, 0, 0.02, 0); // armoured belt
+    } else if (style === 'skater') { // a crown of ice crystals and frost at the shoulders
+      const ice = new THREE.MeshToonMaterial({ color: 0xd6f4ff, gradientMap: this.gradient, emissive: 0x3a7fa8, emissiveIntensity: 0.4 });
+      for (let k = -2; k <= 2; k++) add(new THREE.ConeGeometry(0.025, 0.12 + (2 - Math.abs(k)) * 0.04, 5), ice, k * 0.05, 0.98 + (2 - Math.abs(k)) * 0.015, -0.07 + Math.abs(k) * 0.02, 0).rotation.z = -k * 0.25;
+      for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) add(new THREE.ConeGeometry(0.03, 0.14, 5), ice, sx * (0.3 + k * 0.04), 0.62 + k * 0.03, 0.02, 0).rotation.z = sx * (-0.6 - k * 0.3);
+    } else if (style === 'storm') { // hair standing on end with static, a bolt on each forearm
+      const hair = toon(0xf2f6ff);
+      for (let k = 0; k < 7; k++) { const an = (k / 7) * Math.PI * 2; add(new THREE.ConeGeometry(0.035, 0.16, 5), hair, Math.cos(an) * 0.07, 0.95, Math.sin(an) * 0.07, 0).rotation.set(Math.sin(an) * 0.6, 0, -Math.cos(an) * 0.6); }
+      for (const [arm, sx] of [[this.armL, -1], [this.armR, 1]]) { const m = new THREE.Mesh(box(0.025, 0.16, 0.03), glow(c.accent)); m.position.set(sx * 0.07, -0.12, 0); m.rotation.z = 0.5; arm.userData.elbow.add(m); G.userData.extra = (G.userData.extra || []).concat([m]); }
+    } else if (style === 'gravity') { // three dark stones circling the body: the gravity it carries
+      this.orbs = []; const stone = new THREE.MeshToonMaterial({ color: 0x1a1024, gradientMap: this.gradient, emissive: c.accent, emissiveIntensity: 0.35 });
+      for (let k = 0; k < 3; k++) { const m = add(new THREE.IcosahedronGeometry(0.07, 0), stone, 0, 0.4, 0); this.orbs.push(m); }
+    }
   }
 
   update(dt, s) {
+    if (this.orbs) { const t = (this._orbT = (this._orbT || 0) + dt); this.orbs.forEach((m, k) => { const an = t * 1.6 + k * 2.094; m.position.set(Math.cos(an) * 0.55, 0.35 + Math.sin(t * 2 + k) * 0.25, Math.sin(an) * 0.55); m.rotation.set(t * 2, t * 3, 0); }); }
     const flying = s.mode === 'fly' && !(s.grounded && s.hSpeed < 3);
     this._fly += ((flying ? 1 : 0) - this._fly) * (1 - Math.exp(-9 * dt));
     this._phase += dt * (s.hSpeed > 0.5 && !flying ? 1.2 + s.hSpeed * 0.28 : 0.5);
@@ -290,6 +323,18 @@ export class Avatar {
       aL.rotation.x = -0.6; aR.rotation.x = -0.6; aL.rotation.z = 0.3; aR.rotation.z = -0.3; L.userData.knee.rotation.x = -0.8; R.userData.knee.rotation.x = -0.5;
     } else if (st === 'swimmer' && ground) { // broad, rolling stance
       aL.rotation.z = 0.25; aR.rotation.z = -0.25; this.bank.rotation.z = Math.sin(this._phase * 1.6) * 0.06 * run;
+    } else if (st === 'armored') { // a suit: square shoulders; in flight, palms down and back like thrusters
+      if (!ground) { aL.rotation.x = -0.35; aR.rotation.x = -0.35; aL.rotation.z = 0.35; aR.rotation.z = -0.35; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 0.05; L.rotation.x = 0.08; R.rotation.x = 0.02; L.userData.knee.rotation.x = -0.1; R.userData.knee.rotation.x = -0.15; }
+      else { aL.rotation.z = 0.18; aR.rotation.z = -0.18; this.root.rotation.x *= 0.5; } // heavy, upright walk
+    } else if (st === 'gravity' && !ground) { // falling in any direction: limbs spread, as if floating in water
+      aL.rotation.z = 1.0 + Math.sin(t * 1.3) * 0.1; aR.rotation.z = -1.0 - Math.sin(t * 1.3) * 0.1; aL.rotation.x = aR.rotation.x = 0.3; L.rotation.z = -0.25; R.rotation.z = 0.25; L.userData.knee.rotation.x = R.userData.knee.rotation.x = -0.35; this.root.position.y += Math.sin(t * 1.1) * 0.15;
+    } else if (st === 'skater' && ground && run > 0.3) { // long skating strides: deep side-to-side push, arms swinging across
+      const ph = this._phase * 1.4; this.root.rotation.x = -0.4 * run; this.bank.rotation.z = Math.sin(ph) * 0.18 * run;
+      L.rotation.z = -Math.max(0, Math.sin(ph)) * 0.6; R.rotation.z = Math.max(0, -Math.sin(ph)) * 0.6; L.userData.knee.rotation.x = R.userData.knee.rotation.x = -0.7;
+      aL.rotation.x = Math.sin(ph) * 0.9; aR.rotation.x = -Math.sin(ph) * 0.9; aL.rotation.z = 0.3; aR.rotation.z = -0.3;
+    } else if (st === 'storm') { // crouched and twitching with static
+      if (ground) { L.userData.knee.rotation.x -= 0.3; R.userData.knee.rotation.x -= 0.3; aL.rotation.z = 0.5; aR.rotation.z = -0.5; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 0.6 + Math.sin(t * 31) * 0.05; }
+      else { aL.rotation.x = aR.rotation.x = 2.8; aL.rotation.z = 0.3; aR.rotation.z = -0.3; } // arms up in the air, reaching for the clouds
     } else if (st === 'blinker' && ground) { // crouched, ready to vanish
       L.userData.knee.rotation.x -= 0.35; R.userData.knee.rotation.x -= 0.35; aL.rotation.x = 0.6; aR.rotation.x = 0.9; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 1.2;
     }

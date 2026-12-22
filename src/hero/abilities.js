@@ -8,6 +8,10 @@
 //   Blink      blinking onto a threat strikes it; snatch teleports a victim out (hero/kits.js)
 //   Kinetic    force push throws everything in a cone; hold is a stasis bubble where you aim
 //   Pyre       fireballs that burst; absorb draws fires into the body and feeds its energy
+//   Bastion    a held pulse cannon (stuns thieves); micro-missiles home on up to four targets at once
+//   Fulcrum    a gravity well that drags threats in and crushes them; a lift field that floats everything up
+//   Rime       ice shards freeze what they hit in place; a frost wave kills fires and freezes everything in front
+//   Arclight   chain lightning jumps from target to target; an electromagnetic pulse drops drones and kills stolen cars
 // Targets: threat bodies (drones, villains, debris) in physics, fleeing suspects and stolen cars in traffic.
 
 const hyp = Math.hypot;
@@ -248,6 +252,82 @@ export class Abilities {
     }
   }
 
+  // ---------- Bastion: pulse cannon, micro-missiles ----------
+  bastion(dt, inp, dir, eye, P) {
+    const g = this.g;
+    if (inp.fire1 && this.cd <= 0 && this._spend(1.2, 'p1')) { // hold: a pulse every 0.15 s from the palm
+      this.cd = 0.15 * this.S('p1Cd'); g.avatar?.act?.('shoot'); const pw = this.S('p1');
+      this._shoot('pulse', eye, dir, 420, 700 * this.S('p1Range'), (t, p) => { if (t?.kind === 'suspect') bind(g, t); else if (t) strike(g, t, 45 * pw, dir, { energy: true, push: 6 }); else batter(g, p, 2, 40); g.fx?.emit('thrust', p, 6, [0, 2, 0], 1.2); }, 'thrust');
+    }
+    if (P('fire2') && this.cd2 <= 0 && this._spend(14, 'p2')) { // a rack of missiles, each locked on its own target
+      this.cd2 = 2 * this.S('p2Cd'); g.avatar?.act?.('cast'); const n = 4 + Math.round((this.S('p2') - 1) * 4), pw = this.S('p2');
+      const locks = targetsNear(g, eye, 600).filter((t) => t.kind !== 'debris' && ((t.x - eye[0]) * dir[0] + (t.y - eye[1]) * dir[1] + (t.z - eye[2]) * dir[2]) / Math.max(1, t.d) > 0.6).slice(0, n);
+      for (let k = 0; k < n; k++) {
+        const lock = locks.length ? locks[k % locks.length] : null, spread = [(Math.random() - 0.5) * 0.5, 0.35 + Math.random() * 0.3, (Math.random() - 0.5) * 0.5];
+        const v = [dir[0] + spread[0], dir[1] + spread[1], dir[2] + spread[2]].map((x) => x * 80);
+        const sh = { kind: 'missile', p: [eye[0], eye[1] + 0.6, eye[2]], v, left: 6, lock, trail: 'trail' };
+        sh.onHit = (t, p) => { g.fx?.emit('boom', p, 1, [0, 0, 0], 5); g.fx?.emit('fire', p, 8, [0, 3, 0], 3); for (const u of targetsNear(g, p, 6)) if (u.kind === 'suspect') bind(g, u); else strike(g, u, (u.ref === t?.ref ? 110 : 40) * pw, sh.v.map((x) => x / 80), { energy: true, push: 14 }); g.audio?.sfx?.('punch'); };
+        this.shots.push(sh);
+      }
+    }
+  }
+
+  // ---------- Fulcrum: gravity well, lift field ----------
+  fulcrum(dt, inp, dir, eye, P) {
+    const g = this.g;
+    if (P('fire1') && this.cd <= 0 && this._spend(10, 'p1')) {
+      this.cd = 1.2 * this.S('p1Cd'); g.avatar?.act?.('cast');
+      const lock = aimTarget(g, eye, dir, 160 * this.S('p1Range'), 0.95), h = !lock && g.powers?.castRay?.(eye, dir, 160 * this.S('p1Range'));
+      const c = lock ? [lock.x, lock.y, lock.z] : h ? h.point.map((v, k) => v - dir[k] * 2) : eye.map((v, k) => v + dir[k] * 120);
+      this.fields.push({ kind: 'well', p: c, R: 30 * this.S('p1'), left: 4, pw: this.S('p1') });
+    }
+    if (inp.fire2 && this._spend(8 * dt, 'p2')) { // hold: gravity turns over inside the field, gently
+      const lock = aimTarget(g, eye, dir, 150, 0.95), h = !lock && g.powers?.castRay?.(eye, dir, 150);
+      const c = lock ? [lock.x, lock.y, lock.z] : h ? h.point : eye.map((v, k) => v + dir[k] * 60);
+      let f = this.fields.find((x) => x.kind === 'lift'); if (!f) { f = { kind: 'lift', p: c, R: 22 * this.S('p2'), left: 0.2 }; this.fields.push(f); }
+      f.p = c; f.left = 0.2; f.held = (f.held || 0) + dt; g.avatar?.act?.('hold');
+    }
+  }
+
+  // ---------- Rime: ice shards, frost wave ----------
+  rime(dt, inp, dir, eye, P) {
+    const g = this.g, fs = g.fs;
+    if (inp.fire1 && this.cd <= 0 && this._spend(1.5, 'p1')) {
+      this.cd = 0.25 * this.S('p1Cd'); g.avatar?.act?.('shoot'); const pw = this.S('p1');
+      this._shoot('shard', eye, dir, 160, 160 * this.S('p1Range'), (t, p) => { if (t) { bind(g, t, 6 * pw); if (t.kind === 'threat') strike(g, t, 40 * pw, dir, { push: 2 }); } g.fx?.emit('frost', p, 10, [0, 1, 0], 0.7); }, 'frost');
+    }
+    if (P('fire2') && this.cd2 <= 0 && this._spend(12, 'p2')) { // breath of frost in a cone: fires die, everything in it freezes where it stands
+      this.cd2 = 1.5 * this.S('p2Cd'); g.avatar?.act?.('push'); const R = 60 * this.S('p2');
+      douse(g, [fs.x, fs.y, fs.z], R, [dir[0], 0, dir[2]], 0.6);
+      for (const t of targetsNear(g, eye, R)) { const ox = t.x - eye[0], oy = t.y - eye[1], oz = t.z - eye[2], d = hyp(ox, oy, oz) || 1; if ((ox * dir[0] + oy * dir[1] + oz * dir[2]) / d > 0.6) bind(g, t, 8 * this.S('p2')); }
+      for (let k = 0; k < 30; k++) { const r = Math.random() * R, sp = 0.5; g.fx?.emit('frost', [eye[0] + dir[0] * r + (Math.random() - 0.5) * r * sp, eye[1] + dir[1] * r, eye[2] + dir[2] * r + (Math.random() - 0.5) * r * sp], 1, [dir[0] * 10, 0.5, dir[2] * 10], 0.6 + r * 0.015); }
+    }
+  }
+
+  // ---------- Arclight: chain lightning, pulse ----------
+  arclight(dt, inp, dir, eye, P) {
+    const g = this.g, fs = g.fs;
+    if (inp.fire1 && this.cd <= 0) {
+      const first = aimTarget(g, eye, dir, 250 * this.S('p1Range'), 0.9);
+      if (first && this._spend(4, 'p1')) {
+        this.cd = 0.35 * this.S('p1Cd'); g.avatar?.act?.('cast'); const pw = this.S('p1'), hit = new Set([first.ref]); let from = eye, cur = first, dmg = 60 * pw;
+        for (let jump = 0; cur && jump < 4 + Math.round((this.S('p1') - 1) * 3); jump++) { // the bolt leaps on to the nearest thing it has not hit yet
+          this._arc(from, [cur.x, cur.y, cur.z]);
+          if (cur.kind === 'suspect') bind(g, cur); else strike(g, cur, dmg, dir, { energy: true, push: 5 });
+          from = [cur.x, cur.y, cur.z]; dmg *= 0.6;
+          cur = targetsNear(g, from, 40).find((t) => !hit.has(t.ref) && t.kind !== 'debris'); if (cur) hit.add(cur.ref);
+        }
+      } else if (!first && this._spend(1)) { const h = g.powers?.castRay?.(eye, dir, 120); const to = h ? h.point : eye.map((v, k) => v + dir[k] * 120); this._arc(eye, to); if (h?.kind === 'building') g.damage?.damage(h.id, 20, h.point); this.cd = 0.35; g.avatar?.act?.('cast'); }
+    }
+    if (P('fire2') && this.cd2 <= 0 && this._spend(20, 'p2')) { // electromagnetic pulse: anything with a circuit stops
+      this.cd2 = 4 * this.S('p2Cd'); g.avatar?.act?.('push'); const c = [fs.x, fs.y, fs.z], R = 60 * this.S('p2');
+      for (const t of targetsNear(g, c, R)) { if (t.kind === 'threat') { const r = t.ref; r.frozen = 0; r.pinned = false; r.asleep = false; r.powerless = 6; r.hp -= 30; g.bus?.emit('body:hit', { body: r, by: 'impact', hp: r.hp }); } else if (t.kind === 'car') bind(g, t); else if (t.kind === 'suspect') bind(g, t); }
+      this.fields.push({ kind: 'ring', p: c, r: 0, R, left: 0.6, fx: 'zap' }); for (let k = 0; k < 10; k++) { const an = k * 0.628; this.g.bolts?.add(c, [c[0] + Math.cos(an) * R * 0.8, c[1] + (Math.random() - 0.3) * 6, c[2] + Math.sin(an) * R * 0.8], { life: 0.35 }); }
+    }
+  }
+  /** A jagged lightning streak between two points. */
+  _arc(a, b) { this.g.bolts?.add(a, b); this.g.fx?.emit('zap', b, 6, [0, 2, 0], 0.4); } // a jagged line of lightning, sparks where it lands
+
   // ---------- shared machinery: projectiles and lasting fields ----------
   _stepShots(dt) {
     const g = this.g;
@@ -287,8 +367,21 @@ export class Abilities {
         for (const t of targetsNear(g, f.p, f.R)) { if (t.kind === 'suspect' && f.held > 0.8) bind(g, t); else if (t.kind !== 'suspect' && t.kind !== 'car') { const r = t.ref; r.vx = r.vy = r.vz = 0; r.frozen = Math.max(r.frozen || 0, 0.3); } else if (t.kind === 'car') bind(g, t); }
         for (const b of g.physics?.bodies || []) if (b !== g.powers?.held && hyp(b.x - f.p[0], b.y - f.p[1], b.z - f.p[2]) < f.R) { b.vx *= 0.5; b.vy = Math.max(b.vy * 0.5, -0.5); b.vz *= 0.5; }
         if (Math.random() < dt * 30) { const an = Math.random() * 6.28, el = Math.random() * 3.14 - 1.57; g.fx?.emit('magic', [f.p[0] + Math.cos(an) * Math.cos(el) * f.R, f.p[1] + Math.sin(el) * f.R, f.p[2] + Math.sin(an) * Math.cos(el) * f.R], 1, [0, 0, 0], 1.2); }
+      } else if (f.kind === 'well') { // a point of crushing gravity: everything nearby falls into it
+        for (const t of targetsNear(g, f.p, f.R)) {
+          const r = t.ref, ox = f.p[0] - t.x, oy = f.p[1] - t.y, oz = f.p[2] - t.z, d = hyp(ox, oy, oz) || 1;
+          if (t.kind === 'suspect' || t.kind === 'car') { if (d < f.R * 0.6) bind(g, t); continue; }
+          r.asleep = false; r.pinned = false; const pull = 60 * dt * (1 - d / (f.R * 1.2)); r.vx += ox / d * pull * 3; r.vy += oy / d * pull * 3; r.vz += oz / d * pull * 3;
+          if (t.kind === 'threat' && d < 6) { r.hp -= 70 * (f.pw || 1) * dt; g.bus?.emit('body:hit', { body: r, by: 'impact', hp: r.hp }); }
+        }
+        for (let k = 0; k < 4; k++) { const an = Math.random() * 6.28, rr = f.R * (0.3 + Math.random() * 0.7); g.fx?.emit('grav', [f.p[0] + Math.cos(an) * rr, f.p[1] + (Math.random() - 0.5) * rr * 0.6, f.p[2] + Math.sin(an) * rr], 1, [-Math.cos(an) * rr * 1.5, 0, -Math.sin(an) * rr * 1.5], 1.2); }
+      } else if (f.kind === 'lift') { // gravity turned over: things drift up, falling people are caught, thieves float off their feet
+        for (const t of targetsNear(g, f.p, f.R)) { const r = t.ref; if (t.kind === 'suspect') { if (f.held > 0.8) bind(g, t); } else if (t.kind !== 'car') { r.asleep = false; r.pinned = false; r.vy = Math.max(r.vy, 3); r.vx *= 0.95; r.vz *= 0.95; } }
+        for (const b of g.physics?.bodies || []) if (b !== g.powers?.held && hyp(b.x - f.p[0], b.y - f.p[1], b.z - f.p[2]) < f.R) { b.asleep = false; b.vy = Math.max(b.vy, 2.5); }
+        for (const a of g.traffic?.peds || []) if (a.rag && hyp(a.x - f.p[0], (a.y || 0) - f.p[1], a.z - f.p[2]) < f.R && a.rag.vy) a.rag.vy = Math.max(a.rag.vy, 0.5);
+        if (Math.random() < dt * 30) { const an = Math.random() * 6.28, rr = Math.random() * f.R; g.fx?.emit('grav', [f.p[0] + Math.cos(an) * rr, f.p[1] - f.R * 0.3, f.p[2] + Math.sin(an) * rr], 1, [0, 6, 0], 1); }
       } else if (f.kind === 'ring') {
-        f.r += (f.R / 0.8) * dt; for (let k = 0; k < 10; k++) { const an = Math.random() * 6.28; g.fx?.emit('dust', [f.p[0] + Math.cos(an) * f.r, f.p[1] - 0.5, f.p[2] + Math.sin(an) * f.r], 1, [Math.cos(an) * 12, 2, Math.sin(an) * 12], 3); }
+        f.r += (f.R / 0.8) * dt; for (let k = 0; k < 10; k++) { const an = Math.random() * 6.28; g.fx?.emit(f.fx || 'dust', [f.p[0] + Math.cos(an) * f.r, f.p[1] - 0.5, f.p[2] + Math.sin(an) * f.r], 1, [Math.cos(an) * 12, 2, Math.sin(an) * 12], 3); }
       }
       if (f.left <= 0) this.fields.splice(i, 1);
     }

@@ -46,6 +46,7 @@ import { inAerialCoverage } from './data/drape.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
 import { Governor } from './core/governor.js';
+import { Bolts } from './fx/bolts.js';
 import { WorldStream, mergeRoads } from './world/stream.js';
 import { BakedTiles } from './data/bakedtiles.js';
 import { TileClient } from './data/tileclient.js';
@@ -256,7 +257,7 @@ export class Game {
     this.marine = new MarineView(this.scene,this.frame,(lat,lon)=>this.hf.isLand(lat,lon),LOW_POWER);
     this.impacts = []; // hero impact events from this frame
     this.bus = createBus();
-    this.fx = new Particles(this.scene); this.beam = new Beam(this.scene);
+    this.fx = new Particles(this.scene); this.bolts = new Bolts(this.scene); this.beam = new Beam(this.scene);
     this.physics = new Physics(this.env, (e) => this.powers.onImpact(e));
     const keyOf = (i) => { const k = this.stream.keyOf(i); if (k) this.destroyed.add(k); return k; };
     this.damage = new DamageModel(this.buildings, makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf, debris: () => this.debris, onUnsupported: (j, info) => this.damage.collapse(j, [info.x, this.buildings.bot[j], info.z], info.push) }));
@@ -695,7 +696,7 @@ export class Game {
     }
     fs.wetColumn=fs.depth>.06?diveWater:null;
     fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
-    this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.update(dt);
+    this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.update(dt); this.bolts.update(dt);
     this.city.xray.value.set(fs.x, fs.y, fs.z, this.powers.xray ? 70 : 0);
     if (this.powers.xray) { // people still in danger inside emergency buildings show red
       const trapped = new Map();
