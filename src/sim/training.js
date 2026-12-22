@@ -37,7 +37,7 @@ export class Training {
   skip() { const s = this.st(); if (s) { s.step = 99; this.g.ui?.toast?.('Training skipped', 2); } }
   restart() { const s = this.st(); if (s) Object.assign(s, { step: 0, n: 0, base0: null, base1: null }); }
   /** { title, text, n, need } for the HUD, or null when done. */
-  current() { const a = this.a, s = this.st(); if (!a || !s || !this.g.state.character?.created) return null; // starts once you have made your hero const steps = stepsFor(a), k = steps[s.step]; if (!k) return null; return { title: `Training · ${a.name} (${s.step + 1}/${steps.length})`, text: k.text, n: Math.min(k.need, Math.floor(s.n)), need: k.need }; }
+  current() { const a = this.a, s = this.st(); if (!a || !s || !this.g.state.character?.created) return null; const steps = stepsFor(a), k = steps[s.step]; if (!k) return null; return { title: `Training · ${a.name} (${s.step + 1}/${steps.length})`, text: k.text, n: Math.min(k.need, Math.floor(s.n)), need: k.need }; } // training starts once you have made your hero
   _bump(kind, by = 1) { const a = this.a, s = this.st(); if (!a || !s) return; const k = stepsFor(a)[s.step]; if (!k || k.kind !== kind) return; s.n += by; if (s.n >= k.need) this._next(); }
   _next() {
     const g = this.g, a = this.a, s = this.st(), steps = stepsFor(a); s.step++; s.n = 0; s.base0 = s.base1 = null;
