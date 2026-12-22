@@ -39,6 +39,8 @@ try {
   ok(r.every((v) => v > 15) && r.reduce((a, b) => a + b) > 100, 'Arclight: chain lightning jumps on from the first drone to the others', r);
   r = await run(() => { const g = window.__meridian; window.__park('arclight'); const d = window.__drone(-30, 20); window.__press('fire2'); const p = d.powerless; const x0 = g.fs.x, z0 = g.fs.z; window.__press('boost'); return { p, dash: Math.hypot(g.fs.x - x0, g.fs.z - z0) }; });
   ok(r.p > 0 && r.dash > 30, 'Arclight: the pulse knocks a drone powerless, Shift dashes as a bolt', r);
+  r = await run(() => { const g = window.__meridian; window.__park('arclight'); g.weather.wet = 1; g.state.hero.energy = 10; for (let k = 0; k < 60; k++) { g.weather.wet = 1; g.step(1 / 30); } const wet = g.state.hero.energy; window.__park('arclight'); g.weather.wet = 0; g.state.hero.energy = 10; for (let k = 0; k < 60; k++) { g.weather.wet = 0; g.step(1 / 30); } return { wet, dry: g.state.hero.energy }; });
+  ok(r.wet > r.dry + 4, 'rain charges Arclight faster than a dry day', r);
   // every type has its own skill tree, training special and touch pad
   r = await run(() => { const g = window.__meridian, out = {}; for (const id of ['bastion', 'fulcrum', 'rime', 'arclight']) { window.__park(id); g.state.training = {}; out[id] = g.training?.current?.()?.title || ''; } return out; });
   ok(Object.values(r).every((t) => /Training/.test(t)), 'each new hero gets its own guided first outing', r);

@@ -2,12 +2,13 @@
 // Planets, the Moon and Saturn's rings: Solar System Scope (solarsystemscope.com/textures), CC BY 4.0, resized.
 // Moons, Pluto and Charon: USGS Astrogeology Science Center mosaics from NASA Galileo, Voyager, Cassini, Mars Express
 // and New Horizons (public domain). Parts of Pluto, Charon and Triton that were never photographed are artist fill.
-// Bodies with no public global map (Mimas, Deimos, Miranda, Ariel, Umbriel, Titania, Oberon) keep the painted map.
+// Mimas: Cassini global map PIA17214 (NASA/JPL-Caltech/Space Science Institute). Deimos and the five big moons of Uranus:
+// Caltech/JPL/USGS maps from Viking and Voyager 2 (space.jpl.nasa.gov/tmaps); Voyager saw only the Uranian moons' southern halves.
 import * as THREE from 'three';
 
 export const REAL_MAPS = new Set(['mercury', 'venus', 'moon', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'phobos', 'io', 'europa', 'ganymede', 'callisto',
-  'enceladus', 'tethys', 'dione', 'rhea', 'titan', 'iapetus', 'triton', 'pluto', 'charon']);
-export const MAP_CREDITS = 'Planet maps: Solar System Scope (CC BY 4.0), resized · Moons, Pluto, Charon: NASA/JPL/USGS Astrogeology (public domain); unphotographed parts of Pluto, Charon, Triton are artist fill · Moon orbits: JPL Horizons';
+  'enceladus', 'tethys', 'dione', 'rhea', 'titan', 'iapetus', 'triton', 'pluto', 'charon', 'mimas', 'deimos', 'miranda', 'ariel', 'umbriel', 'titania', 'oberon']);
+export const MAP_CREDITS = 'Planet maps: Solar System Scope (CC BY 4.0), resized · Moons, Pluto, Charon: NASA/JPL-Caltech, USGS Astrogeology, Space Science Institute · Parts no spacecraft photographed (Pluto, Charon, Triton, the north of Uranus\'s moons) are artist fill · Moon orbits: JPL Horizons';
 const BASE = 'tex/';
 
 /** Loads and swaps map textures; keeps at most `maxSharp` 2048-px maps on the GPU at once. */

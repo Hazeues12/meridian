@@ -105,7 +105,7 @@ export class Kits {
     else if (a.id === 'pyre') r = 1.5 + 4 * (P.solarMul ?? 0.5);
     else if (a.id === 'bastion') r = fs.grounded && still ? 14 : 1.5 * (P.solarMul ?? 0.5) - (fs.mode === 'fly' && sp > 250 ? 1 : 0); // docks to recharge; a solar skin trickles
     else if (a.id === 'fulcrum') r = fs.grounded ? 8 : still ? 3 : 1;
-    else if (a.id === 'rime') { const w = g.weather, cold = (w?.temp ?? 15) < 5 || (w?.snow || 0) > 0.2, hot = (w?.temp ?? 15) > 30; r = nearWater || (w?.rain || 0) > 0.3 || cold ? 10 : (g.sky?.uniforms?.uNight?.value || 0) > 0.5 ? 6 : hot ? 0.5 : 3; }
+    else if (a.id === 'rime') { const w = g.weather, cold = (w?.temp ?? 15) < 5 || (w?.snow || 0) > 0.2, hot = (w?.temp ?? 15) > 30; r = nearWater || (w?.wet || 0) > 0.3 || cold ? 10 : (g.sky?.uniforms?.uNight?.value || 0) > 0.5 ? 6 : hot ? 0.5 : 3; }
     else if (a.id === 'kaida') r = fs.grounded && still ? 12 : still ? 4 : 1.5;
     else if (a.id === 'wildform') { let city = 0; g.buildings?.queryRadius?.(fs.x, fs.z, 120, () => { city++; }); r = city < 10 ? 8 : 3; }
     else if (a.id === 'veil') r = fs.ghost ? -6 : still ? 9 : 3;
@@ -114,7 +114,7 @@ export class Kits {
     else if (a.id === 'umbra') r = (g.sky?.uniforms?.uNight?.value || 0) > 0.5 ? 10 : 2.5;
     else if (a.id === 'echo') { let city = 0; g.buildings?.queryRadius?.(fs.x, fs.z, 120, () => { city++; }); r = city > 25 ? 10 : 3; }
     else if (a.id === 'minim') r = this._tiny ? 9 : this._giant ? -10 : 5;
-    else if (a.id === 'arclight') { const w = g.weather, storm = (w?.rain || 0) > 0.3 || /thunder|storm/i.test(w?.kind || ''); let city = 0; g.buildings?.queryRadius?.(fs.x, fs.z, 120, () => { city++; }); r = storm ? 12 : city > 25 ? 4 : 2; }
+    else if (a.id === 'arclight') { const w = g.weather, storm = (w?.wet || 0) > 0.3 || /thunder|storm/i.test(w?.kind || ''); let city = 0; g.buildings?.queryRadius?.(fs.x, fs.z, 120, () => { city++; }); r = storm ? 12 : city > 25 ? 4 : 2; }
     if (wet) this._dryT = 0;
     if (r > 0) r *= mul;
     if (r > 0 ? h.energy < cap : h.energy > 0) h.energy = Math.max(0, Math.min(Math.max(cap, h.energy), h.energy + r * dt));
@@ -170,7 +170,7 @@ export class Kits {
     if (a.id === 'bastion' && fs.mode === 'fly' && Math.random() < dt * 40) { const sp = Math.hypot(fs.vx, fs.vy, fs.vz); g.fx?.emit('thrust', [fs.x, fs.y - 1.1, fs.z], 1, [-fs.vx * 0.05, -6 - sp * 0.02, -fs.vz * 0.05], 0.5 + Math.min(1.5, sp / 200)); } // boot and palm thrusters
     if (a.id === 'pyre') { // water puts the flame out: energy drains while wet, and rain slowly wears it
       const h = g.state.hero; if (fs.depth > 0.3) h.energy = Math.max(0, h.energy - 25 * dt / this.skill('special'));
-      else if ((g.weather?.rain || 0) > 0.3) h.energy = Math.max(0, h.energy - 2 * dt);
+      else if ((g.weather?.wet || 0) > 0.3) h.energy = Math.max(0, h.energy - 2 * dt);
       if (fs.mode === 'fly' && Math.random() < dt * 30) g.fx?.emit('fire', [fs.x, fs.y - 0.5, fs.z], 1, [-fs.vx * 0.1, 1, -fs.vz * 0.1], 0.6);
     }
     if (a.id === 'colossus' && fs.grounded && this._air && this._airVy < -25) { // a giant's landing shakes the block

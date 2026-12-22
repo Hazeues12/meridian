@@ -85,7 +85,7 @@ Ten original villains each have a home city and a story mission there (Menu → 
 
 ## Space
 
-Every planet, the Moon and the 20 major moons are where they really are today. Moon orbits come from JPL Horizons (baked into the game, accurate to a fraction of a degree for years); planets and moons spin by the IAU constants, and moons keep one face to their planet. Maps are real: Solar System Scope (CC BY 4.0) for the planets, the Moon and Saturn's rings; USGS Astrogeology mosaics from NASA missions (public domain) for the moons, Pluto and Charon. Parts of Pluto, Charon and Triton that no spacecraft photographed are artist fill, and Mimas, Deimos and the five big moons of Uranus have no public global map yet, so they are painted. Maps load only once you leave Earth.
+Every planet, the Moon and the 20 major moons are where they really are today. Moon orbits come from JPL Horizons (baked into the game, accurate to a fraction of a degree for years); planets and moons spin by the IAU constants, and moons keep one face to their planet. Maps are real: Solar System Scope (CC BY 4.0) for the planets, the Moon and Saturn's rings; USGS Astrogeology mosaics from NASA missions (public domain) for the moons, Pluto and Charon. Mimas comes from Cassini's global map, and Deimos and the five big moons of Uranus from Viking and Voyager 2 maps by Caltech/JPL/USGS. Parts no spacecraft photographed (Pluto's and Charon's far sides, much of Triton, and the northern halves of Uranus's moons, which Voyager 2 could not see) are artist fill. Maps load only once you leave Earth.
 
 ## Hosted map starter packs
 

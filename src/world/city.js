@@ -188,7 +188,8 @@ const WINDOWS_FRAG_BODY = `
 
 
 // Roof photo for the cell being drawn: each near cell's mesh swaps these in just before it draws (onBeforeRender)
-const ROOF_TEX = { value: new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1) }, ROOF_BOX = { value: new THREE.Vector4(0, 0, 1, 0) }; // box: x0, z0, size, strength (0 = none)
+const ROOF_NONE = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); ROOF_NONE.needsUpdate = true;
+const ROOF_TEX = { value: ROOF_NONE }, ROOF_BOX = { value: new THREE.Vector4(0, 0, 1, 0) }; // box: x0, z0, size, strength (0 = none)
 ROOF_TEX.value.needsUpdate = true;
 
 function buildingMaterial(night, xray, holes) {
@@ -508,13 +509,14 @@ export class City {
       const tex = new THREE.Texture(bitmap); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
       c.roofTex = tex; c.roofFade = 0;
       c.bMesh.onBeforeRender = () => { c.roofFade = Math.min(1, c.roofFade + 0.04); ROOF_TEX.value = tex; ROOF_BOX.value.set(x0, z0, S, c.roofFade); c.bMesh.material.uniformsNeedUpdate = true; };
-      c.bMesh.onAfterRender = () => { ROOF_BOX.value.w = 0; c.bMesh.material.uniformsNeedUpdate = true; }; // the next mesh with this material gets no photo unless it sets its own
+      c.bMesh.onAfterRender = () => { ROOF_BOX.value.w = 0; ROOF_TEX.value = ROOF_NONE; c.bMesh.material.uniformsNeedUpdate = true; }; // the next mesh with this material gets no photo unless it sets its own
     }).catch(() => { /* no photo: the drawn roofs stay */ });
   }
 
   _dropCell(rec) {
     const c = rec.cell; if (!c) return;
-    if (c.roofTex) { c.roofTex.image?.close?.(); c.roofTex.dispose(); }
+    if (c.roofTex) { if (ROOF_TEX.value === c.roofTex) ROOF_TEX.value = ROOF_NONE; c.roofTex.dispose(); c.roofTex.image?.close?.(); c.roofTex = null; } // the shared slot must not keep a freed photo: drawing it again re-uploads it as a texture nothing frees (the phone leak)
+    if (c.bMesh) { c.bMesh.onBeforeRender = () => {}; c.bMesh.onAfterRender = () => {}; }
     this.group.remove(c.group);
     c.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     rec.cell = null;
