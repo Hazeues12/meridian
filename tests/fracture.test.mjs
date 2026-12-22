@@ -30,3 +30,20 @@ test('fragment count grows with the blow and is capped', () => {
   assert.ok(fragmentCount(6e7, 1e5, 60) > fragmentCount(1e7, 1e5, 60));
   assert.equal(fragmentCount(1e15, 1e3, 60), 14);
 });
+
+test('duplicate seeds in a tiny fragment cannot crash the physics tick', () => {
+  const h = [.08, .09, .07], hit = [.2, .4, .4];
+  // Clamped corner and repeated random numbers exhaust the retry budget.
+  assert.deepEqual(voronoiCells(h, 14, null, () => .5), []);
+  const cells = voronoiCells(h, 14, hit, () => .5);
+  assert.equal(cells.length, 2, 'split on the two actual seeds, not fourteen requested seeds');
+  assert.ok(cells.every(c => c.volume > 0 && c.centre.every(Number.isFinite)));
+  assert.ok(Math.abs(cells.reduce((sum, c) => sum + c.volume, 0) - 8 * h[0] * h[1] * h[2]) < 1e-9);
+});
+
+test('a hit beyond the corner still splits with an ordinary random generator', () => {
+  const h = [.14, .18, .16];
+  const cells = voronoiCells(h, 14, [1, 1, 1], rng);
+  assert.ok(cells.length >= 5);
+  assert.ok(Math.abs(cells.reduce((sum, c) => sum + c.volume, 0) - 8 * h[0] * h[1] * h[2]) < 1e-9);
+});

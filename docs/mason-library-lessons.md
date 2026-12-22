@@ -239,3 +239,7 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
 - Every bundled zoom-14 street tile now includes both its zoom-12 ground and zoom-9 overview. The audit caught a missing pair for the lower Columbia River; source: [Mapzen Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/).
 - A stalled map worker has a deadline. A dead one is removed, and valid embedded, hosted starter, or device-cached geometry can still render. Optional building enrichment gets a short time budget independent of the base map.
 - Distinguish a mapped town, mapped natural area, streaming, and overview-only in the UI. Do not claim high-detail coverage or invent landmarks when a map tile is missing.
+
+### Building rubble: bounded sampling without a frame crash
+- A requested fragment count is a budget. Corner samples can clamp to the same position, and a tiny piece may not have space for that many distinct sites. Switch to whole-piece sampling after repeated misses, use only accepted sites for clipping, and keep existing debris if there is no usable cut.
+- Verify the real game pipeline as well as the math. `tests/rubble-crash-e2e.mjs` uses mapped buildings in Bihar Colony, Karachi, at phone width. It lifts and throws one, forces a repeatable corner hit on its rubble, then checks 90 more game updates and a render. The unfixed build throws a TypeError from the shatter path; the fixed build continues. This is not a physical-iPhone test.

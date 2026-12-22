@@ -50,17 +50,22 @@ export function boxFaces(h) {
  * Returns [{ faces, centre:[x,y,z] (box-local), half:[hx,hy,hz] (its bounding box), volume }].
  */
 export function voronoiCells(h, n, hit, rng = Math.random) {
-  const seeds = []; let tries = 0;
-  for (let i = 0; i < n && tries < n * 20; i++, tries++) {
-    const near = hit && i < Math.ceil(n * 0.55); // more seeds near the impact: smaller pieces there
+  const seeds = []; let misses = 0;
+  for (let tries = 0; seeds.length < n && tries < n * 20; tries++) {
+    // A corner hit can clamp every nearby sample to the same point. After
+    // a few misses, sample the whole piece instead of retrying that corner.
+    const near = hit && seeds.length < Math.ceil(n * 0.55) && misses < 6;
     const s = near ? [0, 1, 2].map((k) => Math.max(-h[k] * 0.95, Math.min(h[k] * 0.95, hit[k] + (rng() - 0.5) * h[k] * 0.8))) : [0, 1, 2].map((k) => (rng() * 2 - 1) * h[k] * 0.95);
-    if (seeds.some((q) => Math.hypot(q[0] - s[0], q[1] - s[1], q[2] - s[2]) < 0.05)) { i--; continue; } // two seeds in one spot make no cut
+    if (seeds.some((q) => Math.hypot(q[0] - s[0], q[1] - s[1], q[2] - s[2]) < 0.05)) { misses++; continue; }
     seeds.push(s);
   }
+  // The requested count is a budget, not a guarantee for narrow fragments.
+  // With no cut possible, keep the existing rubble instead of replacing it.
+  if (seeds.length < 2) return [];
   const cells = [];
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < seeds.length; i++) {
     let faces = boxFaces(h);
-    for (let j = 0; j < n && faces.length; j++) {
+    for (let j = 0; j < seeds.length && faces.length; j++) {
       if (i === j) continue;
       const a = seeds[i], b = seeds[j], nn = norm(sub(b, a)), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
       faces = clipConvex(faces, nn, dot(nn, mid));
