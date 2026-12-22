@@ -4,6 +4,8 @@
 // collapses lose their support and come down too, so knocking out the base of a tower brings the top down with it.
 // Destroyed parts are remembered; crews rebuild a landmark a week (real time) after it falls.
 import * as THREE from 'three';
+import {sourceLandmarks} from './landmark-source-models.js';
+import {landmarkSite,replacesFootprint} from './landmark-site.js';
 import { addDetail } from './landmark-detail.js';
 
 const B = (x, z, w, d, y0, y1, c, rot = 0) => ({ s: 'box', x, z, w, d, y0, y1, c, rot });
@@ -97,12 +99,14 @@ LANDMARKS.push(
   { id: 'hoover', name: 'Hoover Dam', country: 'United States', lat: 36.01600, lon: -114.73770, own: true, parts: Array.from({ length: 9 }, (_, i) => { const a = -0.62 + i * 0.155, R = 300; return B(Math.sin(a) * R, R - Math.cos(a) * R - 40, 48, 14 + (4 - Math.abs(i - 4)) * 10, -150, 71, 0xc8bca8, -a); }) },
   { id: 'louvre-pyramid', name: 'Louvre Pyramid', country: 'France', lat: 48.86100, lon: 2.33580, parts: [{ ...PY(0, 0, 35, 0, 21.6, 0x9ab0c0), hide: true, decor: [{ t: 'cyl', y: 10.8, r: 24.7, r2: 0.2, h: 21.6, seg: 4, ry: Math.PI / 4, c: 0xaac4d4, glass: 1 }, { t: 'cyl', y: 10.8, r: 24.8, r2: 0.25, h: 21.7, seg: 4, ry: Math.PI / 4, c: 0x6a7a84, lat: 1, w: 35, open: 1 }] }] },
 );
+LANDMARKS.push(...sourceLandmarks());
 addDetail(LANDMARKS); // curved legs, clock faces, crowns, onion domes, arcades, sails (world/landmark-detail.js)
 
 const LATTICE = (() => { if (typeof document === 'undefined') return null; const S = 64, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'); g.strokeStyle = '#fff'; g.lineWidth = 5; g.strokeRect(2, 2, S - 4, S - 4); g.lineWidth = 3; g.beginPath(); g.moveTo(0, 0); g.lineTo(S, S); g.moveTo(S, 0); g.lineTo(0, S); g.moveTo(0, S / 2); g.lineTo(S, S / 2); g.stroke(); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
 const D = Math.PI / 180;
 /** The ground plan of a part as a polygon (metres, landmark-local): the shape the building index uses. Pure. */
 export function footprint(p) {
+  if(p.s==='poly')return p.fp.map(([x,z])=>[x+p.x,z+p.z]);
   if (p.s === 'box') { const c = Math.cos(p.rot || 0), s = Math.sin(p.rot || 0), hw = p.w / 2, hd = p.d / 2; return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([x, z]) => [p.x + x * c - z * s, p.z + x * s + z * c]); }
   if (p.s === 'pyr') { const h = p.w / 2; return [[-h, -h], [h, -h], [h, h], [-h, h]].map(([x, z]) => [p.x + x, p.z + z]); }
   const r = Math.max(p.r, p.r2 || 0), n = 10; return Array.from({ length: n }, (_, i) => [p.x + Math.cos((i / n) * 2 * Math.PI) * r, p.z + Math.sin((i / n) * 2 * Math.PI) * r]);
@@ -122,7 +126,28 @@ export function landmarkArrays(L, ox, oz, skip = new Set()) {
 /** Detail pieces that only show (they don't change collision): t = box | cyl | sph | torus | lathe | beam. Absolute landmark coords. */
 export function decorMesh(d, mats) {
   let g;
-  if (d.t === 'box') g = new THREE.BoxGeometry(d.w, d.h, d.d);
+  if(d.t==='facade'){
+    // One batched panel mesh, rather than dozens of independently allocated
+    // meshes per floor. Thin offsets sit on the real footprint wall.
+    const pos=[],a=d.fp,sum=a.reduce((s,p,i)=>{const q=a[(i+1)%a.length];return s+p[0]*q[1]-q[0]*p[1];},0),side=sum>0?1:-1;
+    for(let j=0;j<a.length;j++){
+      const [x,z]=a[j],[bx,bz]=a[(j+1)%a.length],dx=bx-x,dz=bz-z,L=Math.hypot(dx,dz);if(L<.3)continue;
+      const ox=side*dz/L*.045,oz=-side*dx/L*.045;
+      const V=(u,y)=>[x+u*dx+ox,y,z+u*dz+oz];
+      const quad=(u,v,y,h)=>{const A=V(u,y),B=V(v,y),C=V(v,h),D=V(u,h);pos.push(...A,...B,...C,...A,...C,...D);};
+      const columns=d.pattern==='horizontal'?1:Math.max(1,Math.round(L/(d.width||3)));
+      for(let y=d.y0+.65;y+1<d.y1;y+=d.step){
+        const h=Math.min(d.y1-.1,y+d.step*(d.pattern==='vertical'?.83:d.pattern==='horizontal'?.45:.53));
+        for(let i=0;i<columns;i++){const gap=d.pattern==='horizontal'?.025:d.pattern==='vertical'?.12:.24;quad((i+gap)/columns,(i+1-gap)/columns,y,h);}
+      }
+    }
+    g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();
+  }
+  else if(d.t==='polyTrim'){
+    const shape=new THREE.Shape();d.fp.forEach(([x,z],i)=>i?shape.lineTo(x,-z):shape.moveTo(x,-z));shape.closePath();
+    g=new THREE.ExtrudeGeometry(shape,{depth:d.h,bevelEnabled:false});g.rotateX(-Math.PI/2);g.translate(0,-d.h/2,0);
+  }
+  else if (d.t === 'box') g = new THREE.BoxGeometry(d.w, d.h, d.d);
   else if (d.t === 'cyl') g = new THREE.CylinderGeometry(d.r2 ?? d.r, d.r, d.h, d.seg || 20, 1, !!d.open);
   else if (d.t === 'sph') g = new THREE.SphereGeometry(d.r, 20, 14, 0, d.phi || 2 * Math.PI, 0, d.theta || Math.PI);
   else if (d.t === 'torus') g = new THREE.TorusGeometry(d.R, d.r, 8, 32, d.arc || 2 * Math.PI);
@@ -134,7 +159,11 @@ export function decorMesh(d, mats) {
 
 function partMesh(p, mat) {
   const h = p.y1 - p.y0; let g;
-  if (p.s === 'box') g = new THREE.BoxGeometry(p.w, h, p.d);
+  if(p.s==='poly'){
+    const shape=new THREE.Shape();p.fp.forEach(([x,z],i)=>i?shape.lineTo(x,-z):shape.moveTo(x,-z));shape.closePath();
+    g=new THREE.ExtrudeGeometry(shape,{depth:h,bevelEnabled:false});g.rotateX(-Math.PI/2);g.translate(0,-h/2,0);
+  }
+  else if (p.s === 'box') g = new THREE.BoxGeometry(p.w, h, p.d);
   else if (p.s === 'cyl') g = new THREE.CylinderGeometry(p.r2 ?? p.r, p.r, h, 24);
   else if (p.s === 'pyr') { g = new THREE.ConeGeometry(p.w / Math.SQRT2, h, 4); g.rotateY(Math.PI / 4); }
   else { g = new THREE.SphereGeometry(p.r, 28, 12, 0, 2 * Math.PI, 0, Math.PI / 2); g.scale(1, h / p.r, 1); g.translate(0, -h / 2, 0); }
@@ -156,12 +185,12 @@ export class Landmarks {
     const g = this.g, f = g.frame, ll = f.toLL(g.fs.x, g.fs.z), key = `${f.lat0},${f.lon0}`;
     for (const [id, r] of this.live) if (r.frame !== key || this.near(ll.lat, ll.lon, 14).every((n) => n.L.id !== id)) this._remove(id);
     if (g.space?.active) return;
-    for (const { L } of this.near(ll.lat, ll.lon, 9)) { if (!this.live.has(L.id)) this._add(L, key); else this._clearSite(this.live.get(L.id)); }
+    for (const { L } of this.near(ll.lat, ll.lon, 9)) { if (!this.live.has(L.id)) this._add(L, key); else {const r=this.live.get(L.id);this._reseat(r);this._clearSite(r);} }
   }
 
   _add(L, frameKey) {
     const g = this.g, st = (g.state.landmarks[L.id] ||= { gone: [], t: 0 });
-    if (st.gone.length && st.t && Date.now() - st.t > 7 * 864e5) { st.gone = []; st.t = 0; g.ui?.toast?.(`${L.name} has been rebuilt`, 4); }
+    if (st.gone.length && st.t && Date.now() - st.t > 7 * 864e5) { st.gone = []; st.t = 0; st.fell=false; g.ui?.toast?.(`${L.name} has been rebuilt`, 4); }
     const p = g.frame.toLocal(L.lat, L.lon), skip = new Set(st.gone), { arrays, map } = landmarkArrays(L, p.x, p.z, skip);
     if (!map.length) { this.live.set(L.id, { L, frame: frameKey, blk: null, meshes: [], map, ids: new Map(), x: p.x, z: p.z }); return; }
     const ground = (x, z) => g.env.groundAt(x, z), g0 = ground(p.x, p.z), blk = g.buildings.addBlock(arrays, ground), ids = new Map();
@@ -172,25 +201,49 @@ export class Landmarks {
       ids.set(i, k);
       const mat = new THREE.MeshStandardMaterial({ color: part.c, roughness: 0.82, metalness: part.c === 0xc8ccd0 || part.c === 0xb8c4cc ? 0.6 : 0.05, emissive: 0xffc070, emissiveIntensity: 0 });
       if (part.lat && LATTICE) { const t = LATTICE.clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, Math.round(part.w / 6)), Math.max(1, Math.round((part.y1 - part.y0) / 6))); Object.assign(mat, { alphaMap: t, alphaTest: 0.5, side: THREE.DoubleSide, transparent: false }); }
-      const pg = new THREE.Group(), m = partMesh(part, mat); if (part.hide) m.visible = false; pg.add(m); mat.userData.base = new THREE.Color(part.c); // the part and its detail come down together
+      const pg = new THREE.Group(), m = partMesh(part, mat); if (part.hide) m.visible = false; pg.add(m); mat.userData.base = new THREE.Color(part.c);mat.userData.nightScale=part.nightScale; // the part and its detail come down together
       for (const d of part.decor || []) pg.add(decorMesh(d, (q) => this._mat(q, part)));
       if (L.own) pg.position.y += I.base[i] - g0; grp.add(pg); meshes[k] = pg;
     });
-    const r = { L, frame: frameKey, blk, grp, meshes, map, ids, x: p.x, z: p.z, R: Math.max(...L.parts.map((q) => Math.hypot(q.x, q.z) + Math.max(q.w || 0, q.d || 0, (q.r || 0) * 2))) };
+    const r = {L,frame:frameKey,blk,grp,meshes,map,ids,x:p.x,z:p.z,g0,suppressed:new Map()}; r.site=landmarkSite(L,p.x,p.z,ground,footprint);
     this.live.set(L.id, r); this._clearSite(r);
     g.bus?.emit('landmark:near', { id: L.id, name: L.name });
   }
 
-  /** Map buildings already standing where the landmark is (plain boxes from map data) give way to the landmark. */
-  _clearSite(r) {
-    const g = this.g, I = g.buildings; if (!r.blk) return;
-    I.queryRadius(r.x, r.z, r.R * 0.9, (i) => { if (r.ids.has(i) || !I.alive[i] || (i >= r.blk.start && i < r.blk.start + r.blk.n)) return; const cx = (I.bb[4 * i] + I.bb[4 * i + 2]) / 2, cz = (I.bb[4 * i + 1] + I.bb[4 * i + 3]) / 2; if (Math.hypot(cx - r.x, cz - r.z) < r.R * 0.85) g.city?.hide?.(i); });
+  _reseat(r){
+    const g=this.g,I=g.buildings;if(!r.blk||!I.blocks.has(r.blk))return;
+    const ground=(x,z)=>g.env.groundAt(x,z),g0=ground(r.x,r.z);
+    if(!Number.isFinite(g0))return;
+    let changed=Math.abs(g0-r.g0)>.18;
+    if(r.L.own&&!changed)for(const [i,k]of r.ids){const p=r.L.parts[k];if(Math.abs(ground(r.x+p.x,r.z+p.z)-I.base[i])>.18){changed=true;break;}}
+    if(!changed)return;
+    r.g0=g0;r.grp.position.y=g0;
+    for(const [i,k]of r.ids){
+      if(r.L.own){I._seat(i,ground);r.meshes[k].position.y=I.base[i]-g0;}
+      else {I.base[i]=g0;I.top[i]=g0+I.hgt[i];I.bot[i]=I.minh[i]>0?g0+I.minh[i]:g0-2;}
+    }
+    r.site=landmarkSite(r.L,r.x,r.z,ground,footprint);
   }
+  /** Replace only proven model-overlapping source buildings, not a circular clearing. */
+  _clearSite(r) {
+    const g=this.g,I=g.buildings;if(!r.blk||!I.blocks.has(r.blk)||!r.site)return;
+    for(const [i,rec]of r.suppressed)if(g.city?._recOf?.(i)!==rec)r.suppressed.delete(i);
+    I.queryRadius(r.x,r.z,r.site.R,(i)=>{
+      const rec=g.city?._recOf?.(i);
+      if(!rec||r.ids.has(i)||!I.alive[i]||!replacesFootprint(I,i,r.site))return;
+      // New carefully sourced models may whitelist source feature IDs to avoid
+      // replacing another mapped building with a similar footprint.
+      if(r.L.sourceIds?.length&&!r.L.sourceIds.includes(Number(rec.tile?.arrays?.b_id?.[i-rec.blk.start])))return;
+      r.suppressed.set(i,rec);g.city.hide(i);
+    });
+  }
+  reset(){for(const id of [...this.live.keys()])this._remove(id);this.t=1.5;}
 
   _remove(id) {
     const r = this.live.get(id); if (!r) return; this.live.delete(id);
-    if (r.blk) { this.g.damage?.forget(r.blk.start, r.blk.n); this.g.buildings.removeBlock(r.blk); }
-    if (r.grp) { this.root.remove(r.grp); r.grp.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); }
+    for(const [i,rec]of r.suppressed??[])if(this.g.city?._recOf?.(i)===rec&&this.g.buildings.valid[i]&&!this.g.stream?.destroyed?.has(this.g.stream?.keyOf(i)))this.g.city.show(i);
+    if (r.blk&&this.g.buildings.blocks.has(r.blk)) { this.g.damage?.forget(r.blk.start, r.blk.n); this.g.buildings.removeBlock(r.blk); }
+    if (r.grp) { this.root.remove(r.grp); r.grp.traverse((o) => { o.geometry?.dispose(); o.material?.alphaMap?.dispose(); o.material?.dispose(); }); }
   }
 
   _collapsed(e) {
@@ -200,7 +253,7 @@ export class Landmarks {
       const st = this.g.state.landmarks[r.L.id] ||= { gone: [], t: 0 }; if (!st.gone.includes(k)) st.gone.push(k); st.t = Date.now();
       // anything that was resting on what fell, and now rests on nothing, comes down next (legs gone: the platform falls)
       const I = this.g.buildings, ov = (a, b) => I.bb[4 * a] < I.bb[4 * b + 2] && I.bb[4 * a + 2] > I.bb[4 * b] && I.bb[4 * a + 1] < I.bb[4 * b + 3] && I.bb[4 * a + 3] > I.bb[4 * b + 1];
-      setTimeout(() => { for (const [j] of r.ids) { if (!I.alive[j] || I.minh[j] <= 0) continue; let held = false; for (const [q] of r.ids) if (q !== j && I.alive[q] && Math.abs(I.top[q] - I.bot[j]) < 2.5 && ov(q, j)) { held = true; break; } if (!held) this.g.damage?.collapse(j, null, null); } }, 120);
+      setTimeout(() => { if(this.live.get(r.L.id)!==r||!I.blocks.has(r.blk))return; for (const [j] of r.ids) { if (!I.alive[j] || I.minh[j] <= 0 || r.L.parts[r.ids.get(j)]?.externalSupport) continue; let held = false; for (const [q] of r.ids) if (q !== j && I.alive[q] && Math.abs(I.top[q] - I.bot[j]) < 2.5 && ov(q, j)) { held = true; break; } if (!held) this.g.damage?.collapse(j, null, null); } }, 120);
       const share = st.gone.length / r.L.parts.length;
       if (st.gone.length === 1) this.g.ui?.toast?.(`The ${r.L.name} is damaged`, 4);
       if (share >= 0.5 && !st.fell) { st.fell = true; this.g.ui?.toast?.(`The ${r.L.name} has fallen. The world is watching.`, 6); this.g.bus?.emit('landmark:fallen', { id: r.L.id, name: r.L.name }); }
@@ -209,15 +262,15 @@ export class Landmarks {
   }
 
   _mat(d, part) {
-    const c = d.c ?? part.c, mat = new THREE.MeshStandardMaterial({ color: c, roughness: d.glass ? 0.15 : 0.8, metalness: d.glass ? 0.7 : d.metal ? 0.6 : 0.05, emissive: d.emis ?? 0xffc070, emissiveIntensity: d.emis ? 0.9 : 0, side: d.open || d.t === 'beam' || d.t === 'sph' ? THREE.DoubleSide : THREE.FrontSide });
+    const c = d.c ?? part.c, mat = new THREE.MeshStandardMaterial({ color: c, roughness: d.glass ? 0.15 : 0.8, metalness: d.glass ? 0.7 : d.metal ? 0.6 : 0.05, emissive: d.emis ?? (d.t==='facade'?0x162232:0xffc070), emissiveIntensity: d.emis ? 0.9 : 0, side: d.open || d.t === 'beam' || d.t === 'sph' || d.t === 'facade' ? THREE.DoubleSide : THREE.FrontSide });
     if (d.lat && LATTICE) { const t = LATTICE.clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, Math.round((d.w || 8) / 5)), Math.max(1, Math.round((d.h || 20) / 5))); Object.assign(mat, { alphaMap: t, alphaTest: 0.5 }); }
     if (d.glass) { mat.transparent = true; mat.opacity = 0.55; }
-    mat.userData.base = new THREE.Color(c); mat.userData.lit = !!d.emis; return mat;
+    mat.userData.base = new THREE.Color(c); mat.userData.lit = !!d.emis;mat.userData.nightScale=d.t==='facade'?.08:part.nightScale; return mat;
   }
 
   /** Damaged parts darken and scorch as they lose strength. */
   _tint() {
     const g = this.g, D2 = g.damage; if (!D2) return; const night = g.sky?.uniforms?.uNight?.value || 0; // floodlit at night, as most of them are
-    for (const r of this.live.values()) for (const [i, k] of r.ids) { const m = r.meshes[k]; if (!m || !m.visible) continue; const hp = D2.hp.has(i) ? D2.hp.get(i) / Math.max(1, D2.maxHp(i)) : 1, want = 0.35 + 0.65 * hp; const kk = Math.abs((m.userData.k ?? 1) - want) > 0.02; if (kk) m.userData.k = want; m.traverse((o) => { if (!o.material?.userData?.base) return; if (kk) o.material.color.copy(o.material.userData.base).multiplyScalar(want); o.material.emissiveIntensity = o.material.userData.lit ? 0.4 + night * 0.8 : night * 0.35 * hp; }); }
+    for (const r of this.live.values()) for (const [i, k] of r.ids) { const m = r.meshes[k]; if (!m || !m.visible) continue; const hp = D2.hp.has(i) ? D2.hp.get(i) / Math.max(1, D2.maxHp(i)) : 1, want = 0.35 + 0.65 * hp; const kk = Math.abs((m.userData.k ?? 1) - want) > 0.02; if (kk) m.userData.k = want; m.traverse((o) => { if (!o.material?.userData?.base) return; if (kk) o.material.color.copy(o.material.userData.base).multiplyScalar(want); o.material.emissiveIntensity = o.material.userData.lit ? 0.4 + night * 0.8 : night * (o.material.userData.nightScale??.35) * hp; }); }
   }
 }

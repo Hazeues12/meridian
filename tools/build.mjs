@@ -1,3 +1,4 @@
+import {bakePublicPlaces} from './bake-public-places.mjs';
 import {bakeWorldStarters} from './bake-world-starters.mjs';
 import {bakeJapanStarters} from './bake-japan-starters.mjs';
 import {compactRegionTopology} from './compact-region-topology.mjs';
@@ -28,6 +29,7 @@ if(WEB){
  launchMapKeys=mapManifest.entries;
  if(process.env.MERIDIAN_SKIP_WORLD_STARTERS!=='1')mapManifest=await bakeWorldStarters(dir+'data/starter-map',mapManifest);
  fs.writeFileSync(dir+'data/starter-map/manifest.json',JSON.stringify(mapManifest,null,2)+'\n');
+ bakePublicPlaces(dir+'data/starter-map',dir+'data/public-places-v1',mapManifest);
 }
 // planet and moon maps sit beside the page and load only in space
 { const tdir = out.replace(/[^/]+$/, '') + 'tex'; fs.mkdirSync(tdir, { recursive: true }); fs.cpSync('public/tex', tdir, { recursive: true }); }

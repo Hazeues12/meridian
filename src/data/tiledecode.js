@@ -1,3 +1,4 @@
+import {publicPlace,selectPublicPlaces} from './public-places.js';
 import buildingStyles from './local/architecture-spots.js';
 import linzMurchison from './local/linz-murchison.json' with {type:'json'};
 import {architectureOf,boundsOf,similarFootprint} from './building-architecture.js';
@@ -63,7 +64,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
   const bld = { id:[],anchor: [], h: [], minh: [], col: [], n: [], v: [], key: [] };
   const road = { cls: [], flag: [], dir: [], walk: [], layer:[], form:[], lanes:[], surface:[], names:[], vstart: [0], v: [] };
   const water = new PolySet(), parks = new PolySet(), flow = [];
-  const places = [];
+  const places = [],poiRows=[];
   let rejectedCourtyards=0;
   let seen = 0, untagged = 0, heightsFromOverture = 0, addedFromOverture = 0, addedFromLINZ = 0;
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf || 0);
@@ -201,6 +202,12 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
       if (!c) continue;
       for (const poly of polysOf(ft.toGeoJSON(x, y, z).geometry)) { const rings = poly.map(toLocalRing); if (rings[0].length >= 3 && area(rings[0]) >= 1500) parks.add(c, rings); }
     }
+    if(L.poi)for(let i=0;i<L.poi.length;i++){
+      const ft=L.poi.feature(i);if(ft.type!==1)continue;const label=publicPlace(ft.properties);if(!label)continue;
+      const geom=ft.toGeoJSON(x,y,z).geometry;if(geom.type!=='Point')continue;
+      const [lon,lat]=geom.coordinates;if(!inTile(lon,lat))continue;
+      const pt=frame.toLocal(lat,lon);poiRows.push({...label,lat,lon,x:pt.x,z:pt.z,sourceRank:Number(ft.properties.rank)||999});
+    }
     if (L.place) for (let i = 0; i < L.place.length; i++) {
       const ft = L.place.feature(i), p = ft.properties, rank = PLACE_RANK[p.class];
       if (!p.name || !rank) continue;
@@ -218,7 +225,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
     r_layer:Int8Array.from(road.layer),r_form:Uint8Array.from(road.form),r_lanes:Uint8Array.from(road.lanes),r_surface:Uint8Array.from(road.surface),
     w_line: Float32Array.from(flow), ...water.arrays('w'), ...parks.arrays('p'),
   };
-  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays,archUpdates, roadNames:road.names, keys: bld.key, places, stats: { buildings: bld.n.length, courtyardRings:holeN.length,architectureBuildings:arch.length/9,rejectedCourtyards, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, roads: road.cls.length } };
+  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays,archUpdates, roadNames:road.names, keys: bld.key, places,pois:selectPublicPlaces(poiRows), stats: { buildings: bld.n.length, courtyardRings:holeN.length,architectureBuildings:arch.length/9,rejectedCourtyards, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, roads: road.cls.length } };
 }
 
 /** Typed arrays to hand to postMessage as transferables. */

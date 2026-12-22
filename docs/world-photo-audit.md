@@ -217,3 +217,64 @@ original rendering and collision code remains under its existing license.
 See https://www.openstreetmap.org/copyright and
 https://docs.overturemaps.org/attribution/ . The generator consumes the
 downloaded tiles separately; raw multi-megabyte Overture tiles are not embedded.
+
+## Recognizable public destinations and landmark replacement (Dec. 22)
+
+Landmarks previously hid mapped buildings in a wide circular radius, even
+if a building had no overlap with the monument. Replace only source polygons
+that overlap the actual model geometry by at least 65% and overlap its
+vertical interval. Clip the triangulated real footprint (including its
+courtyards) against triangulated model parts; both concave and convex shapes
+are covered. Do not suppress another landmark. Track the resident tile
+record, not just a reusable slot; restore hidden mapped buildings when the
+replacement leaves and prevent stale delayed collapse callbacks after fast
+travel. Re-seat landmarks when finer elevation changes their ground.
+Map objects destroyed by gameplay are not revived by this process.
+
+Three original new landmark models use the exact OpenFreeMap/OSM footprints
+and named points in the pinned 20 December 2026 vector snapshot:
+- Nairobi KICC: [official KICC venue photo](https://kicc.co.ke/) and
+  [Kenya Nairobi Railway City planning report, table on page 267](https://eru.ecitizen.go.ke/assets/bomayangu/Railway_City_FINAL_REPORT_LPLUDP_10222020-1Optimized.pdf#page=267).
+  The 105 m cylindrical tower and projecting cap use their measured source
+  rings; conical amphitheatre roof is separate; podium retains its actual
+  map footprint. Source IDs 1234149282, 13962709122, 1234149302.
+- Bogotá Torre Colpatria: [official Bogotá tourism height](https://visitbogota.co/en/what-to-do-in-bogota/culture/colpatria-tower)
+  (196 m), [official city photo](https://visitbogota.co/es/banco-de-imagenes/torre-colpatria-ricardo).
+  A narrow 196 m tower with vertically aligned dark glass and lighter ribs;
+  stacked destructible sections use the source footprint. IDs 7673527392,
+  5388367620 and 11752486942 (overlapping map body representations and cap).
+- Montevideo Palacio Salvo: [municipal tourism photo and height](https://www.descubrimontevideo.uy/palacio-salvo).
+  Official source lists 95 m; source map's small upper part lists 105 m,
+  which is not asserted as the current architectural height. Use 95 m with
+  a stepped stone crown, panelled facade and approximate decorative tiers.
+  IDs 160994320, 4632970402 and 4632970412; nearby other polygons sharing
+  an ID do not get suppressed unless they overlap the model itself.
+
+The photos were individually inspected and used only as references. The
+new models are original procedural, approximate landmarks, not imported
+licensed architecture scans or photographic copies; decorative relief is
+not an exact survey. The three browser tests with outside providers blocked
+confirmed the official modeled heights, three identified source footprints
+replaced per model, nearby unrelated buildings left alive (20 Nairobi,
+29 Bogotá, 25 Montevideo within 120 m), solid collision and no guard errors.
+All 67 current modeled landmarks are searchable by name or country in
+the existing World Map, with a viewing approach rather than an external link.
+
+Public wayfinding: decode the real OpenMapTiles POI layer for public
+transit, museums, landmarks, parks, libraries, cultural and civic locations.
+Retain native and available English names and exact point coordinates.
+Do not invent private addresses or brand signs. Bound local output to 240
+per tile and 12 per 200m cell, expose nearby results in the existing World Map
+rather than cluttering the play HUD. The hosted build indexes these sampled
+arrival tiles in 64 name-prefix shards, loaded only when searching; no launch
+precache, key or external service. The global directory is a sampled-area
+index, not the world's complete POI inventory. Native-name search and remote
+Mirador Torre Colpatria search were verified. The legacy offline Manhattan
+pack includes a small independent local POI extract from two source tiles.
+
+Attribution: © OpenStreetMap contributors, via OpenFreeMap (ODbL 1.0).
+Source footprint and named point extracts in
+src/data/local/landmark-source-footprints.json and nyc-public-places.json
+and the generated public-places-v1 index retain ODbL 1.0; original model
+and simulation code retain the repository's existing license.
+https://www.openstreetmap.org/copyright

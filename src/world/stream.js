@@ -1,3 +1,4 @@
+import {nearPublicPlaces} from '../data/public-places.js';
 import {pickDetails} from '../data/detail-pick.js';
 import {Frame} from '../core/geo.js';
 import {seamAt} from '../data/road-detail.js';
@@ -193,6 +194,8 @@ export class WorldStream {
 
   /** Loaded tiles whose box comes within m metres of (x,z). */
   near(x, z, m = 0) { const out = []; for (const r of this.recs.values()) if (r.state === 'ready' && x > r.b.x0 - m && x < r.b.x1 + m && z > r.b.z0 - m && z < r.b.z1 + m) out.push(r); return out; }
+
+  publicPlacesNear(x,z,max=1200,limit=12){return nearPublicPlaces(this.near(x,z,max),x,z,max,limit);}
 
   /** Nearest named place in loaded tiles (best rank wins within ~2.5 km), or null. */
   placeNear(x, z, settlementOnly=false) {

@@ -1,3 +1,4 @@
+import {labelOfPublicPlace,publicPlaceMatches,createPublicPlaceSearch} from '../data/public-places.js';
 import { MAP_CREDITS } from '../space/maps.js';
 import {AdminLabelIndex,formatAdminName,sameAdminCountry} from '../data/admin-labels.js';
 import {roadSpeed,placeLabel} from '../data/road-local.js';
@@ -763,7 +764,7 @@ export class UI {
       let best = null, bd = 6 * 6; for (const ct of cities) { const cx = ((ct.lon + 180) / 360) * W, cy = ((90 - ct.lat) / 180) * H, q = (cx - x) ** 2 + (cy - y) ** 2; if (q < bd) { bd = q; best = ct; } }
       if (best) go(best.lat, best.lon, `${best.name}, ${best.country}`); else go(lat, lon, `${lat.toFixed(1)}, ${lon.toFixed(1)}`);
     });
-    const list = h('div'), mapStatus = h('div', { class: 'muted', role: 'status' });
+    const pointList=h('div',{class:'map-actions','aria-label':'Mapped destinations'}),list = h('div'), mapStatus = h('div', { class: 'muted', role: 'status' });
     this._expandedPlaces??=createExpandedSearch({base:window.__MERIDIAN_HOSTED__?document.baseURI:null});
     let queryClock=0,searchTimer;
     const renderMatches=matches=>list.replaceChildren(...matches.map(ct=>{
@@ -772,9 +773,30 @@ export class UI {
       if(!ct.spot)return town;
       return h('div',{},town,h('button',{style:'margin:3px',onclick:()=>visitSpot(ct.spot)},'Reviewed spot: '+ct.spot.label));
     }));
+    const nearby=()=>g.stream.publicPlacesNear?.(g.fs.x,g.fs.z,1600,60)??[];
+    const visitLandmark=L=>{const H=Math.max(...L.parts.map(p=>p.y1)),distance=Math.max(120,H*1.65);g.teleport(L.lat-distance/111320,L.lon,Math.max(90,H*1.1+45));g.fs.yaw=g.aim.yaw=g.state.hero.yaw=0;g.aim.pitch=-.46;this.toast(L.name+', '+L.country,3);this.setOpen(null);};
+    this._publicPlaceSearch??=createPublicPlaceSearch(window.__MERIDIAN_HOSTED__?document.baseURI:null);
+    const visitPublic=p=>{
+      if(g.stream?.tileAt(p.lat,p.lon).length){
+        const q=g.frame.toLocal(p.lat,p.lon),ground=g.env.groundAt(q.x,q.z),roof=g.buildings.topAt(q.x,q.z);
+        const alt=Math.min(700,Math.max(45,Number.isFinite(roof)?roof-ground+20:45));
+        g.teleport(p.lat,p.lon,alt);this.toast('Arrived: '+labelOfPublicPlace(p),3);this.setOpen(null);
+      }else go(p.lat,p.lon,labelOfPublicPlace(p));
+    };
+    const renderPoints=(raw,hosted=[])=>{
+      const near=raw?nearby().filter(p=>publicPlaceMatches(raw,p)).slice(0,6):nearby().slice(0,5);
+      const keys=new Set(near.map(p=>p.name+'|'+p.lat.toFixed(4)+'|'+p.lon.toFixed(4)));
+      const points=[...near,...hosted.filter(p=>!keys.has(p.name+'|'+p.lat.toFixed(4)+'|'+p.lon.toFixed(4)))].slice(0,8);
+      const landmarks=raw.trim().length>=2?g.landmarks?.all().filter(L=>publicPlaceMatches(raw,{name:L.name,nativeName:L.country,kind:'Landmark'})).slice(0,8)??[]:[];
+      const rows=[...landmarks.map(L=>h('button',{type:'button','data-landmark':L.id,onclick:()=>visitLandmark(L)},L.name+' · '+L.country)),
+       ...points.map(p=>h('button',{type:'button','data-public-place':p.kind,onclick:()=>visitPublic(p)},labelOfPublicPlace(p)+' · '+p.kind+(Number.isFinite(p.d)?' · '+Math.round(p.d)+'m':' · mapped')))];
+      pointList.replaceChildren(...(rows.length?[h('div',{class:'muted'},raw?'Mapped destinations':'Public places nearby'),...rows]:[]));
+      return rows.length;
+    };
     const fill = q => {
       const gen=++queryClock;clearTimeout(searchTimer);
       const raw=q.trim(),coords=parseMapCoordinates(raw);
+      const pointCount=coords?0:renderPoints(raw);if(coords)pointList.replaceChildren();
       if(coords){
         const label=`${coords.lat}, ${coords.lon}`;
         mapStatus.textContent='Coordinate match';
@@ -783,16 +805,16 @@ export class UI {
       }
       const local=raw?findPlaces(raw):cities.filter(ct=>ct.pop>8e6).sort((a,b)=>b.pop-a.pop).slice(0,12);
       renderMatches(local);
-      mapStatus.textContent=raw ? local.length ? '' : 'No matching place in the offline index. Try a nearby town or enter latitude, longitude.'
+      mapStatus.textContent=raw ? local.length||pointCount ? '' : 'No matching place in the offline index. Try a nearby town or enter latitude, longitude.'
         : `Search ${PLACE_COUNT.toLocaleString()} named places offline, or type a town online for more results. Map detail varies by location.`;
       if(!window.__MERIDIAN_HOSTED__||navigator.onLine===false||raw.length<3||raw.length>120)return;
-      if(!local.length)mapStatus.textContent='Searching more towns…';
+      if(!local.length&&!pointCount)mapStatus.textContent='Searching more towns…';
       searchTimer=setTimeout(async()=>{
-        const found=await this._expandedPlaces(raw);
+        const [found,publicMatches]=await Promise.all([this._expandedPlaces(raw),this._publicPlaceSearch(raw)]);
         if(gen!==queryClock||!list.isConnected)return;
-        const matches=mergeExpandedPlaces(local,found?.places??[],raw);
+        const matches=mergeExpandedPlaces(local,found?.places??[],raw),mappedCount=renderPoints(raw,publicMatches);
         if(found?.places?.length)renderMatches(matches);
-        if(matches.length)mapStatus.textContent=found?.places?.length?'More place names from GeoNames. Street and building coverage may vary.':'';
+        if(matches.length||mappedCount)mapStatus.textContent=found?.places?.length?'More place names from GeoNames. Street and building coverage may vary.':'';
         else mapStatus.textContent=found?'No matching place. Try the name with its region, or enter latitude, longitude.'
           :'Extended search unavailable. Try a nearby town or enter latitude, longitude.';
       },220);
@@ -800,7 +822,7 @@ export class UI {
     const inp = h('input', {
       type: 'search', placeholder: 'Town, region or coordinates', 'aria-label': 'Find a place or coordinates',
       style: 'width:280px;max-width:100%', oninput: e => fill(e.target.value),
-      onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); if(list.children.length===1)list.querySelector('button')?.click(); } },
+      onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); if(list.children.length===1)list.querySelector('button')?.click();else if(!list.children.length&&pointList.querySelectorAll('button').length===1)pointList.querySelector('button')?.click(); } },
     });
     fill('');
     const offline=h('div',{class:'muted',role:'status'});
@@ -829,7 +851,7 @@ export class UI {
       h('div',{class:'muted'},this._mapDetail()),
       h('div', { class: 'muted' }, 'Tap anywhere to travel. Detailed buildings, roads and elevation stream where mapped; recently visited tiles may be kept on this device. The global overview is built in.'),
       this._offlineRow,
-      h('h3', {}, 'Find a place'), h('div', {style:'margin:8px 0'},inp,h('button',{style:'margin-left:8px',onclick:()=>go(40.758,-73.9855,'Times Square, New York')},'Home: New York')),mapStatus,list,cv,
+      h('h3', {}, 'Find a place'), h('div', {style:'margin:8px 0'},inp,h('button',{style:'margin-left:8px',onclick:()=>go(40.758,-73.9855,'Times Square, New York')},'Home: New York')),mapStatus,list,pointList,cv,
       h('h3', {}, 'Built-in city maps'),
       h('p', {class:'muted'}, 'Real roads, buildings and elevation around these city centers. Included with the offline download. Detail beyond the bundled area may need internet.'),
       h('div', {class:'map-actions'}, ...offlineCities.map(c=>h('button',{type:'button',onclick:()=>go(c.lat,c.lon,c.name)},c.name))),

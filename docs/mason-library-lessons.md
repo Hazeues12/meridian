@@ -402,3 +402,22 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
   codec round-trips exact attributes and saves hundreds of kilobytes in the
   standalone HTML (tested under 16 MiB). Legacy NYC uses the stable baked
   footprint key and separate snapshot.
+
+### Dec 22 recognizable landmarks and public wayfinding
+- Never clear a radius around a landmark. Use overlap of actual model-part
+  and source footprints with a vertical interval check. Triangulate both
+  outlines (including concave outlines and courtyard holes) before clipping.
+  For newly reviewed models additionally restrict replacement to identified
+  source map feature IDs. Track record identity across slot reuse and restore
+  source footprints on unload unless actually destroyed. Cancel stale
+  landmark collapse callbacks on frame change; reseat on finer terrain.
+- Nairobi KICC (105m), Bogotá Torre Colpatria (196m), and Montevideo Palacio
+  Salvo (95m per city tourism) were modeled from mapped footprint rings and
+  local public photos. Exact heights and mapped overlap tested, but façade
+  ornaments and model shapes remain approximations. Batch repeated facade
+  panel geometry in one mesh per part rather than one mesh per window.
+- Read public names from the real POI layer; preserve local script and type.
+  Use an on-demand same-site directory from hosted arrival tiles, filtered
+  by public destination type, sharded by name prefix, capped and deduplicated.
+  Do not claim complete global coverage, display commercial trademarks as
+  simulated ads, or use private addresses. Avoid adding permanent HUD clutter.
