@@ -19,7 +19,7 @@ function crumpledFront(geometry,model){
 }
 
 export class CrowdView {
-  constructor(scene, traffic, physics, bus, fx, maxCars = 320, maxPeds = 420) {
+  constructor(scene, traffic, physics, bus, fx, maxCars = 320, maxPeds = 520) {
     this.traffic = traffic; this.physics = physics; this.bus = bus; this.fx = fx; this.maxCars = maxCars; this.maxPeds = maxPeds;
     const lam = () => new THREE.MeshLambertMaterial({ color: 0xffffff });
     // one instanced mesh per car model (own brands, see cars.js); paint comes from the instance colour

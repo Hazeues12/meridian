@@ -278,3 +278,21 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
   The Tórshavn comparison eliminated the cliffs only after replacing the
   local altitude samples with an independent real surface model; keep
   geographical source and artwork claims separate.
+
+### Census-driven crowds without pretending to track people
+- A national total is only a fallback growth factor, not a street census.
+  Keep the global 2020 GHS-POP grid, sample WorldPop Global2's annual
+  census-derived estimates in small local geographic cells, and prefer
+  the more local estimate. Keep annual population estimates distinct from
+  real-time pedestrian measurements.
+- One bounded nine-cell API batch after settling, a bounded persistent
+  cache, a request deadline and rate-limit backoff make this safe during
+  map exploration. Only virtual game coordinates are submitted.
+- Local resident density must constrain the **total** neighborhood
+  crowd as well as per-street weights. A real rural town with a dense
+  road graph should not fill to the desktop crowd cap. The first browser
+  trial showed 480 pedestrians in Saguache; this prompted the aggregate
+  density limit and immediate road graph invalidation on teleport.
+- Increase the representation budget with measured frame headroom, not
+  simply by raising the cap on every phone. Preserve the lighter startup
+  mode and old baseline budget on weaker devices.

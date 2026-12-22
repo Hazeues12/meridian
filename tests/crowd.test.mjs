@@ -61,3 +61,13 @@ test('new map tiles preserve the same walkers on matching streets', () => {
   assert.equal(old.v,2);
   assert.ok(next.spawn('ped',2).id>old.id);
 });
+
+test('dense rural street geometry cannot override the population budget',()=>{
+  const t = new Traffic({r_class:[5],r_walk:[2],r_vstart:[0,2],r_v:[-200,0,200,0]}, {maxPeds:480,rng:mulberry32(9)});
+  t.walk=Float32Array.from([1.5,0]);
+  t.pedAreaLimit=()=>38;
+  t._targets([], [0]);
+  assert.equal(t.pedTarget,38);
+  t.hour=3;t._targets([], [0]);
+  assert.ok(t.pedTarget<5);
+});

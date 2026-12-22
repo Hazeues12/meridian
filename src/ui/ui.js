@@ -9,6 +9,7 @@ import { AQUATIC_HABITATS, AQUATIC_NAMES } from '../data/aquatic-habitats.js';
 import {SHORE_LIFE_SITES} from '../world/shore-life.js';
 import { WATER_WATCH } from '../data/water-types.js';
 import { POP_CREDIT, POP_SOURCE } from '../data/crowd-population.js';
+import { WORLDPOP_SOURCE, WORLDPOP_CREDIT } from '../data/live-crowds.js';
 import { SHIPPING_ROUTES } from '../data/shipping-routes.js';
 import { CIRCUITS } from '../sim/aviation.js';
 import { WORLD_HUBS,regionAt } from '../data/world-regions.js';
@@ -520,11 +521,13 @@ export class UI {
     const g = this.g, s = g.state;
     b.append(h('p', { class: 'muted' }, 'What is playable now and what is reduced or missing. “Live” works; “partial” is a smaller version; “stub” is not connected.'));
     for (const st of [...STATUS].sort((a, c) => STATUS_ORDER[a.status] - STATUS_ORDER[c.status])) b.append(h('div', { class: 'row' }, h('span', { class: `tag ${st.status}` }, st.status), h('b', {}, st.name), h('span', { class: 'muted' }, st.note)));
+    const census=g.liveCrowds?.lookup(s.hero.lat,s.hero.lon);
     const di = g.traffic.dataInfo, pct = di ? Math.round((100 * di.matched) / Math.max(1, di.total)) : 0;
     b.append(h('h3', {}, 'Traffic and crowds here'),
       h('div', { class: 'muted' }, di ? `Real daily vehicle counts (FHWA HPMS ${di.years.join(', ')}, ${di.states.join(', ')}) on ${pct}% of nearby segments; other streets are estimated by road type.` : 'Vehicle traffic here is estimated by road type.'),
       h('div', {}, `${g.traffic.peds.length} pedestrians nearby · ${g.traffic.pedTarget} expected at this hour · ${g.traffic.maxPeds} device limit`),
-      h('div', { class: 'muted' }, g.populationDensity ? 'Crowds use 2020 resident density, mapped walking paths, nearby floor space and an estimated daily rhythm. These are simulated pedestrians, not live pedestrian counts.' : 'Population data is unavailable; crowds use mapped walking paths and nearby floor space.'),
+      h('div', { class: 'muted' }, census ? `WorldPop ${census.year} local resident estimate: ${Math.round(census.density).toLocaleString()} people/km² (${census.source==='bundled'?'bundled census-based estimate':'saved online census-based estimate'}). Mapped paths and game hour shape simulated pedestrians; not measured live footfall.` : g.populationDensity ? 'Global 2020 census-derived density with 2020–2026 national trends where available, mapped paths and estimated daily rhythm. Not measured live footfall.' : 'Population data unavailable here; crowds use mapped walking paths and nearby floor space.'),
+      h('a', { href: WORLDPOP_SOURCE, target: '_blank', rel: 'noopener noreferrer' }, WORLDPOP_CREDIT),
       h('a', { href: POP_SOURCE, target: '_blank', rel: 'noopener noreferrer' }, POP_CREDIT),
       h('span', { class: 'muted' }, ' · ', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener noreferrer' }, 'License')));
     if (g.news.length) b.append(h('h3', {}, 'Latest news'), ...g.news.slice(0, 6).map((n) => h('div', { class: 'muted' }, n.text)));

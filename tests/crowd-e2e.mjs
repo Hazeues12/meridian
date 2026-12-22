@@ -29,8 +29,8 @@ try {
           await new Promise(r=>setTimeout(r,80));
           if(i>20&&g.traffic.cand.pedList?.length)break;
         }
-        for(let i=0;i<190;i++) g.step(.033);
-        const t=g.traffic, result={density:g.populationDensity(lat,lon), day:t.pedTarget,
+        for(let i=0;i<360;i++) g.step(.033);
+        const t=g.traffic, result={density:g.liveCrowds.lookup(lat,lon)?.density ?? g.populationDensity(lat,lon), census:g.liveCrowds.lookup(lat,lon)?.year ?? null, day:t.pedTarget,
           people:t.peds.length, drawn:g.crowd.pedMesh.count, cap:t.maxPeds,
           footways:t.peds.filter(a=>t.foot[t.segPoly[a.v]]===2).length,
           invalid:t.peds.filter(a=>!t.foot[t.segPoly[a.v]]).length};
@@ -46,12 +46,18 @@ try {
     };
     const city=await sample(['New York',40.758,-73.9855]);
     assert.ok(city.people > (mobile ? 65 : 120) && city.day >= city.night*2);
-    assert.equal(city.cap,mobile?120:360);
+    assert.ok(city.cap > (mobile?120:360) && city.cap <= (mobile?160:480));
+    assert.equal(city.census,2026);
     if (!mobile) {
       const tokyo=await sample(['Tokyo',35.68124,139.76714]);
       const rural=await sample(['Saguache',38.087,-106.142]);
       assert.ok(tokyo.people>35&&tokyo.footways>0&&tokyo.day>tokyo.night*2);
-      assert.ok(city.day>4*Math.max(1,rural.day) && rural.people>0 && rural.people<45);
+      assert.ok(city.day>4*Math.max(1,rural.day) && rural.people>0 && rural.people<75);
+      for (const p of [['London',51.507,-.128],['Nairobi',-1.286,36.817],['São Paulo',-23.55,-46.633],['Sydney',-33.869,151.209]]){
+        const regional=await sample(p);
+        assert.equal(regional.census,2026);
+        assert.ok(regional.people>10 && regional.day>regional.night*2,p[0]);
+      }
     }
     assert.deepEqual(pageErrors, []);
     await page.close();

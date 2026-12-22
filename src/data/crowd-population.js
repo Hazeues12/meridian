@@ -35,10 +35,18 @@ export async function loadPopulationDensity(grid = globalThis.__MERIDIAN_POPULAT
 /** Fictional people per metre at peak: mapped foot access, nearby floor area, regional density. */
 export function pedestrianWeight(access, area, density) {
   if (!access) return 0;
-  const floors = Math.min(.16, Math.max(0, area) / 420_000);
-  const residents = density == null ? .49 : Math.min(1.48, Math.log2(1 + Math.max(0, density) / 8) / 6.6);
+  const floors = Math.min(.19, Math.max(0, area) / 380_000);
+  const residents = density == null ? .49 : Math.min(1.85, Math.log2(1 + Math.max(0, density) / 8) / 6.6);
   const sidewalks = access === 2 ? 1.48 : 1;
   // Allow a few destinations/visitors even in residentially sparse business or tourist districts.
   const regionalScale = density == null ? 1 : .12 + .88 * Math.min(1, Math.sqrt(Math.max(0, density) / 180));
-  return Math.min(.34, sidewalks * regionalScale * (.001 + residents * .075 + floors * (.35 + residents * .65)));
+  return Math.min(.44, sidewalks * regionalScale * (.001 + residents * .10 + floors * (.35 + residents * .65)));
+}
+
+// Keep the simulated daytime crowd plausible even when a rural map has many roads.
+// Resident density is not pedestrian footfall: nearby floor area allows commuters and visitors.
+export function pedestrianNeighborhoodLimit(density,area){
+  if(density==null)return Infinity;
+  const d=Math.max(0,density),a=Math.max(0,area);
+  return Math.round(8+d/35+1.5*Math.sqrt(d)+Math.min(160,a/1800));
 }

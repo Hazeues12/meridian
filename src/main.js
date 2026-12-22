@@ -48,7 +48,11 @@ import { Renderer, QUALITY } from './world/quality.js';
 import { WorldStream, mergeRoads } from './world/stream.js';
 import { BakedTiles } from './data/bakedtiles.js';
 import { TileClient } from './data/tileclient.js';
-import { loadPopulationDensity, pedestrianWeight } from './data/crowd-population.js';
+import { loadPopulationDensity, pedestrianWeight, pedestrianNeighborhoodLimit } from './data/crowd-population.js';
+import { LiveCrowds, censusDensity } from './data/live-crowds.js';
+import { CrowdBudget } from './data/crowd-budget.js';
+import nationalCensus from './data/local/census-national.json' with {type:'json'};
+import localCensus from './data/local/census-starters.json' with {type:'json'};
 import { TrafficCounts } from './data/trafficcounts.js';
 import { BuildingIndex } from './sim/buildings.js';
 import { haversine } from './core/geo.js';
@@ -288,7 +292,9 @@ export class Game {
     this.powers = new Powers({ state, buildings: this.buildings, damage: this.damage, physics: this.physics, fx: this.fx, beam: this.beam, bus: this.bus, groundAt: this.env.groundAt, env: this.env });
     this.powers.hooks = this._liftHooks;
     this._trafficRng = mulberry32((state.seed ^ 0x51ed) >>> 0);
-    this.counts = new TrafficCounts(); this._countsT = 0; this._countsV = -1; // real daily traffic (FHWA HPMS) for the streets around you, when online
+    this.liveCrowds = new LiveCrowds({seed:localCensus.rows,storage:this._storage()});
+    this.crowdBudget = new CrowdBudget({mobile:LOW_POWER,light:LIGHT});
+    this._crowdV=-1; this.counts = new TrafficCounts(); this._countsT = 0; this._countsV = -1; // real daily traffic (FHWA HPMS) for the streets around you, when online
     this.traffic = this._newTraffic(mergeRoads([], () => null));
     this.crowd = new CrowdView(this.scene, this.traffic, this.physics, this.bus, this.fx); this.crowd.env = this.env;
     this.breakables=new Breakables(this,LOW_POWER);
@@ -380,7 +386,7 @@ export class Game {
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
     this.streetKit?.reset();this.dusable?.reset();this.riverwalk?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
-    this._trafficAt.n = -1; this._trafficAt.x = 1e12;
+    this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.chase.reset();
     this._chicagoRun=null;this._bridgeSite=null;
     this.director.reset(); // incident actors live in the old frame's coordinates, so they end here
@@ -472,10 +478,10 @@ export class Game {
   }
 
   _newTraffic({ arrays, roadY,roadNames }) {
-    return new Traffic(arrays, { ...(LIGHT ? { maxCars: 90, maxPeds: 140 } : LOW_POWER ? { maxCars: 150, maxPeds: 230 } : {}), services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
+    return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
       locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, roadNames, groundAt: this.env.groundAt, surfaceAt:(x,z)=>this.terrain.surfaceAt(x,z), coastalAt:this.env.coastalAt,
       pedClear: (x, y, z) => this.buildings.containsAt(x, y + .8, z) < 0,
-      maxCars: LOW_POWER ? 90 : 220, maxPeds: LOW_POWER ? 120 : 360, rng: this._trafficRng });
+      maxCars: LIGHT ? 70 : LOW_POWER ? 90 : 220, maxPeds: this.crowdBudget.target, rng: this._trafficRng });
   }
   /** A tile arrived on or near a coast: redraw the ground there with the map's own shoreline, and re-seat its buildings. */
   _coastTile(r) {
@@ -517,11 +523,13 @@ export class Game {
     };
     const frame = this.frame, densityCache = new Map();
     const densityAt = (x, z) => {
-      if (!this.populationDensity) return undefined;
       const bx = Math.floor(x / 128), bz = Math.floor(z / 128), key = bx * 65537 + bz;
       if (!densityCache.has(key)) {
         const ll = frame.toLL((bx + .5) * 128, (bz + .5) * 128);
-        densityCache.set(key, this.populationDensity(ll.lat, ll.lon));
+        const local=this.liveCrowds.lookup(ll.lat,ll.lon);
+        const base=this.populationDensity?.(ll.lat,ll.lon);
+        const national=local?null:nationalCensus.regions[regionAt(ll.lat,ll.lon).id];
+        densityCache.set(key,censusDensity(base,local,national));
       }
       return densityCache.get(key);
     };
@@ -534,6 +542,12 @@ export class Game {
       }
     }
     T.walk = walk;
+    // Density around the player limits the total, not just each individual segment.
+    // Average nearby cells instead of using one empty park or station pixel as the city budget.
+    T.pedAreaLimit=(x,z)=>{
+      const d=[densityAt(x,z),densityAt(x+360,z),densityAt(x-360,z),densityAt(x,z+360),densityAt(x,z-360)].filter(Number.isFinite);
+      return pedestrianNeighborhoodLimit(d.length?d.reduce((a,b)=>a+b,0)/d.length:undefined,floorArea(x,z));
+    };
     T.cand.t = -1e9; // rebuild the weighted paths after replacing the data
 
   }
@@ -592,8 +606,17 @@ export class Game {
       if(p){b.x=prior.x;b.z=prior.z;b.vx*=-.24;b.vz*=-.24;}
     }
     this._trafficRegion();
-    if ((this._countsT -= dt) <= 0) { this._countsT = 2; if (this.net?.ok) this.counts.want(hero.lat, hero.lon); }
-    if (this.counts.version !== this._countsV) { this._countsV = this.counts.version; this._applyData(this.traffic); }
+    if ((this._countsT -= dt) <= 0) {
+      this._countsT = 2;
+      if (this.net?.ok) this.counts.want(hero.lat, hero.lon);
+      // Don't query every city passed during supersonic flight, or block on public data.
+      if(this.traffic.pedGrid.size && Math.hypot(fs.vx,fs.vz)<35)
+        this.liveCrowds.want(hero.lat,hero.lon,!!globalThis.__MERIDIAN_HOSTED__ && navigator.onLine!==false);
+    }
+    if (this.counts.version !== this._countsV || this.liveCrowds.version !== this._crowdV) {
+      this._countsV = this.counts.version;this._crowdV=this.liveCrowds.version;this._applyData(this.traffic);
+    }
+    if(this.crowdBudget.update(dtRaw)){this.traffic.maxPeds=this.crowdBudget.target;this.traffic.cand.t=-1e9;}
     this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.update(dt, fs);
     this.breakables.update(dt,fs,hero.lat,this.weather.wind,this.clock.winter(hero.lat));
     this.wildlife.update(dt, hero); this.aviation.update(dt, hero);

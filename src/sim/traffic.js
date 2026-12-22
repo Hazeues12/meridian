@@ -177,7 +177,7 @@ export class Traffic {
     }
     // Apply the device's representation budget before the hour curve. Otherwise dense downtowns
     // stay at the cap at 3 a.m. despite a large drop in the underlying estimate.
-    this.pedTarget = Math.min(this.maxPeds, Math.round(Math.min(this._pedWeight, 1.15 * this.maxPeds) * walkShareOf(this.hour)));
+    this.pedTarget = Math.min(this.maxPeds, Math.round(Math.min(this._pedWeight, this.pedAreaLimit?.(this.cand.x,this.cand.z)??Infinity, 1.15 * this.maxPeds) * walkShareOf(this.hour)));
   }
   _sampleFoot(preferNear = false) {
     const near = preferNear && this._nearPedWeight > 0;
@@ -429,8 +429,8 @@ export class Traffic {
         if (!a.rag && !a.detached && !a.keep && Math.hypot(a.x - hx, a.z - hz) > 170) { this.peds.splice(i, 1); leaving++; }
       }
     }
-    if (this.peds.length < this.pedTarget) for (let tries = 0; tries < 3 && this.peds.length < this.pedTarget; tries++) {
-      const v = this._sampleFoot(this.peds.length < this.pedTarget * .24);
+    if (this.peds.length < this.pedTarget) for (let tries = 0; tries < (this.maxPeds>360?5:3) && this.peds.length < this.pedTarget; tries++) {
+      const v = this._sampleFoot(this.peds.length < this.pedTarget * .35);
       if (v === null) break;
       const a = this.spawn('ped', v), mode = this.foot[this.segPoly[v]], bridge = this.flags?.[this.segPoly[v]] === 1;
       if (this.peds.length > this.pedTarget * .4 && Math.hypot(a.x - hx, a.z - hz) < 100) continue;
