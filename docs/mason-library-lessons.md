@@ -333,3 +333,11 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
   Web Audio graph instead of one oscillator per traffic vehicle. Verify
   actual phone-width rendering, wheel matrices and local driving in-game;
   a controlled test collision is a game test, not physical crash modeling.
+
+### Dec 22 visual streaming audit: terrain, roads, facade and foliage
+
+- Observed a floating terrain/road strip in an offline Wales arrival. A partial same-detail city rebuild was discarded on the next frame after its dirty flag was cleared. Allow the existing rebuild to complete; prefer nearby stale terrain alongside new near chunks instead of waiting until the full horizon is built. Add a budget-by-budget regression to prevent recurrence.
+- Coarse terrain rings overlap finer chunks during progressive streaming; large elevation differences can place a coarse polygon over streets. Mask coarse triangles inside continuous finer coverage, retaining one-cell overlap at unrefined borders. Update the existing index buffer only when the chunk inventory changes and leave the gameplay ground-height source unchanged.
+- Road shader grain must read as fine asphalt, not large checker squares. Keep existing country marking codes and reduce coarse grain. Use restrained window tint variation within each facade. Both are procedural, not surveyed surface colors.
+- Original foliage uses irregular layered crowns, small secondary clusters, vertex tint variation and overlapping conifer boughs. Keep the same instancing, plant sizes, sway, collision/destruction and mobile caps. No external meshes or services added.
+- Sampled Chicago, Tokyo, London, Nairobi, Sao Paulo, Sydney and Saguache plus New York street/park/bridge views, Wales and three dive sites. This is representative visual QA, not proof of every town or photographic accuracy. Marked-road tests and real geography stay separate from art direction.

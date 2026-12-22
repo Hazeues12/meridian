@@ -50,6 +50,22 @@ const LEVELS = [
 
 export const NEAR_SURFACE_STEP=LEVELS[0].size/LEVELS[0].n;
 
+/** Cut coarse terrain only where there is continuous finer coverage.
+ * Retain a single coarse-cell overlap at open edges to hide LOD height seams. */
+export function terrainLODIndices(k,ix,iz,has){
+ const {size:S,n}=LEVELS[k],N=n+1,indices=[];
+ const fine=k>0?LEVELS[k-1].size:0,step=S/n;
+ const covered=(x,z)=>has(k-1,Math.floor(x/fine),Math.floor(z/fine));
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  if(k>0){
+   const x=ix*S+(i+.5)*step,z=iz*S+(j+.5)*step;
+   if(covered(x,z)&&covered(x-step,z)&&covered(x+step,z)&&covered(x,z-step)&&covered(x,z+step))continue;
+  }
+  const a=j*N+i,b=a+1,c=a+N,d=c+1;indices.push(a,c,b,b,c,d);
+ }
+ return Uint32Array.from(indices);
+}
+
 // Stylised land tint from real geography: boxes of well-known arid / forest / ice regions (lat0,lat1,lon0,lon1).
 const DESERTS = [[15, 31, -17, 36], [12, 32, 35, 60], [36, 46, 85, 120], [-31, -18, 118, 142], [26, 36, -118, -103], [-28, -17, 12, 26], [-28, -18, -71, -68], [24, 34, 60, 74]];
 const inBox = (lat, lon, b) => lat >= b[0] && lat <= b[1] && lon >= b[2] && lon <= b[3];
@@ -117,7 +133,7 @@ export class Terrain {
   repaintDrapes() { for (const d of this.drapes.values()) if (!d.loading) d.retryAt = 1; }
   clear() {
     for (const m of this.chunks.values()) { this.group.remove(m); m.geometry.dispose(); }
-    this.chunks.clear(); this.queue.length = 0; this.dirty.clear();
+    this.chunks.clear(); this.queue.length = 0; this.dirty.clear();this._lodChanged=true;
     for (const key of [...this.drapes.keys()]) this._dropDrape(key);
   }
   _dropDrape(key) {
@@ -203,16 +219,20 @@ export class Terrain {
     this.minLevel = above > 60000 ? 2 : above > 6000 ? 1 : 0;
     const budget = speed > 900 ? 1 : this.budget; // fast travel builds one chunk a frame so the frame rate holds
     const want = this._wanted(hx, hz);
-    for (const [key, m] of this.chunks) if (!want.has(key)) { this.group.remove(m); m.geometry.dispose(); this.chunks.delete(key); this.dirty.delete(key); this._dropDrape(key); }
+    for (const [key, m] of this.chunks) if (!want.has(key)) { this.group.remove(m); m.geometry.dispose(); this.chunks.delete(key); this._lodChanged=true;this.dirty.delete(key); this._dropDrape(key); }
     this.queue = [...want.values()].filter((w) => !this.chunks.has(`${w.k}:${w.ix}:${w.iz}`)).sort((a, b) => a.k - b.k || a.d - b.d);
     let built = 0;
-    while (this.queue.length && built < budget) { const w = this.queue.shift(); this._build(w.k, w.ix, w.iz); built++; }
-    if (built < budget && this.dirty.size) { // refine, nearest and finest first
-      const order = [...this.dirty].map((key) => { const w = want.get(key); return w ? { key, ...w } : null; }).filter(Boolean).sort((a, b) => a.k - b.k || a.d - b.d);
-      this.dirty.clear(); // anything not rebuilt this frame is re-added below
-      for (const w of order) { if (built < budget) { this._build(w.k, w.ix, w.iz); built++; } else this.dirty.add(w.key); }
+    // Missing and stale chunks share the same proximity priority. Otherwise
+    // a long horizon queue can starve the ground under an already loaded road.
+    const work=[...this.queue,...[...this.dirty].map(key=>want.get(key)).filter(Boolean)]
+      .sort((a,b)=>a.k-b.k||a.d-b.d);
+    for(const w of work){
+      if(built>=budget)break;
+      const key=`${w.k}:${w.ix}:${w.iz}`;
+      this._build(w.k,w.ix,w.iz);this.dirty.delete(key);built++;
     }
-    this._requestDrapes(want);
+    this.queue=this.queue.filter(w=>!this.chunks.has(`${w.k}:${w.ix}:${w.iz}`));
+    this._clipLOD();this._requestDrapes(want);
     return this.queue.length; // chunks still pending
   }
 
@@ -229,11 +249,28 @@ export class Terrain {
       counts[w.k]++;
       if(!this.chunks.has(`${w.k}:${w.ix}:${w.iz}`))this._build(w.k,w.ix,w.iz);
     }
-    this._requestDrapes(new Map(want.map(w=>[`${w.k}:${w.ix}:${w.iz}`,w])));
+    this._clipLOD();this._requestDrapes(new Map(want.map(w=>[`${w.k}:${w.ix}:${w.iz}`,w])));
   }
 
   /** Synchronous full mesh build for test harnesses. */
   flush(hx, hz) { const save = this.budget; this.budget = 1e9; this.update(hx, hz); this.budget = save; }
+
+  _clipLOD(){
+    if(!this._lodChanged)return;this._lodChanged=false;
+    const has=(k,x,z)=>this.chunks.has(`${k}:${x}:${z}`);
+    for(const [key,m] of this.chunks){
+      const [k,x,z]=key.split(':').map(Number);if(!k)continue;
+      const ratio=LEVELS[k].size/LEVELS[k-1].size;
+      // Only this tile's finer neighbors can affect its overlap mask.
+      let signature='';
+      for(let j=-1;j<=ratio;j++)for(let i=-1;i<=ratio;i++)signature+=has(k-1,x*ratio+i,z*ratio+j)?'1':'0';
+      if(m.userData.lodSignature===signature)continue;
+      const previous=m.userData.lodSignature;m.userData.lodSignature=signature;
+      if(!signature.includes('1')&&!previous?.includes('1'))continue;
+      const indices=terrainLODIndices(k,x,z,has);
+      const index=m.geometry.index;index.array.set(indices);index.needsUpdate=true;m.geometry.setDrawRange(0,indices.length);
+    }
+  }
 
   _build(k, ix, iz) {
     const L = LEVELS[k], n = L.n, S = L.size, N = n + 1;
@@ -301,6 +338,6 @@ export class Terrain {
     this.group.add(m);
     const old = this.chunks.get(key);
     if (old) { this.group.remove(old); old.geometry.dispose(); }
-    this.chunks.set(key, m);
+    this.chunks.set(key, m);this._lodChanged=true;
   }
 }

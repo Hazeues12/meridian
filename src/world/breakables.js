@@ -47,12 +47,34 @@ function limb(a,b,r0,r1){
  const from=new THREE.Vector3(...a),to=new THREE.Vector3(...b),d=to.clone().sub(from);
  return new THREE.CylinderGeometry(r1,r0,d.length(),6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(unit,d.clone().normalize())).translate(...from.lerp(to,.5).toArray());
 }
-function botany(kind){
+export function botany(kind){
  const brush=kind==='brush',pine=kind==='pine',palm=kind==='palm';
  const wood=[limb([0,0,0],[.018,brush?.59:palm?.94:.84,0],brush?.033:.058,.012)], leaf=[];
- const ico=(x,y,z,sx,sy,sz)=>posed(new THREE.IcosahedronGeometry(1,1),x,y,z,sx,sy,sz);
+ const ico=(x,y,z,sx,sy,sz,seed=0,detail=1)=>{
+  const geo=new THREE.IcosahedronGeometry(1,detail),p=geo.attributes.position;
+  for(let i=0;i<p.count;i++){
+   const X=p.getX(i),Y=p.getY(i),Z=p.getZ(i),r=.91+.19*hash(X+seed,Z+Y*.79,7);
+   p.setXYZ(i,X*r,Y*r,Z*r);
+  }
+  // Keep the sphere's smooth radial normals instead of faceting the crown into rocks.
+  return posed(geo,x,y,z,sx,sy,sz);
+ };
  if(pine){
-  for(let i=0;i<4;i++){const g=new THREE.ConeGeometry(.26-i*.04,.33,7);g.rotateY(i*.68);g.translate(0,.46+i*.12,0);leaf.push(g);}
+  for(let i=0;i<5;i++){
+   const width=.29-i*.046,y=.42+i*.12;
+   // Interpenetrating, asymmetric bough masses instead of disconnected cones.
+   const g=new THREE.ConeGeometry(width,.39,12,2);
+   const p=g.attributes.position;
+   for(let j=0;j<p.count;j++){
+    const X=p.getX(j),Y=p.getY(j),Z=p.getZ(j),a=Math.atan2(Z,X);
+    const r=1+.18*Math.cos(a*5+i*1.9)+.09*Math.sin(a*3+i);
+    p.setXYZ(j,X*r,Y-.035*Math.cos(a*5+i)*Math.min(1,Math.hypot(X,Z)/width),Z*r);
+   }
+   g.computeVertexNormals();g.rotateY(i*.58);g.translate(0,y,0);leaf.push(g);
+   for(let k=0;k<5;k++){
+    const a=k*2*Math.PI/5+i*.83;leaf.push(ico(Math.cos(a)*width*.74,y-.105,Math.sin(a)*width*.74,width*.39,.068,width*.36,i*7+k+61,0));
+   }
+  }
  }else{
   for(let i=0;i<(palm?8:5);i++){
    const a=i*2.39996,x=Math.cos(a),z=Math.sin(a);
@@ -65,24 +87,36 @@ function botany(kind){
    }else{
     const spread=brush?.37:.24,h=brush?.48:.71+i%2*.07;
     wood.push(limb([0,brush?.12:.40,0],[x*spread,h,z*spread],brush?.024:.024,.006));
-    leaf.push(ico(x*spread,h+.04,z*spread,brush?.36:.21,brush?.29:.20,brush?.35:.22));
+    const rad=brush?.29:.18;
+    leaf.push(ico(x*spread,h+.04,z*spread,rad,rad*(.91+.23*hash(x,z,i)),rad*1.13,i));
+    // Broken silhouettes and smaller leaf masses, not identical perfect spheres.
+    for(let j=0;j<3;j++){
+      const a2=a+(j-1)*.71,spread2=spread+rad*(.45+.19*j),sy=rad*(.48+.11*j);
+      leaf.push(ico(Math.cos(a2)*spread2,h+.02+(j%2)*rad*.58,Math.sin(a2)*spread2,sy,sy*.82,sy*1.07,i*3+j+11,0));
+    }
    }
   }
-  if(!palm)leaf.push(ico(0,brush?.75:.93,0,brush?.35:.23,.19,brush?.33:.23));
+  if(!palm)leaf.push(ico(.025,brush?.69:.88,-.04,brush?.29:.22,.18,brush?.27:.22,43));
  }
  const merge=arr=>{
   const all=arr.map(g=>g.index?g.toNonIndexed():g);
   const out=mergeGeometries(all);for(const g of new Set([...arr,...all]))g.dispose();return out;
  };
- return [merge(wood),merge(leaf)];
+ const crown=merge(leaf),P=crown.attributes.position,col=new Float32Array(P.count*3);
+ for(let i=0;i<P.count;i++){
+  const x=P.getX(i),y=P.getY(i),z=P.getZ(i),v=.64+.24*hash(x*37,z*37,y*27)+.15*Math.min(1,y);
+  col.set([v*.98,v,v*.93],i*3);
+ }
+ crown.setAttribute('color',new THREE.BufferAttribute(col,3));
+ return [merge(wood),crown];
 }
 
 export class Breakables{
  constructor(game,low){
   this.g=game;this.low=low;this.root=new THREE.Group();game.scene.add(this.root);
   this.trunk=new THREE.MeshStandardMaterial({color:0x675040,roughness:.97});
-  this.green=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.94,side:THREE.DoubleSide});
-  this.crowns=Object.fromEntries(['pine','palm','broadleaf'].map((type,i)=>[type,new THREE.MeshStandardMaterial({color:[0x416739,0x628e36,0x56823b][i],roughness:.92,side:THREE.DoubleSide})]));
+  this.green=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.94,side:THREE.DoubleSide,vertexColors:true});
+  this.crowns=Object.fromEntries(['pine','palm','broadleaf'].map((type,i)=>[type,new THREE.MeshStandardMaterial({color:[0x416739,0x628e36,0x56823b][i],roughness:.92,side:THREE.DoubleSide,vertexColors:true})]));
   this.stumps=new THREE.InstancedMesh(new THREE.CylinderGeometry(.85,1,1,8),this.trunk,low?72:140);
   this.stumps.count=0;this.stumps.frustumCulled=false;this.root.add(this.stumps);
   this.wood=new THREE.CylinderGeometry(.76,1,1,7);

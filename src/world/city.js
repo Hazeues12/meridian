@@ -147,9 +147,12 @@ const WINDOWS_FRAG_BODY = `
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, pane, win * wall * 0.85 * near);
     if (glassT > 0.5) { // glass towers: tinted curtain walls at every distance (teal, blue, silver or bronze), mirroring the sky mostly at grazing angles
-      float gs = h21(id * 5.3 + 2.1);
+      // Stable facade tint; per-pane variation is restrained, not a
+      // randomly colored checkerboard of glass tiles.
+      float gs = h21(vec2(floor(dot(vWPos,wn)/2.), vBH.x+vBH.y));
       vec3 tint = gs < 0.38 ? vec3(0.13, 0.27, 0.31) : gs < 0.7 ? vec3(0.14, 0.20, 0.30) : gs < 0.88 ? vec3(0.30, 0.32, 0.34) : vec3(0.22, 0.18, 0.14);
-      diffuseColor.rgb = mix(diffuseColor.rgb, tint, wall * 0.9); // the whole face is glass, near or far (no window speckle)
+      tint *= .92 + .14 * h21(id*5.3+2.1);
+      diffuseColor.rgb = mix(diffuseColor.rgb, tint, wall * 0.86); // the whole face is glass, near or far (no window speckle)
       float fw = fwidth(yb / 3.4), slab = pow(0.5 + 0.5 * cos(6.2832 * yb / 3.4), 6.0) * (1.0 - smoothstep(0.12, 0.35, fw)); // soft floor bands that fade out long before they could alias
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.76, 0.78), slab * wall * 0.45);
       vec3 Vg = normalize(vWPos - cameraPosition); float fr = pow(1.0 - clamp(abs(dot(Vg, wn)), 0.0, 1.0), 3.0);
@@ -212,11 +215,11 @@ function roadMaterial(){
   sh.vertexShader='attribute vec4 aRoadPaint;varying vec4 vRoadPaint;varying vec2 streetXZ;\n'+sh.vertexShader.replace('#include <project_vertex>',`streetXZ=(modelMatrix*vec4(position,1.)).xz;vRoadPaint=aRoadPaint;
     #include <project_vertex>`);
   sh.fragmentShader='varying vec4 vRoadPaint;varying vec2 streetXZ;\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-    vec2 grainGrid=streetXZ*4.5;
+    vec2 grainGrid=streetXZ*20.;
     float grain=fract(sin(dot(floor(grainGrid),vec2(23.47,87.13)))*28657.619)-.5;
     float stipple=1.-smoothstep(.23,.95,max(fwidth(grainGrid.x),fwidth(grainGrid.y)));
     float asphaltPatch=.96+.035*sin(streetXZ.x*.13+sin(streetXZ.y*.17))+.033*cos(streetXZ.y*.21);
-    diffuseColor.rgb*=asphaltPatch+.15*grain*stipple;
+    diffuseColor.rgb*=asphaltPatch+.065*grain*stipple;
     float code=floor(vRoadPaint.z+.0001), halfW=vRoadPaint.w, across=vRoadPaint.x;
     float family=floor(max(0.,code-1.)/4.);
     float kind=code<.5?0.:mod(code-1.,4.)+1.;
@@ -506,7 +509,9 @@ export class City {
       const cur = rec.cell;
       if(cur?.parks?.length){const v=!this.hasAerial?.(rec.b.cx,rec.b.cz);for(const m of cur.parks)m.visible=v;}
       if (cur) { if (cur.detail === 0 && d < NEAR + 600) detail = 0; if (cur.detail === 1 && d > NEAR - 300) detail = 1; }
-      if (cur && cur.detail === detail && !rec.dirty) { rec.task = null; continue; }
+      // Keep an in-progress same-detail reseat alive across frame budgets.
+      // Cancelling it here left streets on the old coarse terrain indefinitely.
+      if (cur && cur.detail === detail && !rec.dirty && !rec.task) continue;
       if (!rec.task || rec.task.detail !== detail || rec.dirty) { rec.task = { gen: this._build(rec, detail), detail }; rec.dirty = false; }
       work.push({ rec, d });
     }

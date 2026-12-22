@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import puppeteer from 'puppeteer-core';
 
-const file=process.argv[2]??'dist/meridian.html', baseline=process.argv.includes('--baseline');
+const file=process.argv.slice(2).find(x=>!x.startsWith('--'))??'dist/meridian.html', baseline=process.argv.includes('--baseline');
 const target=pathToFileURL(resolve(file)).href;
 const dir=process.env.SHOTS??'/tmp/meridian-visual';mkdirSync(dir,{recursive:true});
 const stages=[
@@ -15,7 +15,7 @@ const stages=[
 ];
 const browser=await puppeteer.launch({executablePath:process.env.CHROME||'/usr/bin/google-chrome',args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
- for(const touch of [false,true]){
+ for(const touch of process.argv.includes('--desktop-only')?[false]:[false,true]){
   const p=await browser.newPage(),err=[];
   p.on('pageerror',e=>err.push(e.message));
   p.on('console',m=>{if(/WebGLProgram|THREE.*shader|bus handler/i.test(m.text()))err.push(m.text().slice(0,300));});
@@ -24,9 +24,16 @@ try{
   await p.goto(target+'?touch='+(touch?1:0));
   await p.waitForFunction('window.__meridian?.city',{timeout:90000});
   await p.evaluate(()=>{const g=__meridian;cancelAnimationFrame(g._raf);g.skipRender=true;});
-  for(const [name,lat,lon,h,eye,look] of stages){
+  for(const [name,lat,lon,h,eye,look] of process.argv.includes('--wales-only')?stages.slice(-1):stages){
    await p.evaluate((lat,lon,h)=>{const g=__meridian;g.teleport(lat,lon,h);g.clock.lon=lon;g.clock.setLocalHour(13);g.step(.03);},lat,lon,h);
    await p.waitForFunction(()=>{const g=__meridian;g.step(.033);return g.stream.near(g.fs.x,g.fs.z,150).some(r=>g.city.recs.get(r.key)?.cell&&r.tile.arrays.r_class.length>0);},{timeout:20000,polling:100});
+   // Arrival is progressive. Check that local elevation and refreshed city meshes
+   // have actually finished before calling a view a final visual result.
+   await p.waitForFunction(()=>{
+    const g=__meridian;for(let i=0;i<4;i++)g.step(.033);
+    const f=g.fs,near=[...g.city.recs.values()].filter(r=>Math.hypot(r.b.cx-f.x,r.b.cz-f.z)-r.b.r*.5<400);
+    return near.length>0&&near.every(r=>r.cell&&!r.task&&!r.dirty)&&![...g.terrain.dirty].some(k=>k.startsWith('0:'))&&g.terrain.queue.every(q=>q.k!==0);
+   },{timeout:85000,polling:170});
    const r=await p.evaluate((eye,look)=>{
     const g=__meridian,f=g.fs;for(let i=0;i<14;i++)g.step(.029);
     const y=g.terrain.groundAt(f.x,f.z),h=(x,z)=>g.terrain.surfaceAt?.(x,z)??g.terrain.groundAt(x,z);
