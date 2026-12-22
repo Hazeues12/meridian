@@ -426,3 +426,7 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
 - A sparse OSM building tile can have many mapped roads but almost no buildings. Never fill by guessing. Match and stream independently attributable Overture building footprints after base map arrival, with a separate same-site starter inventory for verified sparse regions.
 - In six specific Winburg/Sandton tiles, 9,129 additional independent candidates were eligible before resident caps. Actual phone-width rendering picked 666 and 1,250 supplemental buildings at the two arrivals. Distinguish source counts from in-game resident counts.
 - Verify the actual highway graph against terrain and local government sources, and street HUD on the playable ground; a valid city point does not verify a rural road seam. Six actual tiles connect the N1 to Winburg. Tests, sources and remaining photo differences belong in the geography and visual audit, not a blanket global accuracy claim.
+
+### Local road markings
+- Paint is part of a city's cultural fidelity. Use source-backed regional conventions without claiming exact street paint. South Africa distinguishes the yellow traffic-left edge from the white right edge; a one-way reverse geometry must swap sides, while major two-way roads use yellow outside edges.
+- Pack shader categories and sub-fields so large real lane counts cannot carry into the neighboring paint family. Test both direction encodings and actual map tiles.

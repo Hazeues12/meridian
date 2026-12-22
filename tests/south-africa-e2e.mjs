@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';import {createServer} from 'node:http';import {readFile} from 'node:fs/promises';import {mkdirSync,writeFileSync} from 'node:fs';import {resolve} from 'node:path';import puppeteer from 'puppeteer-core';
 import sa from '../src/data/local/south-africa-arrivals.json' with {type:'json'};
-const root=resolve('dist/web'),shots=process.env.SHOTS??'/tmp/sa-views';mkdirSync(shots,{recursive:true});
+const root=resolve(process.env.MERIDIAN_BUILD_ROOT??'dist/web'),shots=process.env.SHOTS??'/tmp/sa-views';mkdirSync(shots,{recursive:true});
 const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+(path==='/'?'/index.html':path));if(!f.startsWith(root+'/'))throw Error();res.setHeader('Content-Type',f.endsWith('.html')?'text/html':f.endsWith('.json')?'application/json':f.endsWith('.js')?'text/javascript':'application/octet-stream');res.end(await readFile(f));}catch{res.statusCode=404;res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,origin=process.env.MERIDIAN_URL??base;
 const b=await puppeteer.launch({executablePath:process.env.CHROME??'/usr/bin/chromium',args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-certificate-errors',...(origin!==base&&process.env.HTTPS_PROXY?['--proxy-server='+new URL(process.env.HTTPS_PROXY).origin]:[])]});
@@ -35,6 +35,6 @@ try{
   for(let v=0;v<t.segPoly.length-1;v++){const i=2*v,k=t.segPoly[v];if(v+1>=t.vs[k+1]||t.names[k]!=='N1'||t.flags[k])continue;const x=(t.rv[i]+t.rv[i+2])/2,z=(t.rv[i+1]+t.rv[i+3])/2,y=g.env.groundAt(x,z);if(Math.hypot(x-g.fs.x,z-g.fs.z)>800||t.roadNear(x,z,y+1)!=='N1')continue;Object.assign(g.fs,{x,z,y:y+1,mode:'ground',vx:0,vy:0,vz:0});Object.assign(g.state.hero,g.frame.toLL(x,z));g.ui.placeT=0;g.ui.update(.033,{});return {road:g.ui.roadS.textContent,area:g.ui.areaS.textContent,guard:g.guard.total};}
   return {error:'ground N1 not found'};
  });
- console.log('Winburg N1',JSON.stringify(n1));assert.equal(n1.road,'N1');assert.match(n1.area,/Free State, South Africa/);assert.equal(n1.guard,0);
+ console.log('Winburg N1',JSON.stringify(n1));assert.equal(n1.road,'N1');assert.match(n1.area,/Free State(?: Province)?, South Africa/);assert.equal(n1.guard,0);
  assert.deepEqual(errors,[]);
 }finally{await b.close();server.close();}

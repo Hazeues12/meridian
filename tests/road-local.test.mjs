@@ -31,3 +31,20 @@ test('car HUD uses the local unit and bilingual labels do not invent text',()=>{
  assert.equal(placeLabel({name:'Chiyoda',nativeName:'千代田区'},'Tokyo'),'千代田区 · Chiyoda, Tokyo');
  assert.equal(placeLabel({name:'Chicago',nativeName:'Chicago'},'Chicago'),'Chicago');
 });
+
+test('South Africa major roads keep yellow on the traffic-left shoulder and white on the right',()=>{
+ assert.equal(markingCode({c:1,lanes:2,id:710}),18);
+ assert.equal(markingCode({c:1,lanes:3,oneWay:true,direction:1,id:710}),23);
+ assert.equal(markingCode({c:1,lanes:3,oneWay:true,direction:-1,id:710}),27);
+ assert.equal(markingCode({c:1,form:3,lanes:1,oneWay:true,direction:-1,id:710}),28);
+ assert.equal(markingCode({c:3,lanes:2,id:710}),2); // smaller road convention unchanged
+ assert.equal(markingCode({c:1,surface:2,id:710}),0);
+ const arrays={r_class:[1,1],r_vstart:[0,2,4],r_v:[0,0,60,0,0,20,60,20],r_flag:[0,0],r_lanes:[12,3],r_dir:[1,-1],r_form:[1,1]};
+ const geom=buildRibbons(arrays,[0,2],{cx:0,cz:0,groundAt:()=>0,countryId:710});
+ const codes=new Set([...geom.roadPaint].filter((_,i)=>i%4===2).map(Math.floor));
+ assert.ok(codes.has(23)&&codes.has(27),JSON.stringify([...codes]));
+ assert.ok(!codes.has(24)); // twelve lanes must not carry into the next family
+ const generic=buildRibbons(arrays,[0],{cx:0,cz:0,groundAt:()=>0,countryId:840});
+ const genericCodes=[...generic.roadPaint].filter((n,i)=>i%4===2&&n>0).map(Math.floor);
+ assert.ok(genericCodes.length&&genericCodes.every(n=>n===3));
+});

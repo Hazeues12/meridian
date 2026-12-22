@@ -444,11 +444,11 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
    const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/len2));
    return (roadY?.[v]??groundAt(...a))*(1-t)+(roadY?.[v+1]??groundAt(...b))*t+.03;
   }:(x,z)=>terrain(x,z)+roadLift(c);
-  const basePaint=markingCode({c,form,surface,lanes,oneWay,id:countryId,yellow:yellowCenter});
+  const basePaint=markingCode({c,form,surface,lanes,oneWay,direction:arrays.r_dir?.[p]??1,id:countryId,yellow:yellowCenter});
   const marks=detail===0&&basePaint>0,half=Math.max(.3,w);
   const n=[-d[1],d[0]],orientation=d[0]<-.02||Math.abs(d[0])<.02&&d[1]<0?-1:1;
   const style=marks?pt=>[(pt[0]-a[0])*n[0]+(pt[1]-a[1])*n[1],
-       (pt[0]*d[0]+pt[1]*d[1])*orientation,basePaint+.1*(lanes||(c===1?3:2)),half]:null;
+       (pt[0]*d[0]+pt[1]*d[1])*orientation,basePaint+.1*Math.min(9,lanes||(c===1?3:2)),half]:null;
   add(q,h,rgb,bridge?0:surfaceStep,style);
   if(bridge){
    // Separate mapped ways can meet on a curve. Seal only equal-height

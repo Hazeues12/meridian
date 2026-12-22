@@ -12,9 +12,17 @@ export const roadSpeed=(mps,id,driving=false)=>{
 };
 
 // 1: yellow opposing line, 2: white opposing, 3: white same-way lane,
-// 4: ramp edge only. Higher groups select a jurisdiction's paint module.
-export function markingCode({c,form=0,surface=0,lanes=0,oneWay=false,id=0,yellow=false}){
+// 4: edge only. Higher groups select a jurisdiction's paint module.
+// South Africa groups 4/5/6 distinguish two-way, forward and reversed
+// carriageways so the yellow shoulder line stays on the actual left.
+export function markingCode({c,form=0,surface=0,lanes=0,oneWay=false,direction=1,id=0,yellow=false}){
  if(surface===2||c<1||c>=5)return 0;
+ // The manual specifies yellow left and white right edge lines. Apply
+ // the approximation only to major roads and known one-way ramps.
+ if(id===710&&(c<=2||form===3)&&surface!==2){
+  if(!oneWay&&form!==3&&lanes!==1)return 18; // white opposing, yellow shoulders
+  if(oneWay){const family=direction<0?6:5;const kind=form===3||lanes===1||(!lanes&&form!==1)?4:3;return kind+family*4;}
+ }
  let kind=0;
  if(form===3)kind=4;
  else if(oneWay)kind=c<=3&&lanes!==1&&(lanes>=2||form===1)?3:0;

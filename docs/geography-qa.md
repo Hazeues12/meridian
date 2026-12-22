@@ -169,3 +169,25 @@ The final coordinate fast-travel regression also landed on the mapped N1
 near Makeleketle, displaying “N1” and “Near Makeleketle, Free State, South Africa”
 with zero guard errors while external providers remained blocked.
 448 automated tests passed.
+
+### Local road paint follow-up (South Africa)
+
+The [South African Department of Transport's SADC Road Traffic Signs
+Manual volume 1, chapter 7, §7.2.8](https://www.transport.gov.za/wp-content/uploads/2023/02/V1C7.pdf#page=34)
+specifies continuous yellow left-edge and white right-edge markings.
+Use yellow outside edges on major two-way paved roads, and preserve the
+actual map direction for the yellow traffic-left and white traffic-right
+edges on major one-way carriageways and ramps. Narrow/minor roads,
+unmarked local-road approximations and unpaved surfaces do not acquire
+new lines. This is a regional visual convention, not surveyed markings.
+The shader keeps the ordinary white centre/lane marking separate. The
+lane-count encoding is also capped at nine visual slots to stop a 10+
+lane value accidentally changing the jurisdiction's paint family.
+
+On the actual mapped N1 near Makeleketle (same source, camera and 390×844
+viewport), the previously deployed shader exposed generic paint codes
+2/3/4. The candidate produces regional codes 23/24 with white lanes and
+the yellow left shoulder clearly visible. The real ground HUD still
+reads N1 and Free State, and no WebGL or engine guard errors occurred.
+The source and vehicle geometry did not change; this is not a survey
+of the exact markings on the current construction sections.

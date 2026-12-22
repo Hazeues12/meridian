@@ -259,10 +259,12 @@ function roadMaterial(){
     float dist=kind==3.?divider:abs(across);
     float center=(1.-smoothstep(.062,.062+footprint,dist))*dash*clarity;
     center*=step(.5,kind)*step(kind,3.)*step(abs(across),halfW-1.4);
-    float edge=(1.-smoothstep(.060,.060+footprint,abs(abs(across)-halfW+.34)))*step(2.5,kind)*clarity;
+    float edge=(1.-smoothstep(.060,.060+footprint,abs(abs(across)-halfW+.34)))*max(step(2.5,kind),step(3.5,family))*clarity;
     vec3 stripe=kind==1.?vec3(.72,.48,.095):vec3(.71,.73,.72);
     diffuseColor.rgb=mix(diffuseColor.rgb,stripe,center*.88);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.75,.73),edge*.88);`);
+    float yellowEdge=family==4.?1.:family==5.?1.-step(0.,across):family==6.?step(0.,across):0.;
+    vec3 edgeStripe=mix(vec3(.74,.75,.73),vec3(.78,.54,.09),yellowEdge);
+    diffuseColor.rgb=mix(diffuseColor.rgb,edgeStripe,edge*.88);`);
  };
  return m;
 }
