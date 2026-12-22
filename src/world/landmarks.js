@@ -4,6 +4,7 @@
 // collapses lose their support and come down too, so knocking out the base of a tower brings the top down with it.
 // Destroyed parts are remembered; crews rebuild a landmark a week (real time) after it falls.
 import * as THREE from 'three';
+import { addDetail } from './landmark-detail.js';
 
 const B = (x, z, w, d, y0, y1, c, rot = 0) => ({ s: 'box', x, z, w, d, y0, y1, c, rot });
 const BL = (...a) => ({ ...B(...a), lat: true }); // an open iron lattice: you see through it
@@ -61,6 +62,43 @@ export const LANDMARKS = [
   { id: 'moai', name: 'Moai of Ahu Tongariki', country: 'Chile', lat: -27.12568, lon: -109.27675, parts: [B(0, 0, 100, 6, 0, 3, 0x6a645c), ...Array.from({ length: 15 }, (_, i) => B(-46 + i * 6.6, 0, 2.6, 2, 3, 12, 0x7a6e62))] },
 ];
 
+
+// More of the world: towers, bridges, castles, monuments and gates on every inhabited continent.
+const sph = (x, y, z, r, c, o = {}) => ({ t: 'sph', x, y, z, r, c, ...o });
+LANDMARKS.push(
+  { id: 'spasskaya', name: 'Spasskaya Tower, Kremlin', country: 'Russia', lat: 55.75250, lon: 37.62140, parts: [B(0, 0, 18, 18, 0, 34, 0xa83a30), B(0, 0, 14, 14, 34, 48, 0xb04238), B(0, 0, 10, 10, 48, 56, 0xa83a30), { ...PY(0, 0, 9, 56, 67, 0x3e6a4a), decor: [sph(0, 69.5, 0, 1.8, 0xff2020, { emis: 0xff2020 })] }] },
+  { id: 'motherland', name: 'The Motherland Calls', country: 'Russia', lat: 48.74250, lon: 44.53710, parts: [B(0, 0, 16, 16, 0, 16, 0x8a8a84), CY(0, 0, 4.5, 16, 52, 0xc8c4bc, 3), { ...CY(0, 0, 2, 52, 68, 0xc8c4bc, 1.6), decor: [{ t: 'beam', a: [3, 60, 0], b: [12, 85, -6], w: 1.2, c: 0xd8d8d8, metal: 1 }, { t: 'beam', a: [-3, 60, 0], b: [-10, 66, 4], w: 1.6, c: 0xc8c4bc }] }] },
+  { id: 'neuschwanstein', name: 'Neuschwanstein Castle', country: 'Germany', lat: 47.55760, lon: 10.74980, parts: [B(0, 0, 110, 24, 0, 28, 0xe8e2d4), B(-30, 0, 26, 20, 28, 38, 0xe8e2d4), { ...CY(30, 0, 6, 28, 58, 0xe8e2d4), decor: [{ t: 'cyl', x: 30, y: 63, r: 6.6, r2: 0.3, h: 10, c: 0x5a7aa0 }] }, { ...CY(48, -8, 4, 0, 46, 0xe8e2d4), decor: [{ t: 'cyl', x: 48, z: -8, y: 50, r: 4.6, r2: 0.3, h: 8, c: 0x5a7aa0 }] }, { ...B(0, 0, 112, 26, 28, 30, 0x7a3a34), decor: [{ t: 'box', y: 33, w: 108, h: 6, d: 1, rx: 0.6, c: 0x5a7aa0 }] }] },
+  { id: 'fernsehturm', name: 'Berlin TV Tower', country: 'Germany', lat: 52.52080, lon: 13.40940, parts: [CY(0, 0, 9, 0, 200, 0xd8d8d4, 5), { ...CY(0, 0, 16, 200, 232, 0xb8bcc0), hide: true, decor: [sph(0, 216, 0, 16, 0xb8bcc0, { metal: 1 })] }, CY(0, 0, 3, 232, 300, 0xd8d8d4), { ...CO(0, 0, 1.6, 300, 368, 0xe8e8e8), decor: [{ t: 'box', y: 330, w: 0.8, h: 76, d: 0.8, c: 0xd83030 }] }] },
+  { id: 'atomium', name: 'Atomium', country: 'Belgium', lat: 50.89490, lon: 4.34150, parts: (() => { const P = [], c = 0xc8ccd0, r = 9; const pts = [[0, 4, 0], [0, 98, 0], [0, 51, 0]]; for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { pts.push([sx * 26, 51 + (sx * sz > 0 ? 23 : -23), sz * 26]); } pts.push([36, 51, 0], [-36, 51, 0]); P.push({ ...B(0, 0, 4, 4, 0, 42, c), decor: [{ t: 'beam', a: [0, 4, 0], b: [0, 98, 0], w: 3.3, c, metal: 1 }] }); for (const [x, y, z] of pts) P.push({ ...B(x, z, r * 1.6, r * 1.6, Math.max(0, y - r), y + r, c), hide: true, decor: [sph(x, y, z, r, c, { metal: 1 }), { t: 'beam', a: [0, 51, 0], b: [x, y, z], w: 3, c, metal: 1 }] }); return P; })() },
+  { id: 'kinderdijk', name: 'Windmills of Kinderdijk', country: 'Netherlands', lat: 51.88560, lon: 4.63770, parts: [0, 1, 2, 3, 4].map((i) => ({ ...CY(i * 90, i * 20, 6, 0, 18, 0x6a5a4a, 4.2), decor: [{ t: 'cyl', x: i * 90, z: i * 20, y: 20, r: 4.4, r2: 1.5, h: 4, c: 0x3a3a3a }, ...[0, 1, 2, 3].map((b) => ({ t: 'box', x: i * 90, y: 18, z: i * 20 - 5, w: 2, h: 26, d: 0.4, rz: b * Math.PI / 2 + 0.3, c: 0xd8d0c0 }))] })) },
+  { id: 'belem', name: 'Belém Tower', country: 'Portugal', lat: 38.69160, lon: -9.21600, parts: [B(0, 0, 40, 30, 0, 9, 0xe8dcc4), B(-6, 0, 14, 14, 9, 30, 0xe8dcc4), { ...B(-6, 0, 15, 15, 30, 33, 0xdcd0b8), decor: [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => ({ t: 'cyl', x: -6 + a * 7, z: b * 7, y: 35, r: 1.2, h: 4, c: 0xe8dcc4 })) }] },
+  { id: 'hu-parliament', name: 'Hungarian Parliament Building', country: 'Hungary', lat: 47.50710, lon: 19.04560, parts: [B(0, 0, 268, 60, 0, 30, 0xe6dcc8), { ...CY(0, 0, 22, 30, 66, 0xe6dcc8), decor: [{ t: 'cyl', y: 81, r: 20, r2: 1.5, h: 30, seg: 16, c: 0x8a3a30 }] }, ...[-110, -60, 60, 110].map((x) => ({ ...B(x, -28, 6, 6, 30, 58, 0xe6dcc8), decor: [{ t: 'cyl', x, z: -28, y: 62, r: 3, r2: 0.2, h: 8, c: 0x8a3a30 }] }))] },
+  { id: 'edinburgh', name: 'Edinburgh Castle', country: 'United Kingdom', lat: 55.94860, lon: -3.19990, own: true, parts: [B(0, 0, 160, 70, 0, 12, 0x7a7468), B(-40, 0, 40, 26, 12, 28, 0x8a8478), B(30, -10, 30, 20, 12, 32, 0x8a8478), CY(-70, 10, 8, 12, 30, 0x8a8478)] },
+  { id: 'galata', name: 'Galata Tower', country: 'Turkey', lat: 41.02560, lon: 28.97440, parts: [CY(0, 0, 8.5, 0, 52, 0xb0a08a, 8), { ...CO(0, 0, 9.2, 52, 67, 0x3a4a5a), decor: [{ t: 'cyl', y: 49, r: 9, h: 4, c: 0x605040, open: 1 }] }] },
+  { id: 'azadi', name: 'Azadi Tower', country: 'Iran', lat: 35.69970, lon: 51.33800, parts: [{ ...B(-18, 0, 12, 40, 0, 26, 0xe8e2d8), decor: [{ t: 'beam', a: [-26, 0, 0], b: [-5, 30, 0], w: 10, c: 0xe8e2d8 }] }, { ...B(18, 0, 12, 40, 0, 26, 0xe8e2d8), decor: [{ t: 'beam', a: [26, 0, 0], b: [5, 30, 0], w: 10, c: 0xe8e2d8 }] }, { ...B(0, 0, 50, 40, 26, 36, 0xe8e2d8), decor: [{ t: 'cyl', y: 41, r: 9, r2: 4, h: 10, seg: 4, ry: Math.PI / 4, c: 0x7a9ab8 }] }] },
+  { id: 'burj-al-arab', name: 'Burj Al Arab', country: 'United Arab Emirates', lat: 25.14120, lon: 55.18530, parts: [B(0, 0, 80, 60, 0, 12, 0xe0e0e0), { ...B(0, 0, 60, 40, 12, 200, 0xf2f2f2), hide: true, decor: [{ t: 'sph', y: 12, z: -10, r: 60, phi: Math.PI, theta: Math.PI / 2, sy: 3.2, ry: Math.PI / 2, c: 0xf6f6f6 }, { t: 'beam', a: [0, 12, 30], b: [0, 300, 0], w: 8, c: 0xd8d8d8 }] }, { ...B(0, 8, 30, 20, 200, 321, 0xf2f2f2), hide: true, decor: [{ t: 'cyl', y: 214, z: 40, r: 12, h: 2, c: 0xd8d8d8 }] }] },
+  { id: 'kingdom-centre', name: 'Kingdom Centre', country: 'Saudi Arabia', lat: 24.71130, lon: 46.67440, parts: [B(0, 0, 60, 34, 0, 200, 0x8a9aa8), { ...B(-22, 0, 16, 34, 200, 302, 0x8a9aa8), decor: [{ t: 'beam', a: [-30, 200, 0], b: [0, 302, 0], w: 8, c: 0x9aaab8, metal: 1 }] }, { ...B(22, 0, 16, 34, 200, 302, 0x8a9aa8), decor: [{ t: 'beam', a: [30, 200, 0], b: [0, 302, 0], w: 8, c: 0x9aaab8, metal: 1 }, { t: 'box', y: 270, w: 50, h: 3, d: 30, c: 0x7a8a98 }] }] },
+  { id: 'gateway-india', name: 'Gateway of India', country: 'India', lat: 18.92200, lon: 72.83470, parts: [B(-10, 0, 8, 15, 0, 18, 0xc8a878), B(10, 0, 8, 15, 0, 18, 0xc8a878), { ...B(0, 0, 28, 15, 18, 26, 0xc8a878), decor: [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => ({ t: 'cyl', x: a * 12, z: b * 6, y: 28, r: 1.4, r2: 0.3, h: 4, c: 0xc8a878 })) }] },
+  { id: 'india-gate', name: 'India Gate', country: 'India', lat: 28.61290, lon: 77.22950, parts: [B(-9, 0, 8, 10, 0, 28, 0xc89a78), B(9, 0, 8, 10, 0, 28, 0xc89a78), B(0, 0, 26, 10, 28, 36, 0xc89a78), { ...B(0, 0, 12, 8, 36, 42, 0xc89a78), decor: [{ t: 'sph', y: 42, r: 3.5, theta: Math.PI / 2, c: 0xb88a68 }] }] },
+  { id: 'oriental-pearl', name: 'Oriental Pearl Tower', country: 'China', lat: 31.23970, lon: 121.49980, parts: [{ ...B(0, 0, 30, 30, 0, 75, 0xc8c4c8), hide: true, decor: [0, 1, 2].flatMap((i) => { const a = (i / 3) * 2 * Math.PI; return [{ t: 'beam', a: [Math.cos(a) * 30, 0, Math.sin(a) * 30], b: [Math.cos(a) * 9, 75, Math.sin(a) * 9], w: 4, c: 0xd8d4d8 }, { t: 'cyl', x: Math.cos(a) * 9, z: Math.sin(a) * 9, y: 37, r: 3.5, h: 75, c: 0xd8d4d8 }]; }) }, { ...CY(0, 0, 25, 75, 118, 0xb03068), hide: true, decor: [sph(0, 93, 0, 25, 0xb03068, { metal: 1 })] }, CY(0, 0, 4.5, 118, 250, 0xd8d4d8), { ...CY(0, 0, 15, 250, 290, 0xb03068), hide: true, decor: [sph(0, 270, 0, 15, 0xb03068, { metal: 1 })] }, CY(0, 0, 3, 290, 350, 0xd8d4d8), { ...CO(0, 0, 2, 350, 468, 0xe8e8e8), decor: [sph(0, 350, 0, 5.5, 0xb03068)] }] },
+  { id: 'shanghai-tower', name: 'Shanghai Tower', country: 'China', lat: 31.23350, lon: 121.50550, parts: Array.from({ length: 9 }, (_, i) => ({ ...CY(0, 0, 40 - i * 3, i * 63, i * 63 + 63, 0x9aaec0, 38 - i * 3), hide: true, decor: [{ t: 'cyl', y: i * 63 + 31.5, r: 40 - i * 3, r2: 38 - i * 3, h: 63, seg: 3, ry: i * 0.13, c: 0x9aaec0, metal: 1 }] })).concat([CO(0, 0, 10, 567, 632, 0xa8bcd0)]) },
+  { id: 'taipei-101', name: 'Taipei 101', country: 'Taiwan', lat: 25.03400, lon: 121.56450, parts: [B(0, 0, 70, 70, 0, 100, 0x4a7a7a), ...Array.from({ length: 8 }, (_, i) => ({ ...B(0, 0, 52, 52, 100 + i * 32, 132 + i * 32, 0x4a7a7a), hide: true, decor: [{ t: 'cyl', y: 116 + i * 32, r: 32, r2: 38, h: 32, seg: 4, ry: Math.PI / 4, c: 0x4a8080, glass: 1 }] })), B(0, 0, 20, 20, 356, 448, 0x4a7a7a), CO(0, 0, 4, 448, 508, 0xc8d0d0)] },
+  { id: 'n-seoul', name: 'N Seoul Tower', country: 'South Korea', lat: 37.55120, lon: 126.98820, parts: [CY(0, 0, 8, 0, 120, 0xe8e8e8, 6), CY(0, 0, 14, 120, 150, 0xd8d8d8), { ...CO(0, 0, 3, 150, 236, 0xe8e8e8), decor: [{ t: 'box', y: 200, w: 0.8, h: 70, d: 0.8, c: 0xd83030 }] }] },
+  { id: 'lotte-tower', name: 'Lotte World Tower', country: 'South Korea', lat: 37.51260, lon: 127.10250, parts: [...Array.from({ length: 8 }, (_, i) => B(0, 0, 70 - i * 6, 70 - i * 6, i * 62, i * 62 + 62, 0xc8d4dc)), { ...B(0, 0, 18, 18, 496, 555, 0xd0dce4), decor: [{ t: 'cyl', y: 525, r: 13, r2: 0.5, h: 60, seg: 4, ry: Math.PI / 4, c: 0xd0dce4, lat: 1, w: 20 }] }] },
+  { id: 'himeji', name: 'Himeji Castle', country: 'Japan', lat: 34.83940, lon: 134.69390, parts: [B(0, 0, 50, 40, 0, 15, 0x8a8478), ...Array.from({ length: 5 }, (_, i) => ({ ...B(0, 0, 38 - i * 6, 30 - i * 4.5, 15 + i * 6.5, 21.5 + i * 6.5, 0xf0eee8), decor: [{ t: 'cyl', y: 21.5 + i * 6.5, r: (38 - i * 6) * 0.82, r2: (38 - i * 6) * 0.55, h: 2.4, seg: 4, ry: Math.PI / 4, c: 0x5a6a74 }] }))] },
+  { id: 'harbour-bridge', name: 'Sydney Harbour Bridge', country: 'Australia', lat: -33.85230, lon: 151.21080, parts: [{ ...B(0, -260, 30, 50, 0, 89, 0xb0a890), decor: [] }, { ...B(0, 260, 30, 50, 0, 89, 0xb0a890) }, { ...B(0, 0, 30, 400, 49, 55, 0x6a7078), decor: Array.from({ length: 16 }, (_, i) => { const z0 = -250 + i * 31.25, z1 = z0 + 31.25, y = (z) => 49 + 85 * (1 - (z / 252) ** 2); return { t: 'beam', a: [0, y(z0), z0], b: [0, y(z1), z1], w: 8, c: 0x6a7078, lat: 1 }; }) }] },
+  { id: 'sky-tower', name: 'Sky Tower', country: 'New Zealand', lat: -36.84850, lon: 174.76220, parts: [CY(0, 0, 6, 0, 186, 0xe0dcd4), { ...CY(0, 0, 16, 186, 220, 0xd0ccc4), decor: [{ t: 'cyl', y: 200, r: 16.3, h: 6, c: 0x40505c, glass: 1 }] }, CO(0, 0, 2.2, 220, 328, 0xe8e8e8)] },
+  { id: 'monas', name: 'National Monument (Monas)', country: 'Indonesia', lat: -6.17540, lon: 106.82720, parts: [B(0, 0, 45, 45, 0, 17, 0xe8e2d4), B(0, 0, 10, 10, 17, 100, 0xece6d8), { ...B(0, 0, 6, 6, 100, 132, 0xece6d8), decor: [{ t: 'sph', y: 127, r: 4, sy: 1.6, c: 0xe0b040, emis: 0xffb030, metal: 1 }] }] },
+  { id: 'obelisco', name: 'Obelisco de Buenos Aires', country: 'Argentina', lat: -34.60370, lon: -58.38160, parts: [B(0, 0, 6.8, 6.8, 0, 63.5, 0xe8e2d6), PY(0, 0, 3.5, 63.5, 67.5, 0xe0dace)] },
+  { id: 'sun-pyramid', name: 'Pyramid of the Sun, Teotihuacan', country: 'Mexico', lat: 19.69250, lon: -98.84380, parts: [B(0, 0, 225, 222, 0, 20, 0x9a8a72), B(0, 0, 180, 178, 20, 38, 0x9a8a72), B(0, 0, 130, 128, 38, 52, 0x9a8a72), B(0, 0, 80, 78, 52, 62, 0x9a8a72), B(0, 0, 40, 40, 62, 65, 0x9a8a72)] },
+  { id: 'angel', name: 'Angel of Independence', country: 'Mexico', lat: 19.42700, lon: -99.16770, parts: [B(0, 0, 20, 20, 0, 8, 0xd8d0c0), CY(0, 0, 2.2, 8, 36, 0xe0d8c8, 1.8), { ...CY(0, 0, 1.4, 36, 45, 0xd6b24a), decor: [{ t: 'box', y: 42, w: 6, h: 0.4, d: 1.2, rz: 0.3, c: 0xd6b24a, metal: 1 }] }] },
+  { id: 'lincoln', name: 'Lincoln Memorial', country: 'United States', lat: 38.88930, lon: -77.05020, parts: [B(0, 0, 62, 41, 0, 6, 0xe8e4dc), { ...B(0, 0, 52, 30, 6, 23, 0xe8e4dc), decor: [...Array.from({ length: 12 }, (_, i) => ({ t: 'cyl', x: -27.5 + i * 5, y: 14.5, z: -17.5, r: 1.1, h: 17, c: 0xf0ece4 })), ...Array.from({ length: 12 }, (_, i) => ({ t: 'cyl', x: -27.5 + i * 5, y: 14.5, z: 17.5, r: 1.1, h: 17, c: 0xf0ece4 }))] }, B(0, 0, 58, 36, 23, 30, 0xe8e4dc)] },
+  { id: 'hoover', name: 'Hoover Dam', country: 'United States', lat: 36.01600, lon: -114.73770, own: true, parts: Array.from({ length: 9 }, (_, i) => { const a = -0.62 + i * 0.155, R = 300; return B(Math.sin(a) * R, R - Math.cos(a) * R - 40, 48, 14 + (4 - Math.abs(i - 4)) * 10, -150, 71, 0xc8bca8, -a); }) },
+  { id: 'louvre-pyramid', name: 'Louvre Pyramid', country: 'France', lat: 48.86100, lon: 2.33580, parts: [{ ...PY(0, 0, 35, 0, 21.6, 0x9ab0c0), hide: true, decor: [{ t: 'cyl', y: 10.8, r: 24.7, r2: 0.2, h: 21.6, seg: 4, ry: Math.PI / 4, c: 0xaac4d4, glass: 1 }, { t: 'cyl', y: 10.8, r: 24.8, r2: 0.25, h: 21.7, seg: 4, ry: Math.PI / 4, c: 0x6a7a84, lat: 1, w: 35, open: 1 }] }] },
+);
+addDetail(LANDMARKS); // curved legs, clock faces, crowns, onion domes, arcades, sails (world/landmark-detail.js)
+
 const LATTICE = (() => { if (typeof document === 'undefined') return null; const S = 64, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'); g.strokeStyle = '#fff'; g.lineWidth = 5; g.strokeRect(2, 2, S - 4, S - 4); g.lineWidth = 3; g.beginPath(); g.moveTo(0, 0); g.lineTo(S, S); g.moveTo(S, 0); g.lineTo(0, S); g.moveTo(0, S / 2); g.lineTo(S, S / 2); g.stroke(); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
 const D = Math.PI / 180;
 /** The ground plan of a part as a polygon (metres, landmark-local): the shape the building index uses. Pure. */
@@ -81,6 +119,19 @@ export function landmarkArrays(L, ox, oz, skip = new Set()) {
   return { arrays: a, map };
 }
 
+/** Detail pieces that only show (they don't change collision): t = box | cyl | sph | torus | lathe | beam. Absolute landmark coords. */
+export function decorMesh(d, mats) {
+  let g;
+  if (d.t === 'box') g = new THREE.BoxGeometry(d.w, d.h, d.d);
+  else if (d.t === 'cyl') g = new THREE.CylinderGeometry(d.r2 ?? d.r, d.r, d.h, d.seg || 20, 1, !!d.open);
+  else if (d.t === 'sph') g = new THREE.SphereGeometry(d.r, 20, 14, 0, d.phi || 2 * Math.PI, 0, d.theta || Math.PI);
+  else if (d.t === 'torus') g = new THREE.TorusGeometry(d.R, d.r, 8, 32, d.arc || 2 * Math.PI);
+  else if (d.t === 'lathe') g = new THREE.LatheGeometry(d.pts.map(([r, y]) => new THREE.Vector2(r, y)), d.seg || 24);
+  else if (d.t === 'beam') { const a = new THREE.Vector3(...d.a), b = new THREE.Vector3(...d.b), L = a.distanceTo(b); g = new THREE.CylinderGeometry((d.w2 ?? d.w) / Math.SQRT2, d.w / Math.SQRT2, L, 4, 1, true); g.rotateY(Math.PI / 4); const m = new THREE.Mesh(g, mats(d)); m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); return m; }
+  const m = new THREE.Mesh(g, mats(d)); m.position.set(d.x || 0, d.y || 0, d.z || 0);
+  if (d.sy) m.scale.y = d.sy; if (d.rx) m.rotation.x = d.rx; if (d.ry) m.rotation.y = d.ry; if (d.rz) m.rotation.z = d.rz; m.castShadow = true; return m;
+}
+
 function partMesh(p, mat) {
   const h = p.y1 - p.y0; let g;
   if (p.s === 'box') g = new THREE.BoxGeometry(p.w, h, p.d);
@@ -94,6 +145,7 @@ export class Landmarks {
   constructor(game) { this.g = game; this.live = new Map(); this.t = 0; this.root = new THREE.Group(); game.scene.add(this.root); game.state.landmarks ||= {}; game.bus?.on('building:collapsed', (e) => this._collapsed(e)); }
 
   /** Landmarks near (lat, lon), nearest first, with distance in km. */
+  all() { return LANDMARKS; }
   near(lat, lon, km = 50) {
     const out = []; for (const L of LANDMARKS) { const d = 6371 * 2 * Math.asin(Math.sqrt(Math.sin(((L.lat - lat) * D) / 2) ** 2 + Math.cos(lat * D) * Math.cos(L.lat * D) * Math.sin(((L.lon - lon) * D) / 2) ** 2)); if (d <= km) out.push({ L, d }); }
     return out.sort((a, b) => a.d - b.d);
@@ -120,7 +172,9 @@ export class Landmarks {
       ids.set(i, k);
       const mat = new THREE.MeshStandardMaterial({ color: part.c, roughness: 0.82, metalness: part.c === 0xc8ccd0 || part.c === 0xb8c4cc ? 0.6 : 0.05, emissive: 0xffc070, emissiveIntensity: 0 });
       if (part.lat && LATTICE) { const t = LATTICE.clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, Math.round(part.w / 6)), Math.max(1, Math.round((part.y1 - part.y0) / 6))); Object.assign(mat, { alphaMap: t, alphaTest: 0.5, side: THREE.DoubleSide, transparent: false }); }
-      const m = partMesh(part, mat); if (L.own) m.position.y += I.base[i] - g0; grp.add(m); meshes[k] = m; mat.userData.base = new THREE.Color(part.c);
+      const pg = new THREE.Group(), m = partMesh(part, mat); if (part.hide) m.visible = false; pg.add(m); mat.userData.base = new THREE.Color(part.c); // the part and its detail come down together
+      for (const d of part.decor || []) pg.add(decorMesh(d, (q) => this._mat(q, part)));
+      if (L.own) pg.position.y += I.base[i] - g0; grp.add(pg); meshes[k] = pg;
     });
     const r = { L, frame: frameKey, blk, grp, meshes, map, ids, x: p.x, z: p.z, R: Math.max(...L.parts.map((q) => Math.hypot(q.x, q.z) + Math.max(q.w || 0, q.d || 0, (q.r || 0) * 2))) };
     this.live.set(L.id, r); this._clearSite(r);
@@ -154,9 +208,16 @@ export class Landmarks {
     }
   }
 
+  _mat(d, part) {
+    const c = d.c ?? part.c, mat = new THREE.MeshStandardMaterial({ color: c, roughness: d.glass ? 0.15 : 0.8, metalness: d.glass ? 0.7 : d.metal ? 0.6 : 0.05, emissive: d.emis ?? 0xffc070, emissiveIntensity: d.emis ? 0.9 : 0, side: d.open || d.t === 'beam' || d.t === 'sph' ? THREE.DoubleSide : THREE.FrontSide });
+    if (d.lat && LATTICE) { const t = LATTICE.clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, Math.round((d.w || 8) / 5)), Math.max(1, Math.round((d.h || 20) / 5))); Object.assign(mat, { alphaMap: t, alphaTest: 0.5 }); }
+    if (d.glass) { mat.transparent = true; mat.opacity = 0.55; }
+    mat.userData.base = new THREE.Color(c); mat.userData.lit = !!d.emis; return mat;
+  }
+
   /** Damaged parts darken and scorch as they lose strength. */
   _tint() {
     const g = this.g, D2 = g.damage; if (!D2) return; const night = g.sky?.uniforms?.uNight?.value || 0; // floodlit at night, as most of them are
-    for (const r of this.live.values()) for (const [i, k] of r.ids) { const m = r.meshes[k]; if (!m || !m.visible) continue; const hp = D2.hp.has(i) ? D2.hp.get(i) / Math.max(1, D2.maxHp(i)) : 1, want = 0.35 + 0.65 * hp; if (Math.abs((m.userData.k ?? 1) - want) > 0.02) { m.userData.k = want; m.material.color.copy(m.material.userData.base).multiplyScalar(want); } m.material.emissiveIntensity = night * 0.35 * hp; }
+    for (const r of this.live.values()) for (const [i, k] of r.ids) { const m = r.meshes[k]; if (!m || !m.visible) continue; const hp = D2.hp.has(i) ? D2.hp.get(i) / Math.max(1, D2.maxHp(i)) : 1, want = 0.35 + 0.65 * hp; const kk = Math.abs((m.userData.k ?? 1) - want) > 0.02; if (kk) m.userData.k = want; m.traverse((o) => { if (!o.material?.userData?.base) return; if (kk) o.material.color.copy(o.material.userData.base).multiplyScalar(want); o.material.emissiveIntensity = o.material.userData.lit ? 0.4 + night * 0.8 : night * 0.35 * hp; }); }
   }
 }

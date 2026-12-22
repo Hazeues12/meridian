@@ -146,7 +146,7 @@ export class Space {
     const qi = this.q.clone().invert(), toEci = (v) => { const w = V(...v).applyQuaternion(qi); return [w.x, w.y, w.z]; };
     const cp = Math.cos(a.pitch), fwd = toEci([Math.sin(a.yaw) * cp, Math.sin(a.pitch), -Math.cos(a.yaw) * cp]), upE = toEci([0, 1, 0]), right = toEci([Math.cos(a.yaw), 0, Math.sin(a.yaw)]);
     if (inp.tier >= 0) fs.tier = inp.tier; if (inp.tierDelta) fs.tier = Math.max(0, Math.min(SPACE_TIERS.length - 1, fs.tier + inp.tierDelta));
-    const alt = r - b.r - (this.grounded ? 0 : 0), lowSlow = Math.max(0.0012, Math.min(1, alt / (b.r * 0.5))); // near a surface the top speed eases down so you can land
+    const alt = r - b.r - (ROCKY.has(near.id) ? surfaceHeight(near.id, this._bodyDir(near.id, up, jd)) : 0), lowSlow = Math.max(0.0012, Math.min(1, alt / (b.r * 0.5))); // near a surface the top speed eases down so you can land
     let cap = SPACE_TIERS[Math.min(fs.tier, 4)] * (inp.boost ? 3 : 1) * (g.kits?.skill?.('move') ?? 1) * (ROCKY.has(near.id) || near.id === 'sun' ? lowSlow : Math.max(lowSlow, 0.02));
     cap = Math.min(cap, Math.max(0.003, alt * 2.5)); // near any world you can't go faster than it takes to reach it in under half a second: no overshooting into the ground
     const want = add(add(scale(fwd, (inp.throttle || 0) * cap), scale(right, (inp.strafe || 0) * cap * 0.5)), scale(upE, (inp.lift || 0) * cap * 0.6));
