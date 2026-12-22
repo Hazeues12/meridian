@@ -1,4 +1,4 @@
-import {AdminLabelIndex} from '../data/admin-labels.js';
+import {AdminLabelIndex,formatAdminName,sameAdminCountry} from '../data/admin-labels.js';
 import {roadSpeed,placeLabel} from '../data/road-local.js';
 import { CHICAGO_RUN } from '../sim/chicago-run.js';
 import { SURGE_DEMO } from '../sim/coastal.js';
@@ -320,7 +320,7 @@ export class UI {
       const streetLabel=street?.name?(street.near?'Near ':'')+street.name:street&&!street.near?'Unnamed mapped road':'';
       this.roadS.hidden=!streetLabel;this.roadS.textContent=streetLabel;
       const profile=regionAt(hero.lat,hero.lon);this._roadCountry=profile.id;
-      const admin=!g.space?.active&&profile.id?this.adminLabels.at(hero.lat,hero.lon,profile.country):null;
+      const admin=!g.space?.active&&profile.id?this.adminLabels.at(hero.lat,hero.lon,profile.country,profile.sourceName):null;
       const name=this._placeName(profile,admin);
       this.areaS.hidden=!!g.space?.active||!name;this.areaS.textContent=name;
       const line=profile.side&&profile.style!=='polar'&&above<300?(profile.side===-1?'Left-hand traffic':'Right-hand traffic'):'';
@@ -353,12 +353,13 @@ export class UI {
     const nearby=p=>(Math.hypot(p.x-g.fs.x,p.z-g.fs.z)>420?'Near ':'')+placeLabel(p);
     if(district && district!==settlement)labels.push(nearby(district));
     if(settlement)labels.push(nearby(settlement));
-    const indexed=profile.id&&!settlement?indexedPlaceNear(ll.lat,ll.lon,profile.country):null;
+    const indexed=profile.id&&!settlement?(indexedPlaceNear(ll.lat,ll.lon,profile.country)??
+      (profile.sourceName!==profile.country?indexedPlaceNear(ll.lat,ll.lon,profile.sourceName):null)):null;
     if(indexed)labels.push((indexed.distance>420?'Near ':'')+indexed.name);
     if(!settlement&&!indexed&&profile.id){
       let city=null,range=20000;
       for(const c of g.packs.world.header.cities){
-        if(c.country!==profile.country&&c.country!==admin?.country)continue;
+        if(!sameAdminCountry(c.country,profile.country)&&!sameAdminCountry(c.country,profile.sourceName)&&!sameAdminCountry(c.country,admin?.country))continue;
         if(Math.abs(c.lat-ll.lat)>.23)continue;
         const d=haversine(ll.lat,ll.lon,c.lat,c.lon);
         if(d<range){city=c.name;range=d;}
@@ -366,12 +367,12 @@ export class UI {
       if(city)labels.push('Near '+city);
     }
     if(admin?.name){
-      const qualified=['Governorate','Metropolis','Prefecture','Province','Territory'].includes(admin.kind);
+      const formatted=formatAdminName(admin),qualified=formatted!==admin.name;
       if(!qualified&&labels.includes('Near '+admin.name))labels.splice(labels.indexOf('Near '+admin.name),1);
-      labels.push(qualified&&!admin.name.endsWith(admin.kind)?admin.name+' '+admin.kind:admin.name);
+      labels.push(formatted);
       if(admin.nation)labels.push(admin.nation);
     }
-    if(profile.id)labels.push(admin?.country||profile.country);
+    if(profile.id)labels.push(profile.country);
     if(!labels.length&&!g.space?.active){
       for(const r of SHIPPING_ROUTES){
         const i=[r.points[0],r.points.at(-1)].findIndex(end=>haversine(ll.lat,ll.lon,...end)<2600);

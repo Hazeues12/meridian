@@ -8,6 +8,7 @@ export const placeCorrections = {
   'Greece/Komatini': { name: 'Komotini' },
   'Tunisia/Sdid Bouzid': { name: 'Sidi Bouzid', region: 'Sidi Bouzid', aliases: 'سيدي بوزيد' },
   'Canada/Iqaluit': { aliases: 'ᐃᖃᓗᐃᑦ' },
+  'Antarctica/McMurdo Station': { lat: -77.84817, lon: 166.6685, aliases: 'McMurdo|Hut Point Peninsula' },
   'South Korea/Seoul': { region: 'Seoul', aliases: 'Seoul Special City' },
 };
 export const countryAliases = {

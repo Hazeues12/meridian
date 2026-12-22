@@ -52,3 +52,21 @@ test('asynchronous regions are read only for the current geographic cell',async(
  assert.equal(requests,1);
  assert.equal(idx.at(11,11,'Other'),null);
 });
+
+test('a neighboring admin polygon cannot relabel a known country',()=>{
+ const {cells}=adminRows([fc('Northern District','France',[outer])]);
+ assert.equal(adminAtPoint(cells.get(adminKey(1,1)),1,1,'Switzerland'),null);
+ assert.equal(adminAtPoint(cells.get(adminKey(1,1)),1,1,'France')?.name,'Northern District');
+ const {cells:congo}=adminRows([fc('Brazzaville','Republic of Congo',[outer])]);
+ assert.equal(adminAtPoint(congo.get(adminKey(1,1)),1,1,'Republic of the Congo')?.name,'Brazzaville');
+ assert.equal(adminAtPoint(congo.get(adminKey(1,1)),1,1,'Democratic Republic of the Congo'),null);
+});
+test('Streymoy source correction is island-local and Geneva canton stays distinct',async()=>{
+ const {formatAdminName,verifiedLocalAdmin}=await import('../src/data/admin-labels.js');
+ assert.equal(verifiedLocalAdmin(62.03002,-6.82003,'Faroe Islands')?.name,'Streymoy');
+ assert.equal(verifiedLocalAdmin(62.294,-7.16,'Faroe Islands')?.name,'Streymoy');
+ assert.equal(verifiedLocalAdmin(62.114,-6.72,'Faroe Islands'),null,'not an Eysturoy override');
+ assert.equal(verifiedLocalAdmin(62.03002,-6.82003,'United Kingdom'),null);
+ assert.equal(formatAdminName({name:'Geneva',kind:'Canton'}),'Canton of Geneva');
+ assert.equal(formatAdminName({name:'Canton of Geneva',kind:'Canton'}),'Canton of Geneva');
+});

@@ -9,6 +9,8 @@ import world from 'world-atlas/countries-50m.json' with {type:'json'};
 import {PNG} from 'pngjs';
 import {readPack} from '../src/data/pack.js';
 import {regionAt} from '../src/data/world-regions.js';
+import {localPlaceRows} from '../src/data/local-places.js';
+import {placeCorrections} from '../src/data/place-corrections.js';
 import {correctCountryAnchor} from "../src/data/country-anchors.js";
 import {decodeTile} from '../src/data/tiledecode.js';
 import {lon2tx,lat2ty,llToPixel,wrapTileX} from '../src/core/tiles.js';
@@ -17,8 +19,11 @@ import {continuousPolygon,polygonContains} from '../src/core/map-rings.js';
 
 const {header,arrays}=readPack(fs.readFileSync('data/world.pack'));
 const features=new Map(feature(world,world.objects.countries).features.map(f=>[f.properties.name,f]));
-const points=JSON.parse(fs.readFileSync('src/data/world-places.json'))
- .map(([name,,country,lat,lon,pop])=>({name,country,lat,lon,pop}));
+const points=[...JSON.parse(fs.readFileSync('src/data/world-places.json')),...localPlaceRows]
+ .map(([name,,country,lat,lon,pop])=>{
+  const p=placeCorrections[country+'/'+name];
+  return {name:p?.name??name,country,lat:p?.lat??lat,lon:p?.lon??lon,pop};
+ });
 const capitals=header.cities.filter(s=>s.capital);
 const inside=(polys,x,y)=>polys.some(p=>[x,x+360,x-360].some(lon=>polygonContains(p,lon,y)));
 const area=ring=>Math.abs(ring.reduce((s,[x,y],i)=>{
@@ -71,6 +76,9 @@ const rows=header.countries.map(c=>{
 });
 const manifest=JSON.parse(fs.readFileSync('data/starter-map/manifest.json'));
 const args=process.argv.slice(2), report=args.find(a=>!a.startsWith('--'))??'/tmp/meridian-world-coverage.csv';
+const knownTownSample={
+ 'Pitcairn Is.':'Adamstown','Fr. S. Antarctic Lands':'Port-aux-Français','Antarctica':'McMurdo Station',
+};
 const curl=async url=>(await promisify(execFile)('curl',['-fsSL','--compressed','--retry','1','--retry-delay','1','--max-time','12',url],{encoding:'buffer',maxBuffer:4e6})).stdout;
 const sampleTile=async(row,template)=>{
  const {lat,lon}=row;
@@ -103,6 +111,13 @@ if(args.includes('--tiles')){
  await Promise.all(Array.from({length:5},async()=>{
   while(cursor<rows.length){await sampleTile(rows[cursor++],template);if(++finished%25===0)console.log(finished+' map entries checked');}
  }));
+ for(const row of rows){
+  const name=knownTownSample[row.entry];if(!name)continue;
+  const p=points.find(p=>p.name===name&&p.country===(row.entry==='Antarctica'?'Antarctica':row.entry==='Pitcairn Is.'?'Pitcairn Islands':'French Southern and Antarctic Lands'));
+  if(!p||p.lat===row.lat&&p.lon===row.lon)continue;
+  const second={lat:p.lat,lon:p.lon};await sampleTile(second,template);
+  Object.assign(row,{secondTown:name,secondRoads:second.roads,secondBuildings:second.buildings,secondTerrain:second.elevationTile});
+ }
  console.log('OpenFreeMap snapshot '+template);
 }
 const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))];

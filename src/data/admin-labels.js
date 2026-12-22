@@ -1,3 +1,5 @@
+import streymoy from './local/streymoy-boundary.json' with {type:'json'};
+import {polygonContains} from '../core/map-rings.js';
 import {wrapLon} from '../core/geo.js';
 const zone=10;
 export function adminKey(lat,lon){
@@ -11,14 +13,40 @@ function inRing(x,y,ring){
  }
  return inside;
 }
-export function adminAtPoint(cell,lat,lon,country=''){
+const normalize=s=>String(s??'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const sharedNames=[
+ ['United States of America','United States','USA'],
+ ['Czechia','Czech Republic'],['Timor-Leste','East Timor'],
+ ['Côte d’Ivoire','Ivory Coast'],['Macao','Macau'],['Cabo Verde','Cape Verde'],
+ ['Eswatini','Swaziland'],['Faroe Islands','Faeroe Islands','Faeroe Is.'],
+ ['Republic of the Congo','Republic of Congo','Congo'],
+ ['Democratic Republic of the Congo','Dem. Rep. Congo','Democratic Republic of Congo'],
+ ['South Korea','Republic of Korea'],['North Korea','Democratic People’s Republic of Korea'],
+ ['Vatican City','Vatican'],['Myanmar','Myanmar (Burma)','Burma'],
+];
+const equivalent=new Map(sharedNames.flatMap(names=>names.map(s=>[normalize(s),normalize(names[0])])));
+const keyOf=s=>equivalent.get(normalize(s))??normalize(s);
+export const sameAdminCountry=(a,b)=>!!a&&!!b&&keyOf(a)===keyOf(b);
+export function verifiedLocalAdmin(lat,lon,country){
+ // Official Visit Faroe Islands identifies Tórshavn as Streymoy. The polygon
+ // is just that island's Natural Earth 1:10m outline (world-atlas); never
+ // extend the local label across the strait or onto neighboring islands.
+ if(sameAdminCountry(country,'Faroe Islands')&&lat>61.9&&lat<62.35&&lon>-7.4&&lon<-6.5
+   &&polygonContains(streymoy,lon,lat))return {name:'Streymoy',country:'Faroe Islands',kind:'Island'};
+ return null;
+}
+export function formatAdminName({name,kind}){
+ if(kind==='Canton'&&!/\bcanton\b/i.test(name))return 'Canton of '+name;
+ return ['Governorate','Metropolis','Prefecture','Province','Territory'].includes(kind)&&!name.endsWith(kind)?name+' '+kind:name;
+}
+export function adminAtPoint(cell,lat,lon,country='',countryAlias=''){
  const x=wrapLon(lon)===180?-180:wrapLon(lon), matches=[];
  for(const [name,native,admin,kind,b,rings,nation] of cell??[]){
   if(x<b[0]||lat<b[1]||x>b[2]||lat>b[3])continue;
   if(inRing(x,lat,rings[0])&&!rings.slice(1).some(r=>inRing(x,lat,r)))matches.push({name,native,country:admin,kind,nation});
  }
- const same=matches.filter(m=>m.country===country);
- const set=same.length?same:matches;
+ // A lone neighboring polygon is still wrong when the country is known.
+ const set=country?matches.filter(m=>sameAdminCountry(m.country,country)||sameAdminCountry(m.country,countryAlias)):matches;
  if(set.length===1||set.length&&set.every(m=>m.name===set[0].name&&m.country===set[0].country))return set[0];
  return null; // genuinely ambiguous, no nearby-state guess
 }
@@ -40,7 +68,7 @@ const bundled=[
 ];
 export function bundledAdmin(lat,lon,country){
  for(const [a,o,r,name,admin] of bundled){
-  if(country&&country!==admin)continue;
+  if(country&&!sameAdminCountry(country,admin))continue;
   const d=Math.hypot((a-lat)*111.2,wrapLon(o-lon)*111.2*Math.cos(a*Math.PI/180));
   if(d<=r)return {name,country:admin};
  }
@@ -51,11 +79,12 @@ export class AdminLabelIndex {
   this.cells=new Map();this.loading=new Set();this.retry=new Map();this.fetcher=fetcher;
   try{this.url=base?new URL('data/admin-v1/',base):null;}catch{this.url=null;}
  }
- at(lat,lon,country){
+ at(lat,lon,country,countryAlias){
   if(!Number.isFinite(lat)||Math.abs(lat)>90||!Number.isFinite(lon))return null;
+  const local=verifiedLocalAdmin(lat,wrapLon(lon),country);if(local)return local;
   const key=adminKey(lat,lon);
   if(!this.cells.has(key))this._load(key);
-  return adminAtPoint(this.cells.get(key),lat,lon,country)??bundledAdmin(lat,lon,country);
+  return adminAtPoint(this.cells.get(key),lat,lon,country,countryAlias)??bundledAdmin(lat,lon,country);
  }
  _load(key){
   if(!this.url||!/^https?:$/.test(this.url.protocol)||this.loading.size>=2||this.loading.has(key)||Date.now()<(this.retry.get(key)??0))return;

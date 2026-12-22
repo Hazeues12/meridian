@@ -18,7 +18,7 @@ export function findPlaces(query, limit = 12) {
     const name = fix?.name ?? sourceName, region = fix?.region ?? sourceRegion;
     const spot = reviewedPlaces[country+'/'+name];
     const names = [...new Set([name, sourceName, ...(fix?.aliases??'').split('|'), ...aliases.split(/[|;]/), ...(spot?.aliases??'').split('|')].map(normalizePlace).filter(Boolean))];
-    return { name, region, country, lat, lon, pop, names, spot,
+    return { name, region, country, lat:fix?.lat??lat, lon:fix?.lon??lon, pop, names, spot,
       all: [...names, normalizePlace(region), normalizePlace(country), normalizePlace(countryAliases[country]??'')].join(' ') };
   });
   const matched = [];
@@ -58,9 +58,10 @@ export function indexedPlaceNear(lat,lon,country='') {
  if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90)return null;
  if(!proximity){
   proximity=new Map();
-  for(const [source,,country,lat,lon] of [...rows,...localPlaceRows]){
+  for(const [source,,country,a,o] of [...rows,...localPlaceRows]){
+   const fix=placeCorrections[country+'/'+source],lat=fix?.lat??a,lon=fix?.lon??o;
    const key=zoneKey(zoneX(lon),zoneY(lat)),data=proximity.get(key)??[];
-   data.push({name:placeCorrections[country+'/'+source]?.name??source,country,lat,lon});
+   data.push({name:fix?.name??source,country,lat,lon});
    proximity.set(key,data);
   }
  }

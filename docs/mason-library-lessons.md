@@ -254,3 +254,12 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
 - Compact topology by packing the original quantized deltas, not by
   throwing away already sparse shoreline coordinates. Keep the single-file
   build under budget and test the bundled and streamed paths separately.
+
+### A nearby region is not the right region
+- Separate the country lookup from the state/province lookup. Once a country
+  is known, a different country's lone polygon is not a valid fallback.
+- Fix a single mislabeled island using a bounded, attributed island shape.
+  Write canton and city as separate labels when their names match.
+- If an overview sample misses an inhabited place, retest from a reliable
+  town or station coordinate before declaring the map tile empty. Confirm
+  the player can search for the place and read the actual street on the HUD.

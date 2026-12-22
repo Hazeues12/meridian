@@ -76,3 +76,28 @@ For previous photo and source coverage checks see [World photo audit](world-phot
   Near a named map point now reads **Near** rather than asserting a town
   boundary. No building-façade, entire-road-network or physical-iPhone
   verification follows from this check.
+
+## Dec. 21 follow-up: region edges and inhabited points
+- [Visit Faroe Islands](https://visitfaroeislands.fo/en/whatson/places/place/torshavn250?lang=en)
+  places Tórshavn on Streymoy. A bounded 1:10m outline from Natural Earth
+  (world-atlas, public domain) corrects the mislabel on that island only;
+  Eysturoy, the strait, and neighboring islands do not inherit it. In Geneva,
+  the [canton's own designation](https://www.ge.ch/document/charte-graphique-republique-canton-geneve)
+  confirms a separate canton label. The HUD no longer substitutes a neighboring
+  country's administrative polygon for a known country, and accepts known names
+  for the same country without treating similarly named neighbors as aliases.
+- Empty earlier tiles were resampled at inhabited sites. OpenFreeMap road
+  sections and footprints (not surveys): [Adamstown](https://www.geonames.org/4030723/adamstown.html)
+  45 / 68, [Port-aux-Français](https://www.geonames.org/1546102/port-aux-francais.html)
+  69 / 67 at the checked tile, and [NSF McMurdo Station](https://www.nsf.gov/od/opp/ail/mcmurdo-station)
+  79 / 97. [Laayoune](https://www.geonames.org/2462881/laayoune.html) had
+  791 / 5,617; the sample confirms roads and footprints only, not sovereignty.
+  Pyongyang's previously unreturned terrain raster decoded on retry at
+  39.01944,125.75472. No placeholder roads were added to uninhabited locations.
+- Pitcairn's subtler coastline gets a 1:10m Natural Earth outline, and
+  Adamstown and Port-aux-Français are searchable with bundled GeoNames
+  CC BY 4.0 points. McMurdo's bundled place coordinates now follow the NSF
+  location on Hut Point Peninsula. The street and building tiles remain
+  streaming: offline search is not offline street coverage.
+- Run `tests/local-region-audit-e2e.mjs` on the hosted-format build to check
+  the phone-width labels, destination search, and two on-ground street HUDs.

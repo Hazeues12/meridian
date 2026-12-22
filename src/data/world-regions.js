@@ -3,6 +3,7 @@
 import countries from 'world-atlas/countries-50m.json' with {type:'json'};
 import {feature} from 'topojson-client';
 import {continuousPolygon,polygonContains} from '../core/map-rings.js';
+import pitcairn from './local/pitcairn-boundary.json' with {type:'json'};
 import tarawa from './local/tarawa-boundary.json' with {type:'json'};
 import {wrapLon,haversine} from '../core/geo.js';
 const numeric=s=>new Set(s.split(' ').map(Number));
@@ -29,7 +30,7 @@ const aliases=new Map([
  ['Br. Indian Ocean Ter.','British Indian Ocean Territory'],['Pitcairn Is.','Pitcairn Islands'],
  ['Turks and Caicos Is.','Turks and Caicos Islands'],['St. Pierre and Miquelon','Saint Pierre and Miquelon'],
  ['Wallis and Futuna Is.','Wallis and Futuna'],['St-Martin','Saint Martin'],['St-Barthélemy','Saint Barthélemy'],
- ['Fr. Polynesia','French Polynesia'],['Eq. Guinea','Equatorial Guinea'],['Faeroe Is.','Faroe Islands'],
+ ['Fr. Polynesia','French Polynesia'],['Fr. S. Antarctic Lands','French Southern and Antarctic Lands'],['Eq. Guinea','Equatorial Guinea'],['Faeroe Is.','Faroe Islands'],
  ['Heard I. and McDonald Is.','Heard Island and McDonald Islands'],['Ashmore and Cartier Is.','Ashmore and Cartier Islands'],
  ['N. Cyprus','Northern Cyprus'],['Bosnia and Herz.','Bosnia and Herzegovina'],['Dominican Rep.','Dominican Republic'],
  ['Congo','Republic of the Congo'],['Dem. Rep. Congo','Democratic Republic of the Congo'],['Central African Rep.','Central African Republic'],
@@ -48,6 +49,8 @@ for(const f of feature(countries,countries.objects.countries).features){
  let polygons=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
  // Natural Earth 1:10m, via world-atlas, for the thin Tarawa atoll.
  if(id===296)polygons=polygons.concat(tarawa);
+ // The coarser source drops Pitcairn proper, including its only settlement.
+ if(id===612)polygons=polygons.concat(pitcairn);
  for(const raw of polygons){
   const p=continuousPolygon(raw),b=points(p[0]);
   if(b[0]===b[2]||b[1]===b[3])continue;

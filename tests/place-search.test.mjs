@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PLACE_COUNT, findPlaces, parseMapCoordinates } from '../src/data/place-search.js';
 
 test('offline gazetteer finds real small and remote places in several regions', () => {
-  assert.equal(PLACE_COUNT, 7349);
+  assert.equal(PLACE_COUNT, 7351);
   for (const [query, country, sign] of [
     ['Wasilla Alaska', 'United States of America', 1], ['Iqaluit Nunavut', 'Canada', 1],
     ['Ushuaia Argentina', 'Argentina', -1], ['Timbuktu Mali', 'Mali', 1],
@@ -88,5 +88,16 @@ test('arrival-area lookup uses bundled rural points and refuses a distant or for
 test('small Pacific arrivals are searchable from the bundled index',()=>{
  for(const [query,country] of [['Majuro','Marshall Islands'],['Koror','Palau'],['Bairiki','Kiribati']]){
   assert.equal(findPlaces(query)[0]?.country,country,query);
+ }
+});
+
+test('remote settlement and station searches land at the inhabited coordinates',()=>{
+ for(const [q,country,lat,lon] of [
+  ['Adamstown','Pitcairn Islands',-25.06597,-130.10147],
+  ['Port aux Francais','French Southern and Antarctic Lands',-49.34916,70.21937],
+  ['McMurdo Station','Antarctica',-77.84817,166.6685],
+ ]){
+  const first=findPlaces(q)[0];
+  assert.deepEqual([first.country,first.lat,first.lon],[country,lat,lon]);
  }
 });
