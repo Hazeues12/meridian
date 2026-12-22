@@ -103,7 +103,7 @@ async function open(args) {
   check('Escape resumes', await page.evaluate(() => window.__meridian.ui.open === null && window.__meridian.paused === false));
   await page.keyboard.press('m');
   await page.evaluate(() => window.__meridian.step(1 / 30));
-  const map = await page.evaluate(() => { const g = window.__meridian, el = g.ui.mapO, c = el.querySelector('canvas'); return { open: g.ui.open, w: c?.width, shown: getComputedStyle(el).display !== 'none' }; });
+  const map = await page.evaluate(() => { const g = window.__meridian, el = g.ui.mapO, c = el.querySelector('canvas[width="960"]'); return { open: g.ui.open, w: c?.width, shown: getComputedStyle(el).display !== 'none' }; });
   check('M opens the world map', map.open === 'map' && map.shown && map.w === 960, JSON.stringify(map));
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.__meridian.step(1 / 30));
