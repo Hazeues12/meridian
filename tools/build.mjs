@@ -1,3 +1,4 @@
+import {bakeExpandedPlaces} from './bake-expanded-places.mjs';
 import linzMurchison from '../src/data/local/linz-murchison.json' with {type:'json'};
 // Bundles src/ with esbuild and inlines the baked packs: one file, runs from file://.
 import { build } from 'esbuild';
@@ -24,6 +25,11 @@ if (WEB) {
   const dir = out.replace(/[^/]+$/, '');
   fs.mkdirSync(dir + 'data', { recursive: true });
   fs.cpSync(mapSource, dir + 'data/starter-map', { recursive: true });
+  // Hosted-only lookup. Never add this gazetteer to the launch/offline precache.
+  if(process.env.MERIDIAN_SKIP_GEONAMES!=='1') {
+    try {bakeExpandedPlaces(dir + 'data/places-v1');}
+    catch(e){if(process.env.MERIDIAN_GEONAMES_DIR)throw e;console.warn('Optional GeoNames build unavailable:',String(e.message).slice(0,200));}
+  }
   for (const n of ['world', 'nyc']) fs.writeFileSync(`${dir}data/${n}.pack.z`, zlib.deflateSync(fs.readFileSync(`data/${n}.pack`), { level: 9 }));
   data = `window.__MERIDIAN_HOSTED__=true;window.__MERIDIAN_DATA__={world:{url:"data/world.pack.z"},nyc:{url:"data/nyc.pack.z",lazy:true}};`;
 } else {

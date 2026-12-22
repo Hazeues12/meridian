@@ -1,6 +1,6 @@
 import {lon2tx,lat2ty} from '../core/tiles.js';
 import {fetchStarterMap} from '../data/starter-map.js';
-import {readCachedWorldTile,worldTileKey,SAVED_MAP_AREAS} from '../data/world-tile-cache.js';
+import {readCachedWorldTile,worldTileKey,SAVED_MAP_AREAS,SAVED_BUILDING_AREAS,CACHE_PREFIX} from '../data/world-tile-cache.js';
 const TILEJSON='https://tiles.openfreemap.org/planet';
 const MAX_ENTRY=512*1024, MAX_COUNT=120;
 let busy=false;
@@ -21,7 +21,33 @@ export function areaTiles(lat,lon){
 export async function saveCurrentArea(lat,lon,base){
   if(busy)throw Error('Another area download is in progress');
   busy=true;
-  try{return await saveAreaTiles(areaTiles(lat,lon),base);}finally{busy=false;}
+  try{
+    const list=areaTiles(lat,lon),result=await saveAreaTiles(list,base);
+    // Extra building data is a bonus, not a reason to report a base-map download failed.
+    const buildingTiles=await pinLoadedAreaBuildings(list,base).catch(()=>0);
+    return {...result,buildingTiles};
+  }finally{busy=false;}
+}
+
+// Copy supplemental tiles the game actually downloaded. No provider request,
+ // no pretend offline coverage, and a separate cap from roads/elevation.
+export async function pinLoadedAreaBuildings(list,base,storage=globalThis.caches,max=48) {
+ const cache=await storage.open(SAVED_BUILDING_AREAS), recent=await storage.open(CACHE_PREFIX+'building');
+ const keys=new Set((await cache.keys()).map(k=>k.url));
+ let pinned=0;
+ for(const t of list){
+  if(t.kind!=='vector'||t.z!==14)continue;
+  const key=worldTileKey('building',t.z,t.x,t.y,base);
+  if(!key)continue;
+  if(keys.has(key)){pinned++;continue;}
+  if(keys.size>=max)continue;
+  const copy=await recent.match(key);if(!copy?.ok)continue;
+  const bytes=await copy.arrayBuffer();
+  if(!bytes.byteLength||bytes.byteLength>768*1024)continue;
+  await cache.put(key,new Response(bytes,{headers:{'content-type':'application/x-protobuf'}}));
+  keys.add(key);pinned++;
+ }
+ return pinned;
 }
 
 export async function saveAreaTiles(list,base,{storage=globalThis.caches,request=globalThis.fetch,starter=fetchStarterMap}={}){

@@ -84,3 +84,22 @@ buildings, duplicate/overlapping roof bounds, and very small polygons.
 Existing map features are retained. LINZ gives roof perimeters, not building
 heights, textures, doors or actual roof framing. The associated aerial capture
 predates the fetch; this is not a live building survey.
+
+## Town discovery and continuity
+
+- The hosted World Map keeps the offline gazetteer as its instant first result,
+  and queries a larger [GeoNames cities500](https://www.geonames.org/export/)
+  snapshot built into same-site static name files. No public autocomplete API,
+  keys, or full startup download. The local-script aliases and reviewed spots
+  keep priority. Add a region or country to disambiguate a name.
+- The source extract and administrative names are GeoNames, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
+  filtered to active populated places, with lat/lon and region names retained.
+  This fixes discovery, not survey accuracy. It omits some villages and does
+  not make a name result into proof of mapped buildings or roads.
+- Save current area now separately pins supplemental building tiles already
+  loaded from the map provider, without using the road/elevation allowance.
+  Unseen building tiles are not downloaded or counted by this option.
+- If new road tiles join a city without changing its coordinate frame,
+  ambient vehicles stay on exact matching road segments with their IDs and
+  speeds. Parallel roads, raised decks, and wrong-way traffic are not used
+  as substitutes. This is not a fix for a genuinely missing road in source maps.

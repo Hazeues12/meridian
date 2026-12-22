@@ -59,6 +59,40 @@ export class Traffic {
     }
   }
 
+  /** Keep the same vehicle and lane on unchanged mapped segments as nearby tiles stream. */
+  carryCars(previous,hero){
+    const carried=new Set(), matches=new Map();
+    this._id=Math.max(this._id||0,previous._id||0);
+    const same=(x,y)=>Math.abs(this.rv[x]-previous.rv[y])<.05&&Math.abs(this.rv[x+1]-previous.rv[y+1])<.05;
+    for(const a of previous.cars){
+      if(a.detached||a.dead||a.gone||a.incident||a.body||a.yard||Math.hypot(a.x-hero.x,a.z-hero.z)>725)continue;
+      if(this.cars.length>=this.maxCars)break;
+      if(!matches.has(a.v)){
+        const old=a.v,j=old*2,p=previous.segPoly[old];
+        const x=Math.floor((previous.rv[j]+previous.rv[j+2])/(GRID*2)),z=Math.floor((previous.rv[j+1]+previous.rv[j+3])/(GRID*2));
+        const candidates=[];
+        for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)for(const v of this.grid.get((x+dx)*65537+z+dz)??[]){
+          const q=this.segPoly[v],w=v*2;
+          if(this.cls[q]!==previous.cls[p]||(this.layer?.[q]??0)!==(previous.layer?.[p]??0)||
+             (this.flags?.[q]??0)!==(previous.flags?.[p]??0))continue;
+          const reverse=same(w,j+2)&&same(w+2,j);
+          if(!reverse&&!(same(w,j)&&same(w+2,j+2)))continue;
+          const d=reverse?1:0;
+          if(this.roadY&&previous.roadY&&
+            (Math.abs(this.roadY[v+d]-previous.roadY[old])>1||
+             Math.abs(this.roadY[v+1-d]-previous.roadY[old+1])>1))continue;
+          candidates.push({v,reverse,dir:this.dir?.[q]??0});
+        }
+        matches.set(old,candidates);
+      }
+      const match=matches.get(a.v).find(c=>!c.dir||c.dir===a.dir*(c.reverse?-1:1));
+      if(!match)continue;
+      this._place(a,match.v,match.reverse?1-a.u:a.u,match.reverse?-a.dir:a.dir);
+      this.cars.push(a);carried.add(a);
+    }
+    return carried;
+  }
+
   _build() {
     const { cls, vs, rv } = this, nP = cls.length, nV = rv.length / 2;
     this.segPoly = new Uint32Array(nV);

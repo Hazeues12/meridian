@@ -16,6 +16,7 @@ import { HeroicsUI } from './heroics-ui.js';
 import { PhotoMode } from './photomode.js';
 import ruralCorridors from '../data/rural-corridors.json';
 import { PLACE_COUNT, findPlaces, parseMapCoordinates } from '../data/place-search.js';
+import {createExpandedSearch,mergeExpandedPlaces} from '../data/expanded-places.js';
 import { saveCurrentArea } from '../offline/area.js';
 import { canPrepareOffline, offlineStatus, prepareOffline } from '../offline/install.js';
 import hydro from '../data/world-hydro.json';
@@ -160,7 +161,7 @@ export class UI {
     this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick to fly · drag to look · Up / Down to climb · turn the phone sideways' : 'Arrows fly and turn · Space up · C down · Shift boost · mouse to look (click first) · U hides the HUD · Tab menu · H all controls');
     this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:16px;opacity:0;transition:opacity .4s' });
     R.append(this.placeEl, this.speedo, this.objEl, h('div', { class: 'box mm' }, this.mm), this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
-    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · Toitū Te Whenua Land Information New Zealand (CC BY 4.0) · Overture Maps Foundation · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Photos: USDA, USGS · Sentinel-2 cloudless - s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017) · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
+    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · GeoNames (CC BY 4.0) · Toitū Te Whenua Land Information New Zealand (CC BY 4.0) · Overture Maps Foundation · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Photos: USDA, USGS · Sentinel-2 cloudless - s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017) · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
     this.placeShowT = 0; this._repSeen = null; this.repShowT = 0;
     this.setHud(this.g.state.flags.hud !== false);
   }
@@ -676,24 +677,38 @@ export class UI {
       if (best) go(best.lat, best.lon, `${best.name}, ${best.country}`); else go(lat, lon, `${lat.toFixed(1)}, ${lon.toFixed(1)}`);
     });
     const list = h('div'), mapStatus = h('div', { class: 'muted', role: 'status' });
-    const fill = (q) => {
-      const raw = q.trim(), coords = parseMapCoordinates(raw);
-      if (coords) {
-        const label = `${coords.lat}, ${coords.lon}`;
-        mapStatus.textContent = 'Coordinate match';
-        list.replaceChildren(h('button', { onclick: () => go(coords.lat, coords.lon, label) }, `Travel to ${label}`));
+    this._expandedPlaces??=createExpandedSearch({base:window.__MERIDIAN_HOSTED__?document.baseURI:null});
+    let queryClock=0,searchTimer;
+    const renderMatches=matches=>list.replaceChildren(...matches.map(ct=>{
+      const label=[...new Set([ct.name,ct.region,ct.country].filter(Boolean))].join(', ');
+      const town=h('button',{style:'margin:3px',onclick:()=>go(ct.lat,ct.lon,label)},label);
+      if(!ct.spot)return town;
+      return h('div',{},town,h('button',{style:'margin:3px',onclick:()=>visitSpot(ct.spot)},'Reviewed spot: '+ct.spot.label));
+    }));
+    const fill = q => {
+      const gen=++queryClock;clearTimeout(searchTimer);
+      const raw=q.trim(),coords=parseMapCoordinates(raw);
+      if(coords){
+        const label=`${coords.lat}, ${coords.lon}`;
+        mapStatus.textContent='Coordinate match';
+        list.replaceChildren(h('button',{onclick:()=>go(coords.lat,coords.lon,label)},`Travel to ${label}`));
         return;
       }
-      const matches = raw ? findPlaces(raw) : cities.filter(ct => ct.pop > 8e6).sort((a, b) => b.pop - a.pop).slice(0, 12);
-      mapStatus.textContent = raw
-        ? matches.length ? '' : 'No matching place in the offline index. Try a nearby town or enter latitude, longitude.'
-        : `Search ${PLACE_COUNT.toLocaleString()} named places offline, or enter latitude, longitude. Street and building detail varies with map coverage.`;
-      list.replaceChildren(...matches.map(ct => {
-        const label = [...new Set([ct.name, ct.region, ct.country].filter(Boolean))].join(', ');
-        const town=h('button', { style: 'margin:3px', onclick: () => go(ct.lat, ct.lon, label) }, label);
-        if(!ct.spot)return town;
-        return h('div',{},town,h('button',{style:'margin:3px',onclick:()=>visitSpot(ct.spot)},'Reviewed spot: '+ct.spot.label));
-      }));
+      const local=raw?findPlaces(raw):cities.filter(ct=>ct.pop>8e6).sort((a,b)=>b.pop-a.pop).slice(0,12);
+      renderMatches(local);
+      mapStatus.textContent=raw ? local.length ? '' : 'No matching place in the offline index. Try a nearby town or enter latitude, longitude.'
+        : `Search ${PLACE_COUNT.toLocaleString()} named places offline, or type a town online for more results. Map detail varies by location.`;
+      if(!window.__MERIDIAN_HOSTED__||navigator.onLine===false||raw.length<3||raw.length>120)return;
+      if(!local.length)mapStatus.textContent='Searching more towns…';
+      searchTimer=setTimeout(async()=>{
+        const found=await this._expandedPlaces(raw);
+        if(gen!==queryClock||!list.isConnected)return;
+        const matches=mergeExpandedPlaces(local,found?.places??[],raw);
+        if(found?.places?.length)renderMatches(matches);
+        if(matches.length)mapStatus.textContent=found?.places?.length?'More place names from GeoNames. Street and building coverage may vary.':'';
+        else mapStatus.textContent=found?'No matching place. Try the name with its region, or enter latitude, longitude.'
+          :'Extended search unavailable. Try a nearby town or enter latitude, longitude.';
+      },220);
     };
     const inp = h('input', {
       type: 'search', placeholder: 'Town, region or coordinates', 'aria-label': 'Find a place or coordinates',
@@ -716,6 +731,7 @@ export class UI {
         const {lat,lon}=g.state.hero;
         try { const r=await saveCurrentArea(lat,lon,document.baseURI);
           saved.textContent=r.missing?`Saved ${r.tiles-r.missing} of ${r.tiles} tiles. Some map detail isn’t available offline.`:`Area ready: ${r.tiles} detail and overview tiles saved on this device.`;
+          if(r.buildingTiles)saved.textContent+=` Extra buildings saved for ${r.buildingTiles} loaded map tiles.`;
         } catch(e) { saved.textContent=e?.message || 'Could not save this area'; }
         finally {area.disabled=false;}
       }},'Save current area');

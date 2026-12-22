@@ -484,11 +484,14 @@ export class Game {
     const moved = Math.hypot(fs.x - a.x, fs.z - a.z) > 1400, grew = near.length !== a.n;
     const busy = this.traffic.cars.some((c) => c.incident); // keep a crash or chase alive until it ends
     if (!(moved || grew) || (busy && !moved) || performance.now() - a.t < 1500) return;
-    Object.assign(a, { x: fs.x, z: fs.z, n: near.length, t: performance.now() });
+    const sameFrame=a.frame===this.frame;
+    Object.assign(a, { x: fs.x, z: fs.z, n: near.length, t: performance.now(),frame:this.frame });
     const previous = this.traffic;
     this.traffic = this._newTraffic(mergeRoads(near, (r) => this.city.recs.get(r.key)?.roadY));
-    if (!moved)this.traffic.carryPedestrians(previous);
+    if (!moved&&sameFrame)this.traffic.carryPedestrians(previous);
+    const carried=sameFrame?this.traffic.carryCars(previous,fs):null;
     for(const c of previous.cars){
+      if(carried?.has(c))continue;
       if(!c.gone&&(c.yard||c.detached)&&Math.hypot(c.x-fs.x,c.z-fs.z)<185)this.traffic.cars.push(c);
       else if(c.body){if(this.powers.held===c.body)this.powers.held=null;this.physics.remove(c.body);}
     }

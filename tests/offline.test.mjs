@@ -74,3 +74,21 @@ test('area save keeps cached road tiles and fetches elevation during a map provi
  assert.equal(await (await saved.match(cached)).text(),'recent road');
  assert.equal(await (await saved.match(worldTileKey('terrain',12,0,0,base))).text(),'elevation');
 });
+
+test('saving an area pins actually cached extra buildings separately for offline revisit',async()=>{
+ const {pinLoadedAreaBuildings}=await import('../src/offline/area.js');
+ const {CACHE_PREFIX,SAVED_BUILDING_AREAS,worldTile,worldTileKey}=await import('../src/data/world-tile-cache.js');
+ const base='https://example.test/meridian/', stores=new Map();
+ const storage={open:async n=>{
+   const m=stores.get(n)??new Map();stores.set(n,m);
+   return {keys:async()=>[...m.keys()].map(url=>({url})),match:async k=>m.get(k)?.clone(),put:async(k,r)=>m.set(k,r)};
+ }};
+ const key=worldTileKey('building',14,5500,6800,base);
+ await (await storage.open(CACHE_PREFIX+'building')).put(key,new Response('recorded footprints'));
+ const selection=[{kind:'vector',z:14,x:5500,y:6800},{kind:'vector',z:14,x:5500,y:6801},{kind:'terrain',z:12,x:1375,y:1700}];
+ assert.equal(await pinLoadedAreaBuildings(selection,base,storage),1);
+ stores.delete(CACHE_PREFIX+'building');
+ assert.equal(stores.get(SAVED_BUILDING_AREAS).size,1);
+ assert.equal(await (await worldTile('building',14,5500,6800,base,()=>{throw Error('offline')},{storage})).text(),'recorded footprints');
+ assert.equal(await pinLoadedAreaBuildings(selection,base,storage),1);
+});
