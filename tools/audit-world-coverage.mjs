@@ -11,7 +11,7 @@ import {readPack} from '../src/data/pack.js';
 import {islandBoundaries} from '../src/data/local/island-boundaries-10m.js';
 import {regionAt} from '../src/data/world-regions.js';
 import {localPlaceRows} from '../src/data/local-places.js';
-import {placeCorrections} from '../src/data/place-corrections.js';
+import {placeCorrections,correctCityAnchor} from '../src/data/place-corrections.js';
 import {correctCountryAnchor} from "../src/data/country-anchors.js";
 import {decodeTile} from '../src/data/tiledecode.js';
 import {lon2tx,lat2ty,llToPixel,wrapTileX} from '../src/core/tiles.js';
@@ -25,7 +25,7 @@ const points=[...JSON.parse(fs.readFileSync('src/data/world-places.json')),...lo
   const p=placeCorrections[country+'/'+name];
   return {name:p?.name??name,country,lat:p?.lat??lat,lon:p?.lon??lon,pop};
  });
-const capitals=header.cities.filter(s=>s.capital);
+const capitals=header.cities.filter(s=>s.capital).map(correctCityAnchor);
 const inside=(polys,x,y)=>polys.some(p=>[x,x+360,x-360].some(lon=>polygonContains(p,lon,y)));
 const area=ring=>Math.abs(ring.reduce((s,[x,y],i)=>{
  const [a,b]=ring[(i+1)%ring.length];return s+x*b-a*y;

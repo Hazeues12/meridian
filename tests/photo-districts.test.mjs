@@ -11,8 +11,8 @@ const color=(g,k)=>Array.from(g.col.slice(k*3,k*3+3));
 const matches=(palette,rgb)=>palette.some(c=>c.every((v,j)=>v===rgb[j]));
 const bounds=(x,z,r=50)=>({x0:x-r,z0:z-r,x1:x+r,z1:z+r});
 
-test('thirteen independent photo districts affect only nearby mapped low-rises',()=>{
- assert.equal(PHOTO_DISTRICTS.length,13);
+test('twenty-two independent photo districts affect only nearby mapped low-rises',()=>{
+ assert.equal(PHOTO_DISTRICTS.length,22);
  for(const d of PHOTO_DISTRICTS){
   const frame=new Frame(d.lat,d.lon),ds=photoDistrictsForTile(frame,bounds(0,0));
   assert.deepEqual(ds.map(d=>d.id),[d.id]);

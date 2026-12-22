@@ -2,6 +2,7 @@
 // Tests/dev: pass raw pack bytes (Uint8Array) instead of strings.
 import { readPack, inflate } from './pack.js';
 import {correctCountryAnchor} from './country-anchors.js';
+import {correctCityAnchor} from './place-corrections.js';
 
 function b64ToBytes(s) {
   const bin = atob(s);
@@ -29,6 +30,7 @@ export async function loadPacks(src = globalThis.__MERIDIAN_DATA__, onProgress =
   onProgress('Unpacking world map…');
   const world = await one(src.world);
   if(Array.isArray(world.header.countries))world.header.countries=world.header.countries.map(correctCountryAnchor);
+  if(Array.isArray(world.header.cities))world.header.cities=world.header.cities.map(correctCityAnchor);
   if (src.nyc.lazy) return { world, nyc: null, nycLater: one(src.nyc) };
   onProgress('Unpacking New York…');
   const nyc = await one(src.nyc);

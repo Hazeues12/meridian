@@ -19,6 +19,7 @@ import { WORLD_HUBS,regionAt } from '../data/world-regions.js';
 import { WILDLIFE_SITES } from '../data/wildlife-sites.js';
 import japanArrivals from '../data/japan-arrivals.json' with {type:'json'};
 import offlineCities from '../data/offline-cities.json';
+import {worldReferenceAudit,worldReferenceSummary,worldReferenceFor,worldReferenceSearch,referenceURL} from '../data/world-reference.js';
 import {atlasLines,atlasSummary,atlasDescription,drawRoadAtlas,nearestAtlasRoad} from './road-atlas.js';
 import { HeroicsUI } from './heroics-ui.js';
 import { PhotoMode } from './photomode.js';
@@ -782,6 +783,50 @@ export class UI {
     return panel;
   }
 
+  _worldReferencePanel(visit){
+    const g=this.g,S=worldReferenceSummary,here=worldReferenceFor(regionAt(g.state.hero.lat,g.state.hero.lon).id);
+    const panel=h('details',{id:'world-reference-audit'},h('summary',{},'World reference audit'),
+      h('p',{class:'muted'},`Dec. 22 sample · ${S.renders}/${S.total} country and territory scenes rendered · ${S.photos} source photo candidates · ${S.reviewed} photos inspected. One location per territory, not a survey of every street or building.`));
+    const filter=h('input',{type:'search',id:'reference-query','aria-label':'Search world reference audit',placeholder:'Country or town',style:'width:100%;box-sizing:border-box;min-height:44px'});
+    const select=h('select',{id:'reference-destination','aria-label':'Reference location',style:'width:100%;box-sizing:border-box;min-height:44px'});
+    const body=h('div',{class:'card',id:'reference-detail','aria-live':'polite'});
+    let current=here??worldReferenceAudit.rows[0];
+    const link=(url,label,kind)=>{const u=referenceURL(url,kind);return u?h('a',{href:u,target:'_blank',rel:'noopener noreferrer'},label):null;};
+    const render=()=>{
+      const q=current;if(!q){body.replaceChildren(h('p',{class:'muted'},'No matching audit location.'));return;}
+      const photo=q.photo,thumb=photo&&referenceURL(photo.thumbnail,'thumb');
+      const label=q.sample==='Unnamed interior sample'?q.country+' · unnamed interior point':q.sample+', '+q.country;
+      const nodes=[h('b',{},label),h('p',{class:'muted'},`Sampled map tile: ${q.roads} mapped road polylines · ${q.buildings} building footprints. Local geometry render: ${q.nearRoadSections} road sections · ${q.nearBuildings} footprints. ${q.corrected?'Arrival point corrected.':''}`),
+       h('button',{id:'visit-reference',onclick:()=>visit(q.lat,q.lon,label)},'Visit sampled location')];
+      if(photo){
+        nodes.push(h('p',{},photo.title),h('p',{class:'muted'},photo.scope+' · '+(photo.reviewed?'Reference visually inspected.':'Candidate not visually inspected.')+' '+photo.license+(photo.artist?' · '+photo.artist:'')));
+        const src=link(photo.url,'Photo source and attribution','file'),lic=link(photo.licenseUrl,'License','license');
+        nodes.push(h('div',{class:'map-actions'},src,lic));
+        if(thumb){
+          const holder=h('div',{id:'reference-photo-holder'});
+          const btn=h('button',{type:'button',id:'show-reference-photo',onclick:()=>{
+            btn.disabled=true;const image=h('img',{src:thumb,alt:'Online photo reference for '+photo.title,referrerpolicy:'no-referrer',style:'display:block;width:100%;max-height:270px;object-fit:contain;margin-top:6px',onerror:()=>{holder.replaceChildren(h('p',{class:'muted'},'Photo unavailable now. Source link remains available.'));}});
+            holder.replaceChildren(image);
+          }},'Show reference photo');
+          nodes.push(btn,holder);
+        }
+      }else nodes.push(h('p',{class:'muted'},'No suitable licensed photo verified for this sample yet.'));
+      if(q.article)nodes.push(h('div',{class:'muted'},'Additional reference ('+q.article.scope+'): ',link(q.article.url,q.article.title,'article')));
+      body.replaceChildren(...nodes);
+    };
+    const populate=()=>{
+      const rows=worldReferenceSearch(filter.value,241);
+      select.replaceChildren(...rows.map(q=>h('option',{value:q.id,selected:q.id===current?.id},q.country+' · '+q.sample)));
+      current=rows.find(q=>q.id===current?.id)??rows[0]??null;
+      if(current)select.value=String(current.id);render();
+    };
+    filter.addEventListener('input',populate);
+    select.addEventListener('change',()=>{current=worldReferenceFor(+select.value);render();});
+    panel.append(filter,select,body);
+    panel.addEventListener('toggle',()=>{if(panel.open&&!panel.dataset.loaded){panel.dataset.loaded='1';populate();}});
+    return panel;
+  }
+
   // ---------- world map ----------
   renderMap() {
     const g = this.g, W = 960, H = 480, cv = h('canvas', { width: W, height: H }), c = cv.getContext('2d');
@@ -989,7 +1034,7 @@ export class UI {
     this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, TOUCH ? 'Close' : 'Close (Esc)')),
       h('div',{class:'muted'},this._mapDetail()), ...(routeCard?[routeCard]:[]),
       h('div', { class: 'muted' }, 'Tap anywhere to travel. Detailed buildings, roads and elevation stream where mapped; recently visited tiles may be kept on this device. The global overview is built in.'),
-      this._offlineRow,this._localRoadMap(),
+      this._offlineRow,this._localRoadMap(),this._worldReferencePanel((lat,lon,label)=>visitSpot({lat,lon,label})),
       h('h3', {}, 'Find a place'), h('div', {style:'margin:8px 0'},inp,h('button',{style:'margin-left:8px',onclick:()=>go(40.758,-73.9855,'Times Square, New York')},'Home: New York')),mapStatus,list,pointList,cv,
       h('h3', {}, 'Built-in city maps'),
       h('p', {class:'muted'}, 'Real roads, buildings and elevation around these city centers. Included with the offline download. Detail beyond the bundled area may need internet.'),
