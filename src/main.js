@@ -223,7 +223,11 @@ export class Game {
       waterColumn:(x,z)=>{
         const ll=this.frame.toLL(x,z);
         const survey=this.hf.bathymetry.fresh(ll.lat,ll.lon);
-        const lookup=()=>mappedColumn(this.stream?.tileAt(ll.lat,ll.lon)??[],x,z,groundAt,this.city.legacyWater);
+        // Inland mapped water is drawn on the triangulated near terrain.
+        // Match that exact surface in physics and the close-detail water mesh;
+        // sampling the finer analytic DEM instead exposed land through ponds.
+        const drawnGround=(x,z)=>this.terrain.surfaceAt(x,z);
+        const lookup=()=>mappedColumn(this.stream?.tileAt(ll.lat,ll.lon)??[],x,z,drawnGround,this.city.legacyWater);
         const riverMap=survey?.type==='river'?lookup():null;
         const tidalChannel=survey?.id==='columbia-lower'&&riverMap?.type==='sea'; // the map codes this tidal reach as ocean
         if(survey&&(survey.type!=='river'||riverMap?.type==='river'||tidalChannel)){

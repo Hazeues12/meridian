@@ -80,7 +80,10 @@ const SURFACE_VERT=`
   k=aBedType; q=position;
   vec2 uv=(q.xz-uShelfBox.xy)*uShelfBox.z;
   aEdge=clamp(min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y))*9.,0.,1.);
-  q.y+=(shelfWave(q.xz,k.x,k.y)*k.z+shoreWaves(q.xz,min(3.,k.x*1.7),uWaterTime,2.+uWaterRough*7.).z)*mix(.26,1.,aEdge);
+  float w=(shelfWave(q.xz,k.x,k.y)*k.z+shoreWaves(q.xz,min(3.,k.x*1.7),uWaterTime,2.+uWaterRough*7.).z)*mix(.26,1.,aEdge);
+  // A small urban pond is not a sea swell. Keep the reflecting
+  // surface above its mapped terrain and keep small ripples in shading.
+  q.y+=k.y>3.5?clamp(w*.28,-.035,.045):w;
   if(k.y<1.5)q.y+=(clamp(impactWaves(q.xz).x,-1.35,1.35)-.78*surfaceWake(q.xz).x)*smoothstep(.18,1.55,k.x);
   gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
   #include <logdepthbuf_vertex>
@@ -112,7 +115,7 @@ const SURFACE_FRAG=`
   bool above=V.y>0.;
   vec3 R=reflect(-V,N), halfV=normalize(uWaterSun+V);
   float fresnel=waterFresnel(dot(V,N));
-  float sun=pow(max(0.,dot(N,halfV)),mix(128.,39.,r))*max(0.,uWaterSun.y)*(1.-uWaterNight);
+  float sun=pow(max(0.,dot(N,halfV)),mix(128.,39.,r))*max(0.,uWaterSun.y)*(1.-uWaterNight)*mix(1.,.27,step(3.5,k.y));
   vec3 sky=mix(uWaterHorizon,uWaterSky,pow(max(0.,R.y),.51))*(1.-.41*uWaterRain);
   float depth=max(.02,k.x),dis=length(cameraPosition-q);
   float shallow=exp(-depth*uClarity*.67);
@@ -128,7 +131,7 @@ const SURFACE_FRAG=`
   float bank=min(3.,depth*1.70);
   float pulse=shoreWaves(p,bank,t,2.+uWaterRough*7.).z;
   float wash=smoothstep(.005,.052,pulse)*(1.-smoothstep(.47,2.18,bank));
-  float foam=(k.y<1.5?crest*.65+broken+wash*.39:broken*.29+wash*.12)*(.20+.8*bubbles)*aEdge;
+  float foam=(k.y<1.5?crest*.65+broken+wash*.39:broken*.29+wash*.12)*(.20+.8*bubbles)*aEdge*(1.-step(3.5,k.y)*.86);
   if(k.y<1.5)foam+=min(.85,surfaceWake(p).y*.92+impactWaves(p).y*.76);
   vec2 rainP=p*1.52,cell=floor(rainP),offset=vec2(hash21(cell+1.9),hash21(cell+34.1));
   float ra=fract(t*(1.3+offset.y*.82)+hash21(cell));

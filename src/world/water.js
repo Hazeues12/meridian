@@ -211,7 +211,7 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
           base = mix(mix(vec3(.028,.108,.152),vec3(.055,.12,.086),pond),uLakeColor,uHabitatMix.z*(.83-.20*pond));
         }
         float antiAlias = 1.-smoothstep(.34,1.46,max(fwidth(p.x),fwidth(p.y)));
-        float fine = (.10+rough*.19)*distanceFade*antiAlias;
+        float fine = (.10+rough*.19)*distanceFade*antiAlias*mix(1.,.34,step(3.5,kind));
         vec2 warp=vec2(sin(p.y*.63+p.x*.23-clocks*1.27),cos(p.x*.78-p.y*.22+clocks*.91));
         vec2 nudge=vec2(cos(p.x*2.4+p.y*.8-clocks*3.1+warp.x*1.85),
                         sin(p.y*2.1-p.x*.65+clocks*2.2+warp.y*1.62));
@@ -224,7 +224,7 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
         float washAA=1.-smoothstep(1.4,11.,max(length(dFdx(p)),length(dFdy(p))));
         base*=.99+(.022*wash+.017*crossWash)*washAA+fine*sin(dot(p,vec2(4.2,3.7)))*.075;
         vec3 sky = mix(uWaterHorizon,uWaterSky,smoothstep(.0,.8,reflect(-V,N).y))*(1.-.41*uWaterRain);
-        float sun = pow(max(0.,dot(N,normalize(uWaterSun+V))),mix(165.,37.,rough))*(1.-uWaterNight)*max(0.,uWaterSun.y)*.43;
+        float sun = pow(max(0.,dot(N,normalize(uWaterSun+V))),mix(165.,37.,rough))*(1.-uWaterNight)*max(0.,uWaterSun.y)*.43*mix(1.,.25,step(3.5,kind));
         float rain = 0.;
         if (uWaterRain > .03 && distanceFade > .1) {
           vec2 gridP = p*.78, cell = floor(gridP);

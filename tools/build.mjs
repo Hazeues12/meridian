@@ -1,3 +1,4 @@
+import {bakeWorldStarters} from './bake-world-starters.mjs';
 import {bakeJapanStarters} from './bake-japan-starters.mjs';
 import {compactRegionTopology} from './compact-region-topology.mjs';
 import {bakeAdminLabels} from './bake-admin-labels.mjs';
@@ -18,11 +19,14 @@ const WEB = process.argv.includes('--web');
 const out = process.argv.filter((a) => !a.startsWith('--'))[2] || (WEB ? 'dist/web/index.html' : 'dist/meridian.html');
 const mapSource = 'data/starter-map';
 let mapManifest = JSON.parse(fs.readFileSync(mapSource + '/manifest.json', 'utf8'));
+let launchMapKeys=mapManifest.entries;
 if(WEB){
  const dir=out.replace(/[^/]+$/,'');
  fs.mkdirSync(dir+'data',{recursive:true});
  fs.cpSync(mapSource,dir+'data/starter-map',{recursive:true});
  mapManifest=await bakeJapanStarters(dir+'data/starter-map',mapManifest);
+ launchMapKeys=mapManifest.entries;
+ if(process.env.MERIDIAN_SKIP_WORLD_STARTERS!=='1')mapManifest=await bakeWorldStarters(dir+'data/starter-map',mapManifest);
  fs.writeFileSync(dir+'data/starter-map/manifest.json',JSON.stringify(mapManifest,null,2)+'\n');
 }
 // planet and moon maps sit beside the page and load only in space
@@ -88,7 +92,7 @@ fs.mkdirSync(out.replace(/[^/]+$/, '') || '.', { recursive: true });
 fs.writeFileSync(out, html);
 if(WEB) {
   const dir = out.replace(/[^/]+$/, '');
-  const files=['index.html','data/world.pack.z','data/nyc.pack.z','data/starter-map/manifest.json',...mapManifest.entries.map(k=>'data/starter-map/'+tileFile(k))];
+  const files=['index.html','data/world.pack.z','data/nyc.pack.z','data/starter-map/manifest.json',...launchMapKeys.map(k=>'data/starter-map/'+tileFile(k))];
   const template=fs.readFileSync('src/offline/sw.template.js','utf8');
   const h=createHash('sha256').update(template);
   for(const name of files) h.update(name).update(fs.readFileSync(dir+name));

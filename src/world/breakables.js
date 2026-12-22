@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RigidWorld, qaxis, qrot } from '../sim/rigid.js';
 import { PLANT, foliageContact, plantHit, plantKind, shockAt, vehicleWeight } from '../sim/breakables.js';
 import { axlesOf } from './cars.js';
+import { photoStreetTrees } from '../data/photo-street-trees.js';
 
 const clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
 const hash=(x,z,k=0)=>{const n=Math.sin(x*127.1+z*311.7+k*72.9)*43758.5453;return n-Math.floor(n);};
@@ -165,6 +166,14 @@ export class Breakables{
    if(Math.max(Math.abs(this.g.env.groundAt(x+3,z)-y),Math.abs(this.g.env.groundAt(x,z+3)-y))>3)continue;
    const kind=plantKind(lat,p.kind,hash(i,j,6)),h=kind==='brush'?.8+hash(i,j,5)*1.3:4.5+hash(i,j,5)*(kind==='pine'?9:7.8);
    out.push(this._plant(i+','+j,x,z,kind,h));
+  }
+  // Verified greenery along a named tree-lined pedestrian corridor, using
+  // mapped road alignment. Trees use the same sway/contact/destruction engine.
+  for(const rec of near)for(const t of photoStreetTrees(rec.tile,rec.b,fs.x,fs.z,reach)){
+   const y=this.g.terrain.surfaceAt(t.x,t.z);
+   if(this.g.env.waterColumn?.(t.x,t.z)||out.some(q=>Math.hypot(q.x-t.x,q.z-t.z)<4))continue;
+   if([[-.55,0],[.55,0],[0,-.55],[0,.55],[0,0]].some(([dx,dz])=>this.g.buildings.containsAt(t.x+dx,y+1,t.z+dz)>=0))continue;
+   out.push(this._plant(t.id,t.x,t.z,t.kind,t.h));
   }
   out.sort((a,b)=>Math.hypot(a.x-fs.x,a.z-fs.z)-Math.hypot(b.x-fs.x,b.z-fs.z));
   this.plants=[...(this.yard?.plants||[]),...out.slice(0,count)];

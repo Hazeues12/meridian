@@ -87,7 +87,13 @@ const sampleTile=async(row,template)=>{
  const vk=`vector/${z}/${x}/${y}`,ek=`terrain/12/${ex}/${ey}`;
  const path=k=>`data/starter-map/${k}.${k.startsWith('vector')?'pbf':'png'}`;
  const builtIn=k=>manifest.entries.includes(k)&&fs.existsSync(path(k));
- const local=(k,url)=>builtIn(k)?fs.promises.readFile(path(k)):curl(url);
+ const local=async(k,url)=>{
+  const cache=process.env.MERIDIAN_WORLD_TILE_CACHE;
+  if(!cache)return builtIn(k)?fs.promises.readFile(path(k)):curl(url);
+  const dest=cache+'/'+k.replaceAll('/','-')+(k.startsWith('vector')?'.pbf':'.png');
+  if(fs.existsSync(dest))return fs.promises.readFile(dest);
+  const bytes=await (builtIn(k)?fs.promises.readFile(path(k)):curl(url));await fs.promises.mkdir(cache,{recursive:true});await fs.promises.writeFile(dest,bytes);return bytes;
+ };
  row.streetTileId=vk;row.elevationTileId=ek;row.hostedStarter=builtIn(vk)&&builtIn(ek);
  await Promise.all([
   local(vk,template.replace('{z}',z).replace('{x}',x).replace('{y}',y)).then(bytes=>{
