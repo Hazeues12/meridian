@@ -614,6 +614,7 @@ export class UI {
       row(h('button', { class: F.invertY ? 'on' : '', onclick: () => { F.invertY = !F.invertY; this._again(); } }, F.invertY ? 'Invert vertical look: on' : 'Invert vertical look: off'), h('span', { class: 'muted' }, 'Off: moving the mouse up looks up.')),
       slider('sens', 0.3, 2.5, 0.05, 'Mouse / touch look speed'), slider('turn', 0.4, 2, 0.05, 'Arrow-key turn speed'),
       h('h3', {}, 'Graphics'), row(...QUALITY.map((q, k) => h('button', { class: g.gfx.level === k ? 'on' : '', onclick: () => { F.quality = k; g.gfx.set(k); this._again(); } }, q.name)), h('span', { class: 'muted' }, 'Low for phones · Medium adds sun shadows and reflections · High adds sharper shadows and glowing windows at night.')),
+      row(h('label', {}, h('input', { type: 'checkbox', checked: F.autoRes !== false, onchange: (e) => { F.autoRes = e.target.checked; if (g.governor) { g.governor.enabled = F.autoRes; if (!F.autoRes) g.governor.reset(); } } }), ' Steady frame rate (lowers the resolution a little when the game falls behind)'), h('span', { class: 'muted' }, g.governor && g.governor.step ? `now at ${Math.round(100 * [1, 0.85, 0.72, 0.6, 0.5][g.governor.step])}% resolution` : '')),
       h('h3', {}, 'Meridian maps'),
       h('div', { class:'muted' }, 'The world and 3D city use open map data.'),
       h('h3', {}, 'Buildings'),

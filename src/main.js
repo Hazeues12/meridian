@@ -45,6 +45,7 @@ import { ArmorColumn } from './world/armor.js';
 import { inAerialCoverage } from './data/drape.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
+import { Governor } from './core/governor.js';
 import { WorldStream, mergeRoads } from './world/stream.js';
 import { BakedTiles } from './data/bakedtiles.js';
 import { TileClient } from './data/tileclient.js';
@@ -950,10 +951,19 @@ export class Game {
       this._raf = requestAnimationFrame(loop);
       const dt = (t - this._last) / 1000; this._last = t;
       this.guard.run(() => this.step(dt));
+      this.governor?.frame(dt * 1000);
     };
+    { // steady frame rate: lower the resolution a step when frames run long (not in automated tests, which run slowly on purpose)
+      const auto = !navigator.webdriver && this.state.flags.autoRes !== false;
+      this.governor = new Governor((k) => { this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.gfx.q.ratio) * k); this.gfx.resize(); }, { target: LOW_POWER ? 33.4 : 16.7 });
+      this.governor.enabled = auto;
+      if (!navigator.webdriver) this.renderer.debug.checkShaderErrors = false; // reading shader logs stalls parallel compiling
+      // build the solar system and compile its shaders while nothing is happening, so leaving Earth doesn't freeze
+      if (!navigator.webdriver) setTimeout(() => (window.requestIdleCallback || setTimeout)(() => { try { this.space._build(); this.renderer.compileAsync?.(this.space.scene, this.space.cam).catch(() => {}); } catch { /* fine: built on entry instead */ } }), 20000);
+    }
     this._raf = requestAnimationFrame(loop);
     // Things the frame loop can't see: lost graphics context and errors thrown from UI event handlers.
-    this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); banner('The graphics context was lost (the GPU reset or the tab was suspended). Waiting for it to come back…'); });
+    this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); try { this.save(); } catch { /* storage full */ } banner('The graphics context was lost (the GPU reset or the tab was suspended). Waiting for it to come back…'); });
     this.canvas.addEventListener('webglcontextrestored', () => document.getElementById('mbanner')?.remove());
     addEventListener('error', (e) => { if (!this.guard.fatal) banner(`Something went wrong (${errorText(e.error || e.message)}).`, { ms: 8000 }); });
   }

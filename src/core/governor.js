@@ -1,0 +1,23 @@
+// Keeps the frame rate steady: watches how long frames really take and lowers the rendering resolution a step when the
+// game falls behind (phones heat up and slow down after a few minutes, so it keeps watching), then raises it again
+// after a few seconds of headroom. Resolution is the cheapest thing to change: no shaders recompile, nothing reloads.
+export const STEPS = [1, 0.85, 0.72, 0.6, 0.5];
+
+export class Governor {
+  /** target: frame budget in ms (16.7 for 60 fps, 33 for 30). apply(scale) sets the resolution scale. */
+  constructor(apply, { target = 16.7, window = 45 } = {}) { this.apply = apply; this.target = target; this.n = window; this.buf = []; this.step = 0; this.calm = 0; this.hold = 0; this.enabled = true; }
+  /** The frame time at the 90th percentile of the recent window. Pure helper. */
+  static p90(buf) { const s = buf.slice().sort((a, b) => a - b); return s[Math.floor(s.length * 0.9)] ?? 0; }
+  /** Feed one frame's real duration (ms). Returns the scale if it changed. */
+  frame(ms) {
+    if (!this.enabled || !(ms > 0) || ms > 1000) return null; // ignore hitches from tab switches and loading
+    this.buf.push(ms); if (this.buf.length > this.n) this.buf.shift(); if (this.buf.length < this.n) return null;
+    if (this.hold > 0) { this.hold -= ms; return null; } // let a change settle before judging again
+    const p = Governor.p90(this.buf);
+    if (p > this.target * 1.25 && this.step < STEPS.length - 1) { this.step++; this.calm = 0; return this._set(); }
+    if (p < this.target * 0.8) { this.calm += ms; if (this.calm > 5000 && this.step > 0) { this.step--; this.calm = 0; return this._set(); } } else this.calm = 0;
+    return null;
+  }
+  _set() { this.buf.length = 0; this.hold = 1000; const s = STEPS[this.step]; this.apply(s); return s; }
+  reset() { this.step = 0; this.buf.length = 0; this.calm = 0; this.apply(1); }
+}

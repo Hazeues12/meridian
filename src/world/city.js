@@ -254,6 +254,30 @@ function concat(parts) {
   return { pos, col, idx, ranges, bh };
 }
 
+/** Join non-indexed flat-polygon geometries (every typed-array attribute they share). */
+function joinFlat(parts) {
+  if (!parts.length) return null; if (parts.length === 1) return parts[0];
+  const out = {};
+  for (const k of Object.keys(parts[0])) {
+    const v = parts[0][k]; if (!ArrayBuffer.isView(v)) { out[k] = v; continue; }
+    if (!parts.every((p) => ArrayBuffer.isView(p[k]))) continue;
+    const n = parts.reduce((s, p) => s + p[k].length, 0), arr = new v.constructor(n); let o = 0;
+    for (const p of parts) { arr.set(p[k], o); o += p[k].length; }
+    out[k] = arr;
+  }
+  return out;
+}
+
+/** Join indexed geometries: attributes end to end, indices shifted past the vertices before them. */
+function joinIndexed(parts) {
+  const out = joinFlat(parts.map(({ idx, ...rest }) => rest)) || {}; let total = 0, n = 0;
+  for (const p of parts) n += p.idx.length;
+  const idx = new (n > 65535 * 3 || parts.some((p) => p.idx instanceof Uint32Array) ? Uint32Array : parts[0].idx.constructor)(n); let o = 0;
+  for (const p of parts) { for (let i = 0; i < p.idx.length; i++) idx[o + i] = p.idx[i] + total; o += p.idx.length; total += p.pos.length / 3; }
+  if (total > 65535 && !(idx instanceof Uint32Array)) { out.idx = Uint32Array.from(idx); return out; }
+  out.idx = idx; return out;
+}
+
 export class City {
   constructor(scene, index, groundAt, nightUniform, water = null) {
     this.scene = scene; this.index = index; this.groundAt = groundAt;
@@ -380,7 +404,7 @@ export class City {
     const all = []; for (let i = rec.blk.start; i < rec.blk.start + rec.blk.n; i++) if (I.valid[i]) all.push(i);
     const ids = detail === 0 ? all : all.filter((i) => { const b = 4 * i; return I.top[i] - I.bot[i] >= 36 || (I.bb[b + 2] - I.bb[b]) * (I.bb[b + 3] - I.bb[b + 1]) >= 1500; });
     const parts = [], districts = photoDistrictsForTile(this.frame, rec.b);
-    for (let s = 0; s < ids.length; s += 350) { parts.push(buildBuildings(I, ids.slice(s, s + 350), { cx, cz, frame: this.frame, districts })); yield; }
+    for (let s = 0; s < ids.length; s += 350) { parts.push(buildBuildings(I, ids.slice(s, s + 350), { cx, cz, frame: this.frame, districts })); yield 'buildings'; }
     const bgeo = parts.length ? concat(parts) : null;
     const group = new THREE.Group();
     const mk = (geo, mat, indexed) => {
@@ -400,31 +424,49 @@ export class City {
     };
     const cell = { detail, group, ranges: null, slot: null, orig: null, bMesh: null };
     if (bgeo && bgeo.idx.length) { cell.bMesh = mk(bgeo, this.matB, true); cell.ranges = bgeo.ranges; cell.slot = new Map(ids.map((id, k) => [id, k])); }
-    yield;
+    yield 'mesh';
     if(rec.segs.length){
       const ll=rec.b.ll??{south:rec.tile.origin?.lat??0,north:rec.tile.origin?.lat??0,west:rec.tile.origin?.lon??0,east:rec.tile.origin?.lon??0};
       const region=regionAt((ll.north+ll.south)/2,(ll.west+ll.east)/2);
-      const rg=buildRibbons(a,rec.segs,{cx,cz,countryId:region.id,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds:rec.b});
+      // near blocks: roads in strips, a strip per frame (each strip clips the same roads to its own slice)
+      const rStrips = detail === 0 ? 8 : 1, rw = (rec.b.x1 - rec.b.x0) / rStrips, rparts = [];
+      for (let k = 0; k < rStrips; k++) {
+        const bx0 = rec.b.x0 + k * rw, bounds = rStrips === 1 ? rec.b : { ...rec.b, x0: bx0, x1: k === rStrips - 1 ? rec.b.x1 : bx0 + rw };
+        rparts.push(buildRibbons(a,rec.segs,{cx,cz,countryId:region.id,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds}));
+        if (rStrips > 1) yield 'roads';
+      }
+      const rg = rparts.length === 1 ? rparts[0] : { ...joinIndexed(rparts), deck: joinIndexed(rparts.map((r) => r.deck)) };
       if(rg.idx.length)cell.roads=mk(rg,this.matRoad,true);
       if(rg.deck.idx.length)cell.bridgeWalls=mk(rg.deck,this.matF,true);
     }
-    yield;
+    yield 'roads';
     const all2 = (prefix) => { const n = a[prefix + '_poly'].length - 1, o = []; for (let k = 0; k < n; k++) o.push(k); return o; };
     const pw = detail>0 ? [] : all2('p'); // real aerial photo underneath: its own grass, trees and sand beat flat colour
-    for(let q=0;q<pw.length;q+=28){
-      const pg=buildFlatPolys(a,'p',pw.slice(q,q+28),{cx,cz,x0,z0,x1,z1,groundAt:this.groundAt,lift:.016,flat:false,surfaceStep:NEAR_SURFACE_STEP});
-      if(pg.pos.length)(cell.parks||=([])).push(mk(pg,this.matF,false));
-      yield;
+    for(let q=0;q<pw.length;q+=8){ // a few polygons at a time, each in strips: one big park draped at once stalled a frame
+      for(let k=0;k<4;k++){
+        const px0=x0+k*(x1-x0)/4, px1=k===3?x1:x0+(k+1)*(x1-x0)/4;
+        const pg=buildFlatPolys(a,"p",pw.slice(q,q+8),{cx,cz,x0:px0,z0,x1:px1,z1,groundAt:this.groundAt,lift:.016,flat:false,surfaceStep:NEAR_SURFACE_STEP});
+        if(pg.pos.length)(cell.parks||=([])).push(mk(pg,this.matF,false));
+        yield 'parks';
+      }
     }
-    yield;
+    yield 'parks-done';
     const ww = all2('w'); // draped, not flat: lakes and rivers inland sit well above sea level
     if (ww.length) {
       const waterAt = this.matWater ? (type, x, z, eastWest) => {
         if (!type) return this.legacyWater?.(x, z) ?? {type: WATER.LAKE};
         return { type, surfaceAt:type===WATER.RIVER?this.riverSurfaceAt:null, flow: type === WATER.RIVER ? nearestFlow(a.w_line, x, z) ?? (eastWest ? [1,0] : [0,1]) : null };
       } : null;
-      const wg = buildFlatPolys(a, 'w', ww, { cx, cz, x0, z0, x1, z1, groundAt: this.groundAt, lift: 0.19, maxEdge: detail === 0 ? 55 : 140, flat: false, waterAt,surfaceStep:detail===0?NEAR_SURFACE_STEP:0 });
-      if (wg.pos.length) cell.waterMesh = mk(wg, this.matWater ?? this.matF, false);
+      // built in strips across the block, a strip per frame: one big harbour polygon draped at once froze the game for half a second
+      const strips = detail === 0 ? 16 : 3, sw = (x1 - x0) / strips, parts = [];
+      for (let k = 0; k < strips; k++) {
+        const sx0 = x0 + k * sw, sx1 = k === strips - 1 ? x1 : sx0 + sw;
+        const wg = buildFlatPolys(a, 'w', ww, { cx, cz, x0: sx0, z0, x1: sx1, z1, groundAt: this.groundAt, lift: 0.19, maxEdge: detail === 0 ? 55 : 140, flat: false, waterAt, surfaceStep: detail === 0 ? NEAR_SURFACE_STEP : 0 });
+        if (wg.pos.length) parts.push(wg);
+        yield 'water';
+      }
+      const wg = joinFlat(parts);
+      if (wg) cell.waterMesh = mk(wg, this.matWater ?? this.matF, false);
     }
     return cell;
   }
