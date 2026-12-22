@@ -1,3 +1,4 @@
+import {AdminLabelIndex} from '../data/admin-labels.js';
 import {roadSpeed,placeLabel} from '../data/road-local.js';
 import { CHICAGO_RUN } from '../sim/chicago-run.js';
 import { SURGE_DEMO } from '../sim/coastal.js';
@@ -15,7 +16,7 @@ import offlineCities from '../data/offline-cities.json';
 import { HeroicsUI } from './heroics-ui.js';
 import { PhotoMode } from './photomode.js';
 import ruralCorridors from '../data/rural-corridors.json';
-import { PLACE_COUNT, findPlaces, parseMapCoordinates } from '../data/place-search.js';
+import { PLACE_COUNT, findPlaces, parseMapCoordinates, indexedPlaceNear } from '../data/place-search.js';
 import {createExpandedSearch,mergeExpandedPlaces} from '../data/expanded-places.js';
 import { saveCurrentArea } from '../offline/area.js';
 import { canPrepareOffline, offlineStatus, prepareOffline } from '../offline/install.js';
@@ -68,6 +69,8 @@ body.meridian-dive #mhud{display:none}body.meridian-dive #game{touch-action:none
 #mhud .bar>i{display:block;height:100%;width:0;transition:width .15s}
 #mhud .place{top:16px;left:18px;transition:opacity .8s}#mhud .place b{display:block;font-size:22px;font-weight:700;letter-spacing:.2px}#mhud .place span{font-size:13px;opacity:.8}
 #mhud .speedo{left:178px;bottom:18px;min-width:150px;padding:8px 12px}#mhud .speedo b{font-size:20px;font-weight:700}#mhud .speedo .sub{font-size:12px;opacity:.75}
+#mhud .speedo .location-line,#mhud .speedo .road-name{opacity:.95;overflow-wrap:anywhere;max-width:260px}
+#mhud .speedo .road-name{font-weight:680}
 #mhud .rep{font-size:12px;margin-top:3px;transition:opacity .6s}
 #mhud .top{top:14px;left:50%;transform:translateX(-50%);width:min(420px,60vw);padding:8px 14px;border-left:3px solid #ff5a3c}
 #mhud .mm{bottom:14px;left:14px;padding:3px;border-radius:50%;opacity:.92}#mhud canvas{display:block;border-radius:50%;width:150px;height:150px}
@@ -114,7 +117,7 @@ const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: t
 
 export class UI {
   constructor(game) {
-    this.g = game; this.open = null; this.tab = 'dispatch'; this.t = 0; this.toastT = 0; this.hintT = 30; this.mmT = 0; this.placeT = 0; this.place = ''; this.range = { shell: 'medium', veh: 'medium', zone: 'front', slope: 30, v: null, log: [] }; this.lifeLog = [];
+    this.g = game; this.open = null; this.tab = 'dispatch'; this.t = 0; this.toastT = 0; this.hintT = 30; this.mmT = 0; this.placeT = 0; this.place = ''; this._roadName=''; this.adminLabels=new AdminLabelIndex(window.__MERIDIAN_HOSTED__?document.baseURI:null); this.range = { shell: 'medium', veh: 'medium', zone: 'front', slope: 30, v: null, log: [] }; this.lifeLog = [];
     document.head.append(h('style', {}, CSS));
     this._hud(); this._menu(); this._mapUi(); this._marineUi();
     this.ext = new HeroicsUI(this, h); game.photo = new PhotoMode(game); // threats, phone, powers, alerts; photo mode (P)
@@ -148,12 +151,13 @@ export class UI {
     this.speedB = h('b'); this.speedS = h('div', { class: 'sub' }); this.wxLine = h('div', { class: 'sub' }); this.eBar = bar('#46d6ff'); this.eLabel = h('div', { class: 'sub', style: 'font-size:11px;opacity:.8;margin-top:2px' }); this.repEl = h('div', { class: 'rep', style: 'opacity:0' });
     this.detailS=h('div',{class:'sub',hidden:true,style:'color:#a8d0e4'});
     this.roadS=h('div',{class:'sub road-name',style:'color:#dcecff',hidden:true});
+    this.areaS=h('div',{class:'sub location-line',style:'color:#dcecff',hidden:true});
     this.wildlifeS = h('div', { class: 'sub x', style: 'color:#d7ebbe' });
     this.aviationS = h('div', { role:'status', class:'sub x', style:'color:#c3eaff' });
     this.shipS=h('div',{role:'status',class:'sub x',style:'color:#a7e9dc'});
     this.civicS=h('div',{role:'status',class:'sub x',style:'color:#d4d7e8'});
     this.regionS=h('div',{class:'sub x',style:'color:#d6e3ff'});
-    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.roadS, this.detailS, this.wxLine, this.eLabel, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS, this.shipS, this.civicS, this.regionS);
+    this.speedo = h('div', { class: 'box speedo' }, this.speedB, this.speedS, this.roadS, this.areaS, this.detailS, this.wxLine, this.eLabel, this.eBar.wrap, this.repEl, this.wildlifeS, this.aviationS, this.shipS, this.civicS, this.regionS);
     // the emergency card only exists while there is an emergency
     this.objTitle = h('div', { style: 'font-weight:700;font-size:14px' }); this.objGoal = h('div', { class: 'goal', style: 'opacity:.85;font-size:12px' }); this.objMeta = h('div', { style: 'font-size:12px;margin-top:2px' }); this.objBar = bar('#ff5a3c'); this.arrow = h('span', { class: 'arrow' }, '▲');
     this.objEl = h('div', { class: 'box top', style: 'display:none' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta);
@@ -306,13 +310,19 @@ export class UI {
       const localDetail=mode==='loading'?'Loading local map…':mode==='overview'?'Overview · no local map tile':'';
       this.detailS.hidden=!localDetail;
       if(this.detailS.textContent!==localDetail)this.detailS.textContent=localDetail;
-      const street=g.driving||fs.mode!=='fly'?g.traffic?.roadNear(fs.x,fs.z,fs.y):'';
-      this.roadS.hidden=!street;
-      if(street&&this.roadS.textContent!==street)this.roadS.textContent=street;
+      const driving=!!(g.driving||g.armor?.driving),above=fs.y-g.env.groundAt(fs.x,fs.z);
+      const yaw=g.driving?.veh.yaw??fs.yaw;
+      const street=g._trafficAt?.frame===g.frame&&!g.space?.active&&!g.interior?.active&&!(fs.depth>.45)
+        ?g.traffic?.roadContext(fs.x,fs.z,fs.y,{hx:driving?Math.sin(yaw):fs.vx,hz:driving?-Math.cos(yaw):fs.vz,
+          driving,above:driving||fs.mode!=='fly'?0:above,prior:this._roadName}):null;
+      this._roadName=street?.name??'';
+      const streetLabel=street?.name?(street.near?'Near ':'')+street.name:street&&!street.near?'Unnamed mapped road':'';
+      this.roadS.hidden=!streetLabel;this.roadS.textContent=streetLabel;
       const profile=regionAt(hero.lat,hero.lon);this._roadCountry=profile.id;
-      const name=this._placeName(profile);
-      const nearGround=fs.y-g.env.groundAt(fs.x,fs.z)<300;
-      const line=profile.side&&profile.style!=='polar'&&nearGround?profile.region+' · '+(profile.side===-1?'Left-hand traffic':'Right-hand traffic'):'';
+      const admin=!g.space?.active&&profile.id?this.adminLabels.at(hero.lat,hero.lon,profile.country):null;
+      const name=this._placeName(profile,admin);
+      this.areaS.hidden=!!g.space?.active||!name;this.areaS.textContent=name;
+      const line=profile.side&&profile.style!=='polar'&&above<300?(profile.side===-1?'Left-hand traffic':'Right-hand traffic'):'';
       if(line!==this.regionS.textContent)this.regionS.textContent=line;
       if (name !== this.place) { this.place = name; const [a, ...b] = name.split(', '); this.placeB.textContent = a; this.placeS.textContent = b.join(', '); this.placeShowT = 4.5; }
     }
@@ -333,16 +343,41 @@ export class UI {
     return 'Current tile: global overview only. Local detail is unavailable here right now.';
   }
 
-  _placeName(profile) {
-    const g = this.g, ll = g.state.hero, p = g.stream?.placeNear(g.fs.x, g.fs.z);
-    for(const r of SHIPPING_ROUTES)for(const [i,end] of [r.points[0],r.points.at(-1)].entries()){
-      if(haversine(ll.lat,ll.lon,...end)<3300)return r.ports[i]+(profile.id?', '+profile.country:'');
+  _placeName(profile,admin=null) {
+    const g=this.g,ll=g.state.hero;
+    if(g.space?.active)return '';
+    const district=g.stream?.placeNear(g.fs.x,g.fs.z);
+    const settlement=g.stream?.placeNear(g.fs.x,g.fs.z,true);
+    const labels=[];
+    if(district && district!==settlement)labels.push(placeLabel(district));
+    if(settlement)labels.push(placeLabel(settlement));
+    const indexed=profile.id&&!settlement?indexedPlaceNear(ll.lat,ll.lon,profile.country):null;
+    if(indexed)labels.push((indexed.distance>420?'Near ':'')+indexed.name);
+    if(!settlement&&!indexed&&profile.id){
+      let city=null,range=20000;
+      for(const c of g.packs.world.header.cities){
+        if(c.country!==profile.country&&c.country!==admin?.country)continue;
+        if(Math.abs(c.lat-ll.lat)>.23)continue;
+        const d=haversine(ll.lat,ll.lon,c.lat,c.lon);
+        if(d<range){city=c.name;range=d;}
+      }
+      if(city)labels.push('Near '+city);
     }
-    let city = null, bd = 1e9; for (const c of g.packs.world.header.cities) { const q = (c.lat - ll.lat) ** 2 + ((c.lon - ll.lon) * Math.cos(ll.lat * Math.PI / 180)) ** 2; if (q < bd) { bd = q; city = c; } }
-    if(profile.id&&city&&city.country!==profile.country&&Math.sqrt(bd)>.20)city=null;
-    const near = city && Math.sqrt(bd) < 0.6 ? city.name : null; // ~60 km
-    if (p) return placeLabel(p,near);
-    return city ? `${Math.sqrt(bd) < 0.25 ? '' : 'Near '}${city.name}, ${city.country}` : `${ll.lat.toFixed(2)}, ${ll.lon.toFixed(2)}${profile.id?', '+profile.country:''}`;
+    if(admin?.name){
+      const qualified=['Governorate','Metropolis','Prefecture','Province','Territory'].includes(admin.kind);
+      if(!qualified&&labels.includes('Near '+admin.name))labels.splice(labels.indexOf('Near '+admin.name),1);
+      labels.push(qualified&&!admin.name.endsWith(admin.kind)?admin.name+' '+admin.kind:admin.name);
+      if(admin.nation)labels.push(admin.nation);
+    }
+    if(profile.id)labels.push(admin?.country||profile.country);
+    if(!labels.length&&!g.space?.active){
+      for(const r of SHIPPING_ROUTES){
+        const i=[r.points[0],r.points.at(-1)].findIndex(end=>haversine(ll.lat,ll.lon,...end)<2600);
+        if(i>=0){labels.push('Near '+r.ports[i]);break;}
+      }
+    }
+    if(!labels.length)labels.push(`${ll.lat.toFixed(3)}, ${ll.lon.toFixed(3)}`);
+    return [...new Set(labels.filter(Boolean))].join(', ');
   }
 
   _objective() {

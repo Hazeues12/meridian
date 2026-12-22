@@ -25,7 +25,7 @@ export function createRoadLabels(layer){
  if(layer)for(let i=0;i<layer.length;i++){
   const f=layer.feature(i),p=f.properties;
   if(f.type!==2)continue;
-  const name=[p.name,p.ref].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.trim()).filter((v,j,a)=>a.indexOf(v)===j).join(' · ').slice(0,95);
+  const name=[p.name||p['name:nonlatin']||p.name_en||p['name:latin'],p.ref].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.trim()).filter((v,j,a)=>a.indexOf(v)===j).join(' · ').slice(0,95);
   if(!name)continue;
   for(const line of f.loadGeometry()) for(let j=1;j<line.length;j++){
    const a=line[j-1],b=line[j],dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy);

@@ -280,20 +280,50 @@ export class Traffic {
     return deck;
   }
 
-  roadNear(x,z,y){
-    if(!this.names?.length)return '';
-    const cx=Math.floor(x/GRID),cz=Math.floor(z/GRID);
-    let best=16,label='';
-    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const v of this.grid.get((cx+i)*65537+cz+j)??[]){
-      const k=2*v,ax=this.rv[k],az=this.rv[k+1],dx=this.rv[k+2]-ax,dz=this.rv[k+3]-az;
-      const u=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1)));
-      const p=this.segPoly[v],h=this.flags?.[p]===1&&this.roadY?this.roadY[v]+u*(this.roadY[v+1]-this.roadY[v]):this.groundAt?.(x,z)??0;
-      if(Math.abs(y-h)>5)continue;
-      const dist=Math.hypot(x-ax-u*dx,z-az-u*dz)+Math.abs(y-h)*.65;
-      if(dist<best){best=dist;label=this.names[p]??'';}
+  _locationSegments(){
+    if(this._roadLocations)return this._roadLocations;
+    const grid=new Map();
+    for(let p=0;p<this.cls.length;p++){
+      if(!drivable(this.cls[p])&&!(this.cls[p]===9&&this.names?.[p]))continue;
+      for(let v=this.vs[p];v<this.vs[p+1]-1;v++){
+        const k=2*v,x=this.rv[k],z=this.rv[k+1],dx=this.rv[k+2]-x,dz=this.rv[k+3]-z;
+        const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/63));let previous=null;
+        for(let i=0;i<=steps;i++){
+          const key=Math.floor((x+dx*i/steps)/GRID)*65537+Math.floor((z+dz*i/steps)/GRID);
+          if(key===previous)continue;previous=key;
+          let a=grid.get(key);if(!a)grid.set(key,a=[]);a.push(v);
+        }
+      }
     }
-    return label;
+    return this._roadLocations=grid;
   }
+
+  roadContext(x,z,y,{hx=0,hz=0,driving=false,above=0,prior=''}={}){
+    if(!this.names?.length||above>26)return null;
+    const grid=this._locationSegments(),cx=Math.floor(x/GRID),cz=Math.floor(z/GRID),
+      hlen=Math.hypot(hx,hz),nearFly=above>5.5,seen=new Set();
+    let best=null,score=Infinity;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const v of grid.get((cx+i)*65537+cz+j)??[]){
+      if(seen.has(v))continue;seen.add(v);
+      const p=this.segPoly[v],cls=this.cls[p],flag=this.flags?.[p]??0;
+      if((driving||nearFly)&&!drivable(cls))continue;
+      if(flag===2||(flag!==1&&(this.layer?.[p]??0)<0))continue; // buried roads are not the street above
+      const k=2*v,ax=this.rv[k],az=this.rv[k+1],dx=this.rv[k+2]-ax,dz=this.rv[k+3]-az,L=Math.hypot(dx,dz);
+      if(L<.06)continue;
+      const u=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(L*L)));
+      const px=ax+u*dx,pz=az+u*dz,d=Math.hypot(x-px,z-pz),half=CLASS_HALF[cls]??1.2;
+      if(d>(nearFly?30:driving?half+2.2:half+3.1))continue;
+      const h=flag===1&&this.roadY?this.roadY[v]+u*(this.roadY[v+1]-this.roadY[v]):this.surfaceAt?.(px,pz)??this.groundAt?.(px,pz)??0;
+      const dy=Math.abs(y-h);
+      if(dy>(nearFly?28:4.1))continue;
+      const aligned=hlen>.01?Math.abs((hx*dx+hz*dz)/(hlen*L)):1,name=this.names[p]??'';
+      let value=d+.8*dy+(driving?(1-aligned)*5:0)+(name&&name===prior&&d<=half+1&&aligned>.55?-.7:0);
+      if(value<score){score=value;best={name,near:nearFly||(!driving&&d>half+.7),class:cls,distance:d};}
+    }
+    return best;
+  }
+
+  roadNear(x,z,y){return this.roadContext(x,z,y)?.name??'';}
 
   _advance(a, dist) {
     const { vs, rv } = this;

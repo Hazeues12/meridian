@@ -77,3 +77,10 @@ test('reviewed spot selection exposes exact tested tiles, separate from normal t
   assert.notDeepEqual([p.lat,p.lon],coords);
  }
 });
+
+test('arrival-area lookup uses bundled rural points and refuses a distant or foreign town',async()=>{
+ const {indexedPlaceNear}=await import('../src/data/place-search.js');
+ assert.equal(indexedPlaceNear(-41.805558,172.32797,'New Zealand')?.name,'Murchison');
+ assert.equal(indexedPlaceNear(-41.805558,172.32797,'Australia'),null);
+ assert.equal(indexedPlaceNear(-41.87,172.46,'New Zealand'),null);
+});

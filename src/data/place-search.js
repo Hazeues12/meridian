@@ -48,3 +48,29 @@ export function parseMapCoordinates(query) {
   const lat = Number(match[1]), lon = Number(match[2]);
   return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
 }
+
+let proximity;
+const zoneX=lon=>Math.floor((((lon+180)%360+360)%360));
+const zoneY=lat=>Math.min(179,Math.floor(lat+90));
+const zoneKey=(x,y)=>(((x%360+360)%360)+360*y);
+// Point names can label an arrival or "near" a place, not a town boundary.
+export function indexedPlaceNear(lat,lon,country='') {
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90)return null;
+ if(!proximity){
+  proximity=new Map();
+  for(const [source,,country,lat,lon] of [...rows,...localPlaceRows]){
+   const key=zoneKey(zoneX(lon),zoneY(lat)),data=proximity.get(key)??[];
+   data.push({name:placeCorrections[country+'/'+source]?.name??source,country,lat,lon});
+   proximity.set(key,data);
+  }
+ }
+ const x=zoneX(lon),y=zoneY(lat),c=Math.cos(lat*Math.PI/180);
+ let best=null,distance=2200;
+ for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)for(const p of proximity.get(zoneKey(x+i,y+j))??[]){
+  if(country&&p.country!==country)continue;
+  const dl=(((p.lon-lon+180)%360+360)%360)-180;
+  const d=Math.hypot((lat-p.lat)*111200,dl*c*111200);
+  if(d<distance){best=p;distance=d;}
+ }
+ return best?{...best,distance}:null;
+}

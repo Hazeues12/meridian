@@ -1,3 +1,4 @@
+import {bakeAdminLabels} from './bake-admin-labels.mjs';
 import {bakeExpandedPlaces} from './bake-expanded-places.mjs';
 import linzMurchison from '../src/data/local/linz-murchison.json' with {type:'json'};
 // Bundles src/ with esbuild and inlines the baked packs: one file, runs from file://.
@@ -25,6 +26,10 @@ if (WEB) {
   const dir = out.replace(/[^/]+$/, '');
   fs.mkdirSync(dir + 'data', { recursive: true });
   fs.cpSync(mapSource, dir + 'data/starter-map', { recursive: true });
+  if(process.env.MERIDIAN_SKIP_ADMIN!=='1') {
+    try {bakeAdminLabels(dir+'data/admin-v1');}
+    catch(e){if(process.env.MERIDIAN_ADMIN_GEOJSON)throw e;console.warn('Optional admin labels unavailable:',String(e.message).slice(0,200));}
+  }
   // Hosted-only lookup. Never add this gazetteer to the launch/offline precache.
   if(process.env.MERIDIAN_SKIP_GEONAMES!=='1') {
     try {bakeExpandedPlaces(dir + 'data/places-v1');}

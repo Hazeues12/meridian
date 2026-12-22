@@ -178,9 +178,9 @@ export class WorldStream {
   near(x, z, m = 0) { const out = []; for (const r of this.recs.values()) if (r.state === 'ready' && x > r.b.x0 - m && x < r.b.x1 + m && z > r.b.z0 - m && z < r.b.z1 + m) out.push(r); return out; }
 
   /** Nearest named place in loaded tiles (best rank wins within ~2.5 km), or null. */
-  placeNear(x, z) {
+  placeNear(x, z, settlementOnly=false) {
     let best = null, bs = Infinity;
-    for (const r of this.near(x, z, 4000)) for (const p of r.tile.places) { const d=Math.hypot(p.x-x,p.z-z); if(d>2500)continue; const s=d+p.rank*350; if (s < bs) { bs = s; best = p; } }
+    for (const r of this.near(x, z, 4000)) for (const p of r.tile.places) { if(settlementOnly&&!['city','town','village','hamlet'].includes(p.cls))continue; const d=Math.hypot(p.x-x,p.z-z); if(d>2500)continue; const s=d+p.rank*350; if (s < bs) { bs = s; best = p; } }
     return best;
   }
 
