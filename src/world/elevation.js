@@ -80,16 +80,25 @@ export class ElevationStream {
     if (this.tiles.size > want.size + 40) for (const [k, t] of this.tiles) if (!want.has(k) && t.state !== 'loading') this.tiles.delete(k);
   }
 
+  cancelPending(){
+    for(const [key,t] of this.tiles)if(t.state==='loading'){
+      t.cancelled=true;this.tiles.delete(key);t.controller?.abort();
+    }
+    this.inflight=0;this.queue=[];
+    for(const w of this.waiters)w.res();this.waiters=[];
+  }
+
   _load({ z, x, y }) {
-    const key = tileKey(z, x, y), t = { z, x, y, state: 'loading', data: null, at: Date.now() };
+    const key = tileKey(z, x, y), t = { z, x, y, state: 'loading', data: null, at: Date.now(),controller:new AbortController() };
     this.tiles.set(key, t); this.inflight++;
-    this.loader(z, x, y).then((data) => {
+    this.loader(z,x,y,t.controller.signal).then((data) => {
+      if(t.cancelled)return;
       t.data = data; t.state = 'ready'; this.stats.loaded++; this.offline = false;
       const B = tileBounds(x, y, z), lonPad=(B.east-B.west)/256;
       const latPad=Math.max(tileBounds(x,y-1,z).north-B.north,B.north-B.south,B.south-tileBounds(x,y+1,z).south)/256;
       this.onTile({west:B.west-lonPad,east:B.east+lonPad,north:B.north+latPad,south:B.south-latPad}, z);
-    }).catch(() => { t.state = 'failed'; t.at = Date.now(); this.stats.failed++; if (!this.stats.loaded) this.offline = true; })
-      .finally(() => { this.inflight--; this._wake(); });
+    }).catch(() => { if(t.cancelled)return;t.state = 'failed'; t.at = Date.now(); this.stats.failed++; if (!this.stats.loaded) this.offline = true; })
+      .finally(() => { if(!t.cancelled){this.inflight--;this._wake();} });
   }
 
   /** Resolves once the z12 tiles under a lat/lon box are loaded or have failed (or after timeoutMs), so buildings get real bases. */
@@ -105,13 +114,21 @@ export class ElevationStream {
 }
 
 let _canvas = null;
-async function defaultLoader(z, x, y) {
+async function defaultLoader(z,x,y,signal) {
   const base=starterMapBase();
-  const r = await fetchStarterMap('terrain',z,x,y,base) ?? await worldTile('terrain',z,x,y,base,()=>fetch(URL_T(z,x,y),{mode:'cors',signal:AbortSignal.timeout(12000)}));
+  const ctl=new AbortController(),abort=()=>ctl.abort();
+  if(signal?.aborted)abort();
+  else signal?.addEventListener('abort',abort,{once:true});
+  const timer=setTimeout(abort,12000);
+  try{
+    let r;
+    r=await fetchStarterMap('terrain',z,x,y,base,ctl.signal) ?? await worldTile('terrain',z,x,y,base,()=>fetch(URL_T(z,x,y),{mode:'cors',signal:ctl.signal}));
+    if(ctl.signal.aborted)throw Error('Elevation request cancelled');
   if (!r.ok) throw new Error(`elevation ${r.status}`);
   const bmp = await createImageBitmap(await r.blob());
   if (!_canvas) _canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(256, 256) : Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
   const ctx = _canvas.getContext('2d', { willReadFrequently: true });
   ctx.clearRect(0, 0, 256, 256); ctx.drawImage(bmp, 0, 0); bmp.close?.();
   return decodeTerrarium(ctx.getImageData(0, 0, 256, 256).data);
+  }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
 }

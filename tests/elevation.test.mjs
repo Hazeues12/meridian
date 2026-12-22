@@ -62,3 +62,16 @@ test('terrain shares the bilinear height at an east-west seam and across the dat
     assert.ok(Math.abs(e.sample(12,lon+1e-8)-110)<0.01);
   }
 });
+
+test('fast travel frees old terrain slots and preserves valid ready terrain',async()=>{
+ const calls=[],e=new ElevationStream({loader:(z,x,y,signal)=>new Promise((res,rej)=>{calls.push({z,x,y,signal,res});})});
+ e.update(0,-80);assert.equal(e.inflight,6);e.cancelPending();
+ assert.equal(e.inflight,0);assert.ok(calls.every(c=>c.signal.aborted));
+ e.update(35.68,139.76);assert.equal(e.inflight,6);
+ for(const c of calls.slice(0,6))c.res(flat(1));
+ for(const c of calls.slice(6))c.res(flat(40));
+ await settle();assert.equal(e.inflight,0);
+ assert.equal(Math.round(e.sample(35.68,139.76)),40);
+ assert.equal(e.sample(0,-80),null);
+ e.cancelPending();assert.equal(Math.round(e.sample(35.68,139.76)),40);
+});

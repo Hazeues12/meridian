@@ -1,6 +1,6 @@
 import {lon2tx,lat2ty} from '../core/tiles.js';
 import {fetchStarterMap} from '../data/starter-map.js';
-import {readCachedWorldTile,worldTileKey,SAVED_MAP_AREAS,SAVED_BUILDING_AREAS,CACHE_PREFIX} from '../data/world-tile-cache.js';
+import {readCachedWorldTile,cachedTileResponse,worldTileKey,SAVED_MAP_AREAS,SAVED_BUILDING_AREAS,CACHE_PREFIX} from '../data/world-tile-cache.js';
 const TILEJSON='https://tiles.openfreemap.org/planet';
 const MAX_ENTRY=512*1024, MAX_COUNT=120;
 let busy=false;
@@ -76,8 +76,9 @@ export async function saveAreaTiles(list,base,{storage=globalThis.caches,request
         }
         if(!r.ok)continue;
         const data=await r.arrayBuffer();
-        if(!data.byteLength||data.byteLength>MAX_ENTRY)continue;
-        await cache.put(t.key,new Response(data,{headers:{'content-type':t.kind==='terrain'?'image/png':'application/x-protobuf'}}));
+        const packed=await cachedTileResponse(t.kind,data,t.kind==='terrain'?'image/png':'application/x-protobuf',MAX_ENTRY);
+        if(!packed)continue;
+        await cache.put(t.key,packed);
         saved++;
       }catch{ /* Count failures; a vector outage must not discard elevation. */ }
     }

@@ -112,7 +112,7 @@ export class Terrain {
     }
   }
 
-  setFrame(frame) { this.frame = frame; this.clear(); this.coast?.setFrame(frame); }
+  setFrame(frame) { this.frame = frame; this.clear();this.drapeInflight=0;this.drape?.recenter?.(); this.coast?.setFrame(frame); }
   /** Paint every ground image again (after switching aerial photos on or off). The old image stays until the new one is ready. */
   repaintDrapes() { for (const d of this.drapes.values()) if (!d.loading) d.retryAt = 1; }
   clear() {
@@ -148,7 +148,7 @@ export class Terrain {
       if (this.drapeInflight >= (LIGHT ? 1 : LOW_POWER ? 2 : 3)) break;
       const key = w.key, L = LEVELS[w.k], D = DRAPE[w.k];
       const previous=this.drapes.get(key);
-      const job = { ...previous, loading: true };
+      const job = { ...previous, loading: true },frame=this.frame;
       this.drapes.set(key, job); this.drapeInflight++;
       this.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size, px: D.px, zoom: D.zoom, streetMeshes:w.k===0 })
         .then((res) => {
@@ -160,7 +160,7 @@ export class Terrain {
           this.drapes.set(key, { tex, mat, bitmap: res.bitmap,aerial:res.aerial, retryAt: res.partial ? Date.now()+45000 : 0 }); this.chunks.get(key).material = mat; this.stats.drapes++;
         })
         .catch(() => { if (this.drapes.get(key)===job && this.chunks.has(key)) { this.drapes.set(key, { ...previous, retryAt: Date.now()+45000 }); this.stats.drapeFailed++; } })
-        .finally(() => { this.drapeInflight--; });
+        .finally(() => { if(this.frame===frame)this.drapeInflight--; });
     }
   }
 

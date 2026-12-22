@@ -53,7 +53,7 @@ export class FarCity {
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._s = new THREE.Vector3(); this._p = new THREE.Vector3(); this._y = new THREE.Vector3(0, 1, 0); this._c = new THREE.Color();
   }
 
-  reset(frame) { for (const r of this.recs.values()) this._drop(r); this.recs.clear(); this.dirty.clear(); this.frame = frame; this.frameId++; }
+  reset(frame) { for (const r of this.recs.values()) this._drop(r); this.recs.clear(); this.dirty.clear(); this.frame = frame; this.frameId++;this.inflight=0; }
 
   _box(x, y) {
     const B = tileBounds(x, y, Z), a = this.frame.toLocal(B.north, B.west), b = this.frame.toLocal(B.south, B.east);
@@ -91,7 +91,7 @@ export class FarCity {
       this.client.paint({ kind: 'buildings', origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x: r.x, y: r.y, minH: farOut ? 20 : 10, minArea: farOut ? 3000 : 800, cap: farOut ? FAR.cap / 3 | 0 : FAR.cap })
         .then((res) => { if (fid !== this.frameId || this.recs.get(r.key) !== r) return; r.data = res; r.state = 'ready'; this._make(r); })
         .catch(() => { if (fid === this.frameId) { r.state = 'idle'; this.stats.failed++; } })
-        .finally(() => { this.inflight--; });
+        .finally(() => { if(fid===this.frameId)this.inflight--; });
     }
   }
 

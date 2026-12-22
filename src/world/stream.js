@@ -28,6 +28,8 @@ export class WorldStream {
   reset(frame) {
     for (const r of this.recs.values()) if (r.state === 'ready') this._drop(r);
     this.recs.clear(); this.frame = frame; this.frameId++;
+    this.inflight=0;this.detailJob=null;this.detailFocus=null;this.lastNetError=null;
+    this.net?.recenter?.();
   }
 
   _bounds(x, y) { // a tile's local box (axis-aligned around its projected corners)
@@ -59,7 +61,8 @@ export class WorldStream {
     }
     this.detailFocus={x:hx,z:hz,speed};
     if (speed > 700) return;
-    want.sort((a, b) => a.d - b.d);
+    const target=tileKey(Z,wrapTileX(lon2tx(lon,Z),Z),lat2ty(lat,Z));
+    want.sort((a,b)=>Number(b.r.key===target)-Number(a.r.key===target)||a.d-b.d);
     for (const { r } of want) { if (this.inflight >= MAX_INFLIGHT) break; this._load(r); }
     if(speed<75)this._nearbyDetail(lon2tx(lon,Z),lat2ty(lat,Z),hx,hz);
   }
@@ -106,10 +109,10 @@ export class WorldStream {
   }
 
   async _fetch(r, origin) {
-    const { baked, net } = this;
+    const { baked, net } = this; const fid=this.frameId;
     if (baked?.full(r.x, r.y)) { this.stats.baked++; return baked.get(r.x, r.y, origin); }
     if (net?.ok) {
-      try { const t = await net.get(r.x, r.y, Z, origin); r.vecOnline=true; this.stats.net++; return t; } catch (e) { this.lastNetError = e.message; }
+      try { const t = await net.get(r.x, r.y, Z, origin); if(fid!==this.frameId)throw Error('Old map frame');r.vecOnline=true; this.stats.net++; return t; } catch (e) { if(fid!==this.frameId)throw e;this.lastNetError = e.message; }
     }
     if (baked?.any(r.x, r.y)) { this.stats.baked++; return baked.get(r.x, r.y, origin); }
     throw new Error(this.lastNetError || 'no source for this tile');
@@ -120,12 +123,13 @@ export class WorldStream {
     r.state = 'loading'; this.inflight++;
     try {
       const tile = await this._fetch(r, origin);
+      if(fid!==this.frameId||this.recs.get(r.key)!==r)return; // do not start old-city elevation after travel
       if (!tile.baked && this.elev) await this.elev.ready(r.b.ll); // real ground before buildings get their bases
       if (fid !== this.frameId || this.recs.get(r.key) !== r) return; // frame changed or dropped while loading
       this._integrate(r, tile);
     } catch {
       if (fid === this.frameId) { r.state = 'failed'; r.at = Date.now(); this.stats.failed++; }
-    } finally { this.inflight--; }
+    } finally { if(fid===this.frameId)this.inflight--; }
   }
 
   _integrate(r, tile) {

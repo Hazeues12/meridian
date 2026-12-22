@@ -101,3 +101,52 @@ For previous photo and source coverage checks see [World photo audit](world-phot
   streaming: offline search is not offline street coverage.
 - Run `tests/local-region-audit-e2e.mjs` on the hosted-format build to check
   the phone-width labels, destination search, and two on-ground street HUDs.
+
+## Dec. 21: Japan arrival reliability and the audited Faroese harbor
+
+The map can fail for reasons unrelated to a place's name or mapped roads.
+Fast travel used to leave old elevation, road, paint and skyline jobs in
+the in-flight budget. A stalled source on a previous continent could therefore
+hold the destination's map back. Changing frame now abandons old requests,
+releases their slots, starts new workers, and requests the exact destination
+tile first. An older result cannot mutate or consume a slot in the new frame.
+Dense PBF city tiles are also retained in a bounded compressed device cache
+(up to 768 KiB compressed, 3 MiB source) when supported, including explicit
+area saves. Blank, almost-pure-white imagery tiles are rejected rather than
+covering the painted world; this is a defensive fix, not a guarantee that
+every imagery-source error is detected.
+
+The hosted build stages eight additional local arrivals in Japan beside the
+existing Tokyo center: Shibuya, Osaka, Kyoto, Nagoya, Sapporo, Fukuoka, Sendai,
+and Biei. Every starter is a real zoom-14 map tile and its required zoom-12
+terrain and zoom-9 overview, from OpenStreetMap/OpenFreeMap (ODbL) and AWS
+Terrain Tiles. The build validates the road/building arrays and terrain
+dimensions, records the exact source URL, and fails instead of publishing an
+incomplete Japan starter pack if a required download cannot be recovered.
+The single-file build remains independent of those new hosted downloads.
+These are starter districts, not offline coverage of all Japan.
+
+In the previous Tórshavn audit, the nominal harbor terrain ran tens of
+metres above sea level. The Faroese agency's official 10m DTM URL returned
+403 from this testing environment, so the alternate publicly available
+Copernicus GLO-30 Public 2021 **surface model** was obtained and cropped
+around Tórshavn. Native 30m sample spacing and values are preserved to
+0.1m precision, with a 12-cell feather at the outside edge of the crop.
+Mapped OpenStreetMap ocean is pinned below sea level and the precise
+regional shoreline renderer uses the real ocean polygons (not a guessed
+coast). The crop is intentionally local. The corrected camera shot removes
+the extreme artificial cliffs, but the near-water shelf edge, generic
+buildings, and exact quay details still need a visual pass. Elevation is
+not a bare-earth survey and none of this is suitable for navigation.
+
+Source: [Copernicus Digital Elevation Model](https://registry.opendata.aws/copernicus-dem/)
+accessed 2026-12-22 UTC, [license](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf).
+Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus
+Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European
+Union and ESA; all rights reserved.
+
+Verification: `tests/japan-arrival-e2e.mjs` visits Tokyo and all eight new
+arrivals using the real phone-size Map buttons with external requests
+deliberately stalled. `tests/torshavn-visual-e2e.mjs` checks the same
+harbor angle on desktop and phone, wet and dry sample heights, and the
+switch back to the previously fixed Miami mask.

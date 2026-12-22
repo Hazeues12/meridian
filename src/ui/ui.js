@@ -12,6 +12,7 @@ import { SHIPPING_ROUTES } from '../data/shipping-routes.js';
 import { CIRCUITS } from '../sim/aviation.js';
 import { WORLD_HUBS,regionAt } from '../data/world-regions.js';
 import { WILDLIFE_SITES } from '../data/wildlife-sites.js';
+import japanArrivals from '../data/japan-arrivals.json' with {type:'json'};
 import offlineCities from '../data/offline-cities.json';
 import { HeroicsUI } from './heroics-ui.js';
 import { PhotoMode } from './photomode.js';
@@ -168,7 +169,7 @@ export class UI {
     this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick to fly · drag to look · Up / Down to climb · turn the phone sideways' : 'Arrows fly and turn · Space up · C down · Shift boost · mouse to look (click first) · U hides the HUD · Tab menu · H all controls');
     this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:16px;opacity:0;transition:opacity .4s' });
     R.append(this.placeEl, this.speedo, this.objEl, h('div', { class: 'box mm' }, this.mm), this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
-    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · GeoNames (CC BY 4.0) · Toitū Te Whenua Land Information New Zealand (CC BY 4.0) · Overture Maps Foundation · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Photos: USDA, USGS · Sentinel-2 cloudless - s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017) · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
+    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · GeoNames (CC BY 4.0) · Toitū Te Whenua Land Information New Zealand (CC BY 4.0) · Overture Maps Foundation · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Faroe coast: Copernicus GLO-30 · Photos: USDA, USGS · Sentinel-2 cloudless - s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017) · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
     this.placeShowT = 0; this._repSeen = null; this.repShowT = 0;
     this.setHud(this.g.state.flags.hud !== false);
   }
@@ -601,6 +602,7 @@ export class UI {
           h('button', { onclick: async () => { try { const st = await importCode(box.value); saveToStorage(st, localStorage); this.toast('Save loaded: restarting', 2); setTimeout(() => location.reload(), 800); } catch (e) { this.toast(e.message, 4); } } }, 'Load pasted code')), box);
     }
     const crashes = CrashWatch.log(), lightOn = (() => { try { return localStorage.getItem('meridian.light') === '1'; } catch { return false; } })();
+    b.append(h('p',{class:'muted'},'Faroe elevation produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. ', h('a',{href:'https://registry.opendata.aws/copernicus-dem/',target:'_blank',rel:'noopener noreferrer'},'Source and license')));
     b.append(h('h3', {}, 'Memory'), row(h('span', {}, lightOn ? 'Lighter mode is on: a smaller area loads around you.' : 'Lighter mode is off.'), h('button', { onclick: () => { CrashWatch.setLight(!lightOn); this.toast('Restart the game for this to take effect', 4); this.renderMenu(); } }, lightOn ? 'Turn off' : 'Turn on')));
     if (crashes.length) b.append(row(h('span', { class: 'muted' }, `${crashes.length} unexpected close${crashes.length > 1 ? 's' : ''} recorded on this device.`), h('button', { onclick: () => { const t = JSON.stringify(crashes); navigator.clipboard?.writeText(t).then(() => this.toast('Copied: paste it to your developer', 3), () => this.toast(t.slice(0, 300), 10)); } }, 'Copy crash notes')));
     b.append(h('h3', {}, 'Your hero'), row(h('b', {}, ch?.name || 'Paragon'), h('button', { onclick: () => { this.setOpen?.(null); g.creator?.show(); } }, 'Change hero type, name or colours')));
@@ -810,6 +812,9 @@ export class UI {
       h('h3', {}, 'Built-in city maps'),
       h('p', {class:'muted'}, 'Real roads, buildings and elevation around these city centers. Included with the offline download. Detail beyond the bundled area may need internet.'),
       h('div', {class:'map-actions'}, ...offlineCities.map(c=>h('button',{type:'button',onclick:()=>go(c.lat,c.lon,c.name)},c.name))),
+      ...(window.__MERIDIAN_HOSTED__?[h('details',{},h('summary',{},'Japan map arrivals'),
+       h('p',{class:'muted'},'Dedicated starter tiles at eight city and town centers. Nearby regions still stream.'),
+       h('div',{class:'map-actions'},...japanArrivals.map(c=>h('button',{type:'button',onclick:()=>go(c.lat,c.lon,c.name)},c.name))))]:[]),
       h('h3', {}, 'Destruction Lab'),
       h('div',{class:'muted'},'A fictional test yard. Watch a blast knock around empty cars, snap saplings and strip bushes. No civilians or missions are part of the test.'),
       h('button',{type:'button',id:'break-yard',onclick:()=>{g.startBreakYard();this.setOpen(null);this.toast('Destruction Lab · Test pulse in 2 seconds',3);}},'Run destruction test'),

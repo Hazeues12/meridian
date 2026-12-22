@@ -6,6 +6,8 @@ import { animateWater } from './water.js';
 import coast from '../data/miami-coast.json' with {type:'json'};
 
 import regional from '../data/south-florida-coast.json' with {type:'json'};
+import torshavn from '../data/torshavn-coast.json' with {type:'json'};
+export const preciseCoastRegions=[{id:'miami',broad:regional,detail:coast,margin:18000},{id:'torshavn',broad:torshavn,detail:torshavn,margin:2500}];
 export const coastlineRaster=coast, regionalCoastlineRaster=regional;
 const SEG=96;
 export function rasterPixels({west,east,step,rows}){
@@ -28,14 +30,18 @@ export class PreciseCoast {
   }
   update(hx,hz){
     if(!this.frame)return;
-    const {north,west,east,step,rows}=regional,south=north-step*rows.length;
-    const a=this.frame.toLocal(north,west),b=this.frame.toLocal(south,east);
-    const near=hx>a.x-18000&&hx<b.x+18000&&hz>a.z-18000&&hz<b.z+18000;
-    if(!near||b.x<=a.x||b.z<=a.z){
+    let selected,a,b;
+    for(const r of preciseCoastRegions){
+      const {north,west,east,step,rows}=r.broad,south=north-step*rows.length;
+      const A=this.frame.toLocal(north,west),B=this.frame.toLocal(south,east);
+      const m=r.margin;
+      if(hx>A.x-m&&hx<B.x+m&&hz>A.z-m&&hz<B.z+m&&B.x>A.x&&B.z>A.z){selected=r;a=A;b=B;break;}
+    }
+    if(!selected){
       if(this.mesh)this.mesh.visible=false;
       this.water.uniforms.uCoastEnabled.value=0;return;
     }
-    if(!this.mesh){
+    if(this.active!==selected.id){
       const texture=data=>{
         const {width,height,pixels}=rasterPixels(data);
         const tex=new THREE.DataTexture(pixels,width,height,THREE.RedFormat);
@@ -43,8 +49,13 @@ export class PreciseCoast {
         tex.generateMipmaps=false;tex.needsUpdate=true;
         return tex;
       };
-      this.water.uniforms.uCoastMask.value=texture(regional);
-      this.water.uniforms.uCoastDetail.value=texture(coast);
+      const u=this.water.uniforms,before=u.uCoastMask.value,other=u.uCoastDetail.value;
+      before?.dispose();if(other!==before)other?.dispose();
+      u.uCoastMask.value=texture(selected.broad);
+      u.uCoastDetail.value=selected.detail===selected.broad?u.uCoastMask.value:texture(selected.detail);
+      this.active=selected.id;this.meshFrame=null;
+    }
+    if(!this.mesh){
       const geo=new THREE.PlaneGeometry(1,1,SEG,SEG);geo.rotateX(-Math.PI/2);
       const n=geo.attributes.position.count,data=new Float32Array(n*3);
       for(let i=0;i<n;i++)data[3*i]=1;
@@ -53,7 +64,7 @@ export class PreciseCoast {
       const material=this.curvature(new THREE.MeshLambertMaterial({color:0x173f5b,transparent:true,depthWrite:false}));
       material.userData.water=this.water;
       animateWater(material,true,this.water.lowPower,true);
-      this.mesh=new THREE.Mesh(geo,material);this.mesh.name='precise Miami coast';this.mesh.frustumCulled=false;this.mesh.renderOrder=1;
+      this.mesh=new THREE.Mesh(geo,material);this.mesh.name='precise regional coast';this.mesh.frustumCulled=false;this.mesh.renderOrder=1;
       this.group.add(this.mesh);
     }
     if(this.meshFrame!==this.frame){
@@ -64,8 +75,8 @@ export class PreciseCoast {
       p.needsUpdate=true;
       this.mesh.position.set((a.x+b.x)*.5,.24,(a.z+b.z)*.5);
       this.water.uniforms.uCoastRect.value.set(a.x,a.z,1/spanX,1/spanZ);
-      const c=this.frame.toLocal(coast.north,coast.west);
-      const d=this.frame.toLocal(coast.north-coast.step*coast.rows.length,coast.east);
+      const detail=selected.detail;const c=this.frame.toLocal(detail.north,detail.west);
+      const d=this.frame.toLocal(detail.north-detail.step*detail.rows.length,detail.east);
       this.water.uniforms.uCoastDetailRect.value.set(c.x,c.z,1/(d.x-c.x),1/(d.z-c.z));
       this.meshFrame=this.frame;
     }

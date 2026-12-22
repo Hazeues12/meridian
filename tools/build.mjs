@@ -1,3 +1,4 @@
+import {bakeJapanStarters} from './bake-japan-starters.mjs';
 import {compactRegionTopology} from './compact-region-topology.mjs';
 import {bakeAdminLabels} from './bake-admin-labels.mjs';
 import {bakeExpandedPlaces} from './bake-expanded-places.mjs';
@@ -13,7 +14,14 @@ import { createHash } from 'node:crypto';
 const WEB = process.argv.includes('--web');
 const out = process.argv.filter((a) => !a.startsWith('--'))[2] || (WEB ? 'dist/web/index.html' : 'dist/meridian.html');
 const mapSource = 'data/starter-map';
-const mapManifest = JSON.parse(fs.readFileSync(mapSource + '/manifest.json', 'utf8'));
+let mapManifest = JSON.parse(fs.readFileSync(mapSource + '/manifest.json', 'utf8'));
+if(WEB){
+ const dir=out.replace(/[^/]+$/,'');
+ fs.mkdirSync(dir+'data',{recursive:true});
+ fs.cpSync(mapSource,dir+'data/starter-map',{recursive:true});
+ mapManifest=await bakeJapanStarters(dir+'data/starter-map',mapManifest);
+ fs.writeFileSync(dir+'data/starter-map/manifest.json',JSON.stringify(mapManifest,null,2)+'\n');
+}
 const mapDefine = { __STARTER_MAP_KEYS__: JSON.stringify(WEB ? Object.fromEntries(mapManifest.entries.map(k => [k, true])) : {}) };
 // the tile worker is bundled on its own and handed to the game as a string, so it can start from a blob: URL inside one file
 const w = await build({ entryPoints: ['src/data/tileworker.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: mapDefine });
@@ -26,7 +34,7 @@ let data;
 if (WEB) {
   const dir = out.replace(/[^/]+$/, '');
   fs.mkdirSync(dir + 'data', { recursive: true });
-  fs.cpSync(mapSource, dir + 'data/starter-map', { recursive: true });
+  // Map assets and verified regional arrival tiles were staged above.
   if(process.env.MERIDIAN_SKIP_ADMIN!=='1') {
     try {bakeAdminLabels(dir+'data/admin-v1');}
     catch(e){if(process.env.MERIDIAN_ADMIN_GEOJSON)throw e;console.warn('Optional admin labels unavailable:',String(e.message).slice(0,200));}

@@ -1,4 +1,4 @@
-import { aerialBatch, paintBitmap } from './aerial-batch.js';
+import { aerialBatch, paintBitmap,usablePhotoSample } from './aerial-batch.js';
 import { drapeCoverage } from './drape-coverage.js';
 import {unwrapNear} from '../core/tiles.js';
 import { readCachedWorldTile, worldTile } from './world-tile-cache.js';
@@ -79,6 +79,12 @@ async function farBuildings({ id, origin, x, y, minH, minArea, cap, base }) {
 }
 
 const aerialSlot=aerialBatch(6);
+let photoCheck;
+function photoUsable(bmp){
+ const ctx=photoCheck??=(new OffscreenCanvas(12,12)).getContext('2d',{willReadFrequently:true});
+ ctx.clearRect(0,0,12,12);ctx.drawImage(bmp,0,0,12,12);
+ return usablePhotoSample(ctx.getImageData(0,0,12,12).data);
+}
 let aerialDown = 0; // consecutive patches where no photo loaded (blocked or offline): stop asking for a while
 async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64) {
   if (aerialDown >= 4 && Date.now() < aerialRetry) return 'fail';
@@ -90,6 +96,7 @@ async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64) {
     if(!r.ok)return null;
     return createImageBitmap(await r.blob());
   },bmp=>{
+    if(!photoUsable(bmp))return false;
     const a=tileCornerLL(z,t.x,t.y), b=tileCornerLL(z,t.x+1,t.y+1);
     const p=frame.toLocal(a.lat,unwrapNear(a.lon,(B.west+B.east)/2)), q=frame.toLocal(b.lat,unwrapNear(b.lon,(B.west+B.east)/2));
     const dx=(p.x-x0)*k, dy=(p.z-z0)*k, dw=(q.x-p.x)*k, dh=(q.z-p.z)*k;

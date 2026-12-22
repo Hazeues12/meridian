@@ -93,3 +93,18 @@ test('the current tile reports mapped, open land, overview or loading on its own
  s.recs.set(actual,{state:'ready',tile:{arrays:{r_class:[3,4]}},blk:{n:10}});
  assert.deepEqual(s.coverageAt(lat,lon),{mode:'mapped',roads:2,buildings:10});
 });
+
+test('travel starts at the destination tile without waiting for the old map frame',async()=>{
+ const a=new Frame(3,-80),b=new Frame(35.68,139.76),calls=[],completed=[];
+ let finishOld;
+ const p=new Promise(r=>finishOld=r);
+ const net={ok:true,get:(x,y,z,o)=>{calls.push([x,y,z,o]);return o.lat===a.lat0?p:Promise.resolve(decodeTile(new Uint8Array(0),x,y,z,o))}};
+ const s=new WorldStream({frame:a,net,index:new BuildingIndex(),city:fakeCity(),groundAt:()=>0,elev:{ready:async bounds=>completed.push(bounds)}});
+ s.update(a.lat0,a.lon0,0,0);assert.equal(s.inflight,4);s.reset(b);
+ s.update(b.lat0,b.lon0,0,0);
+ assert.deepEqual(calls[4].slice(0,3),[lon2tx(b.lon0,14),lat2ty(b.lat0,14),14]);
+ assert.equal(s.inflight,4);await settle();
+ assert.ok(s.tileAt(b.lat0,b.lon0).length);
+ finishOld(decodeTile(new Uint8Array(0),0,0,14,{lat:a.lat0,lon:a.lon0}));await settle();
+ assert.equal(s.inflight,0);assert.equal(completed.length,4);
+});

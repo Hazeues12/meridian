@@ -283,3 +283,18 @@ Fast skimming creates a temporary dark trough with foam on both sides. Impact sp
 Floodwater slows the player and adds current while wading, makes traffic slow or stop, and moves loose objects according to depth and their mass. Wind is shared by flight, debris and glass; airborne objects use 9.81 m/s² gravity and drag relative to the moving air. Wet tires have less traction. Vehicle impact damage uses the velocity into the surface rather than all of a glancing car's speed. Existing material-specific debris fracture retains its own energy thresholds.
 
 The coarse, bounded flood grid and forces are game approximations, not forecasts, flood-risk maps, real tsunami calculations, or a full fluid/structural simulator. Shore terrain detail varies with available map data. Existing burst-main and storm-rescue missions keep their existing gameplay.
+
+### Japan and local Faroese elevation
+
+The hosted build creates verified starter tiles for eight extra Japanese city
+and town arrivals in addition to Tokyo's original starter. They are available
+from World Map → Japan map arrivals. Nearby districts still stream and full
+planetwide street detail requires a connection. Hosting builds stage the
+additional map files before publishing; the portable single-file build does
+not require those downloads. The archive can still be built with ordinary
+`npm run build`.
+
+For Tórshavn's locally corrected harbor elevations, see [the geography audit](docs/geography-qa.md).
+Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence
+and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and
+ESA; all rights reserved.

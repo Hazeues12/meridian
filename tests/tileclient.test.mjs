@@ -34,3 +34,13 @@ test('hosted backup decodes a real shipped city tile without a map worker',async
  const p=await c.get(3413,6218,14,{lat:39.7392,lon:-104.9903});
  assert.ok(p.stats.buildings>1000);
 });
+
+test('fast travel drops old workers and does not retry cancelled roads in the old city',async()=>{
+ const c=new TileClient(0,{timeout:1000});let terminated=0,retries=0;
+ c.workers.push({postMessage(){},terminate(){terminated++;}});
+ c.getInline=async()=>{retries++;return {saved:true}};
+ const old=c.get(1,2,14,{lat:0,lon:0});
+ c.recenter();await assert.rejects(old,/Map frame changed/);
+ assert.equal(terminated,1);assert.equal(retries,0);assert.equal(c.pending.size,0);
+ assert.deepEqual(await c.get(10,20,14,{lat:35,lon:139}),{saved:true});
+});

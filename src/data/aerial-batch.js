@@ -19,8 +19,20 @@ export async function paintBitmap(load,draw){
  try{
   bmp=await load();
   if(!bmp)return false;
-  draw(bmp);
-  return true;
+  return draw(bmp)!==false;
  }catch{return false;}
  finally{bmp?.close?.();}
+}
+
+// Reject truly blank provider placeholders, not normal pale snow or beaches.
+export function usablePhotoSample(rgba){
+ if(!rgba?.length)return false;
+ let opaque=0,white=0,min=255,max=0;
+ for(let i=0;i<rgba.length;i+=4){
+  if(rgba[i+3]<240)continue;opaque++;
+  const r=rgba[i],g=rgba[i+1],b=rgba[i+2];
+  if(Math.min(r,g,b)>=250&&Math.max(r,g,b)-Math.min(r,g,b)<=3)white++;
+  const lum=(r+g+b)/3;min=Math.min(min,lum);max=Math.max(max,lum);
+ }
+ return opaque>=rgba.length/16 && !(white===opaque&&max-min<2);
 }

@@ -1,3 +1,4 @@
+import {faroeElevation} from '../data/local/faroe-elevation.js';
 import {chicagoRiverLevel} from './chicago-water.js';
 import {WATER} from '../data/water-types.js';
 import {miamiCauseway} from './miami-causeways.js';
@@ -19,6 +20,8 @@ export function mappedHarborWater(lat,lon){
 
 import southFlorida from '../data/south-florida-coast.json' with {type:'json'};
 import miamiCoast from '../data/miami-coast.json' with {type:'json'};
+import torshavnCoast from '../data/torshavn-coast.json' with {type:'json'};
+export const torshavnSeaAt=(lat,lon)=>coastSeaAt(torshavnCoast,lat,lon);
 
 /** True/false only inside the covered Miami seam; null elsewhere. */
 export function miamiSeaAt(lat,lon){return coastSeaAt(miamiCoast,lat,lon);}
@@ -45,7 +48,12 @@ export class HeightField {
   }
 
   /** Best coarse value outside New York: streamed tiles when loaded, otherwise the baked world grid. */
-  _outside(lat, lon) { const s = this.stream?.sample(lat, lon); return s ?? this._world(lat, lon); }
+  _outside(lat, lon) {
+    const local=faroeElevation(lat,lon);
+    if(local?.weight>=.999)return local.height;
+    const streamed=this.stream?.sample(lat,lon),base=streamed??this._world(lat,lon);
+    return local?base+(local.height-base)*local.weight:base;
+  }
 
   _world(lat, lon) {
     const g = this.wh.grid;
@@ -81,13 +89,15 @@ export class HeightField {
     if(river!=null&&this.mapWater?.(lat,lon)===WATER.RIVER)return river-.19;
     // Coarse global elevation can place positive-height land in narrow coastal
     // basins. Keep mapped harbor water below sea level even before tiles arrive.
-    const coast=miamiSeaAt(lat,lon);
+    const coast=miamiSeaAt(lat,lon),faroe=torshavnSeaAt(lat,lon);
+    if(faroe===true)return Math.min(-2,this._outside(lat,lon));
     if(mappedHarborWater(lat,lon)||coast===true)return Math.min(-2,this._outside(lat,lon));
     if(coast===null&&coastSeaAt(southFlorida,lat,lon)===true&&this.mapWater?.(lat,lon)!==0)return Math.min(-1.1,this._outside(lat,lon));
     const k = this.nycBlend(lat, lon);
     if (k === 1) return this._nyc(lat, lon);
     const w = this._outside(lat, lon);
     const h = k === 0 ? w : w + (this._nyc(lat, lon) - w) * k;
+    if(faroe===false&&h<.6)return .6; // mapped quay/land, not the coarse offshore basin
     // Low bay islands and embankments can receive spurious tall cells from
     // mixed coastal surveys. Keep isolated high samples from forming spikes.
     if(coast===false && h>8 && miamiCauseway(lat,lon)){
@@ -108,7 +118,8 @@ export class HeightField {
   /** Preserve detailed mapped shallows; use NOAA's offline grids for shelf/open-ocean beds. */
   oceanColumn(lat,lon,knownHeight) {
     const d=knownHeight??this.heightAt(lat,lon);
-    const m=this.mapWater?.(lat,lon); // the street map's water polygons, where a tile is loaded
+    const faroe=torshavnSeaAt(lat,lon);if(faroe===false)return null;
+    const m=faroe===true?WATER.OCEAN:this.mapWater?.(lat,lon); // mapped shoreline is authoritative inside the audited harbor
     if(m!=null&&m!==1&&!mappedHarborWater(lat,lon))return null; // land, a river or a lake: never the sea
     if(m===1&&!(d<-.35)){const ref=this.bathymetry?.sea(lat,lon);return {type:'sea',surface:0,bed:-(ref?.depth>1?ref.depth:2.5),source:ref?.label||'Mapped coastline',sourceKind:'compiled-grid'};}
     if(m==null&&this.isLand(lat,lon))return null;
@@ -126,6 +137,7 @@ export class HeightField {
   oceanBed(lat,lon,knownHeight) { return this.oceanColumn(lat,lon,knownHeight)?.bed??null; }
 
   isLand(lat, lon) {
+    const local=torshavnSeaAt(lat,lon);if(local!==null)return !local;
     const sea=miamiSeaAt(lat,lon);
     if(sea!==null)return !sea;
     if(mappedHarborWater(lat,lon))return false;

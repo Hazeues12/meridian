@@ -17,13 +17,13 @@ export function starterMapURL(kind, z, x, y, base) {
 export function starterMapBase() {
   return typeof document !== 'undefined' && /^https?:/.test(document.baseURI) ? document.baseURI : null;
 }
-export async function fetchStarterMap(kind,z,x,y,base) {
+export async function fetchStarterMap(kind,z,x,y,base,signal) {
   const embedded=await inlineStarterTile(kind,z,x,y).catch(()=>null);
   if(embedded) return embedded;
   const url = starterMapURL(kind,z,x,y,base);
   if (!url) return null;
   try {
-    const response = await fetch(url,{signal:AbortSignal.timeout(4000)});
+    const local=AbortSignal.timeout(4000);const response = await fetch(url,{signal:signal&&AbortSignal.any?AbortSignal.any([signal,local]):signal??local});
     return response.ok ? response : null;
   } catch { return null; }
 }

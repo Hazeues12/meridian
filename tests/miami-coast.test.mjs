@@ -37,3 +37,32 @@ test('separate bridge ways close a bend but never join different deck levels',()
  assert.equal(build([8,8,8,8]).idx.length,15);
  assert.equal(build([8,8,10,10]).idx.length,12);
 });
+
+test('Torshavn harbor mask takes precedence over noisy coastal terrain and does not flood inland',async()=>{
+ const {torshavnSeaAt}=await import('../src/world/heightfield.js');
+ const hf=new HeightField({header:{},arrays:{}});hf._outside=()=>43;hf.mapWater=()=>0;
+ for(const [lat,lon] of [[62.0069,-6.7663],[62,-6.761]]){
+  assert.equal(torshavnSeaAt(lat,lon),true);
+  assert.ok(hf.heightAt(lat,lon)<0);
+  assert.equal(hf.oceanColumn(lat,lon).surface,0);
+  assert.equal(hf.isLand(lat,lon),false);
+ }
+ for(const [lat,lon] of [[62.02,-6.78]]){
+  assert.equal(torshavnSeaAt(lat,lon),false);
+  assert.equal(hf.heightAt(lat,lon),43);
+  assert.equal(hf.oceanColumn(lat,lon),null);
+ }
+ assert.equal(torshavnSeaAt(35.68,139.76),null);
+});
+
+test('new Faroese local elevation source resolves the shoreline without the old positive ocean plateau',async()=>{
+ const {faroeElevation}=await import('../src/data/local/faroe-elevation.js');
+ assert.ok(faroeElevation(62.00705,-6.7713).height<2);
+ const hill=faroeElevation(62.02,-6.78);
+ assert.ok(hill.height>45&&hill.height<60&&hill.weight===1);
+ assert.equal(faroeElevation(35.68,139.76),null);
+ const hf=new HeightField({header:{},arrays:{}});
+ hf.stream={sample:()=>150};
+ assert.equal(hf.heightAt(62.00705,-6.7713),-2);
+ assert.ok(Math.abs(hf.heightAt(62.02,-6.78)-hill.height)<.01);
+});

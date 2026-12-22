@@ -33,3 +33,14 @@ test('bundled Natural Earth map contains worldwide lakes and rivers',()=>{
     assert.ok(layer.some(line=>line.some(([x,y])=>x>left&&x<right&&Math.abs(y)<85)));
  }
 });
+
+test('dense city bytes can be stored compressed and restored without changing geometry',async()=>{
+ const {cachedTileResponse,restoreCachedTile}=await import('../src/data/world-tile-cache.js');
+ const raw=new Uint8Array(900000);for(let i=0;i<raw.length;i++)raw[i]=i%149;
+ const stored=await cachedTileResponse('vector',raw.buffer,'application/x-protobuf');
+ assert.ok(stored);assert.equal(stored.headers.get('x-meridian-deflate'),'1');
+ const decoded=await restoreCachedTile(stored).arrayBuffer();
+ assert.deepEqual(new Uint8Array(decoded),raw);
+ assert.equal(await cachedTileResponse('vector',new ArrayBuffer(4*1024*1024),'application/x-protobuf'),null);
+ assert.equal(await cachedTileResponse('terrain',raw.buffer,'image/png'),null);
+});

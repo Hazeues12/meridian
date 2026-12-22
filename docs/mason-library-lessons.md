@@ -263,3 +263,18 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
 - If an overview sample misses an inhabited place, retest from a reliable
   town or station coordinate before declaring the map tile empty. Confirm
   the player can search for the place and read the actual street on the HUD.
+
+### A destination should not wait on another continent
+- Cancel old-frame worker requests, release the counters immediately, and
+  reject old callbacks by generation. Preserve already completed geographic
+  elevation/cache entries. Apply the same pattern to painted terrain and
+  far-city jobs, not only near street geometry.
+- Cache dense vector tiles in compressed form with a separate raw-size cap;
+  decompress on read. Do not enlarge raw allocations or cache unbounded data.
+- When detail source outages make a popular city unusable, place a verified
+  starter tile beside the game's own hosted files. Test arrival while the
+  third-party providers deliberately hang.
+- A good shoreline mask alone cannot repair a corrupted elevation field.
+  The Tórshavn comparison eliminated the cliffs only after replacing the
+  local altitude samples with an independent real surface model; keep
+  geographical source and artwork claims separate.

@@ -10,12 +10,15 @@ export class TileClient {
     this.overture=true;
     this.inline=getInlineStarterMap();
     this.base=starterMapBase();
-    let src=null;
-    try{src=__TILE_WORKER_SRC__;}catch{}
-    if(!src||typeof Worker==='undefined')return;
-    const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));
+    this.workerCount=n;this.generation=0;this.src=null;
+    try{this.src=__TILE_WORKER_SRC__;}catch{}
+    this._startWorkers();
+  }
+  _startWorkers(){
+    if(!this.src||typeof Worker==='undefined')return;
+    const url=URL.createObjectURL(new Blob([this.src],{type:'text/javascript'}));
     try{
-      for(let i=0;i<n;i++){
+      for(let i=0;i<this.workerCount;i++){
         let w;
         try{
           w=new Worker(url);
@@ -26,6 +29,16 @@ export class TileClient {
         }catch{w?.terminate();}
       }
     }finally{URL.revokeObjectURL(url);}
+  }
+  // An old worker may still be decoding a dense city after fast travel.
+  // Terminate that pool and reject its promises without retrying old tiles.
+  recenter(){
+    this.generation++;
+    const old=this.workers.splice(0);
+    for(const w of old)w.terminate();
+    const reason=new Error('Map frame changed');reason.cancelled=true;
+    for(const id of this.pending.keys())this._settle(id,reason);
+    this.next=0;this._startWorkers();
   }
   get ok(){return !!(this.workers.length||this.inline||this.base);}
   _settle(id,error,tile){
@@ -50,7 +63,11 @@ export class TileClient {
   }
   get(x,y,z,origin){
     if(!this.workers.length)return this.getInline(x,y,z,origin);
-    return this._request(x,y,z,origin,false).catch(original=>this.getInline(x,y,z,origin).catch(()=>{throw original;}));
+    const generation=this.generation;
+    return this._request(x,y,z,origin,false).catch(original=>{
+      if(original.cancelled||generation!==this.generation)throw original;
+      return this.getInline(x,y,z,origin).catch(()=>{throw original;});
+    });
   }
   _request(x,y,z,origin,detail){
     const id=++this.seq,w=this.workers[this.next++%this.workers.length];
