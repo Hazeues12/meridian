@@ -114,10 +114,10 @@ export class CrowdView {
     if(!a.yard)this.bus.emit('collateral',{kind:'vehicle',civilians:a.occupants,pos:[a.x,a.y,a.z],by});
   }
 
-  ragdoll(a, vel) {
+  ragdoll(a, vel, y = null) {
     if (a.rag || this.traffic.peds.reduce((n, q) => n + (q.rag ? 1 : 0), 0) >= 60) return;
     const look = a.look || (a.look = lookOf(a.id)), sp = Math.hypot(...vel);
-    a.rag = new Ragdoll(a.x, this.env ? this.env.groundAt(a.x, a.z) : a.y, a.z, a.hx || 0, a.hz || -1, look.scale, vel);
+    a.rag = new Ragdoll(a.x, y ?? (this.env ? this.env.groundAt(a.x, a.z) : a.y), a.z, a.hx || 0, a.hz || -1, look.scale, vel);
     a.detached = true; a.speed = 0; a.ragT = 0;
     if (sp > 11 && !a.dead) { a.dead = true; this.bus.emit('collateral', { kind: 'person', civilians: 1, pos: [a.x, a.y, a.z], by: 'hero' }); } // a blow that hard is usually fatal
   }

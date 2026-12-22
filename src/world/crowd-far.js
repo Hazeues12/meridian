@@ -30,10 +30,10 @@ export class FarCrowd {
   _begin(T, hero) {
     const { rv } = T, list = []; let total = 0, real = 0, G = 128, R = this.R;
     for (let gx = Math.floor((hero.x - R) / G); gx <= Math.floor((hero.x + R) / G); gx++) for (let gz = Math.floor((hero.z - R) / G); gz <= Math.floor((hero.z + R) / G); gz++) for (const v of T.pedGrid.get(gx * 65537 + gz) || []) {
-      const L = Math.hypot(rv[2 * v + 2] - rv[2 * v], rv[2 * v + 3] - rv[2 * v + 1]), w = quiet(T.walk?.[v] ?? 0) * L; if (!(w > 0) || L < 3) continue; const d = Math.hypot((rv[2 * v] + rv[2 * v + 2]) / 2 - hero.x, (rv[2 * v + 1] + rv[2 * v + 3]) / 2 - hero.z); if (d > R) continue; real += w; list.push([(total += w * (d < 130 ? 2.6 : d < 250 ? 1.1 : 0.4)), v]); // most of them where you can see them
+      const L = Math.hypot(rv[2 * v + 2] - rv[2 * v], rv[2 * v + 3] - rv[2 * v + 1]), w = T.shut?.has(v) ? 0 : quiet(T.walk?.[v] ?? 0) * L; if (!(w > 0) || L < 3) continue; const d = Math.hypot((rv[2 * v] + rv[2 * v + 2]) / 2 - hero.x, (rv[2 * v + 1] + rv[2 * v + 3]) / 2 - hero.z); if (d > R) continue; real += w; list.push([(total += w * (d < 130 ? 2.6 : d < 250 ? 1.1 : 0.4)), v]); // most of them where you can see them
     }
     const want = Math.min(this.cap, Math.round(real * walkShare(T.hour) * 1.35)); this.estimate = Math.round(real * walkShare(T.hour));
-    this.job = { T, list, total, want: list.length ? want : 0, k: 0, x: hero.x, z: hero.z }; this.at = { x: hero.x, z: hero.z, T, hour: T.hour, walk: T.walk };
+    this.job = { T, list, total, want: list.length ? want : 0, k: 0, x: hero.x, z: hero.z }; this.at = { x: hero.x, z: hero.z, T, hour: T.hour, walk: T.walk, shut: T.shut };
   }
   _fill(J, ground, n) {
     const { T, list, total } = J, { rv } = T;
@@ -49,7 +49,7 @@ export class FarCrowd {
   }
   update(dt, T, hero, { ground, clear, above, hidden }) {
     this.u.uT.value += dt; this.u.uHero.value.set(hero.x, 0, hero.z); this.mesh.visible = !hidden && above < 520; if (!this.mesh.visible || !T) return;
-    const a = this.at; if (!this.job && T.walk && (!a || a.T !== T || a.walk !== T.walk || Math.hypot(hero.x - a.x, hero.z - a.z) > 85 || Math.abs(a.hour - T.hour) > 0.4)) { this._begin(T, hero); this.job.clear = clear; }
+    const a = this.at; if (!this.job && T.walk && (!a || a.T !== T || a.walk !== T.walk || a.shut !== T.shut || Math.hypot(hero.x - a.x, hero.z - a.z) > 85 || Math.abs(a.hour - T.hour) > 0.4)) { this._begin(T, hero); this.job.clear = clear; }
     if (this.job) this._fill(this.job, ground, 500);
   }
 }

@@ -26,10 +26,10 @@ export function rimLevel(ground, x, z, dx, dz) {
 }
 
 /** Deck height at every vertex of a chain. cross: [s, height the deck needs there]. open: [start, end] cut by a tile edge. */
-export function deckProfile(chain, ground, { cross = [], open = [false, false], known = [], up = [0, 0] } = {}) {
+export function deckProfile(chain, ground, { cross = [], open = [false, false], known = [], up = [0, 0], fix = [] } = {}) {
   const n = chain.ids.length, y = new Float32Array(n), L = Math.max(chain.len, 1), X = chain.xz, S = chain.s, g = (k) => Math.max(0, ground(X[2 * k], X[2 * k + 1])) + 0.22;
   const lift = (k) => { let m = -1e9; for (const r of known) m = Math.max(m, knownLift(r, Math.hypot(X[2 * k] - r.x, X[2 * k + 1] - r.z)) + (r.base ?? 0)); return m; };
-  const end = (k, o) => { if (!open[k ? 1 : 0]) return g(k) + (up[k ? 1 : 0] || 0); const j = k ? k - 1 : 1, dx = X[2 * j] - X[2 * k], dz = X[2 * j + 1] - X[2 * k + 1], l = Math.hypot(dx, dz) || 1, f = dx > 0 || (dx === 0 && dz > 0) ? 1 : -1; return Math.max(g(k), rimLevel(ground, X[2 * k], X[2 * k + 1], f * dx / l, f * dz / l) + 0.22, lift(k)); };
+  const end = (k, o) => { if (fix[k ? 1 : 0] != null) return Math.max(g(k), fix[k ? 1 : 0]); if (!open[k ? 1 : 0]) return g(k) + (up[k ? 1 : 0] || 0); const j = k ? k - 1 : 1, dx = X[2 * j] - X[2 * k], dz = X[2 * j + 1] - X[2 * k + 1], l = Math.hypot(dx, dz) || 1, f = dx > 0 || (dx === 0 && dz > 0) ? 1 : -1; return Math.max(g(k), rimLevel(ground, X[2 * k], X[2 * k + 1], f * dx / l, f * dz / l) + 0.22, lift(k)); };
   const rail = chain.cls === 8, GRADE = rail ? 0.03 : 0.062, over = chain.cls === 9 ? 0 : L > 160 ? Math.min(7, (L - 160) * 0.03) : 0; // a long viaduct stays up in the air
   const y0 = end(0), y1 = end(n - 1); if (n < 3) { y[0] = y0; y[n - 1] = y1; return y; }
   const want = new Float32Array(n); let steep = GRADE;
@@ -49,12 +49,14 @@ export function tileBridges(arrays, ground, ctx = {}) {
   for (let p = 0; p < P.length; p++) if (arrays.r_flag[p] !== 1 || arrays.r_bank?.[p]) for (const v of [vs[p], vs[p + 1] - 1]) plain.add(q(rv[2 * v], rv[2 * v + 1]));
   const polyAt = new Int32Array(rv.length / 2); for (let p = 0; p < P.length; p++) polyAt.fill(p, vs[p], vs[p + 1]);
   const xs = new Map(), xa = arrays.x_at ?? []; for (let i = 0; i < xa.length; i += 4) (xs.get(xa[i + 3]) ?? xs.set(xa[i + 3], []).get(xa[i + 3])).push([xa[i], xa[i + 1], xa[i + 2]]);
+  const joins = new Map(); for (let p = 0; p < P.length; p++) if (arrays.r_flag[p] === 1 && !arrays.r_bank?.[p]) for (let v = vs[p]; v < vs[p + 1]; v++) { const k = q(rv[2 * v], rv[2 * v + 1]); joins.set(k, (joins.get(k) ?? 0) + 1); }
   for (const c of chains) {
     const n = c.ids.length; c.polys = [...new Set(Array.from(c.ids, (v) => polyAt[v]))]; const main = c.polys; c.cls = P[main[0]]; c.poly = main[0];
     c.open = [0, n - 1].map((k) => { if (!b) return false; const x = c.xz[2 * k], z = c.xz[2 * k + 1], e = Math.min(x - b.x0, b.x1 - x, z - b.z0, b.z1 - z); return e < (arrays.r_lanes ? 1.5 : 90) && !plain.has(q(x, z)); });
+    c.mid = [0, n - 1].map((k, e) => { const key = q(c.xz[2 * k], c.xz[2 * k + 1]); return !c.open[e] && !plain.has(key) && joins.get(key) > 1 ? key : null; }); // joins other bridges up in the air
     c.known = (ctx.known ?? []).filter((r) => { let m = 1e9; for (let k = 0; k < n; k++) m = Math.min(m, Math.hypot(c.xz[2 * k] - r.x, c.xz[2 * k + 1] - r.z));
       for (const e of [0, 1]) if (c.open[e]) { const k = e ? n - 1 : 0, j = e ? n - 2 : 1, ux = c.xz[2 * k] - c.xz[2 * j], uz = c.xz[2 * k + 1] - c.xz[2 * j + 1], l = Math.hypot(ux, uz) || 1, px = r.x - c.xz[2 * k], pz = r.z - c.xz[2 * k + 1], t = (px * ux + pz * uz) / l; if (t > 0 && t < r.len / 2 + r.reach) m = Math.min(m, Math.abs(px * uz - pz * ux) / l); } // it carries on into the next tile
-      return m < r.reach && (c.len > r.len * 0.3 || c.open[0] || c.open[1]) && fits(r, c, arrays); });
+      return m < r.reach && (c.len > r.len * 0.3 || c.open[0] || c.open[1] || c.mid[0] || c.mid[1]) && fits(r, c, arrays); });
     c.cross = []; for (const p of main) for (const [x, z, h] of xs.get(p) ?? []) { let bk = 0, bd = 1e18; for (let k = 0; k + 1 < n; k++) { const ax = c.xz[2 * k], az = c.xz[2 * k + 1], dx = c.xz[2 * k + 2] - ax, dz = c.xz[2 * k + 3] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), d = (ax + dx * t - x) ** 2 + (az + dz * t - z) ** 2; if (d < bd) { bd = d; bk = c.s[k] + t * (c.s[k + 1] - c.s[k]); } } c.cross.push([bk, Math.max(0, ground(x, z)) + h + 0.9, h, x, z]); }
 }
   // ramps: how high each bridge needs its ends, then outward along the roads that were set aside for it
@@ -64,9 +66,18 @@ export function tileBridges(arrays, ground, ctx = {}) {
     while (heap.length) { let m = 0; for (let i = 1; i < heap.length; i++) if (heap[i][0] > heap[m][0]) m = i; const [h, k] = heap[m]; heap[m] = heap.at(-1); heap.pop(); if ((node.get(k) ?? 0) >= h) continue; node.set(k, h); for (const [n, d] of adj.get(k) ?? []) if (h - d > 0.02 && (node.get(n) ?? 0) < h - d) heap.push([h - d, n]); }
     for (const [k, h] of node) for (const v of own.get(k) ?? []) up[v] = Math.min(h, room(rv[2 * v], rv[2 * v + 1]));
     for (const c of chains) { const n = c.ids.length; c.up = [0, n - 1].map((k) => { const h = node.get(q(c.xz[2 * k], c.xz[2 * k + 1])); return h ? Math.min(h, room(c.xz[2 * k], c.xz[2 * k + 1])) : 0; }); } }
-  chains.raise = up; for (const c of chains) solve(c, ground);
+  chains.raise = up; joinDecks(chains, ground); for (const c of chains) solve(c, ground);
   return chains;
 }
+/** Heights of the points where bridges meet in mid-air: between the ends that do touch the ground, lifted like a viaduct, and high enough for every
+ *  piece that meets there. All pieces then share the one height. */
+function joinDecks(chains, ground) {
+  const N = new Map(), base = (c, e) => { const k = e ? c.ids.length - 1 : 0; return Math.max(0, ground(c.xz[2 * k], c.xz[2 * k + 1])) + 0.22 + (c.up?.[e] ?? 0); };
+  for (const c of chains) for (const e of [0, 1]) if (c.mid[e]) { const n = N.get(c.mid[e]) ?? N.set(c.mid[e], { y: base(c, e), d: 1e9, low: -1e9, ch: [] }).get(c.mid[e]); n.ch.push([c, e]); const k = e ? c.ids.length - 1 : 0; for (const r of c.known) n.low = Math.max(n.low, knownLift(r, Math.hypot(c.xz[2 * k] - r.x, c.xz[2 * k + 1] - r.z)) + (r.base ?? 0)); for (const [s, h, w] of c.cross) if (w > 2) n.low = Math.max(n.low, h - 0.062 * (e ? c.len - s : s)); }
+  if (!N.size) return; for (let it = 0; it < 24; it++) for (const n of N.values()) { let s = 0, w = 0; for (const [c, e] of n.ch) { const o = 1 - e, m = c.mid[o] && N.get(c.mid[o]), L = Math.max(4, c.len); if (m === n) continue; s += (m ? m.y : base(c, o)) / L; w += 1 / L; n.d = Math.min(n.d, (m ? m.d : 0) + L); } if (w) n.y = s / w; }
+  for (const n of N.values()) { const y = Math.max(n.y + Math.min(7, n.d * 0.045), n.low); for (const [c, e] of n.ch) (c.fix ??= [null, null])[e] = y; }
+}
+
 /** Footways and tracks beside a great bridge ride on it; a stub shorter than a few cars does not count. */
 const fits = (r, c) => c.len >= 12;
 
@@ -96,7 +107,7 @@ export function layDecks(rec, recs, ground, known) {
     for (let i = 0; i < 9; i++) { const [d, f] = list[0], q = next(d, f ? 0 : 1); if (!q || used.has(q[0])) break; used.add(q[0]); list.unshift([q[0], !q[1]]); }
     for (const [d] of list) done.add(d); if (list.length < 2) continue;
     const J = { ids: [], s: [], xz: [], cross: [], known: [], cls: c.cls, len: 0 }, at = []; for (const [d, f] of list) { const n = d.ids.length, o = J.len; for (let i = 0; i < n; i++) { const k = f ? i : n - 1 - i; J.ids.push(0); at.push([d, k]); J.s.push(o + (f ? d.s[k] : d.len - d.s[k])); J.xz.push(d.xz[2 * k], d.xz[2 * k + 1]); } for (const [t, ...r] of d.cross) J.cross.push([o + (f ? t : d.len - t), ...r]); for (const r of d.known) if (!J.known.some((q) => q.id === r.id)) J.known.push(r); J.len += d.len; }
-    const A = list[0], B = list.at(-1); J.open = [A[0].open[A[1] ? 0 : 1], B[0].open[B[1] ? 1 : 0]]; J.up = [A[0].up?.[A[1] ? 0 : 1] ?? 0, B[0].up?.[B[1] ? 1 : 0] ?? 0]; solve(J, ground);
+    const A = list[0], B = list.at(-1); J.open = [A[0].open[A[1] ? 0 : 1], B[0].open[B[1] ? 1 : 0]]; J.up = [A[0].up?.[A[1] ? 0 : 1] ?? 0, B[0].up?.[B[1] ? 1 : 0] ?? 0]; J.fix = [A[0].fix?.[A[1] ? 0 : 1] ?? null, B[0].fix?.[B[1] ? 1 : 0] ?? null]; solve(J, ground);
     at.forEach(([d, k], i) => { if (d.rec !== rec && Math.abs(d.y[k] - J.y[i]) > 0.3) moved.add(d.rec); }); at.forEach(([d, k], i) => { if (d.rec === rec || moved.has(d.rec)) { d.y[k] = J.y[i]; d.rec.roadY[d.ids[k]] = J.y[i]; } });
     for (const [d] of list) d.whole = J.len; }
   for (const r of moved) r.roadY = r.roadY.slice(); return { chains, roadY, moved };

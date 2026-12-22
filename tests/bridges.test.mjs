@@ -46,3 +46,15 @@ test('ramps and parapets are drawn, and a false hill under a bridge is carved ou
   const f = new Frame(40, -74), xz = [], s = [], ids = []; for (let i = 0; i <= 20; i++) { xz.push(i * 20 - 200, 0); s.push(i * 20); ids.push(i); } const hf = { mapWater: () => 2, heightAt: (la, lo) => (Math.abs(f.toLocal(la, lo).z) < 40 ? 30 : 1) }; const d = carves([{ len: 400, ids, xz, s }], f, hf); assert.ok(d.length > 7 && d.every((q) => q[3] === 1));
 });
 test('bridge data credits Wikidata', () => { assert.match(fs.readFileSync('README.md', 'utf8'), /Wikidata/); });
+
+test('bridges that meet in mid-air share one height instead of dipping to the ground', () => {
+  const t = tile([[2, 1, 1, [[-300, 0], [0, 0]]], [2, 1, 1, [[0, 0], [300, 0]]], [3, 1, 1, [[0, 0], [0, 260]]], [2, 0, 0, [[-500, 0], [-300, 0]]], [2, 0, 0, [[300, 0], [500, 0]]], [3, 0, 0, [[0, 260], [0, 500]]]]), rec = { tile: t, b: box(-900, -900, 900, 900) }; const { chains } = layDecks(rec, [rec], () => 5, []);
+  const ys = chains.flatMap((c) => [0, c.ids.length - 1].filter((k) => Math.hypot(c.xz[2 * k], c.xz[2 * k + 1]) < 0.1).map((k) => c.y[k])); assert.equal(ys.length, 3); assert.ok(Math.min(...ys) > 11, ys.join()); assert.ok(Math.max(...ys) - Math.min(...ys) < 0.01);
+});
+
+import { failure, inZone } from '../src/world/bridge-break.js';
+test('what a broken part brings down: a tower its whole span, a truss member the span, a beam only itself', () => {
+  const site = (kind, span) => ({ r: { kind, span, len: span * 2 }, hw: 12, ux: 1, uz: 0, at: (s) => [s, 50, 0] }), el = (role, s, q) => ({ role, s, site: q, x: s, y: 50, z: 0, ux: 1, uz: 0, len: 20, w: 8 });
+  const t = failure(el('tower', -200, site('suspension', 400))); assert.ok(t.hl * 2 > 480 && inZone(t, 0, 0, 50) && inZone(t, -300, 0, 50) && !inZone(t, 300, 0, 50)); const d = failure(el('deck', 40, site('suspension', 400))); assert.ok(d.hl < 11 && inZone(d, 40, 0, 50) && !inZone(d, 60, 0, 50));
+  assert.ok(failure(el('deck', 10, site('truss', 90))).hl >= 45); assert.ok(failure({ ...el('pier', 0), site: null }).hl === 40); assert.ok(!inZone(d, 40, 0, 10), 'the street far below is left alone');
+});

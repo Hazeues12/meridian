@@ -4,7 +4,7 @@ import {chicagoRiverLevel} from './world/chicago-water.js';
 import {CHICAGO_RUN,rescueDeckAt} from './sim/chicago-run.js';
 import {StreetKit} from './world/street-kit.js';
 import { TownLife } from './game/townlife.js';
-import { Suburbs } from './world/suburbs.js'; import { carves, deckFloor } from './world/bridge-deck.js'; import { halfWidth, chainBridges } from './world/citygeo.js';
+import { Suburbs } from './world/suburbs.js'; import { carves, deckFloor } from './world/bridge-deck.js'; import { BridgeBreak } from './world/bridge-break.js'; import { halfWidth, chainBridges } from './world/citygeo.js';
 import { Forest } from './world/forest.js';
 import { OceanLife } from './world/ocean-life.js';
 import {miamiCauseway} from './world/miami-causeways.js';
@@ -249,7 +249,7 @@ export class Game {
         return mapped;
       },
       waterDrift: () => [this.weather?.wind.x*.048||0,this.weather?.wind.z*.048||0],
-      groundAt: (x, z) => this.terrain.groundAt(x, z), heroDeckAt:(...p)=>rescueDeckAt(this._bridgeSite,...p)??dusableWalkAt(this.dusable?.layout,...p)??riverwalkFloor(this.riverwalk?.rows,...p)??deckFloor(this.city.recs.values(),halfWidth,...p), roadDeckAt: (...p) => this.traffic?.deckAt(...p), buildings: this.buildings, buildingsActive: true,
+      groundAt: (x, z) => this.terrain.groundAt(x, z), heroDeckAt:(...p)=>rescueDeckAt(this._bridgeSite,...p)??dusableWalkAt(this.dusable?.layout,...p)??riverwalkFloor(this.riverwalk?.rows,...p)??this._deck(...p), roadDeckAt: (...p) => this.traffic?.deckAt(...p), buildings: this.buildings, buildingsActive: true,
       wallResist: (i) => wallResistance(this.buildings.top[i] - this.buildings.base[i], footprintArea(this.buildings, i)),
       holeAt: (x, y, z) => this.city.holeAt(x, y, z), // a hole you already made: fly back through it freely
     };
@@ -270,13 +270,14 @@ export class Game {
     this.fx = new Particles(this.scene); this.bolts = new Bolts(this.scene); this.beam = new Beam(this.scene);
     this.physics = new Physics(this.env, (e) => this.powers.onImpact(e));
     const keyOf = (i) => { const k = this.stream.keyOf(i); if (k) this.destroyed.add(k); return k; };
-    this.damage = new DamageModel(this.buildings, makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf, debris: () => this.debris, onUnsupported: (j, info) => this.damage.collapse(j, [info.x, this.buildings.bot[j], info.z], info.push) }));
+    const fallen = makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf, debris: () => this.debris, onUnsupported: (j, info) => this.damage.collapse(j, [info.x, this.buildings.bot[j], info.z], info.push) }); this.damage = new DamageModel(this.buildings, (info) => { if (!this.bridges?.broke(info)) fallen(info); });
     this.debris = new Debris({ scene: this.scene, index: this.buildings, groundAt, damage: this.damage, physics: this.physics, fx: this.fx, bus: this.bus, peds: () => this.traffic?.peds || [] });
     this.debris.world.env.windAt=this.env.windAt;this.debris.world.env.coastalAt=this.env.coastalAt;
     this._liftHooks = { // the grab power reaches for a building when no car or person is in reach
       lift: (eye, dir) => {
         const hit = this.buildings.raycast(eye[0], eye[1], eye[2], eye[0] + dir[0] * 160, eye[1] + dir[1] * 160, eye[2] + dir[2] * 160, this.fs.phasing);
         if (!hit) return null;
+        if (this.bridges?.owns(hit.i)) { this.ui?.toast('That bridge is anchored to the ground. Break it first.', 3); return null; }
         const i = hit.i, h = this.buildings.top[i] - this.buildings.bot[i], mass = footprintArea(this.buildings, i) * h * 250, limit = Debris.liftLimit(Math.min(100, this.state.hero.energy)) * (this.heroics?.growth.mul('strength') ?? 1) * (this.powers?.kit?.strength ?? 1);
         const t = (kg) => (kg >= 1e6 ? `${Math.round(kg / 1e6).toLocaleString()},000 tonnes` : `${Math.round(kg / 1000).toLocaleString()} tonnes`);
         if (mass > limit) { this.ui?.toast(`Too heavy: about ${t(mass)}. You can lift ${t(limit)} right now.`, 3); return null; }
@@ -362,7 +363,7 @@ export class Game {
     addEventListener('pagehide', () => this.save());
     this.heroics = new Heroics(this); this.systems.push(this.heroics); // the crime ladder, villains, wellbeing, restraint, solar power, story
     this.space = new Space(this); // past the atmosphere: the real solar system (space/)
-    this.landmarks = new Landmarks(this); // famous landmarks you can break (world/landmarks.js)
+    this.bridges = new BridgeBreak(this); this.landmarks = new Landmarks(this); // famous landmarks you can break (world/landmarks.js)
     this.training = new Training(this); // each hero's guided first outing (sim/training.js)
     this.arcs = new Arcs(this); // story missions across real cities, one per villain (sim/arcs.js)
     this.nav = new Nav(this); // fly to any real place along the great circle (sim/nav.js)
@@ -405,7 +406,7 @@ export class Game {
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();
+    this.streetKit?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.bridges?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.chase.reset();
@@ -509,6 +510,8 @@ export class Game {
       maxCars: this.crowdBudget.carTarget, maxPeds: this.crowdBudget.target, rng: this._trafficRng });
   }
   /** A tile arrived on or near a coast: redraw the ground there with the map's own shoreline, and re-seat its buildings. */
+  /** The bridge deck under someone, unless that stretch has fallen. */
+  _deck(x, z, from, to) { const y = deckFloor(this.city.recs.values(), halfWidth, x, z, from, to); return y !== null && this.bridges?.broken(x, z, y) ? null : y; }
   _coastTile(r) {
     const L = r.b?.ll; if (!L || !this.terrain) return;
     const wet = (r.tile?.arrays?.w_poly?.length ?? 0) > 1;
@@ -604,7 +607,7 @@ export class Game {
     const inp = this.input.snapshot(dt);
     if (this.photo?.active) { this.photo.step(dt, inp); return; } // photo mode: the world holds still while you frame the shot
     if (this.heroics?.hitStop > 0) { this.heroics.hitStop -= dt; dt *= 0.15; } // a big hit lands with a beat of slow motion
-    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.secrets?.update(dt); this.training?.update(dt); this.arcs?.update(dt);
+    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.bridges?.update(dt); this.secrets?.update(dt); this.training?.update(dt); this.arcs?.update(dt);
     if (this.creator?.open) { for (const k in inp) inp[k] = typeof inp[k] === 'number' ? 0 : typeof inp[k] === 'boolean' ? false : inp[k]; Object.assign(this.fs, { vx: 0, vy: 0, vz: 0 }); } // the character creator: the world keeps loading, the hero holds still
     const slowF = this.kits ? this.kits.slowFactor(inp) : 1; dt *= slowF; // the speedster's bullet time: the world slows, the hero doesn't
     if(this.marine?.active){
@@ -1003,7 +1006,7 @@ export class Game {
       } else if (e.kind === 'breach') {
         const dmg = impactDamage(e.speed, e.absorbed), s = Math.min(1, e.speed / 400);
         this.damage.damage(e.id, dmg, e.point, { fire: false, push: [fs.vx, fs.vy, fs.vz] });
-        this.city.addHole(e.point, 2.4 + s * 3.5); this.city.showInterior(e.id);
+        if (!this.bridges?.owns(e.id)) { this.city.addHole(e.point, 2.4 + s * 3.5); this.city.showInterior(e.id); }
         this.fx.emit('dust', e.point, 18 + s * 40, [0, 2, 0], 4 + s * 10); this.fx.emit('spark', e.point, 8, [0, 4, 0], 3);
         for (let k = 0; k < 2 + Math.round(s * 5); k++) this.physics.add({ pos: [e.point[0], e.point[1], e.point[2]], vel: [(fs.vx * 0.4) + (Math.random() - 0.5) * 12, Math.random() * 5, (fs.vz * 0.4) + (Math.random() - 0.5) * 12], radius: 0.5 + Math.random() * 0.6, mass: 120, kind: 'debris' });
         this.bus.emit('hero:impact', e);

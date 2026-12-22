@@ -289,7 +289,7 @@ export class Traffic {
     let best=Infinity,deck=null;
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const v of this.bridgeGrid.get((cx+i)*65537+cz+j)??[]){
       const k=2*v,ax=this.rv[k],az=this.rv[k+1],dx=this.rv[k+2]-ax,dz=this.rv[k+3]-az,L=Math.hypot(dx,dz);
-      if(L<.045||Math.abs(dx*hx+dz*hz)<.48*L)continue;
+      if(L<.045||Math.abs(dx*hx+dz*hz)<.48*L||this.shut?.has(v))continue;
       const u=((x-ax)*dx+(z-az)*dz)/(L*L);
       if(u<-.35/L||u>1+.35/L)continue;
       const t=Math.max(0,Math.min(1,u)),distance=Math.hypot(x-ax-t*dx,z-az-t*dz);
@@ -366,10 +366,15 @@ export class Traffic {
       if (dist < remain) { a.u += (dist / a.len) * a.dir; dist = 0; break; }
       dist -= remain;
       const next = a.v + a.dir;
-      const continuous=next>=first&&next<=last, endV=a.dir>0?a.v+1:a.v;
+      const shut=this.shut,ahead=next>=first&&next<=last;
+      if(shut&&(shut.has(a.v)||ahead&&shut.has(next))){ // the bridge ahead is down: stop at the edge, or turn back where that is allowed
+        if(this.dir?.[p]&&a.kind==='car'){a.u=a.dir>0?1:0;a.speed=0;a.stopT=4;break;}
+        if(a.kind==='ped')a.side*=-1;this._place(a,a.v,a.dir>0?1:0,-a.dir);if(shut.has(a.v))break;continue;}
+      const continuous=ahead, endV=a.dir>0?a.v+1:a.v;
       // Through traffic stays on its mapped way; deviations can start at shared junctions.
       const kind = a.kind;
-      const opts = !continuous || (this.dir && this.rng() < (a.dest ? 0.7 : 0.12)) ? this.junctionOptions(endV, p, kind) : [];
+      let opts = !continuous || (this.dir && this.rng() < (a.dest ? 0.7 : 0.12)) ? this.junctionOptions(endV, p, kind) : [];
+      if(shut&&opts.length)opts=opts.filter(o=>!shut.has(o.v));
       if(opts.length&&(a.kind==='car'||this.rng()<0.8)){
         if(a.kind==='car'&&this.dir&&!continuous){
           // Prefer following the same heading on a seam instead of taking a sharp exit at random.
@@ -453,6 +458,7 @@ export class Traffic {
     if(cand.length)for(let n=0;n<6&&this.cars.length<this.carTarget;n++){
       const v=this.flow?this._sampleCar():cand[Math.floor(this.rng()*cand.length)];
       if(v==null)break;
+      if(this.shut?.has(v))continue;
       const c=this.cls[this.segPoly[v]];
       if(!this.flow&&c>4&&this.rng()>.4)continue;
       const a=this.spawn('car',v);
@@ -476,6 +482,7 @@ export class Traffic {
     if (this.peds.length < this.pedTarget) for (let tries = 0; tries < (this.maxPeds>360?5:3) && this.peds.length < this.pedTarget; tries++) {
       const v = this._sampleFoot(this.peds.length < this.pedTarget * .60);
       if (v === null) break;
+      if (this.shut?.has(v)) continue;
       const a = this.spawn('ped', v), mode = this.foot[this.segPoly[v]], bridge = this.flags?.[this.segPoly[v]] === 1;
       if (this.peds.length > this.pedTarget * .55 && Math.hypot(a.x - hx, a.z - hz) < 48) continue;
       if (this.pedClear && !this.pedClear(a.x, a.y, a.z, bridge)) {

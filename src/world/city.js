@@ -503,9 +503,9 @@ export class City {
         if (rStrips > 1) yield 'roads';
       }
       const rg = rparts.length === 1 ? rparts[0] : { ...joinIndexed(rparts), deck: joinIndexed(rparts.map((r) => r.deck)) };
-      if(rg.idx.length)cell.roads=mk(rg,this.matRoad,true);
+      cell.piers=rparts.flatMap((r)=>r.piers); if(rg.idx.length)cell.roads=mk(rg,this.matRoad,true);
       if(rg.deck.idx.length)cell.bridgeWalls=mk(rg.deck,this.matF,true);
-      if (rec.known?.length && rec.bridges?.length) { const w = tileWorks(rec, this.groundAt, this.bridgeBedAt, (p) => halfWidth(a, p), detail === 0); cell.works = w.sites; if (w.idx.length) { const m = mk(w, this.matF, true); m.geometry.boundingSphere.radius += 1200; m.castShadow = detail === 0; } }
+      if (rec.known?.length && rec.bridges?.length) { const w = tileWorks(rec, this.groundAt, this.bridgeBedAt, (p) => halfWidth(a, p), detail === 0); cell.works = w.sites; cell.solids = w.solids; if (w.idx.length) { const m = cell.worksMesh = mk(w, this.matF, true); m.geometry.boundingSphere.radius += 1200; m.castShadow = detail === 0; } }
     }
     yield 'roads';
     const all2 = (prefix) => { const n = a[prefix + '_poly'].length - 1, o = []; for (let k = 0; k < n; k++) o.push(k); return o; };
@@ -587,8 +587,8 @@ export class City {
         const r2 = rec.task.gen.next();
         if (r2.done) {
           this._dropCell(rec);
-          rec.cell = r2.value; this.renderVersion++; this.group.add(rec.cell.group); rec.task = null; this._roofPhoto(rec);
-          for (const id of rec.cell.slot ? rec.cell.slot.keys() : []) if (!this.index.alive[id]) { this._hideIn(rec.cell, id); if (!this.falling.some((f) => f.i === id)) this.addRubble(id); } // destroyed earlier: rubble stays
+          rec.cell = r2.value; this.onCell?.(rec); this.renderVersion++; this.group.add(rec.cell.group); rec.task = null; this._roofPhoto(rec);
+          for (const id of rec.cell.slot ? rec.cell.slot.keys() : []) if (!this.index.alive[id]) { this._hideIn(rec.cell, id); if (!rec.quiet?.has(id) && !this.falling.some((f) => f.i === id)) this.addRubble(id); } // destroyed earlier: rubble stays
           break;
         }
         if (performance.now() - t0 > budgetMs) return work.length;

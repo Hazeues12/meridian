@@ -293,7 +293,8 @@ export function chainBridges(arrays) {
         ids.push(v); s.push(acc);
       }
       const endV = order[order.length - 1];
-      const nexts = (ends.get(q(rv[2 * endV], rv[2 * endV + 1])) || []).filter((c) => c !== p && !seen.has(c));
+      const here = ends.get(q(rv[2 * endV], rv[2 * endV + 1])) || []; if (here.length > 2) break; // a junction in the air: every arm is a bridge of its own
+      const nexts = here.filter((c) => c !== p && !seen.has(c));
       if (nexts.length !== 1) break;
       const c = nexts[0];
       forward = q(rv[2 * vs[c]], rv[2 * vs[c] + 1]) === q(rv[2 * endV], rv[2 * endV + 1]);
@@ -306,8 +307,8 @@ export function chainBridges(arrays) {
   for (const p of bridges) { // chain ends first
     if (seen.has(p)) continue;
     const kA = q(rv[2 * vs[p]], rv[2 * vs[p] + 1]), kB = q(rv[2 * (vs[p + 1] - 1)], rv[2 * (vs[p + 1] - 1) + 1]);
-    if (ends.get(kA).length === 1) walk(p, true);
-    else if (ends.get(kB).length === 1) walk(p, false);
+    if (ends.get(kA).length !== 2) walk(p, true);
+    else if (ends.get(kB).length !== 2) walk(p, false);
   }
   for (const p of bridges) if (!seen.has(p)) walk(p, true); // loops / junctions
   return chains;
@@ -392,7 +393,7 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
  const at=(v)=>[rv[v*2],rv[v*2+1]], diff=(a,b)=>[b[0]-a[0],b[1]-a[1]];
  const dir=(a,b)=>{const d=diff(a,b),l=Math.hypot(...d);return l>.045?d.map(x=>x/l):null;};
  const terrain=surfaceStep?planarGround(surfaceStep,groundAt):groundAt;
- const pts=new Map(), endpoints=new Map(), bridgeTips=new Map(), supports=new Set();
+ const pts=new Map(), endpoints=new Map(), bridgeTips=new Map(), supports=new Set(),piers=[];
  const key=(x,z)=>Math.round(x*20)+','+Math.round(z*20);
  function vertex(p,y,rgb,P=pos,C=col){const k=P.length/3;P.push(p[0]-cx,y,p[1]-cz);C.push(...rgb);return k;}
  function add(poly,h,rgb,step,style=null){
@@ -514,7 +515,7 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
      const bed=bridgeBedAt?.(x,z);
      const foot=Number.isFinite(bed)?Math.max(g-32,Math.min(g,bed))-.25:g-.25;
      if(!bank)pier(x,z,top,foot,d,w);
-     else{const cap=Math.min(top-.3,top-.5),n=[-d[1],d[0]],s=w*.5; // a crossbeam on one or two columns
+     else{piers.push([x,z,foot,top,d[0],d[1],w]);const cap=Math.min(top-.3,top-.5),n=[-d[1],d[0]],s=w*.5; // a crossbeam on one or two columns
       pier(x,z,cap,cap-1.1,d,w,w*.86,.8);
       if(w<5)pier(x,z,cap-1.05,foot,d,w,Math.min(1,w*.3),.7);else for(const k of w>10?[-1,0,1]:[-1,1])pier(x+n[0]*s*k,z+n[1]*s*k,cap-1.05,foot,d,w,.75,.75);}
     }
@@ -553,7 +554,7 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
   },ROAD_C[A.c]||[60,60,64],0);
  }
  const buffers=(p,c,i)=>({pos:Float32Array.from(p),col:Uint8Array.from(c),idx:Uint32Array.from(i)});
- return {...buffers(pos,col,idx),roadPaint:Float32Array.from(paint),deck:buffers(deckPos,deckCol,deckIdx)};
+ return {...buffers(pos,col,idx),roadPaint:Float32Array.from(paint),piers,deck:buffers(deckPos,deckCol,deckIdx)};
 }
 
 // Unlike a river, a mapped ocean does not climb the elevation raster at the coast.
