@@ -1,3 +1,4 @@
+import {signedArea} from '../data/building-rings.js';
 // Damage rules (pure). Buildings have hit points scaled by volume; the model tracks per-building hp lazily so 188k buildings cost nothing until hit.
 export const thresholds = { burning: 0.5, collapsed: 0 };
 
@@ -25,7 +26,7 @@ export function heatDose(distance, seconds) {
 export function footprintArea(index, i) {
   let a = 0; const o = index.vo[i], n = index.vn[i], xz = index.xz;
   for (let j = 0; j < n; j++) { const k = (j + 1) % n; a += xz[2 * (o + j)] * xz[2 * (o + k) + 1] - xz[2 * (o + k)] * xz[2 * (o + j) + 1]; }
-  return Math.abs(a) / 2;
+  return Math.max(0,Math.abs(a)/2-(index.courtyards?.get(i)??[]).reduce((sum,r)=>sum+Math.abs(signedArea(r)),0));
 }
 
 /** Per-building hit points on top of a BuildingIndex. `onCollapse(info)` is called once per building. */

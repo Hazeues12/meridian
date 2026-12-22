@@ -30,7 +30,7 @@ window.renderAnchor=async(row)=>{
  for(let i=0;i<P.count;i++){const X=P.getX(i),Z=P.getZ(i),Y=h(X,Z);P.setY(i,Y);biomeColor(c,row.lat,row.lon,Y,1,0);colors.set([c.r,c.g,c.b],3*i);}
  ground.computeVertexNormals();ground.setAttribute('color',new THREE.BufferAttribute(colors,3));const gm=new THREE.Mesh(ground,new THREE.MeshLambertMaterial({vertexColors:true}));gm.userData.own=true;group.add(gm);
  const ids=[];for(let i=block.start;i<block.start+block.n;i++){const k=i*4;if(idx.bb[k]<=box.x1&&idx.bb[k+2]>=box.x0&&idx.bb[k+1]<=box.z1&&idx.bb[k+3]>=box.z0)ids.push(i);}
- const bd=buildBuildings(idx,ids,{cx:0,cz:0,frame});mesh(bd,city.matB,true);
+ const bd=buildBuildings(idx,ids,{cx:0,cz:0,frame});const actual=mesh(bd,city.matB,true);
  const segs=[];let named=0,closest=null;
  for(let j=0;j<a.r_class.length;j++)for(let i=a.r_vstart[j];i+1<a.r_vstart[j+1];i++){
  const X=a.r_v[2*i],Z=a.r_v[2*i+1],Y=a.r_v[2*i+2],W=a.r_v[2*i+3];if(Math.max(X,Y)<box.x0||Math.min(X,Y)>box.x1||Math.max(Z,W)<box.z0||Math.min(Z,W)>box.z1)continue;
@@ -42,6 +42,15 @@ window.renderAnchor=async(row)=>{
  const camY=Math.max(gY+180,h(250,250)+155);camera.position.set(cx+300,camY,cz+310);camera.lookAt(cx,gY,cz);renderer.render(scene,camera);
  const overview=renderer.domElement.toDataURL().split(',')[1];let street=null;
  if(closest){camera.position.set(closest.x,h(closest.x,closest.z)+3.8,closest.z);camera.lookAt(closest.x+closest.dx*40,h(closest.x,closest.z)+3,closest.z+closest.dz*40);renderer.render(scene,camera);street=renderer.domElement.toDataURL().split(',')[1];}
- return {overview,street,roads:segs.length,named,buildings:ids.length,road:closest?.name??'',height:gY,draws:renderer.info.render.calls,lost:renderer.getContext().isContextLost(),tileStats:tile.stats};
+ let courtyardAfter=null,courtyardBefore=null;
+ if(row.courtyard){
+  camera.position.set(row.courtyard.x+70,h(row.courtyard.x,row.courtyard.z)+100,row.courtyard.z+80);
+  camera.lookAt(row.courtyard.x,h(row.courtyard.x,row.courtyard.z),row.courtyard.z);
+  renderer.render(scene,camera);courtyardAfter=renderer.domElement.toDataURL().split(',')[1];
+  const saved=idx.courtyards;idx.courtyards=new Map();
+  actual.visible=false;try{mesh(buildBuildings(idx,ids,{cx:0,cz:0,frame}),city.matB,true);renderer.render(scene,camera);courtyardBefore=renderer.domElement.toDataURL().split(',')[1];}
+  finally{idx.courtyards=saved;actual.visible=true;}
+ }
+ return {overview,street,courtyardAfter,courtyardBefore,roads:segs.length,named,buildings:ids.length,road:closest?.name??'',height:gY,draws:renderer.info.render.calls,lost:renderer.getContext().isContextLost(),tileStats:tile.stats};
  }finally{idx.removeBlock(block);}
 };

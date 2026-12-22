@@ -365,3 +365,21 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
   existing shader attributes, no extra building geometry or copied photos.
   The visual reference is not a claim of exact facades. Host arrival tiles
   on demand; physical iPhone and individual streets remain separate QA.
+
+### Dec 22 real building courtyards
+- Never drop inner polygon rings when extruding real city maps. Use optional
+  sparse ownership/count/coordinate arrays so legacy baked buildings keep
+  working. Earcut triangulates the roof with holes; winding inner walls
+  toward the courtyard is essential. Preserve the source building slot for
+  selection, collapse, damage, and tile streaming.
+- Collision, roof landing/raycast, interior floor geometry, net footprint
+  area, and filtered building-detail budgets must use the same ring metadata.
+  Clearing/unloading a tile must delete sparse per-slot data.
+- Quantization and simplification can damage narrow courtyard walls: preserve
+  the unsimplified exterior where practical, validate triangle area before
+  admitting holes. Audit 367 cached source tiles: 8,282 courtyard rings,
+  6,209 roof meshes verified, zero residual area mismatches. Four initial
+  failures were resolved by the topology change.
+- Actual photos help identify architecture; source geometry alone does not
+  establish facade materials or ground-level access. Reuse the A/B visual
+  harness and four in-game reviewed spots for future improvements.

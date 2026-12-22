@@ -1,6 +1,7 @@
 // Local destinations already present in the shipped rural maps, plus a
 // municipality-verified Chamonix anchor. Lat/lon is an arrival point, not a boundary.
 import corridors from './rural-corridors.json' with { type: 'json' };
+import courtyardArrivals from './courtyard-arrivals.json' with {type:'json'};
 import reviewedArrivals from './reviewed-world-arrivals.json' with {type:'json'};
 
 const rural = [
@@ -30,6 +31,7 @@ export const localPlaceRows = [
 // Tested arrival points, not replacement town centers or exact landmark meshes.
 // Neighborhood names are based on local naming sources and on-site photographs.
 export const reviewedPlaces = {
+ ...Object.fromEntries(courtyardArrivals.map(a=>[a.country+'/'+a.town,{label:a.name,lat:a.lat,lon:a.lon,aliases:a.name}])),
  ...Object.fromEntries(reviewedArrivals.map(a=>[a.country+'/'+a.name,{label:a.label,lat:a.lat,lon:a.lon,aliases:a.label+(a.road?'|'+a.road:'')}])),
  'Tunisia/Sidi Bouzid': {label:'Central Sidi Bouzid',lat:35.038,lon:9.484,aliases:'Central Sidi Bouzid|Avenue Habib Bourguiba'},
  'Canada/Iqaluit': {label:'Four Corners area',lat:63.7473,lon:-68.5172,aliases:'Four Corners'},

@@ -352,7 +352,8 @@ export class City {
     if (this.interiors.has(i) || !I.valid[i]) return;
     const o = I.vo[i], n = I.vn[i], ring = [];
     for (let k = 0; k < n; k++) ring.push(I.xz[2 * (o + k)], I.xz[2 * (o + k) + 1]);
-    const tri = earcut(ring, null, 2); if (!tri.length) return;
+    const offsets=[];for(const r of I.courtyards?.get(i)??[]){offsets.push(ring.length/2);ring.push(...r);}
+    const tri = earcut(ring, offsets, 2); if (!tri.length) return;
     const levels = Math.max(0, Math.min(160, Math.floor((I.top[i] - I.base[i] - 1) / STOREY)));
     const pos = new Float32Array(tri.length * 3 * levels), cx = (I.bb[4 * i] + I.bb[4 * i + 2]) / 2, cz = (I.bb[4 * i + 1] + I.bb[4 * i + 3]) / 2;
     let q = 0;

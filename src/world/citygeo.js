@@ -1,3 +1,4 @@
+import {signedArea} from '../data/building-rings.js';
 import {markingCode} from '../data/road-local.js';
 import {causewayLift} from './miami-causeways.js';
 import { WATER } from '../data/water-types.js';
@@ -88,7 +89,8 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
   for (const i of ids) {
     const n = index.vn[i];
     if (!index.alive[i] || n < 3) continue;
-    maxV += 4 * n + 12; maxI += 18 * n + 3 * (n - 2) + 24; // room for a pitched or hipped roof
+    const holes=index.courtyards?.get(i)??[],hn=holes.reduce((sum,r)=>sum+r.length/2,0);
+    maxV += 4 * n + 2*hn + 12; maxI += 18 * n + 3 * (n - 2) + 9*hn + 6*holes.length + 24; // room for a pitched or hipped roof
   }
   const pos = new Float32Array(maxV * 3), col = new Uint8Array(maxV * 3), idx = new Uint32Array(maxI), bh = new Float32Array(maxV * 3); // bh: building base y, height and style, for facades and roofs
   const ranges = new Uint32Array(ids.length * 2);
@@ -102,7 +104,8 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const top = index.top[i], bot = index.bot[i];
     // footprint box, to decide on a pitched roof: houses whose footprint is close to a rectangle get a gable along their long side
     let area0 = 0; for (let j = 0; j < n; j++) { const a = 2 * (o + j), b = 2 * (o + ((j + 1) % n)); area0 += index.xz[a] * index.xz[b + 1] - index.xz[b] * index.xz[a + 1]; } area0 = Math.abs(area0) / 2;
-    const height = top - bot, style = styleOf(height, area0);
+    const holeRings=index.courtyards?.get(i)??[];
+    const height = top - bot, style = holeRings.length ? 0 : styleOf(height, area0);
     const b0 = i * 4, xMid = (index.bb[b0] + index.bb[b0 + 2]) * 0.5, zMid = (index.bb[b0 + 1] + index.bb[b0 + 3]) * 0.5;
     const local = height < 22 && area0 < 1600 ? districts.find(d => (d.x-xMid)**2 + (d.z-zMid)**2 <= d.radius**2) : null;
     const facadeStyle=style+((local?.material??0)*.1);
@@ -140,6 +143,35 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     }
     const wallTop = gable ? top-gable.rh : hip?top-hip.rh:top;
     const [r, g, b] = local && !index.col[i] ? local.walls[Math.floor(hash(seed+19)*local.walls.length)] : paletteColor(i, height, index.col[i]);
+    if(holeRings.length){
+      // Closed exterior walls, reversed inner walls, and a genuinely open roof.
+      // Keep the same building slot/range so destruction and selection still work.
+      const outer=Array.from(index.xz.subarray(2*o,2*(o+n))),rings=[outer,...holeRings];
+      const flat=[],offsets=[];
+      for(let q=0;q<rings.length;q++){
+        const rr=rings[q],v0=flat.length/2,m=rr.length/2;
+        if(q)offsets.push(v0);
+        const positive=signedArea(rr)>0,flip=q? !positive:positive;
+        for(let j=0;j<m;j++){
+          const x=rr[2*j]-cx,z=rr[2*j+1]-cz,base=nv+2*(v0+j);
+          flat.push(x,z);
+          for(let k=0;k<2;k++){const v=base+k;pos.set([x,k?top:bot,z],3*v);col.set(k?[r,g,b]:[r*.72,g*.72,b*.72],3*v);bh.set([bot,height,facadeStyle],3*v);}
+        }
+        for(let j=0;j<m;j++){
+          const a=nv+2*(v0+j),b2=nv+2*(v0+(j+1)%m);
+          for(const v of flip?[a,b2+1,b2,a,a+1,b2+1]:[a,b2,b2+1,a,b2+1,a+1])idx[ni++]=v;
+        }
+      }
+      const tri=earcut(flat,offsets,2);
+      for(let t=0;t<tri.length;t+=3){
+        let a=tri[t],b2=tri[t+1],c=tri[t+2];
+        const ux=flat[2*b2]-flat[2*a],uz=flat[2*b2+1]-flat[2*a+1],vx=flat[2*c]-flat[2*a],vz=flat[2*c+1]-flat[2*a+1];
+        if(uz*vx-ux*vz<0)[b2,c]=[c,b2];
+        for(const v of [a,b2,c])idx[ni++]=nv+2*v+1;
+      }
+      ranges[2*k]=start;ranges[2*k+1]=ni-start;nv+=flat.length;
+      continue;
+    }
     ring.length = 0;
     let S = 0;
     for (let j = 0; j < n; j++) {

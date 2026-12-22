@@ -138,3 +138,31 @@ The old Vatican and Macau points actually fell outside their boundaries;
 correct both and regression-test that adjacent Italy and China remain
 correct. A fresh 241-entry geographic audit found all 241 region matches.
 Borders remain generalized rather than cadastral or political claims.
+
+## Courtyard topology (Dec. 22)
+A visual gap across the globe came from building decoding, not absent data:
+OpenMapTiles already contains interior rings for courtyards, but the engine
+discarded them. In a sample of 367 cached source tiles, 212 contained accepted
+mapped courtyard geometry. 6,209 buildings carry 8,282 interior rings;
+all 6,209 roof meshes now agree with their mapped net footprint area within the
+audit tolerance (1.5% or 0.75 m²). The first pass found four malformed roof
+meshes; preserving the original courtyard exterior vertices and checking
+triangulation deviation fixed all four. This is source geometry, not a claim
+of surveyed heights, exact windows, or accessible real-world entrances.
+
+A/B renders at Vienna Rathaus, the Louvre district of Paris, central
+Budapest, and Barcelona use identical real map tiles, terrain and cameras.
+The Vienna City Hall mapped main court is about 2,676 m²; the
+[official Vienna tourism City Hall reference](https://www.wien.info/en/see-do/sights-from-a-to-z/city-hall-343230)
+describes a 2,804 m² arcaded courtyard. Its colonnade photo was inspected
+as a reference only, not copied into the game. Difference reflects generalized
+footprint boundaries, not an exact architectural survey. The city hall still
+needs its actual towers, facades and arcade detailing.
+
+New World Map reviewed spots are available for these four cities; the
+ordinary city arrival remains unchanged. Building collision and roof
+raycasts preserve the courtyard opening. Interior floors use the same
+holes. Destruction still collapses the entire building as one object.
+The baked legacy NYC city pack has no courtyard metadata; the new pipeline
+applies to streamed OpenStreetMap/OpenFreeMap and supplemental Overture
+building polygons, including the new on-demand hosted starter tiles.

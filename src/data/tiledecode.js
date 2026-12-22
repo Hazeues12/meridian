@@ -1,4 +1,5 @@
 import linzMurchison from './local/linz-murchison.json' with {type:'json'};
+import {holeArrays,validCourtyards} from './building-rings.js';
 import {roadMeta,createRoadLabels} from './road-detail.js';
 import { mappedWaterType } from './water-types.js';
 // Turns one OpenMapTiles vector tile (OpenFreeMap, z14) into the game's arrays, already projected into the current local frame.
@@ -55,19 +56,23 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
     if (pts.length > 1 && Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.z - b.z) < 1e-6) pts.pop();
     return pts;
   };
+  const holeOwner=[],holeN=[],holeV=[];
   const bld = { anchor: [], h: [], minh: [], col: [], n: [], v: [], key: [] };
   const road = { cls: [], flag: [], dir: [], walk: [], layer:[], form:[], lanes:[], surface:[], names:[], vstart: [0], v: [] };
   const water = new PolySet(), parks = new PolySet(), flow = [];
   const places = [];
+  let rejectedCourtyards=0;
   let seen = 0, untagged = 0, heightsFromOverture = 0, addedFromOverture = 0, addedFromLINZ = 0;
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf || 0);
   if (bytes.length) {
     const vt = new VectorTile(new PbfReader(bytes));
     const L = vt.layers;
     // One footprint into the arrays. ring: [[lon, lat], ...]; h: metres or NaN when nobody knows; colour: 0xRRGGBB or 0.
-    const emit = (ring, h, mhIn, colour, cx, cy) => {
+    const emit = (ring, h, mhIn, colour, cx, cy, holes=[]) => {
       seen++;
-      let pts = simplify(toLocalRing(ring));
+      const rawPts=toLocalRing(ring);
+      // Do not simplify across tiny connecting walls of a courtyard polygon.
+      let pts = holes.length&&rawPts.length<=255?rawPts:simplify(rawPts);
       if (pts.length < 3 || pts.length > 255) return;
       const a = area(pts);
       if (a < 12) return; // sheds, kiosks, mapping slivers
@@ -83,6 +88,22 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
       bld.col.push(colour);
       let px = Math.round(ax * 10) / 10, pz = Math.round(az * 10) / 10;
       for (const q of pts) { const dx = Math.round((q.x - px) * 10), dz = Math.round((q.z - pz) * 10); bld.v.push(dx, dz); px += dx / 10; pz += dz / 10; }
+      // Retain mapped inner rings instead of filling real open-air courtyards.
+      // Round to the same 0.1 m grid as the outer ring; retain no tiny slivers.
+      const candidates=[];
+      for(const raw of holes){
+        const hp=toLocalRing(raw);
+        if(hp.length<3||hp.length>2048||area(hp)<1)continue;
+        const coords=[];
+        for(const q of hp){const x=Math.round(q.x*10),z=Math.round(q.z*10);if(coords.at(-2)!==x||coords.at(-1)!==z)coords.push(x,z);}
+        if(coords.length>=6&&coords[0]===coords.at(-2)&&coords[1]===coords.at(-1))coords.splice(-2);
+        if(coords.length<6)continue;
+        candidates.push(coords);
+      }
+      const outerDm=candidates.length?pts.flatMap(q=>[Math.round(q.x*10),Math.round(q.z*10)]):[];
+      const valid=validCourtyards(outerDm,candidates);
+      rejectedCourtyards+=candidates.length-valid.length;
+      for(const coords of valid){holeOwner.push(bld.n.length);holeN.push(coords.length/2);holeV.push(...coords);}
       bld.n.push(pts.length);
       bld.key.push(`${cy.toFixed(5)},${cx.toFixed(5)},${Math.round(h * 10)},${Math.round(mh * 10)}`); // stable across data updates: where it is and its size (stacked parts share a centre), not its order in the tile
     };
@@ -102,7 +123,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
           const o = ov.at(cx, cy);
           if (o) { h = o.h; mh = o.minh; heightsFromOverture++; } else h = NaN;
         }
-        if (!extra?.onlyNew) emit(outer, h, mh, typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? parseInt(p.colour.slice(1), 16) : 0, cx, cy);
+        if (!extra?.onlyNew) emit(outer, h, mh, typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? parseInt(p.colour.slice(1), 16) : 0, cx, cy, poly.slice(1));
       }
     }
     const linzGrid=new FootprintGrid();
@@ -123,7 +144,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
     if (!extra?.heightsOnly) for (const o of ov.list) {
       if (o.fromOsm || !inTile(o.cx, o.cy) || osmGrid.covers(o.cx, o.cy) || linzGrid.overlapsBox(o.ring)) continue;
       const before = bld.n.length;
-      emit(o.ring, o.h, o.minh, 0, o.cx, o.cy); addedFromOverture += bld.n.length-before;
+      emit(o.ring, o.h, o.minh, 0, o.cx, o.cy, o.holes); addedFromOverture += bld.n.length-before;
     }
     if (!extra?.onlyNew) {
     const labels=createRoadLabels(L.transportation_name);
@@ -183,12 +204,12 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
   }
   const arrays = {
     b_anchor: Int32Array.from(bld.anchor), b_h: Uint16Array.from(bld.h), b_minh: Uint16Array.from(bld.minh), b_col: Uint32Array.from(bld.col),
-    b_n: Uint8Array.from(bld.n), b_v: Int16Array.from(bld.v),
+    b_n: Uint8Array.from(bld.n), b_v: Int16Array.from(bld.v), ...holeArrays(holeOwner,holeN,holeV),
     r_class: Uint8Array.from(road.cls), r_dir: Int8Array.from(road.dir), r_flag: Uint8Array.from(road.flag), r_walk: Uint8Array.from(road.walk), r_vstart: Uint32Array.from(road.vstart), r_v: Float32Array.from(road.v),
     r_layer:Int8Array.from(road.layer),r_form:Uint8Array.from(road.form),r_lanes:Uint8Array.from(road.lanes),r_surface:Uint8Array.from(road.surface),
     w_line: Float32Array.from(flow), ...water.arrays('w'), ...parks.arrays('p'),
   };
-  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays, roadNames:road.names, keys: bld.key, places, stats: { buildings: bld.n.length, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, roads: road.cls.length } };
+  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays, roadNames:road.names, keys: bld.key, places, stats: { buildings: bld.n.length, courtyardRings:holeN.length,rejectedCourtyards, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, roads: road.cls.length } };
 }
 
 /** Typed arrays to hand to postMessage as transferables. */
@@ -242,7 +263,7 @@ export function overtureFootprints(buf, x, y, z) {
         const minh = Math.max(0, Number(p.min_height) || 0), fromOsm = /OpenStreetMap/i.test(String(p['@geometry_source'] || ''));
         for (const poly of polysOf(f.toGeoJSON(x, y, z).geometry)) {
           const ring = poly[0]; let cx = 0, cy = 0; for (const q of ring) { cx += q[0]; cy += q[1]; } cx /= ring.length; cy /= ring.length;
-          const o = { ring, cx, cy, h, minh, fromOsm }; list.push(o); if (h > 0) grid.add(ring, o);
+          const o = { ring, holes:poly.slice(1), cx, cy, h, minh, fromOsm }; list.push(o); if (h > 0) grid.add(ring, o);
         }
       }
     }

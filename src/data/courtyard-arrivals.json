@@ -1,0 +1,38 @@
+[
+  {
+    "name": "Vienna Rathaus courtyard",
+    "lat": 48.210874,
+    "lon": 16.357069,
+    "sourceArea": 2676,
+    "region": 40,
+    "country": "Austria",
+    "town": "Vienna"
+  },
+  {
+    "name": "Paris Louvre district courtyard",
+    "lat": 48.861311,
+    "lon": 2.340566,
+    "sourceArea": 266,
+    "region": 250,
+    "country": "France",
+    "town": "Paris"
+  },
+  {
+    "name": "Budapest inner-city courtyard",
+    "lat": 47.497962,
+    "lon": 19.03807,
+    "sourceArea": 428,
+    "region": 348,
+    "country": "Hungary",
+    "town": "Budapest"
+  },
+  {
+    "name": "Barcelona inner-block courtyard",
+    "lat": 41.388669,
+    "lon": 2.167979,
+    "sourceArea": 199,
+    "region": 724,
+    "country": "Spain",
+    "town": "Barcelona"
+  }
+]

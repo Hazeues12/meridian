@@ -1,3 +1,4 @@
+import {holeRecords,ringContains} from '../data/building-rings.js';
 // Pure spatial index over the baked building footprints (no THREE). Used by flight collision,
 // powers (raycast), incidents (queries) and damage (kill/revive). Coordinates are game-local meters.
 
@@ -18,7 +19,7 @@ export class BuildingIndex {
     this.grid = new Map(); // cell key -> array of slots
     this.free = [];        // [{start,n,vstart,vn}] freed ranges for reuse
     this._stamp = 0;
-    this.blocks = new Set();
+    this.blocks = new Set();this.courtyards=new Map();
     if (pack) this.addBlock(pack.arrays, groundAt);
   }
 
@@ -60,11 +61,12 @@ export class BuildingIndex {
   addBlock(a, groundAt = () => 0) {
     const N = a.b_n.length;
     let V = 0; for (let i = 0; i < N; i++) V += a.b_n[i];
-    const blk = this._alloc(N, V);
+    const blk = this._alloc(N, V),holes=holeRecords(a);
     let k = 0;
     for (let j = 0; j < N; j++) {
       const i = blk.start + j, n = a.b_n[j], vo = blk.vstart + k;
       this.vo[i] = vo; this.vn[i] = n;
+      const rs=holes.get(j);if(rs?.length)this.courtyards.set(i,rs.map(r=>Float32Array.from(r,x=>x/10)));else this.courtyards.delete(i);
       let px = a.b_anchor[2 * j] / 10, pz = a.b_anchor[2 * j + 1] / 10;
       let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
       for (let q = 0; q < n; q++) {
@@ -104,7 +106,7 @@ export class BuildingIndex {
     if (!this.blocks.delete(blk)) return;
     const touched = new Set();
     for (let i = blk.start; i < blk.start + blk.n; i++) {
-      this.valid[i] = 0; this.alive[i] = 0;
+      this.valid[i] = 0; this.alive[i] = 0; this.courtyards.delete(i);
       const b = 4 * i;
       for (let cz = Math.floor(this.bb[b + 1] / CELL); cz <= Math.floor(this.bb[b + 3] / CELL); cz++) for (let cx = Math.floor(this.bb[b] / CELL); cx <= Math.floor(this.bb[b + 2] / CELL); cx++) touched.add(this._key(cx, cz));
     }
@@ -113,7 +115,7 @@ export class BuildingIndex {
   }
 
   /** Remove everything (frame change). */
-  clear() { this.grid.clear(); this.free = []; this.blocks.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
+  clear() { this.grid.clear(); this.free = []; this.blocks.clear(); this.courtyards.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
 
   kill(i) { this.alive[i] = 0; }
   revive(i) { this.alive[i] = 1; }
@@ -125,7 +127,7 @@ export class BuildingIndex {
       const ax = xz[2 * (o + a)], az = xz[2 * (o + a) + 1], bx = xz[2 * (o + b)], bz = xz[2 * (o + b) + 1];
       if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
     }
-    return inside;
+    return inside && !(this.courtyards.get(i)?.some(r=>ringContains(r,x,z)));
   }
 
   _cellList(x, z) { return this.grid.get(this._key(Math.floor(x / CELL), Math.floor(z / CELL))); }
@@ -178,20 +180,21 @@ export class BuildingIndex {
     const o = this.vo[i], n = this.vn[i], xz = this.xz;
     const top = this.top[i], bot = this.bot[i];
     let bt = tMax, hx = 0, hy = 0, hz = 0, found = false;
-    // walls
-    for (let a = 0, b = n - 1; a < n; b = a++) {
-      const px = xz[2 * (o + b)], pz = xz[2 * (o + b) + 1], qx = xz[2 * (o + a)], qz = xz[2 * (o + a) + 1];
-      const ex = qx - px, ez = qz - pz;
-      const den = dx * ez - dz * ex;
-      if (Math.abs(den) < 1e-12) continue;
-      const t = ((px - ax) * ez - (pz - az) * ex) / den;
-      const s = ((px - ax) * dz - (pz - az) * dx) / den;
-      if (t < 0 || t >= bt || s < 0 || s > 1) continue;
-      const y = ay + dy * t;
-      if (y < bot || y > top) continue;
-      let nx = ez, nz = -ex; const len = Math.hypot(nx, nz) || 1; nx /= len; nz /= len;
-      if (nx * dx + nz * dz > 0) { nx = -nx; nz = -nz; }
-      bt = t; hx = nx; hy = 0; hz = nz; found = true;
+    // Test every exterior and courtyard boundary against the same volume.
+    const holes=this.courtyards.get(i);
+    for(let ri=-1;ri<(holes?.length??0);ri++){
+      const ring=ri<0?xz:holes[ri],start=ri<0?2*o:0,end=ri<0?2*(o+n):ring.length;
+      for(let a=start,b=end-2;a<end;b=a,a+=2){
+        const px=ring[b],pz=ring[b+1],qx=ring[a],qz=ring[a+1];
+        const ex=qx-px,ez=qz-pz,den=dx*ez-dz*ex;
+        if(Math.abs(den)<1e-12)continue;
+        const t=((px-ax)*ez-(pz-az)*ex)/den,s=((px-ax)*dz-(pz-az)*dx)/den;
+        if(t<0||t>=bt||s<0||s>1)continue;
+        const y=ay+dy*t;if(y<bot||y>top)continue;
+        let nx=ez,nz=-ex;const len=Math.hypot(nx,nz)||1;nx/=len;nz/=len;
+        if(nx*dx+nz*dz>0){nx=-nx;nz=-nz;}
+        bt=t;hx=nx;hy=0;hz=nz;found=true;
+      }
     }
     // roof (from above only)
     if (dy < 0 && ay >= top) {
