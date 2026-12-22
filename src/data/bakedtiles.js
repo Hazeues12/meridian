@@ -4,6 +4,7 @@ import nycArchitecture from './local/architecture-nyc.js';
 // or offline (and inside the Claude artifact, which blocks network tiles). Tiles fully inside the baked area come from here first;
 // edge tiles that the bake only partly covers prefer the network and fall back to the partial baked tile.
 import { Frame } from '../core/geo.js';
+import { tileLL } from './tiledecode.js';
 import { lon2tx, lat2ty, tileBounds, tileKey } from '../core/tiles.js';
 
 const Z = 14;
@@ -31,6 +32,7 @@ export class BakedTiles {
     }
     this.rTiles = rt;
     this.segPoly = new Uint32Array(rv.length / 2); for (let p = 0; p + 1 < vs.length; p++) for (let v = vs[p]; v < vs[p + 1]; v++) this.segPoly[v] = p;
+    this.shopRows = h.shops || {}; this.statueRows = h.statues || {};
     this.places = (h.districts || []).map((d) => ({ name: d.name, cls: d.class, rank: d.class === 'borough' ? 2 : 4, lat: d.lat, lon: d.lon }));
   }
 
@@ -84,11 +86,13 @@ export class BakedTiles {
       return { [prefix + '_poly']: Uint32Array.from(out.poly), [prefix + '_ring']: Uint32Array.from(out.ring), [prefix + '_v']: Float32Array.from(out.v), [prefix + '_cls']: Uint8Array.from(out.cls) };
     };
     const f = same ? this.frame : new Frame(origin.lat, origin.lon);
+    const at = (u, v) => { const q = f.toLocal(...tileLL(x, y, Z, u / 4096, v / 4096)); return [Math.round(q.x * 10) / 10, Math.round(q.z * 10) / 10]; };
     const places = this.places.filter((p) => lon2tx(p.lon, Z) === x && lat2ty(p.lat, Z) === y).map((p) => { const q = f.toLocal(p.lat, p.lon); return { ...p, x: q.x, z: q.z }; });
     return {
       x, y, z: Z, origin: { lat: origin.lat, lon: origin.lon }, baked: true,
       arrays: { ...b, r_class: Uint8Array.from(cls), r_flag: Uint8Array.from(flag), r_vstart: Uint32Array.from(vstart), r_v: Float32Array.from(v), ...polys('w'), ...polys('p') },
-      keys: ids.map((i) => this.keys[i]), places,pois:(nycPublicPlaces[x+'/'+y]??[]).map(p=>({...p,...f.toLocal(p.lat,p.lon)})), stats: { buildings: ids.length, roads: cls.length },
+      keys: ids.map((i) => this.keys[i]), places,pois:(nycPublicPlaces[x+'/'+y]??[]).map(p=>({...p,...f.toLocal(p.lat,p.lon)})),
+      shops: (this.shopRows[x + '/' + y] ?? []).map((r) => [...at(r[0], r[1]), r[2], r[3], r[4] || '']), statues: (this.statueRows[x + '/' + y] ?? []).map((r) => at(r[0], r[1])), stats: { buildings: ids.length, roads: cls.length },
     };
   }
 }

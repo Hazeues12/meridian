@@ -342,6 +342,15 @@ export class Traffic {
     return best;
   }
 
+  /** Yaw that puts a lamp's arm over the nearest road (the lamp model reaches along its -Z). */
+  towardRoad(x,z){
+    let best=1e9,yaw=0;const gx=Math.floor(x/GRID),gz=Math.floor(z/GRID);
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const v of this.grid.get((gx+i)*65537+gz+j)??[]){
+      const k=2*v,ax=this.rv[k],az=this.rv[k+1],dx=this.rv[k+2]-ax,dz=this.rv[k+3]-az,L=dx*dx+dz*dz||1,u=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/L)),px=ax+dx*u-x,pz=az+dz*u-z,d=px*px+pz*pz;
+      if(d<best){best=d;yaw=Math.atan2(-px,-pz);}
+    }
+    return yaw;
+  }
   roadNear(x,z,y){return this.roadContext(x,z,y)?.name??'';}
 
   _advance(a, dist) {
@@ -356,7 +365,7 @@ export class Traffic {
       const continuous=next>=first&&next<=last, endV=a.dir>0?a.v+1:a.v;
       // Through traffic stays on its mapped way; deviations can start at shared junctions.
       const kind = a.kind;
-      const opts = !continuous || (this.dir && this.rng() < 0.12) ? this.junctionOptions(endV, p, kind) : [];
+      const opts = !continuous || (this.dir && this.rng() < (a.dest ? 0.7 : 0.12)) ? this.junctionOptions(endV, p, kind) : [];
       if(opts.length&&(a.kind==='car'||this.rng()<0.8)){
         if(a.kind==='car'&&this.dir&&!continuous){
           // Prefer following the same heading on a seam instead of taking a sharp exit at random.
@@ -365,6 +374,11 @@ export class Traffic {
             return (dx*a.hx+dz*a.hz)/(Math.hypot(dx,dz)||1)+(this.cls[o.p]===this.cls[p]?0.2:0);
           };
           opts.sort((l,r)=>score(r)-score(l));
+        }
+        if(a.dest&&!a.panicT&&this.rng()<.8){ // someone with somewhere to be takes the turn that leads there
+          const px=a.dest.x-rv[2*endV],pz=a.dest.z-rv[2*endV+1],w=o=>{const dx=(rv[2*o.v+2]-rv[2*o.v])*o.dir,dz=(rv[2*o.v+3]-rv[2*o.v+1])*o.dir;return (dx*px+dz*pz)/(Math.hypot(dx,dz)||1);};
+          opts.sort((l,r)=>w(r)-w(l));if(continuous&&w(opts[0])<=(a.hx*px+a.hz*pz)){this._place(a,next,a.dir>0?0:1,a.dir);continue;}
+          this._place(a,opts[0].v,opts[0].dir>0?0:1,opts[0].dir);continue;
         }
         const o=a.kind==='car'&&this.dir&&!continuous?opts[0]:opts[Math.floor(this.rng()*opts.length)];
         this._place(a,o.v,o.dir>0?0:1,o.dir);
@@ -465,7 +479,7 @@ export class Traffic {
         a.side *= -1; this._place(a, v, a.u, a.dir);
         if (!this.pedClear(a.x, a.y, a.z, bridge)) continue;
       }
-      if (!this.peds.some(p => Math.abs(p.x - a.x) < .9 && Math.abs(p.z - a.z) < .9)) this.peds.push(a);
+      if (!this.peds.some(p => Math.abs(p.x - a.x) < .9 && Math.abs(p.z - a.z) < .9)) { this.peds.push(a); this.onPed?.(a); }
     }
     // cars: follow the car ahead
     const cell = 12, grid = new Map();
@@ -497,6 +511,7 @@ export class Traffic {
           }
         }
       }
+      if (this.signals && a.target > 0 && !a.incident) a.target = Math.min(a.target, this.signals.limit(a)); // red light ahead
       a.speed += (a.target - a.speed) * (1 - Math.exp(-(a.target < a.speed ? 4 : 1.5) * dt));
       if (a.speed > 0.02) this._advance(a, a.speed * dt);
     }
@@ -524,6 +539,8 @@ export class Traffic {
             if(front>0&&front<1.4&&side<.5)a.target=Math.min(a.target,front<.55?0:p.speed*.9);
           }
       }
+      if (this.signals && !a.panicT && !a.keep) a.target = Math.min(a.target, this.signals.limit(a)); // wait at the kerb
+      if (a.talkT > 0) { a.talkT -= dt; a.target = 0; } // stopped to talk to you
       a.speed += (a.target - a.speed) * (1 - Math.exp(-6 * dt));
       this._advance(a, a.speed * dt);
     }

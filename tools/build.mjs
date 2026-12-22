@@ -34,7 +34,7 @@ if(WEB){
  bakePublicPlaces(dir+'data/starter-map',dir+'data/public-places-v1',mapManifest);
 }
 // planet and moon maps sit beside the page and load only in space
-{ const tdir = out.replace(/[^/]+$/, '') + 'tex'; fs.mkdirSync(tdir, { recursive: true }); fs.cpSync('public/tex', tdir, { recursive: true }); }
+{ const tdir = out.replace(/[^/]+$/, '') + 'tex'; fs.mkdirSync(tdir, { recursive: true }); fs.cpSync('public/tex', tdir, { recursive: true }); fs.cpSync('public/street', out.replace(/[^/]+$/, '') + 'street', { recursive: true }); }
 const mapDefine = { __STARTER_MAP_KEYS__: JSON.stringify(WEB ? Object.fromEntries(mapManifest.entries.map(k => [k, true])) : {}) };
 // the tile worker is bundled on its own and handed to the game as a string, so it can start from a blob: URL inside one file
 const w = await build({ entryPoints: ['src/data/tileworker.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: mapDefine });
@@ -86,6 +86,7 @@ const depthPacks=depthManifest.filter(g=>!process.argv.includes('--artifact')||!
 data+='window.__MERIDIAN_DEPTH__='+JSON.stringify(depthPacks)+';';
 const population = fs.readFileSync('data/crowd-population.json', 'utf8').trim();
 data += 'window.__MERIDIAN_POPULATION__=' + population + ';';
+if (!WEB) { const near = fs.readdirSync('public/street').filter(f => /^(150|151)-(191|192|193)\.bin$/.test(f)); data += 'window.__MERIDIAN_STREET__=' + JSON.stringify(Object.fromEntries(near.map(f => [f.slice(0, -4), fs.readFileSync('public/street/' + f).toString('base64')]))) + ';'; } // New York's street furniture works without a network
 const notices=['allweather','weeds','watery'].map(id=>fs.readFileSync(`src/vendor/${id}/LICENSE`,'utf8')).join('\n');
 const html = `<!doctype html><!-- Third-party notices
 ${notices}

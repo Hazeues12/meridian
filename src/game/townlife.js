@@ -1,0 +1,69 @@
+// The living town around the hero, in one place: shops and their signs, traffic lights, the people and their days, the packed crowd,
+// statues and towers. Everything here is fed by the map tiles already loaded for the city, so it follows you anywhere on Earth.
+import { StreetData } from '../data/street-data.js';
+import { Signals } from '../sim/signals.js';
+import { Citizens } from '../sim/citizens.js';
+import { Signs } from '../world/signs.js';
+import { SignalView } from '../world/signal-view.js';
+import { CivicView } from '../world/civic-view.js';
+import { FarCrowd } from '../world/crowd-far.js';
+import { CATS, profile, economyOf } from '../data/businesses.js';
+import { regionAt } from '../data/world-regions.js';
+import { LOW_POWER, LIGHT } from '../core/device.js';
+
+export class TownLife {
+  constructor(g) {
+    this.g = g; const o = { low: LOW_POWER, light: LIGHT }; this.street = new StreetData(); this.street.reset(g.frame);
+    this.signals = new Signals({ real: (x, z, r) => this.street.near('signals', x, z, r), urban: (x, z) => g.stream.near(x, z, 0).some((r) => (r.tile.stats?.buildings ?? 0) > 350) });
+    this.signs = new Signs(g.scene, g.sky.uniforms.uNight, o); this.signalView = new SignalView(g.scene, o); this.civic = new CivicView(g.scene, o); this.far = new FarCrowd(g.scene, o); this.people = new Citizens({ max: LIGHT ? 800 : LOW_POWER ? 1800 : 4000 });
+    this.region = regionAt(g.frame.lat0, g.frame.lon0); this.seen = new Map(); this.t = 0; this.tidy = 0;
+  }
+  reset(frame) { this.street.reset(frame); this.signals.reset(); this.signs.reset(); this.civic.reset(); this.far.reset(); this.people.reset(); this.at = null; this.region = regionAt(frame.lat0, frame.lon0); }
+
+  /** Who lives and works within walking distance. */
+  _settle(fs) {
+    const g = this.g, B = g.buildings, recs = g.stream.near(fs.x, fs.z, 650); if (!recs.length) return; const homes = [], jobs = [], busy = new Set();
+    for (const [, s] of this.signs.near(g.stream, fs.x, fs.z, 900)) { jobs.push(s); if (['school', 'hospital', 'office', 'civic', 'worship', 'museum'].includes(s.cat) && s.at) busy.add(s.at.i); if (jobs.length > 900) break; }
+    for (const r of recs) for (let k = 0; k < r.blk.n; k++) { const i = r.blk.start + k; if (!B.alive[i] || busy.has(i)) continue; const q = 4 * i, x = (B.bb[q] + B.bb[q + 2]) / 2, z = (B.bb[q + 1] + B.bb[q + 3]) / 2, d = Math.hypot(x - fs.x, z - fs.z); if (d > 650) continue;
+      const area = (B.bb[q + 2] - B.bb[q]) * (B.bb[q + 3] - B.bb[q + 1]) * 0.7, h = B.top[i] - B.base[i]; if (area < 30 || h < 2.6) continue; if (area > 700 && h < 14) { if (jobs.length < 60) jobs.push({ x, z, cat: 'office', name: 'the works' }); continue; } homes.push({ d, x, z, i, key: r.tile.keys[k], area, floors: Math.max(1, Math.round(h / 3.4)) }); }
+    homes.sort((a, b) => a.d - b.d); homes.length = Math.min(homes.length, 1500); const ll = g.frame.toLL(fs.x, fs.z);
+    this.people.hour = g.clock.hour; this.people.settle(homes, jobs, this.region.id, g.populationDensity?.(ll.lat, ll.lon) || 3000); for (const a of g.traffic.peds) if (!a.keep) this.people.bind(a);
+  }
+
+  update(dt) {
+    const g = this.g, fs = g.fs, T = g.traffic, cam = g.camera.position, hidden = !!g.space?.active || g.underwater?.active || g.interior.active, ground = (x, z) => g.terrain.surfaceAt(x, z), above = Math.max(0, cam.y - ground(cam.x, cam.z)), fast = Math.hypot(fs.vx || 0, fs.vz || 0) > 260;
+    if (hidden || fast) { this.glow = 0; this.signals.t += dt; for (const r of [this.signs.root, this.signalView.root, this.civic.root, this.far.mesh]) r.visible = false; return; }
+    if (T.signals !== this.signals) { T.signals = this.signals; T.onPed = (a) => this.people.bind(a); }
+    this.signals.update(dt, T, fs, this.street.version);
+    this.signalView.update(dt, this.signals, cam, { ground, region: this.region, above });
+    this.signs.update(dt, cam, { stream: g.stream, B: g.buildings, hour: g.clock.hour, region: this.region.id, above, hidden });
+    this.civic.update(dt, cam, { street: this.street, stream: g.stream, signs: this.signs, B: g.buildings, ground, above, hidden });
+    this.far.update(dt, T, fs, { ground, clear: T.pedClear, above, hidden });
+    const a = this.at, n = g.stream.near(fs.x, fs.z, 650).length; if ((this.t -= dt) <= 0) { this.t = 1.5; if (above < 400 && (!a || Math.hypot(fs.x - a.x, fs.z - a.z) > 380 || a.n !== n || a.stream !== this.street.frame)) { this.at = { x: fs.x, z: fs.z, n, stream: this.street.frame }; this._settle(fs); } }
+    this.people.sweep(g.clock.hour); const lit = Math.min(1, this.signs.stats.shops / (LOW_POWER ? 50 : 130)); this.glow = (this.glow ?? 0) + (lit - (this.glow ?? 0)) * Math.min(1, dt * 0.8); // shopfronts light the street
+    if ((this.tidy -= dt) <= 0) { // walkers who have arrived go indoors; people whose walker is gone are free to go out again
+      this.tidy = 0.6; for (let i = T.peds.length - 1; i >= 0; i--) { const p = T.peds[i]; if (!p.dest || p.keep || p.rag || p.detached || p.talkT > 0) continue; if (Math.hypot(p.x - p.dest.x, p.z - p.dest.z) < 12) { if (p.citizen) p.citizen.ped = null; T.peds.splice(i, 1); this.arrived = (this.arrived || 0) + 1; } }
+      const on = new Set(T.peds); for (const p of this.people.people) if (p.ped && !on.has(p.ped)) p.ped = null;
+      this._front(fs, above);
+    }
+  }
+
+  /** Standing at a shopfront: say what it is, once in a while. */
+  _front(fs, above) {
+    const g = this.g; this.here = null; if (fs.mode === 'fly' || g.driving || above > 25) return; const s = this.signs.front(fs.x, fs.z, fs.y, 5.5); if (!s) return; this.here = s; const now = performance.now(); if (now - (this.seen.get(s.name) ?? -1e9) < 90000 || (g.ui?.toastT ?? 0) > 0.5) return; this.seen.set(s.name, now); if (this.seen.size > 200) this.seen.clear();
+    const p = this.info(s); g.ui?.toast(`${p.name} · ${p.kind} · ${p.open ? 'open' : 'closed'}, ${p.hours}${p.items.length ? ` · ${p.items[0].name} $${p.items[0].price.toFixed(2)}` : ''}`, 4);
+  }
+  info(s) { return profile(s, this.region.id, this.g.clock.hour); }
+  /** What building i is used for at the spot you walk in: a mapped business or public building, or null for homes and offices. */
+  useOf(i, x, z) { const list = this.signs.shopsIn(this.g.stream, this.g.buildings, i, x, z), s = list[0]; if (!s) return null; if (Math.hypot(s.x - x, s.z - z) > 45 && !['hospital', 'school', 'museum', 'hotel', 'worship', 'library'].includes(s.cat)) return null; return { ...this.info(s), cat: s.cat, room: CATS[s.cat].room }; }
+  economy() { return economyOf(this.region.id); }
+
+  /** E next to someone in the street: a word with them. */
+  talk() {
+    const g = this.g, fs = g.fs; if (fs.mode === 'fly' || g.driving || g.interior.active) return false; let best = null, bd = 2.8;
+    for (const a of g.traffic.peds) { if (a.dead || a.rag || a.keep || a.detached || a.panicT > 0) continue; const d = Math.hypot(a.x - fs.x, a.z - fs.z); if (d < bd && Math.abs(a.y - fs.y) < 3) { bd = d; best = a; } }
+    if (!best) return false; for (const i of g.director.active()) { const zone = g.director.rescueAt(i, fs); if (zone?.atAltitude && i.status === 'open' && zone.distance < 60) return false; }
+    const p = best.citizen || this.people.bind(best); if (!p) return false; best.talkT = 4; const w = this.people.talk(p, g.clock.hour); this.last = w;
+    g.ui?.toast(`${w.name}, ${w.age}, ${w.role}. “${w.line}”${w.to ? ` Off to ${w.to}.` : ''}`, 6); return true;
+  }
+}

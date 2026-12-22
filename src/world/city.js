@@ -176,10 +176,23 @@ const WINDOWS_FRAG_BODY = `
       vec3 tint = gs < 0.38 ? vec3(0.13, 0.27, 0.31) : gs < 0.7 ? vec3(0.14, 0.20, 0.30) : gs < 0.88 ? vec3(0.30, 0.32, 0.34) : vec3(0.22, 0.18, 0.14);
       tint *= .92 + .14 * h21(id*5.3+2.1);
       diffuseColor.rgb = mix(diffuseColor.rgb, tint, wall * 0.86); // the whole face is glass, near or far (no window speckle)
-      float fw = fwidth(yb / 3.4), slab = pow(0.5 + 0.5 * cos(6.2832 * yb / 3.4), 6.0) * (1.0 - smoothstep(0.12, 0.35, fw)); // soft floor bands that fade out long before they could alias
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.76, 0.78), slab * wall * 0.45);
-      vec3 Vg = normalize(vWPos - cameraPosition); float fr = pow(1.0 - clamp(abs(dot(Vg, wn)), 0.0, 1.0), 3.0);
-      totalEmissiveRadiance += mix(vec3(0.3, 0.42, 0.58), vec3(0.62, 0.74, 0.88), clamp(reflect(Vg, wn).y * 2.0, 0.0, 1.0)) * (0.04 + 0.42 * fr) * (1.0 - uNight) * wall;
+      // curtain wall: aluminium mullions, an opaque band at each floor slab, and panes that mirror the sky and the skyline opposite
+      float mu = dot(vWPos, tng) / 1.5, fl = yb / 3.8, wM = fwidth(mu), wF = fwidth(fl);
+      float bar = (1.0 - smoothstep(0.03, 0.03 + max(wM, 0.004), abs(fract(mu + 0.5) - 0.5))) * (1.0 - smoothstep(0.12, 0.45, wM));
+      float ff = fract(fl), band = mix(smoothstep(0.0, max(wF, 0.004), ff) * (1.0 - smoothstep(0.2, 0.2 + max(wF, 0.004), ff)), 0.21, smoothstep(0.25, 0.7, wF));
+      vec2 paneId = floor(vec2(mu, fl)); vec3 Vg = normalize(vWPos - cameraPosition);
+      vec3 wob = wn + (tng * (h21(paneId + 1.3) - 0.5) + vec3(0.0, h21(paneId + 4.1) - 0.5, 0.0)) * 0.035 * (1.0 - smoothstep(0.1, 0.5, wM)); // no two panes hang perfectly flat
+      vec3 Rg = reflect(Vg, normalize(wob)); float fr = pow(1.0 - clamp(abs(dot(Vg, wn)), 0.0, 1.0), 4.0), day = 1.0 - uNight;
+      float turn = atan(Rg.z, Rg.x) * 9.0 + floor(vBH.x), roofs = 0.05 + 0.26 * h21(vec2(floor(turn), 3.0)) * h21(vec2(floor(turn * 0.37), 8.0)), town = 1.0 - smoothstep(roofs, roofs + 0.012 + fwidth(Rg.y), Rg.y);
+      vec3 sky = mix(vec3(0.74, 0.83, 0.92), vec3(0.20, 0.42, 0.74), pow(clamp(Rg.y, 0.0, 1.0), 0.55)); sky += 0.10 * smoothstep(0.35, 1.0, sin(Rg.x * 7.0 + Rg.y * 11.0) * sin(Rg.z * 6.0 - Rg.y * 5.0));
+      sky = mix(sky, vec3(0.30, 0.33, 0.37) * (0.8 + 0.4 * h21(vec2(floor(turn), 1.0))), town * 0.8);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.33, 0.36) + tint * 0.35, band * wall * 0.7);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.65, 0.68), bar * wall * 0.7);
+      float shine = wall * (1.0 - bar * 0.85) * (1.0 - band * 0.55) * (0.10 + 0.66 * fr);
+      totalEmissiveRadiance += sky * shine * day * 0.8 + tint * fr * uNight * 0.05;
+      #if NUM_DIR_LIGHTS > 0
+        totalEmissiveRadiance += directionalLights[0].color * pow(max(dot(Rg, inverseTransformDirection(directionalLights[0].direction, viewMatrix)), 0.0), 260.0) * wall * (1.0 - band) * day * 1.6; // the sun, caught in the glass
+      #endif
     }
     float lit = isLit * win * wall * uNight * (0.35 + 0.65 * near);
     totalEmissiveRadiance += glow * lit * 1.15;
@@ -201,12 +214,15 @@ function buildingMaterial(night, xray, holes) {
     shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes; shader.uniforms.uRoof = ROOF_TEX; shader.uniforms.uRoofBox = ROOF_BOX;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_VERT_DECL)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vBH = aBH;');
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vBH = aBH;`)
+      // maps often stack a part exactly on its outline: draw the lower one a hair nearer, so the two walls stop flickering through each other
+      .replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\nvFragDepth *= 1.0 - exp(-aBH.y / 40.0) * 0.005;\n#endif');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'cityb';
+  m.customProgramCacheKey = () => 'cityd';
   return m;
 }
 

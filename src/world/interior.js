@@ -11,7 +11,15 @@ const EYE = 1.62, BODY = 0.35, WALK = 4.2, RUN = 7.5, WALL_T = 0.14, DOOR = 1.3,
 const hash = (n) => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
 
 /** Lay out one storey of building i: walls as world-space segments, rooms, stair zone, furniture and people spots. Pure (testable). */
-export function layoutStorey(I, i, storey) {
+// What stands where in each kind of place. Open rooms have no partitions; the rest keep the corridor and doors.
+export const OPEN = new Set(['fastfood', 'restaurant', 'cafe', 'bar', 'market', 'clothes', 'shop', 'pharmacy', 'bank', 'salon', 'garage', 'gym', 'library', 'museum', 'theatre', 'worship']);
+const FIT = { // [what fills the floor, spacing along, spacing across, who stands around (0..1)]
+  fastfood: ['booth', 3.4, 3.2, 0.5], restaurant: ['dining', 3.6, 3.4, 0.55], cafe: ['dining', 3, 2.8, 0.45], bar: ['stool', 2.4, 2.6, 0.5], market: ['shelf', 4.4, 2.6, 0.3], clothes: ['rail', 3.4, 2.8, 0.3], shop: ['shelf', 4.4, 3, 0.25], pharmacy: ['shelf', 4, 2.6, 0.25],
+  bank: ['seat', 3.2, 3.6, 0.35], salon: ['chair', 2.6, 3, 0.5], garage: ['lift', 7, 6.5, 0.3], gym: ['treadmill', 2.6, 3, 0.45], library: ['books', 4, 2.4, 0.2], museum: ['exhibit', 5, 5, 0.35], theatre: ['row', 6.6, 1.4, 0.6], worship: ['pew', 5.4, 1.6, 0.25],
+  hospital: ['ward', 3.4, 3.4, 0.5], school: ['pupil', 1.9, 1.9, 0.7], hotel: ['bed', 4.5, 4.5, 0.4],
+};
+export function layoutStorey(I, i, storey, room = null, near = null) {
+  const open = storey === 0 && OPEN.has(room), fitted = FIT[room] && (open || storey === 0 || ['hospital', 'school', 'hotel', 'museum', 'library'].includes(room)) ? room : null;
   const o = I.vo[i], n = I.vn[i], pts = [];
   for (let k = 0; k < n; k++) pts.push([I.xz[2 * (o + k)], I.xz[2 * (o + k) + 1]]);
   let mx = 0, mz = 0; for (const p of pts) { mx += p[0]; mz += p[1]; } mx /= n; mz /= n;
@@ -22,7 +30,7 @@ export function layoutStorey(I, i, storey) {
   const inside = (u, v) => I._pip(i, ...toW(u, v));
   const floorY = I.base[i] + storey * STOREY, h = I.top[i] - I.base[i];
   const office = h > 20 || (a1 - a0) * (b1 - b0) > 1500;
-  const walls = [], rooms = [], seg = (ua, va, ub, vb) => { // keep only the parts of a wall that stand inside the footprint
+  const walls = [], rooms = [], seg = (ua, va, ub, vb, keep) => { if (open && !keep) return; // keep only the parts of a wall that stand inside the footprint
     const L = Math.hypot(ub - ua, vb - va), steps = Math.max(1, Math.ceil(L / 0.8));
     let start = null;
     for (let s = 0; s <= steps; s++) {
@@ -55,6 +63,7 @@ export function layoutStorey(I, i, storey) {
   function furnish({ stair, rooms }) {
   // furniture and people, room by room
   const furn = [], people = [];
+  if (fitted) return fitOut(furn, people, stair, rooms);
   rooms.forEach((r, k) => {
     const cu = (r.u0 + r.u1) / 2, cv = (r.v0 + r.v1) / 2, s = i * 977 + storey * 131 + k * 17;
     if (!inside(cu, cv)) return;
@@ -66,7 +75,25 @@ export function layoutStorey(I, i, storey) {
     const nP = Math.floor(hash(s + 3) * (office ? 3 : 2.2));
     for (let p = 0; p < nP; p++) { const u = r.u0 + 0.8 + (r.u1 - r.u0 - 1.6) * hash(s + 5 + p), v = r.v0 + 0.8 + (r.v1 - r.v0 - 1.6) * hash(s + 9 + p); if (inside(u, v)) people.push({ at: toW(u, v), yaw: hash(s + 11 + p) * 6.28, shirt: hash(s + 13 + p) }); }
   });
-  return { i, storey, floorY, top: I.top[i], storeys: storeysOf(h), ring: pts, walls, rooms, stair, toW, toL, inside, office, people: people.slice(0, 90), furn: furn.slice(0, 360), ang, entry: null };
+  return done(furn, people, stair, rooms);
+  }
+  function done(furn, people, stair, rooms, counter = null) { return { i, storey, floorY, top: I.top[i], storeys: storeysOf(h), ring: pts, walls, rooms, stair, toW, toL, inside, office, room: fitted, counter, people: people.slice(0, 90), furn: furn.slice(0, 420), ang, entry: null }; }
+  /** A shop, ward, classroom or hall: a counter by the door (or an altar, stage or board at the far end) and rows of the right thing. */
+  function fitOut(furn, people, stair, rooms) {
+    const [kind, su, sv, busy] = FIT[fitted], clear = (u, v, m) => inside(u, v) && inside(u + m, v) && inside(u - m, v) && inside(u, v + m) && inside(u, v - m) && !(u > stair.u0 - 1.4 && u < stair.u1 + 1 && v > stair.v0 - 1.2 && v < stair.v1 + 1.2);
+    let counter = null; const [nu, nv] = near ? toL(near[0], near[1]) : [a0 + 2, (b0 + b1) / 2], front = !['theatre', 'worship', 'school', 'hospital'].includes(fitted);
+    if (storey === 0) { // the counter: a few steps in from where you came through the door; the altar, stage or desk: at the end
+      let best = 1e9; for (let u = a0 + 2; u < a1 - 1; u += 1) for (let v = b0 + 1.6; v < b1 - 1; v += 1) { if (!clear(u, v, 1.3)) continue; const d = front ? Math.abs(Math.hypot(u - nu, v - nv) - 4.5) : (u - a0) * 0.6 + Math.abs(v - (b0 + b1) / 2); if (d < best) { best = d; counter = { u, v }; } }
+      if (counter) { counter.at = toW(counter.u, counter.v); furn.push({ kind: { worship: 'altar', theatre: 'stage', school: 'board', garage: 'bench', museum: 'counter' }[fitted] || 'counter', at: counter.at, rot: 0, room: fitted }); // its back shelf points away from the door, square with the walls
+        const [cx, cz] = counter.at, [dx, dz] = near ? [cx - near[0], cz - near[1]] : [-ux, -uz], turn = Math.round((Math.atan2(-dx, dz) - ang) / (Math.PI / 2)) * (Math.PI / 2) + ang; furn.at(-1).rot = turn; people.push({ at: [cx - Math.sin(turn) * 0.8, cz + Math.cos(turn) * 0.8], yaw: turn, shirt: 0.5, staff: true }); }
+    }
+    const spots = []; let n = 0; for (let u = a0 + 1.4; u < a1 - 1; u += su) for (let v = b0 + 1.2; v < b1 - 0.9; v += sv) {
+      if (!clear(u, v, Math.min(1, su / 3)) || (counter && Math.abs(u - counter.u) < 2.4 && Math.abs(v - counter.v) < 2.6) || (near && Math.hypot(u - nu, v - nv) < 1.8) || n++ > 4000) continue; spots.push([u, v, n]); }
+    if (near) spots.sort((p, q) => Math.hypot(p[0] - nu, p[1] - nv) - Math.hypot(q[0] - nu, q[1] - nv));
+    for (const [u, v, n] of spots.slice(0, kind === 'shelf' || kind === 'books' ? 130 : 260)) { const s = i * 977 + storey * 131 + n * 17;
+      furn.push({ kind, at: toW(u, v), rot: ang, tone: hash(s) }); if (hash(s + 3) < busy * 0.5) people.push({ at: toW(u + (hash(s + 4) - 0.5) * 0.8, v + sv * 0.42), yaw: hash(s + 11) * 6.28, shirt: hash(s + 13) });
+    }
+    return done(furn, people, stair, rooms, counter);
   }
 }
 
@@ -83,18 +110,46 @@ export function collide(x, z, walls, r = BODY) {
   return [x, z];
 }
 
+const FLOOR = { fastfood: [0.78, 0.76, 0.72], market: [0.8, 0.81, 0.8], hospital: [0.74, 0.82, 0.82], school: [0.66, 0.58, 0.44], bank: [0.6, 0.57, 0.52], garage: [0.42, 0.43, 0.44], gym: [0.25, 0.27, 0.3], museum: [0.5, 0.38, 0.27], theatre: [0.36, 0.12, 0.14], worship: [0.58, 0.54, 0.48], bar: [0.3, 0.2, 0.14], hotel: [0.5, 0.2, 0.2], clothes: [0.84, 0.82, 0.78] };
+const WOOD = [0.5, 0.35, 0.22], DARK = [0.13, 0.14, 0.16], STEEL = [0.62, 0.65, 0.68], WHITE = [0.9, 0.9, 0.88], hue = (t, k = 0) => [0.35 + 0.5 * Math.abs(Math.sin(t * 9 + k)), 0.3 + 0.5 * Math.abs(Math.sin(t * 17 + k * 2 + 1)), 0.3 + 0.5 * Math.abs(Math.sin(t * 29 + k * 3 + 2))];
+// b(across, up, along, width, height, depth, colour): boxes in the thing's own frame
+const FURN = {
+  counter: (t, b) => { b(0, 0, 0, 3.2, 1.02, 0.7, [0.42, 0.3, 0.2]); b(0, 1.02, 0, 3.4, 0.06, 0.85, [0.82, 0.8, 0.76]); b(0.9, 1.08, 0, 0.42, 0.34, 0.3, DARK); b(-0.8, 1.08, 0, 0.7, 0.3, 0.4, [0.75, 0.86, 0.9]); b(0, 0, 1.5, 3.4, 2.1, 0.35, [0.32, 0.25, 0.2]); for (let k = 0; k < 4; k++) b(-1.2 + k * 0.8, 1.2, 1.3, 0.5, 0.3, 0.2, hue(k * 0.3)); },
+  booth: (t, b) => { b(0, 0, 0, 1.2, 0.74, 0.75, WHITE); for (const s of [-1, 1]) { b(0, 0, s * 0.8, 1.25, 0.45, 0.5, hue(t)); b(0, 0.45, s * 1.02, 1.25, 0.6, 0.12, hue(t)); } b(0.2, 0.74, 0, 0.35, 0.04, 0.28, [0.55, 0.3, 0.22]); },
+  dining: (t, b) => { b(0, 0.68, 0, 0.95, 0.05, 0.95, WOOD); b(0, 0, 0, 0.12, 0.7, 0.12, DARK); for (const [x, z] of [[-0.85, 0], [0.85, 0], [0, 0.85], [0, -0.85]]) { b(x, 0, z, 0.42, 0.45, 0.42, WOOD); b(x * 1.22, 0.45, z * 1.22, z ? 0.42 : 0.06, 0.45, z ? 0.06 : 0.42, WOOD); } b(0.15, 0.73, 0.1, 0.24, 0.03, 0.24, WHITE); },
+  stool: (t, b) => { b(0, 0, 0, 0.7, 1.05, 0.7, [0.3, 0.2, 0.13]); for (const s of [-0.7, 0.7]) { b(s, 0, 0, 0.1, 0.7, 0.1, STEEL); b(s, 0.7, 0, 0.36, 0.08, 0.36, [0.45, 0.14, 0.12]); } b(0.1, 1.05, 0, 0.1, 0.26, 0.1, [0.2, 0.45, 0.3]); },
+  shelf: (t, b) => { b(0, 0, 0, 3.2, 1.75, 0.1, [0.7, 0.71, 0.72]); for (const y of [0.1, 0.65, 1.2]) for (const s of [-1, 1]) { b(0, y - 0.04, s * 0.26, 3.2, 0.04, 0.42, STEEL); for (let k = 0; k < 6; k++) b(-1.35 + k * 0.54, y, s * 0.26, 0.42, 0.26 + 0.14 * ((k * 7 + y * 10) % 3) / 2, 0.3, hue(t + y, k)); } },
+  rail: (t, b) => { b(0, 1.45, 0, 1.9, 0.04, 0.04, STEEL); for (const s of [-0.95, 0.95]) b(s, 0, 0, 0.05, 1.5, 0.05, STEEL); for (let k = 0; k < 11; k++) b(-0.85 + k * 0.17, 0.55, 0, 0.09, 0.88, 0.45, hue(t + k * 0.03, k % 3)); },
+  seat: (t, b) => { for (const s of [-0.6, 0, 0.6]) { b(s, 0.4, 0, 0.5, 0.07, 0.48, [0.2, 0.3, 0.42]); b(s, 0.47, -0.24, 0.5, 0.45, 0.06, [0.2, 0.3, 0.42]); } b(0, 0.2, 0, 1.8, 0.05, 0.06, STEEL); },
+  chair: (t, b) => { b(0, 0, 0, 0.3, 0.45, 0.3, STEEL); b(0, 0.45, 0, 0.62, 0.14, 0.6, hue(t)); b(0, 0.6, -0.3, 0.62, 0.65, 0.12, hue(t)); b(0, 0.9, 1.1, 0.95, 1.2, 0.04, [0.72, 0.84, 0.9]); b(0, 0.75, 1.0, 1.1, 0.06, 0.35, WHITE); },
+  lift: (t, b) => { for (const s of [-1.5, 1.5]) b(s, 0, 0, 0.3, 2.6, 0.4, [0.75, 0.55, 0.12]); b(0, 1.3, 0, 1.8, 0.5, 4.3, hue(t)); b(0, 1.8, -0.2, 1.6, 0.48, 2.2, [0.25, 0.3, 0.34]); for (const x of [-0.85, 0.85]) for (const z of [-1.35, 1.35]) b(x, 1.05, z, 0.22, 0.6, 0.6, DARK); },
+  bench: (t, b) => { b(0, 0, 0, 3, 0.9, 0.7, [0.35, 0.36, 0.38]); b(0, 1.2, 0.4, 3, 1, 0.05, [0.5, 0.52, 0.5]); for (let k = 0; k < 6; k++) b(-1.2 + k * 0.48, 1.35 + (k % 2) * 0.3, 0.34, 0.08, 0.42, 0.05, STEEL); },
+  treadmill: (t, b) => { b(0, 0.1, 0, 0.7, 0.14, 1.8, DARK); for (const s of [-0.34, 0.34]) b(s, 0.2, 0.8, 0.06, 1.1, 0.06, STEEL); b(0, 1.25, 0.8, 0.7, 0.3, 0.08, [0.2, 0.5, 0.6]); },
+  books: (t, b) => { b(0, 0, 0, 3, 2.1, 0.08, WOOD); for (let y = 0; y < 5; y++) for (const s of [-1, 1]) { b(0, y * 0.42, s * 0.16, 3, 0.03, 0.28, WOOD); for (let k = 0; k < 9; k++) b(-1.35 + k * 0.33, y * 0.42 + 0.03, s * 0.16, 0.3, 0.26 + 0.08 * ((k + y) % 3) / 2, 0.2, hue(t + y * 0.2, k).map((q) => q * 0.75)); } },
+  exhibit: (t, b) => { b(0, 0, 0, 1.1, 0.95, 1.1, WHITE); b(0, 0.95, 0, 0.35, 0.4 + t * 0.6, 0.35, t > 0.5 ? [0.6, 0.42, 0.2] : [0.4, 0.5, 0.45]); b(0, 1.0 + 0.4 + t * 0.6, 0, 0.55, 0.12, 0.3, t > 0.5 ? [0.6, 0.42, 0.2] : [0.4, 0.5, 0.45]); b(0, 0.6, 0.56, 0.4, 0.2, 0.02, DARK); },
+  row: (t, b) => { for (let k = 0; k < 9; k++) { const x = -2.4 + k * 0.6; b(x, 0.38, 0, 0.52, 0.12, 0.5, [0.55, 0.1, 0.14]); b(x, 0.45, -0.26, 0.52, 0.62, 0.1, [0.5, 0.09, 0.13]); } },
+  stage: (t, b) => { b(0, 0, -0.5, 8, 0.7, 3, WOOD); b(0, 0.7, -1.9, 8, 2.3, 0.1, [0.92, 0.92, 0.9]); for (const s of [-4, 4]) b(s, 0, -0.6, 0.7, 3, 2.6, [0.5, 0.08, 0.12]); },
+  pew: (t, b) => { b(0, 0.4, 0, 4.2, 0.06, 0.42, WOOD); b(0, 0.4, -0.22, 4.2, 0.55, 0.06, WOOD); for (const s of [-2.1, 0, 2.1]) b(s, 0, 0, 0.07, 0.9, 0.45, WOOD); },
+  altar: (t, b) => { b(0, 0, 0, 5, 0.25, 2.6, [0.7, 0.66, 0.6]); b(0, 0.25, 0, 2.2, 1, 0.8, [0.86, 0.83, 0.76]); for (const s of [-0.8, 0.8]) { b(s, 1.25, 0, 0.08, 0.4, 0.08, WHITE); b(s, 1.65, 0, 0.05, 0.09, 0.05, [2.2, 1.6, 0.6]); } b(0, 0.25, -1.1, 3, 2.4, 0.1, [0.6, 0.46, 0.24]); },
+  ward: (t, b) => { b(0, 0.35, 0, 0.95, 0.3, 2, WHITE); b(0, 0.65, -0.75, 0.6, 0.1, 0.35, [0.95, 0.95, 0.97]); b(0, 0.66, 0.3, 0.97, 0.06, 1.3, [0.55, 0.75, 0.82]); for (const s of [-0.5, 0.5]) b(s, 0.3, 0, 0.04, 0.6, 1.9, STEEL); b(0.95, 0, -0.8, 0.05, 1.7, 0.05, STEEL); b(0.95, 1.4, -0.8, 0.16, 0.24, 0.06, [0.8, 0.9, 0.95]); b(-1, 0, -0.75, 0.5, 0.75, 0.45, WOOD); },
+  pupil: (t, b) => { b(0, 0.66, 0.2, 0.7, 0.05, 0.5, [0.72, 0.56, 0.36]); for (const s of [-0.3, 0.3]) b(s, 0, 0.2, 0.04, 0.66, 0.4, STEEL); b(0, 0.4, -0.35, 0.4, 0.05, 0.4, [0.2, 0.42, 0.55]); b(0, 0.45, -0.54, 0.4, 0.4, 0.04, [0.2, 0.42, 0.55]); },
+  board: (t, b) => { b(0, 0.9, -0.9, 3.6, 1.2, 0.06, [0.12, 0.28, 0.2]); b(0, 0, 0, 1.6, 0.76, 0.7, WOOD); b(0.4, 0.76, 0, 0.3, 0.2, 0.3, [0.7, 0.2, 0.16]); },
+};
+
 export class InteriorMode {
   constructor(scene, buildings) {
     this.scene = scene; this.B = buildings; this.active = false; this.group = new THREE.Group(); this.group.name = 'interior'; scene.add(this.group);
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
+    const lift = (m) => { m.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\nvFragDepth *= 0.96;\n#endif'); }; m.customProgramCacheKey = () => 'inside'; return m; }; lift(this.mat); // on a slope the ground outside is higher than the floor: the room always wins
     this.glass = new THREE.MeshStandardMaterial({ color: 0x9fc4dd, transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0.4, side: THREE.DoubleSide, depthWrite: false });
-    this.lamp = new THREE.PointLight(0xfff0dc, 0, 14, 1.4); this.hemi = new THREE.HemisphereLight(0xf2eee6, 0x5c5248, 0); this.group.add(this.lamp, this.hemi);
+    this.lamp = new THREE.PointLight(0xfff0dc, 0, 14, 1.4); this.hemi = new THREE.HemisphereLight(0xf2eee6, 0xb4aca0, 0); this.group.add(this.lamp, this.hemi);
     this.fire = new THREE.PointLight(0xff6a2a, 0, 25, 1.2); this.group.add(this.fire);
     this.pos = { x: 0, z: 0 }; this.t = 0; this.trapped = []; this.hold = 0;
   }
 
   /** Step in: building i at the storey nearest height y, standing at (x, z) or the nearest spot inside. */
-  enter(i, x, y, z, trappedCount = 0) {
+  enter(i, x, y, z, trappedCount = 0, shop = null) {
+    this.shop = shop; this.door = [x, z]; this.buyT = 0;
     const I = this.B; if (!I.valid[i]) return false;
     const storey = Math.max(0, Math.min(storeysOf(I.top[i] - I.base[i]) - 1, Math.floor((y - I.base[i]) / STOREY)));
     this.building = i; this.trappedLeft = trappedCount; this._build(storey);
@@ -109,7 +164,7 @@ export class InteriorMode {
 
   _build(storey) {
     this._clear();
-    const L = this.L = layoutStorey(this.B, this.building, storey), y = L.floorY, H = STOREY - 0.25;
+    const L = this.L = layoutStorey(this.B, this.building, storey, this.shop?.room, this.door), y = L.floorY, H = STOREY - 0.25;
     const pos = [], col = [], push = (x, yy, z, c) => { pos.push(x, yy, z); col.push(...c); };
     const quad = (a, b, c, d, cl) => { for (const p of [a, b, c, a, c, d]) push(p[0], p[1], p[2], cl); };
     const box = (cx, cy, cz, sx, sy, sz, rot, cl) => { // an oriented box
@@ -119,7 +174,7 @@ export class InteriorMode {
       quad(v[4], v[5], v[6], v[7], cl); quad(v[0], v[1], v[5], v[4], sh(0.8)); quad(v[1], v[2], v[6], v[5], sh(0.7)); quad(v[2], v[3], v[7], v[6], sh(0.8)); quad(v[3], v[0], v[4], v[7], sh(0.7));
     };
     // floor and ceiling from the real footprint
-    const ring = L.ring.flat(), tri = earcut(ring, null, 2), floorC = L.office ? [0.55, 0.56, 0.58] : [0.62, 0.48, 0.34], ceilC = [0.9, 0.9, 0.88];
+    const ring = L.ring.flat(), tri = earcut(ring, null, 2), floorC = FLOOR[L.room] ?? (L.office ? [0.55, 0.56, 0.58] : [0.62, 0.48, 0.34]), ceilC = [0.9, 0.9, 0.88];
     for (let t = 0; t < tri.length; t += 3) for (const [yy, c] of [[y, floorC], [y + H, ceilC]]) for (const k of [tri[t], tri[t + 1], tri[t + 2]]) push(ring[2 * k], yy, ring[2 * k + 1], c);
     // outer walls: solid below the sill and above the head, mullions between windows
     const wallC = L.office ? [0.82, 0.83, 0.84] : [0.86, 0.8, 0.7], glassQ = [];
@@ -139,7 +194,8 @@ export class InteriorMode {
     // furniture
     for (const f of L.furn) {
       const [x, z] = f.at;
-      if (f.kind === 'desk') { box(x, y, z, 1.6, 0.74, 0.8, f.rot, [0.55, 0.45, 0.34]); box(x, y + 0.74, z - 0.2, 0.55, 0.38, 0.06, f.rot, [0.12, 0.13, 0.15]); box(x + 0.1, y, z + 0.7, 0.5, 0.48, 0.5, f.rot, [0.2, 0.22, 0.26]); }
+      if (FURN[f.kind]) { const cs = Math.cos(f.rot), sn = Math.sin(f.rot); FURN[f.kind](f.tone ?? 0.5, (dx, dy, dz, sx, sy, sz, c) => box(x + dx * cs - dz * sn, y + dy, z + dx * sn + dz * cs, sx, sy, sz, f.rot, c)); }
+      else if (f.kind === 'desk') { box(x, y, z, 1.6, 0.74, 0.8, f.rot, [0.55, 0.45, 0.34]); box(x, y + 0.74, z - 0.2, 0.55, 0.38, 0.06, f.rot, [0.12, 0.13, 0.15]); box(x + 0.1, y, z + 0.7, 0.5, 0.48, 0.5, f.rot, [0.2, 0.22, 0.26]); }
       else if (f.kind === 'bed') { box(x, y, z, 2.0, 0.5, 1.6, f.rot, [0.85, 0.85, 0.9]); box(x - 0.85, y, z, 0.15, 1.0, 1.6, f.rot, [0.45, 0.32, 0.22]); }
       else if (f.kind === 'sofa') { box(x, y, z, 2.1, 0.45, 0.9, f.rot, [0.35, 0.42, 0.55]); box(x, y, z - 0.4, 2.1, 0.85, 0.2, f.rot, [0.33, 0.4, 0.52]); box(x, y, z + 1.4, 1.1, 0.42, 0.6, f.rot, [0.4, 0.3, 0.22]); }
       else if (f.kind === 'table') { box(x, y, z, 1.4, 0.75, 0.9, f.rot, [0.5, 0.36, 0.24]); for (const d of [-0.9, 0.9]) box(x + d, y, z, 0.45, 0.46, 0.45, f.rot, [0.4, 0.3, 0.2]); }
@@ -192,16 +248,19 @@ export class InteriorMode {
     // leaving: E by an outer wall on the ground floor; F through a window on any floor
     let wallD = 1e9; for (let k = 0; k < L.ring.length; k++) { const [ax, az] = L.ring[k], [bx, bz] = L.ring[(k + 1) % L.ring.length], dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((this.pos.x - ax) * dx + (this.pos.z - az) * dz) / (dx * dx + dz * dz || 1))); wallD = Math.min(wallD, Math.hypot(this.pos.x - ax - dx * t, this.pos.z - az - dz * t)); }
     this.byOuterWall = wallD < 1.2;
-    if (inp.interact && nearT < 0 && this.byOuterWall && L.storey === 0) ev.push({ kind: 'exit' });
+    // the counter: hold E to buy what they sell
+    const C = L.counter, sell = this.shop?.items?.length && C && Math.hypot(C.at[0] - this.pos.x, C.at[1] - this.pos.z) < 2.9; this.atCounter = !!sell; this.buyT = Math.max(0, (this.buyT || 0) - dt);
+    if (sell && inp.interactHeld && nearT < 0 && !this.buyT) { if ((this.hold2 = (this.hold2 || 0) + dt) > 0.5) { this.hold2 = 0; this.buyT = 1.6; ev.push({ kind: 'buy' }); } } else if (!inp.interactHeld) this.hold2 = 0;
+    if (inp.interact && nearT < 0 && !sell && this.byOuterWall && L.storey === 0) ev.push({ kind: 'exit' });
     if (inp.toggleFly) ev.push({ kind: 'fly' });
     // light: warm room light that follows you, daylight through the windows, firelight in a burning building
-    this.lamp.position.set(this.pos.x, L.floorY + 2.6, this.pos.z); this.lamp.intensity = 4;
-    this.hemi.intensity = 0.25 + (1 - (opts.night ?? 0)) * 0.55;
+    this.lamp.position.set(this.pos.x, L.floorY + 2.6, this.pos.z); this.lamp.intensity = 2.2;
+    this.hemi.intensity = 0.55 + (1 - (opts.night ?? 0)) * 0.3;
     this.fire.intensity = opts.burning ? 12 * (0.8 + 0.2 * Math.sin(this.t * 13) * Math.sin(this.t * 7.3)) : 0; this.fire.position.set(...L.toW(L.rooms[0] ? L.rooms[0].u0 + 1 : 0, 0).flatMap((q, k) => k ? [L.floorY + 1.5, q] : [q]));
     return ev;
   }
 
   /** Camera: eye height, looking where you aim. */
   eye() { return [this.pos.x, this.L.floorY + EYE, this.pos.z]; }
-  get label() { const L = this.L; return L ? `Inside · floor ${L.storey + 1} of ${L.storeys}${this.onStair ? ' · stairs: Space up, C down' : ''}${this.nearTrapped ? ' · hold E to carry them out' : ''}${this.byOuterWall && L.storey === 0 ? ' · E: go outside' : ''} · F: fly out` : ''; }
+  get label() { const L = this.L; return L ? `${this.shop && (L.room || L.storey === 0) ? this.shop.name : 'Inside'}${this.atCounter ? ` · hold E: ${this.shop.items[0].name}, $${this.shop.items[0].price.toFixed(2)}` : ''} · floor ${L.storey + 1} of ${L.storeys}${this.onStair ? ' · stairs: Space up, C down' : ''}${this.nearTrapped ? ' · hold E to carry them out' : ''}${this.byOuterWall && L.storey === 0 ? ' · E: go outside' : ''} · F: fly out` : ''; }
 }

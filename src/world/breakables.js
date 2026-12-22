@@ -149,7 +149,7 @@ export class Breakables{
  refresh(fs,lat){
   if(this.t<(this.next??0))return;this.next=this.t+.55;
   const x0=Math.round(fs.x/28),z0=Math.round(fs.z/28),near=this.g.stream.near(fs.x,fs.z,180);
-  const signature=x0+':'+z0+':'+near.map(q=>q.key).join(',');
+  const signature=x0+':'+z0+':'+near.map(q=>q.key).join(',')+':'+(this.g.town?.street.version??0);
   if(signature===this.center)return;this.center=signature;
   const data=near.map(q=>({a:q.tile.arrays,b:q.b,p:polys(q.tile.arrays)})),out=[];
   const step=this.low?12:10, reach=this.low?110:150, count=this.low?215:390;
@@ -167,6 +167,10 @@ export class Breakables{
    const kind=plantKind(lat,p.kind,hash(i,j,6)),h=kind==='brush'?.8+hash(i,j,5)*1.3:4.5+hash(i,j,5)*(kind==='pine'?9:7.8);
    out.push(this._plant(i+','+j,x,z,kind,h));
   }
+  // Street trees at their real mapped positions, where the city has mapped them.
+  if(this.g.town){const real=this.g.town.street.near('trees',fs.x,fs.z,reach);
+   for(const [x,z] of real){if(out.length>=(this.low?230:440))break;const y=this.g.terrain.surfaceAt(x,z);if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))continue;
+    const r=hash(Math.round(x),Math.round(z),8);let kind=plantKind(lat,1,r);if(kind==='brush')kind='broadleaf';out.push(this._plant('s'+Math.round(x*2)+','+Math.round(z*2),x,z,kind,5+r*5.5));}}
   // Verified greenery along a named tree-lined pedestrian corridor, using
   // mapped road alignment. Trees use the same sway/contact/destruction engine.
   for(const rec of near)for(const t of photoStreetTrees(rec.tile,rec.b,fs.x,fs.z,reach)){

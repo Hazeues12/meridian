@@ -22,7 +22,7 @@ export class XrayView {
     this.mesh = new THREE.InstancedMesh(geo, this.mat, MAX); this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.renderOrder = 10;
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
     scene.add(this.mesh);
-    this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.s = new THREE.Vector3(1.5, 1.5, 1.5); // a little larger than life, so they read from across a block this.p = new THREE.Vector3(); this.c = new THREE.Color();
+    this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.s = new THREE.Vector3(1.5, 1.5, 1.5); /* a little larger than life, so they read from across a block */ this.p = new THREE.Vector3(); this.c = new THREE.Color();
   }
 
   /** Fill buildings near (x, z) with people. trapped: Map of building id → number of people in danger there. */

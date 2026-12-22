@@ -1,0 +1,16 @@
+// Street-level screenshots: node tools/town-shots.mjs outdir name:lat:lon:alt:hour:yaw[:pitch] ...   (serves dist/ itself)
+import http from 'node:http'; import fs from 'node:fs'; import puppeteer from 'puppeteer-core';
+const [out, ...spots] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true });
+const srv = http.createServer((q, r) => { const f = 'dist' + decodeURIComponent(q.url.split('?')[0]); fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); r.end(d); }); }).listen(8123);
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage(); page.on('pageerror', (e) => console.log('ERR', e.message)); page.on('console', (m) => { if (/error|warn/i.test(m.type()) && !/ERR_|404|Failed to load/.test(m.text())) console.log(m.type(), m.text().slice(0, 300)); }); await page.setViewport({ width: 1100, height: 640 });
+await page.goto('http://127.0.0.1:8123/meridian.html?nocreator' + (process.env.Q || '')); await page.waitForFunction('window.__meridian?.ui && window.__meridian.buildings.count > 0', { timeout: 180000 });
+await page.evaluate(() => { const g = window.__meridian; cancelAnimationFrame(g._raf); g.skipRender = true; g.director.nextSpawn = 1e9; document.getElementById('mhud').style.display = 'none'; });
+for (const s of spots) {
+  const [name, lat, lon, alt, hour, yaw, pitch = 0] = s.split(':').map((v, i) => (i ? Number(v) : v)); await page.evaluate((a, b, c) => window.__meridian.teleport(a, b, c), lat, lon, Math.max(alt, 3));
+  for (let i = 0; i < 46; i++) { await page.evaluate((h, alt) => { const g = window.__meridian; g.clock.setLocalHour(h); for (let k = 0; k < 6; k++) { g.step(1 / 30); g.fs.vx = g.fs.vy = g.fs.vz = 0; g.fs.y = g.terrain.groundAt(g.fs.x, g.fs.z) + alt; } }, hour, alt); await new Promise((r) => setTimeout(r, 200)); }
+  const info = await page.evaluate((yaw, pitch, alt) => { const g = window.__meridian, t = g.town, y = g.terrain.groundAt(g.fs.x, g.fs.z) + alt; g.camera.position.set(g.fs.x, y, g.fs.z); g.camera.lookAt(g.fs.x + Math.sin(yaw) * Math.cos(pitch), y + Math.sin(pitch), g.fs.z - Math.cos(yaw) * Math.cos(pitch)); g.camera.updateMatrixWorld(); g.avatar.setVisible(false); for (let k = 0; k < 60; k++) { t.signs.signs.paint(8); t.signs.ads.paint(1); } t.signs.t = 0; t.signs.update(0, g.camera.position, { stream: g.stream, B: g.buildings, hour: g.clock.hour, region: t.region.id, above: alt, hidden: false }); g.gfx.render(g.sky.uniforms.uNight.value);
+    return { shops: t.signs.stats, lights: t.signals.list.length, mapped: t.signals.mapped, civic: t.civic.stats, crowd: t.far.count, est: t.far.estimate, peds: g.traffic.peds.length, cars: g.traffic.cars.length, people: t.people.people.length, n: t.people.n, homes: t.people.homes.length, jobs: t.people.jobs.length, tris: g.renderer.info.render.triangles, calls: g.renderer.info.render.calls }; }, (yaw * Math.PI) / 180, (pitch * Math.PI) / 180, alt);
+  await page.screenshot({ path: `${out}/${name}.png` }); console.log(name, JSON.stringify(info));
+}
+await browser.close(); srv.close();

@@ -3,6 +3,7 @@ import {DuSableDetail,dusableWalkAt} from './world/dusable-detail.js';
 import {chicagoRiverLevel} from './world/chicago-water.js';
 import {CHICAGO_RUN,rescueDeckAt} from './sim/chicago-run.js';
 import {StreetKit} from './world/street-kit.js';
+import { TownLife } from './game/townlife.js';
 import {miamiCauseway} from './world/miami-causeways.js';
 import { Bathymetry,loadBathymetry } from './data/bathymetry.js';
 import { CoastalResponse } from './sim/coastal.js';
@@ -332,6 +333,7 @@ export class Game {
     this.fortressView = new FortressView(this.scene); // the base itself, once founded
     this.interior = new InteriorMode(this.scene, this.buildings); // walk inside buildings, storey by storey
     this.armor = new ArmorColumn({ scene: this.scene, physics: this.physics, buildings: this.buildings, damage: this.damage, fx: this.fx, bus: this.bus, groundAt }); // runaway armor columns
+    this.town = new TownLife(this); // shops, signs, traffic lights, people and their days
     this.audio = new GameAudio(this); this.audio.restoreCatalog?.();
     const pushNews = (text) => { this.news.unshift({ t: this.clock.t, text }); if (this.news.length > 8) this.news.length = 8; };
     this.bus.on('incident:start', ({ incident: i }) => pushNews(i.type==='bridge' ? 'CHICAGO DISPATCH: Four people stranded on DuSable Bridge.' : i.tier && i.tier !== 3 && i.tier !== 4 ? `${i.tier <= 2 ? 'POLICE BLOTTER' : 'BREAKING'}: ${(INCIDENT_TYPES[i.type]?.label || 'trouble').toLowerCase()} near ${i.place}` : `BREAKING: ${i.type === 'armored' ? 'armored truck on the run' : i.type === 'villain' ? 'machine rampaging' : i.type === 'hostage' ? 'hostage situation' : i.type === 'storm' ? 'storm surge' : i.type === 'flood' ? 'water main burst' : i.type === 'crash' ? 'multi-car pileup' : i.type === 'collapse' ? 'building failing' : 'tower on fire'} near ${i.place}`));
@@ -396,7 +398,7 @@ export class Game {
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();
+    this.streetKit?.reset();this.town?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.chase.reset();
@@ -620,6 +622,7 @@ export class Game {
       if (this.armor.driving) { const u = this.armor.driving; this.armor.driving = null; this.fs.x = u.x + Math.cos(u.yaw) * 5; this.fs.z = u.z + Math.sin(u.yaw) * 5; this.fs.y = this.terrain.groundAt(this.fs.x, this.fs.z) + 1; this.fs.mode = 'ground'; if (this.avatar.root) this.avatar.root.visible = true; this.ui?.toast('Out of the vehicle', 1.5); inp.interact = false; }
       else { const u = this.armor.takeable(this.fs.x, this.fs.z); if (u) { this.armor.driving = u; u.speed = 0; if (this.avatar.root) this.avatar.root.visible = false; this.ui?.toast('Commandeered. W/S drive, A/D turn, mouse aims the gun, left mouse fires. E to get out.', 5); inp.interact = false; } }
     }
+    if (inp.interact && !this.interior.active && !this.driving && !this.armor.driving && !this.fs.depth && this.town.talk()) inp.interact = false; // E beside someone: a word with them
     if (!this.interior.active && !this.driving && !this.armor.driving && !this.fs.depth && this._tryEnterBuilding(inp)) inp.interact = false; // E at a wall steps inside
     if (this.armor.driving) this._driveArmor(dt, inp);
     else if (this.interior.active) this._walkInside(dt, inp);
@@ -647,6 +650,7 @@ export class Game {
     }
     if(this.crowdBudget.update(dtRaw)){this.traffic.maxPeds=this.crowdBudget.target;this.traffic.maxCars=this.crowdBudget.carTarget;this.traffic.cand.t=-1e9;}
     this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.night=this.sky.uniforms.uNight.value;this.crowd.update(dt, fs);
+    this.town.update(dt);
     this.breakables.update(dt,fs,hero.lat,this.weather.wind,this.clock.winter(hero.lat));
     this.wildlife.update(dt, hero); this.aviation.update(dt, hero);
     const quietDispatch=this._tickChicagoRun(dt);
@@ -736,6 +740,7 @@ export class Game {
     this.riverwalk.update(dt,hero,this.frame,this.traffic,(x,z)=>Math.max(this.env.groundAt(x,z),this.terrain.surfaceAt(x,z)));
     this.streetKit.update(dt,this.camera.position,this.city,{
       ground:(x,z)=>this.terrain.surfaceAt(x,z),underwater:this.underwater.active,
+      lamps:(x,z,r)=>this.town.street.near('lamps',x,z,r),towardRoad:(x,z)=>this.traffic.towardRoad(x,z),
       water:(x,z)=>!!this.env.waterColumn(x,z),
       open:(x,y,z,r)=>[[0,0],[r,0],[-r,0],[0,r],[0,-r]].every(([dx,dz])=>this.buildings.containsAt(x+dx,y+.7,z+dz)<0),
     });
@@ -773,7 +778,7 @@ export class Game {
     const ins = this.clouds.inside;
     if (ins > 0.01) { this.scene.fog.color.lerp(this._white.setRGB(0.86 * v + 0.05, 0.88 * v + 0.05, 0.9 * v + 0.06), ins); this.scene.fog.density = this.scene.fog.density * (1 - ins) + ins / 120; }
     this.sky.sun.intensity = this.sky.sun.intensity * (1 - 0.6 * Math.max(wet, w.snow * 0.8, Math.max(0, w.cloud - 0.4) * 1.1)) + w.flash * 4;
-    this.sky.hemi.intensity = this.sky.hemi.intensity * (1 - 0.2 * wet) + w.flash * 2.2;
+    this.sky.hemi.intensity = this.sky.hemi.intensity * (1 - 0.2 * wet) + w.flash * 2.2 + (1 - day) * (this.town?.glow ?? 0) * 0.85 * Math.max(0, 1 - this.fs.y / 900); // a busy street at night is lit by its own windows and signs
   }
 
   /** Turn an input snapshot into hero motion and mirror the result into the save state. */
@@ -895,10 +900,10 @@ export class Game {
       if (hit && hit.i >= 0) i = hit.i;
     }
     if (i < 0 || !this.buildings.alive[i]) return false;
-    const T = this._trappedIn(i);
-    if (!this.interior.enter(i, fs.x + Math.sin(this.aim.yaw) * 1.5, fs.y, fs.z - Math.cos(this.aim.yaw) * 1.5, T?.left || 0)) return false;
+    const T = this._trappedIn(i), use = this.town?.useOf(i, fs.x, fs.z) ?? null;
+    if (!this.interior.enter(i, fs.x + Math.sin(this.aim.yaw) * 1.5, fs.y, fs.z - Math.cos(this.aim.yaw) * 1.5, T?.left || 0, use)) return false;
     fs.vx = fs.vy = fs.vz = 0; fs.phasing = i; this.aim.pitch = 0;
-    this.ui?.toast(T ? `Inside. ${T.left} people trapped here: find them (X-ray helps), hold E to carry them out.` : 'Inside. WASD to walk, mouse to look, stairs at the end of the corridor.', 5);
+    this.ui?.toast(T ? `Inside. ${T.left} people trapped here: find them (X-ray helps), hold E to carry them out.` : use ? `${use.name} · ${use.kind}, ${use.open ? `open ${use.hours}` : 'closed (they let you in)'}. “${use.line}” ${use.about}` : 'Inside. WASD to walk, mouse to look, stairs at the end of the corridor.', 6);
     return true;
   }
 
@@ -940,6 +945,7 @@ export class Game {
     for (const e of ev) {
       if (e.kind === 'rescue' && T) { this.director.rescueOne(T.inc.id); this.ui?.toast(`Carried out. ${Math.max(0, T.left - 1)} still inside.`, 3); }
       if (e.kind === 'exit') { const c = I.L.toW(...I.L.toL(fs.x, fs.z)); I.leave(); fs.phasing = -1; const o = this._outsideOf(I.building, fs.x, fs.z); fs.x = o[0]; fs.z = o[1]; fs.y = this.terrain.groundAt(fs.x, fs.z) + 1; void c; }
+      if (e.kind === 'buy') { const it = I.shop.items[0]; if (this.life.spend(it.price)) { this.state.hero.energy = Math.min(100, this.state.hero.energy + it.energy); this.life.life.cash = Math.round(this.life.life.cash * 100) / 100; this.ui?.toast(`${it.name}: $${it.price.toFixed(2)}${it.energy ? `, energy +${it.energy}` : ''}. $${this.life.life.cash.toFixed(2)} left.`, 3); } else this.ui?.toast('Your card was declined.', 2); }
       if (e.kind === 'fly') { I.leave(); fs.mode = 'fly'; const fx = Math.sin(a.yaw), fz = -Math.cos(a.yaw); fs.vx = fx * 30; fs.vz = fz * 30; fs.vy = 4; fs.phasing = I.building; } // through the window: the normal breach code makes the hole
     }
   }

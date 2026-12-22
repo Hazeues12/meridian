@@ -196,7 +196,7 @@ export class StreetKit{
  }
  _light(){if(this.lens){const n=this.night?.value??0,t=THREE.MathUtils.smoothstep(n,.26,.74);this.lens.color.setRGB(.28+1.10*t,.28+.87*t,.25+.59*t);this.spill.visible=n>.43&&this.spill.count>0;}}
  reset(){this.cache=new WeakMap();this.last=null;this.t=0;this.rows=[];this.stats.count=this.stats.kinds=0;this.root.visible=false;}
- update(dt,camera,city,{ground,open,water,underwater=false}){
+ update(dt,camera,city,{ground,open,water,lamps,towardRoad,underwater=false}){
   const lit=(this.night?.value??0)>.40;
   const close=!underwater&&camera.y-ground(camera.x,camera.z)<120;
   if(!close){this.root.visible=false;this.stats.count=0;this.stats.kinds=0;this.last=null;return;}
@@ -219,6 +219,11 @@ export class StreetKit{
     if(d>this.radius||q.type!=='lamp'&&d>this.radius*.67)continue;
     choices.push({...q,d});
    }
+  }
+  const mapped=lamps?.(camera.x,camera.z,this.radius)??[];
+  if(mapped.length>=6){ // real lamp positions are known here: use those instead of the inferred ones
+   for(let i=choices.length-1;i>=0;i--)if(choices[i].type==='lamp')choices.splice(i,1);
+   for(const [x,z] of mapped)choices.push({type:'lamp',x,z,y:ground(x,z),yaw:towardRoad(x,z),warm:true,d:Math.hypot(x-camera.x,z-camera.z)});
   }
   choices.sort((a,b)=>a.d-b.d);
   this.rows=choices.slice(0,this.limit);
