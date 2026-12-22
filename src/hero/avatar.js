@@ -187,14 +187,15 @@ export class Avatar {
     const c = ch.colors, dark = (v) => { const k = new THREE.Color(v).multiplyScalar(0.45); return k.getHex(); };
     this.look = { suit: c.suit, accent: c.accent, boots: dark(c.suit), cape: ch.cape };
     const set = (from, to) => { for (const m of this.mats.get(from) || []) m.color.setHex(to); };
-    set(HERO.suit, c.suit); set(HERO.accent, c.accent); set(HERO.boots, this.look.boots);
+    set(HERO.suit, c.suit); set(HERO.accent, c.accent); set(HERO.boots, this.look.boots); set(HERO.skin, ch.skin ?? HERO.skin); set(HERO.hair, ch.hair ?? HERO.hair);
+    const w = { slim: 0.88, athletic: 1, heavy: 1.16 }[ch.build] || 1; this.bank.scale.set(w, 1, w * (ch.build === 'heavy' ? 1.08 : 1)); // body build
     if (this.emblem) this.emblem.material.color.setHex(c.accent);
     if (this.capeMesh) { // the cape's vertex colours are the default cream; tint by the ratio so shading and trim survive
       this.capeMesh.visible = ch.cape && !this.civilian;
       const base = new THREE.Color(HERO.cape), want = new THREE.Color(c.cape);
       this.capeMesh.material.color.setRGB(want.r / Math.max(0.05, base.r), want.g / Math.max(0.05, base.g), want.b / Math.max(0.05, base.b));
     }
-    this.kitScale = a?.scale || 1;
+    this.kitScale = (a?.scale || 1) * (ch.height || 1);
   }
 
   update(dt, s) {
@@ -260,7 +261,7 @@ export class Avatar {
   }
 
   /** A short action pose: punch, smash, clap, cast, shoot, push, hold, spin. */
-  act(name) { this._act = { name, t: name === 'hold' || name === 'spin' ? 0.12 : 0.3 }; }
+  act(name) { this._act = { name, t: name === 'hold' || name === 'spin' ? 0.12 : 0.3 }; this.onAct?.(name); }
 
   /** Each hero type stands, runs and uses its powers in its own way (hero/archetypes.js style). */
   _stylePose(dt, s, f) {

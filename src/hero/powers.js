@@ -162,7 +162,7 @@ export class Powers {
       if (cos > bestScore) { bestScore = cos; best = b; }
     }
     if (!best) return null;
-    this.held = best; best.pinned = true; best.asleep = false; best.frozen = 0; this.bus.emit('power:grab', { body: best });
+    best._grabD = Math.hypot(best.x - eye[0], best.y - eye[1], best.z - eye[2]); this.held = best; best.pinned = true; best.asleep = false; best.frozen = 0; this.bus.emit('power:grab', { body: best });
     return best;
   }
   _throwBuilding(dir, fs) {

@@ -181,11 +181,12 @@ export class Terrain {
   }
 
   _wanted(hx, hz) {
-    const want = new Map();
+    const want = new Map(), lo = this.minLevel || 0; // high up, the finest rings are too small to see: start coarser
     LEVELS.forEach((L, k) => {
+      if (k < lo) return;
       const ix0 = Math.floor((hx - L.radius) / L.size), ix1 = Math.floor((hx + L.radius) / L.size);
       const iz0 = Math.floor((hz - L.radius) / L.size), iz1 = Math.floor((hz + L.radius) / L.size);
-      const inner = k > 0 ? LEVELS[k - 1].radius : -1;
+      const inner = k > lo ? LEVELS[k - 1].radius : -1;
       for (let ix = ix0; ix <= ix1; ix++) for (let iz = iz0; iz <= iz1; iz++) {
         const cx = (ix + 0.5) * L.size, cz = (iz + 0.5) * L.size;
         const d = Math.hypot(cx - hx, cz - hz);
@@ -197,17 +198,19 @@ export class Terrain {
     return want;
   }
 
-  update(hx, hz) {
+  update(hx, hz, above = 0, speed = 0) {
     this.coast?.update(hx,hz);
+    this.minLevel = above > 60000 ? 2 : above > 6000 ? 1 : 0;
+    const budget = speed > 900 ? 1 : this.budget; // fast travel builds one chunk a frame so the frame rate holds
     const want = this._wanted(hx, hz);
     for (const [key, m] of this.chunks) if (!want.has(key)) { this.group.remove(m); m.geometry.dispose(); this.chunks.delete(key); this.dirty.delete(key); this._dropDrape(key); }
     this.queue = [...want.values()].filter((w) => !this.chunks.has(`${w.k}:${w.ix}:${w.iz}`)).sort((a, b) => a.k - b.k || a.d - b.d);
     let built = 0;
-    while (this.queue.length && built < this.budget) { const w = this.queue.shift(); this._build(w.k, w.ix, w.iz); built++; }
-    if (built < this.budget && this.dirty.size) { // refine, nearest and finest first
+    while (this.queue.length && built < budget) { const w = this.queue.shift(); this._build(w.k, w.ix, w.iz); built++; }
+    if (built < budget && this.dirty.size) { // refine, nearest and finest first
       const order = [...this.dirty].map((key) => { const w = want.get(key); return w ? { key, ...w } : null; }).filter(Boolean).sort((a, b) => a.k - b.k || a.d - b.d);
       this.dirty.clear(); // anything not rebuilt this frame is re-added below
-      for (const w of order) { if (built < this.budget) { this._build(w.k, w.ix, w.iz); built++; } else this.dirty.add(w.key); }
+      for (const w of order) { if (built < budget) { this._build(w.k, w.ix, w.iz); built++; } else this.dirty.add(w.key); }
     }
     this._requestDrapes(want);
     return this.queue.length; // chunks still pending

@@ -18,7 +18,7 @@ export function defaultState() {
     secrets: {}, // discoveries: id → when found (sim/secrets.js)
     landmarks: {}, // destroyed landmark parts and when (world/landmarks.js)
     jumpPlaces: [], // places the hero has stopped in, for the Blink's long jumps (world/jumpscar.js)
-    character: { archetype: 'paragon', name: 'Paragon', colors: { suit: 0x1a2f6e, accent: 0xf0c24b, cape: 0xf2ecda, trim: 0xc9962c }, cape: true, created: false }, // hero/archetypes.js
+    character: { archetype: 'paragon', name: 'Paragon', colors: { suit: 0x1a2f6e, accent: 0xf0c24b, cape: 0xf2ecda, trim: 0xc9962c }, cape: true, created: false, skin: 0xd8a47c, hair: 0x2b1d14, build: 'athletic', height: 1 }, // hero/archetypes.js
   };
 }
 
@@ -90,4 +90,20 @@ export function loadFromStorage(storage) {
   try { text = storage.getItem(SAVE_KEY); } catch { /* storage blocked */ }
   if (text === null || text === undefined) return { state: defaultState(), notice: null };
   try { return migrate(JSON.parse(text)); } catch { return { state: defaultState(), notice: 'Save data was unreadable — started a new game.' }; }
+}
+
+/** A save as a short text code you can paste on another device (gzip + base64 where the browser can compress). */
+export async function exportCode(state) {
+  const json = JSON.stringify(state), bytes = new TextEncoder().encode(json);
+  let out = bytes, tag = 'M1';
+  if (typeof CompressionStream === 'function') { out = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); tag = 'M1Z'; }
+  let s = ''; for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode(...out.subarray(i, i + 0x8000));
+  return `${tag}:${btoa(s)}`;
+}
+/** Reads a save code back into a validated state, or throws with a plain reason. */
+export async function importCode(code) {
+  const m = /^(M1Z?):([A-Za-z0-9+/=\s]+)$/.exec(String(code).trim()); if (!m) throw new Error('That is not a Meridian save code.');
+  const bin = atob(m[2].replace(/\s+/g, '')), bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  const raw = m[1] === 'M1Z' ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : bytes;
+  const r = migrate(JSON.parse(new TextDecoder().decode(raw))); if (/damaged|unreadable/.test(r.notice || '')) throw new Error('The save code is damaged.'); return r.state;
 }

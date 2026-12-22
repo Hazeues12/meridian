@@ -26,7 +26,7 @@ try {
       const stats=await p.evaluate(async ([lat,lon])=>{
         const g=window.__meridian;
         g.clock.lon=lon;g.clock.setLocalHour(12);
-        for(let i=0;i<29;i++){
+        for(let i=0;i<300;i++){ // arrival now builds the ground progressively (terrain.prime): give it ~9 s to finish before judging the water
           g.step(.03);
           await new Promise(r=>setTimeout(r,30));
         }

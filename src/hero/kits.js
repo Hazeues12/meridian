@@ -2,7 +2,7 @@
 // two beam/cone powers are recoloured and retuned through powers.kit, and the moves that are not a beam or a cone
 // (blink, portal, swing, wall climb, bullet time, rescue snatch, water weakness) run here each frame.
 import { ARCHETYPE, ensureCharacter, padFor, hasSenses } from './archetypes.js';
-import { Abilities } from './abilities.js';
+import { Abilities, aimTarget, bind } from './abilities.js';
 import { SkillBook, TREES } from './skills.js';
 import { JumpScars, rememberPlace, jumpCost } from '../world/jumpscar.js';
 import { findPlaces } from '../data/place-search.js';
@@ -51,7 +51,7 @@ export class Kits {
     this.a = a; this.char = ch; g.state.character = ch;
     this.refresh();
     if (a.move !== 'fly' && g.fs.mode === 'fly' && !g.fs.depth) g.fs.mode = 'ground';
-    this.abilities.reset(); if (g.avatar) g.avatar.style = a.style; if (g.chase) g.chase.scale = a.scale || 1;
+    this.abilities.reset(); if (g.avatar) { g.avatar.style = a.style; g.avatar.onAct = (n) => g.audio?.sfx?.(({ velocity: { punch: 'punch', spin: 'whirl' }, tidecaller: { push: 'wave' }, weaver: { shoot: 'web' }, colossus: { smash: 'smash', clap: 'clap' }, arcanist: { cast: 'cast' }, blink: { punch: 'blink' }, kinetic: { push: 'push', hold: 'hold' }, pyre: { shoot: 'fireball', hold: 'absorb' } })[a.id]?.[n]); } if (g.chase) g.chase.scale = a.scale || 1;
     this.abilities.reset(); if (g.avatar) g.avatar.style = a.style; if (g.chase) g.chase.scale = a.scale || 1;
     if (g.beam?.mesh) g.beam.mesh.material.color.setHex(a.beam.color);
     g.avatar?.setLook?.(ch, a);
@@ -125,7 +125,7 @@ export class Kits {
       let hit = g.powers?.castRay?.(eye, dir, range); if (hit && (hit.kind === 'foliage' || hit.kind === 'body')) hit = null; // you blink past trees and people, not through walls
       const t = blinkTarget(eye, dir, range, hit ? Math.hypot(hit.point[0] - eye[0], hit.point[1] - eye[1], hit.point[2] - eye[2]) : null, ground);
       const from = [fs.x, fs.y, fs.z], big = a.id === 'blink' ? Math.min(2, 0.6 + t.d / 1500) : 0;
-      if (big) this.scars.open(from, dir, big); else g.fx?.emit(kind, from, 30, [0, 2, 0], 3); // the Blink tears the air where it was
+      if (big) this.scars.open(from, dir, big); else g.fx?.emit(kind, from, 30, [0, 2, 0], 3); g.audio?.sfx?.('blink'); // the Blink tears the air where it was
       fs.x = t.x; fs.y = t.y; fs.z = t.z; fs.vx *= 0.2; fs.vy = 0; fs.vz *= 0.2;
       if (big) this.scars.arrive([fs.x, fs.y, fs.z], big); else g.fx?.emit(kind, [fs.x, fs.y, fs.z], 30, [0, 2, 0], 3);
       g.bus?.emit('hero:blink', { d: t.d, kind: a.id });
@@ -227,7 +227,17 @@ export class Kits {
 
   /** Blink: grabs the nearest person in an open incident and drops them somewhere safe. */
   snatch() {
-    const g = this.g, d = g.director; if (!d) return false;
+    const g = this.g, d = g.director, fs = g.fs, cp = Math.cos(g.aim.pitch), dir = [Math.sin(g.aim.yaw) * cp, Math.sin(g.aim.pitch), -Math.cos(g.aim.yaw) * cp];
+    // aimed at a threat or a thief: jump THEM instead. A drone is dropped from 150 m up; a thief lands in a police cell (caught, unhurt).
+    const t = aimTarget(g, [fs.x, fs.y + 0.5, fs.z], dir, 300 * this.skill('p2'), 0.97);
+    if (t && g.state.hero.energy >= 10) {
+      g.state.hero.energy -= 10 * this.skill('p2Cost'); this.scars.open([t.x, t.y, t.z], dir, 1.2);
+      if (t.kind === 'suspect') { bind(g, t); t.ref.x += 1e5; t.ref.hidden = true; g.ui?.toast?.('Jumped the thief straight into a police cell', 2.5); } // gone from the street: caught
+      else if (t.kind === 'car') { bind(g, t); g.ui?.toast?.('Jumped the stolen car into the police pound', 2.5); }
+      else { const r = t.ref; r.y += 150; r.vx = r.vy = r.vz = 0; r.pinned = false; r.asleep = false; r.thrown = true; r.hp -= 60; this.scars.arrive([r.x, r.y, r.z], 1); g.bus?.emit('body:hit', { body: r, by: 'impact', hp: r.hp }); g.ui?.toast?.('Jumped it 150 m up: let gravity finish the job', 2.5); }
+      return true;
+    }
+    if (!d) return false;
     let best = null, bd = 400 * this.skill('p2');
     for (const i of d.active()) {
       if (i.status !== 'open' || i.saved + i.lost >= i.civilians) continue;

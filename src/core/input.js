@@ -7,7 +7,14 @@ const BINDS = {
   lift: [['Space'], ['KeyC', 'ControlLeft']],
 };
 
+/** Actions you can move to another key (Options → Keys). Code is the default key. */
+export const REMAPPABLE = [['KeyW', 'Forward'], ['KeyS', 'Back'], ['KeyA', 'Slide left'], ['KeyD', 'Slide right'], ['Space', 'Up / jump'], ['KeyC', 'Down'], ['ShiftLeft', 'Boost / hero special'], ['KeyF', 'Fly / walk'], ['KeyQ', 'Grab / throw'], ['KeyE', 'Rescue / car'], ['KeyB', 'Brake'], ['KeyX', 'X-ray'], ['KeyV', 'Super-hearing'], ['KeyR', 'Speed up'], ['KeyG', 'Speed down'], ['KeyM', 'Map'], ['KeyP', 'Photo mode'], ['KeyT', 'Radio'], ['KeyZ', 'Camera distance'], ['KeyU', 'Hide HUD']];
+/** Key names people recognise. Pure. */
+export const keyName = (code) => (code || '').replace(/^Key/, '').replace(/^Digit/, '').replace('ShiftLeft', 'Shift').replace('ControlLeft', 'Ctrl').replace('Arrow', '');
+
 export class InputMap {
+  /** binds: { defaultCode: yourKey } — each change is a swap, so no action is ever left without a key. */
+  setBinds(binds = {}) { this.binds = { ...binds }; this.remap = {}; for (const [def, k] of Object.entries(this.binds)) if (k && k !== def) this.remap[k] = def; }
   constructor(target = typeof window !== 'undefined' ? window : null, canvas = null) {
     this.keys = new Set();
     this.edges = new Set();
@@ -22,10 +29,12 @@ export class InputMap {
       if (!this.enabled) return;
       if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '') && e.target.type !== 'range' && e.target.type !== 'checkbox') return; // typing a name or a search is not playing
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-      if (!this.keys.has(e.code)) this.edges.add(e.code);
-      this.keys.add(e.code);
+      if (this.onRebind) { e.preventDefault(); const f = this.onRebind; this.onRebind = null; f(e.code); return; } // Options → Keys is waiting for a key
+      const code = this.remap?.[e.code] ?? e.code; // your own key bindings, as swaps
+      if (!this.keys.has(code)) this.edges.add(code);
+      this.keys.add(code);
     });
-    target.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    target.addEventListener('keyup', (e) => this.keys.delete(this.remap?.[e.code] ?? e.code));
     target.addEventListener('blur', () => { this.keys.clear(); this.mouse.buttons = 0; });
     target.addEventListener('mousemove', (e) => {
       if (!this.enabled) return;

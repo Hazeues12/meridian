@@ -91,6 +91,7 @@ import { Landmarks } from './world/landmarks.js';
 import { Secrets } from './sim/secrets.js';
 import { SeaState } from './sim/seastate.js';
 import { Nav } from './sim/nav.js';
+import { Training } from './sim/training.js';
 import { TouchControls } from './ui/touch.js';
 import { mapWaterAt } from './world/water-raster.js';
 import { Kits } from './hero/kits.js';
@@ -337,6 +338,7 @@ export class Game {
     this.heroics = new Heroics(this); this.systems.push(this.heroics); // the crime ladder, villains, wellbeing, restraint, solar power, story
     this.space = new Space(this); // past the atmosphere: the real solar system (space/)
     this.landmarks = new Landmarks(this); // famous landmarks you can break (world/landmarks.js)
+    this.training = new Training(this); // each hero's guided first outing (sim/training.js)
     this.nav = new Nav(this); // fly to any real place along the great circle (sim/nav.js)
     this.seaState = new SeaState(); // real wave height and direction (sim/seastate.js)
     this.secrets = new Secrets(this); // hidden places with a piece of the story (sim/secrets.js)
@@ -344,6 +346,8 @@ export class Game {
     if (TOUCH) this.touch = new TouchControls(this);
     this.kits = new Kits(this); this.kits.apply(this.state.character); // the hero type you created (hero/archetypes.js)
     this.creator = new Creator(this);
+    this.input.setBinds(this.state.flags.keys || {}); document.body.classList.toggle('mbig', !!this.state.flags.bigText); // your keys and text size
+    { const st = document.createElement('style'); st.textContent = 'body.mbig #mhud{font-size:125%}body.mbig #mhud .box{font-size:115%}body.mbig .mov{font-size:17px}'; document.head.append(st); }
     this.crashWatch = new CrashWatch(this); // notices if the last session closed without warning, and switches on lighter mode
     { const n = this.crashWatch.notice(); if (n) setTimeout(() => this.ui?.toast(n, 9), 2500); }
     { const q = new URLSearchParams(location.search); if (q.has('creator') || (!this.state.character.created && !navigator.webdriver && !q.has('nocreator'))) this.creator.show(); } // first start: make your hero (skipped by automated tests)
@@ -549,7 +553,7 @@ export class Game {
     const inp = this.input.snapshot(dt);
     if (this.photo?.active) { this.photo.step(dt, inp); return; } // photo mode: the world holds still while you frame the shot
     if (this.heroics?.hitStop > 0) { this.heroics.hitStop -= dt; dt *= 0.15; } // a big hit lands with a beat of slow motion
-    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.secrets?.update(dt);
+    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.secrets?.update(dt); this.training?.update(dt);
     if (this.creator?.open) { for (const k in inp) inp[k] = typeof inp[k] === 'number' ? 0 : typeof inp[k] === 'boolean' ? false : inp[k]; Object.assign(this.fs, { vx: 0, vy: 0, vz: 0 }); } // the character creator: the world keeps loading, the hero holds still
     const slowF = this.kits ? this.kits.slowFactor(inp) : 1; dt *= slowF; // the speedster's bullet time: the world slows, the hero doesn't
     if(this.marine?.active){
@@ -661,7 +665,7 @@ export class Game {
     this._saveT += dt; if (this._saveT > 20) { this._saveT = 0; this.save(); }
     this.elev.update(hero.lat, hero.lon);
     this.stream.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0));
-    this.terrain.update(fs.x, fs.z);
+    this.terrain.update(fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vz));
     this.debris.update(dt, fs);
     { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0); if (sp > 90 && !this.driving && !fs.depth) this._flyby(fs, sp); }
     this.farCity.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), this.sky.uniforms.uNight.value);

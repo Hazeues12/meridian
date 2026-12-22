@@ -45,6 +45,27 @@ Leave a fire alone and the building eventually comes down. How people in each di
 | Tab | Menu |
 | H | Help |
 | Tab → Options | Invert vertical look (off by default), look speed, turn speed |
+| Tab → Options → Keys | Move any action to another key; larger text; copy or load a save code to play on another device |
+
+These are the Paragon's controls. Every key above can be changed in Options.
+
+## Hero types
+
+You create your hero at the start (and can change it from Options). Each type moves, fights, saves people and recharges in its own way, and has its own skill tree (Menu → Skills) that you unlock with experience and practice. A short guided first outing teaches each one.
+
+| Type | Moves | Left mouse | Right mouse | Shift | Energy from | Space |
+|---|---|---|---|---|---|---|
+| Paragon | Flies | Heat vision | Freeze breath | Boost | Sunlight | Flies up |
+| Velocity | Runs up to Mach 3, on water and up walls | Lightning punches | Whirlwind | Bullet time | Momentum (running) | Cannot |
+| Tidecaller | Swims fast, leaps on land | Water jet | Wave | Surge | Water | Cannot |
+| Weaver | Climbs, swings | Web shot | Web net | Swing | Web fluid | Cannot |
+| Colossus | Giant leaps | Smash | Thunderclap | Super leap | Rage | Cannot |
+| Arcanist | Levitates | Homing bolt | Ward dome | Portal (2 km) | Mana (meditating) | Portal |
+| Blink | Teleports | Blink / blink-strike | Snatch, or jump a threat away | Tap: 3 km jump · hold: jump anywhere | Stamina | Blinks to orbit |
+| Kinetic | Levitates | Force push | Stasis bubble | Boost | Focus (holding still) | Rises in a force bubble |
+| Pyre | Flame flight | Fireballs | Absorb fire | Boost | Heat (sun, fire) | Burns up like a rocket |
+
+Phones show each hero's own buttons.
 
 ## Hosted map starter packs
 

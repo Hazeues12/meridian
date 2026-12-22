@@ -113,7 +113,7 @@ try {
   log('asteroid pushed off course');
   await page.evaluate(() => { const g = window.__meridian; g.heroics.startCatastrophe('sunshade', true); });
   const shade = await page.evaluate(() => { const g = window.__meridian; g.fs.y = g.env.groundAt(g.fs.x, g.fs.z) + 100; g.clock.setLocalHour(12); g.step(0.1); const r = g.heroics.solar; g.heroics.cat.abort(); g.step(0.1); return [r, g.heroics.solar]; });
-  assert.ok(shade[0] < 0.1 && shade[1] > shade[0] * 3, JSON.stringify(shade));
+  assert.ok(shade[1] > shade[0] * 4, JSON.stringify(shade)); // the shade blocks most sunlight whatever the time of day or weather
   log('the sunshade starves the hero of sunlight');
 
   // 9. sonic boom, orbit and overcharge

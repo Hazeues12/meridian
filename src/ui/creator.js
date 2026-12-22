@@ -49,14 +49,22 @@ export class Creator {
       <label for="mcname">Hero name</label><input id="mcname" type="text" maxlength="24" value="${d.name.replace(/"/g, '&quot;')}">
       <label>Colours</label><div class="cols"><div><input type="color" data-c="suit" value="${hex(d.colors.suit)}">Suit</div><div><input type="color" data-c="accent" value="${hex(d.colors.accent)}">Trim</div><div><input type="color" data-c="cape" value="${hex(d.colors.cape)}">Cape</div></div>
       <div class="row"><input id="mccape" type="checkbox" ${d.cape ? 'checked' : ''}><label for="mccape" style="margin:0;opacity:1">Wear a cape</label></div>
+      <label>Skin</label><div class="cols">${[0xf3d2b8, 0xe0ac86, 0xc68a5e, 0x9c6640, 0x6e4428, 0x4a2c18].map((t) => `<div><button class="skin" data-skin="${t}" style="width:100%;height:34px;border-radius:10px;border:2px solid ${d.skin === t ? '#f0c24b' : 'transparent'};background:${hex(t)}"></button></div>`).join('')}</div>
+      <label>Hair</label><div class="cols"><div><input type="color" data-h="hair" value="${hex(d.hair)}"></div><div style="flex:3"></div></div>
+      <label>Build</label><div class="cols">${['slim', 'athletic', 'heavy'].map((b) => `<div><button class="build" data-build="${b}" style="width:100%;padding:9px 0;border-radius:10px;border:1.5px solid ${d.build === b ? '#f0c24b' : 'rgba(255,255,255,.2)'};background:rgba(255,255,255,.05);color:#fff;font:inherit">${b[0].toUpperCase() + b.slice(1)}</button></div>`).join('')}</div>
+      <label for="mcheight">Height: <span id="mchv">${Math.round(1.88 * d.height * 100)} cm</span></label><input id="mcheight" type="range" min="0.88" max="1.12" step="0.01" value="${d.height}" style="width:100%">
       <p class="note">Every hero here is an original character. More hero types are on the way.</p></div>
       <button class="go">Start as ${d.name.replace(/</g, '&lt;')}</button>`;
     this.el.querySelectorAll('.card').forEach((b) => b.onclick = () => { // a new type brings its own default name and colours
       const keepName = d.name !== ARCHETYPE[d.archetype].name;
-      this.draft = ensureCharacter({ archetype: b.dataset.id, name: keepName ? d.name : undefined }); this._render(); this.g.kits?.apply(this.draft);
+      this.draft = ensureCharacter({ archetype: b.dataset.id, name: keepName ? d.name : undefined, skin: d.skin, hair: d.hair, build: d.build, height: d.height }); this._render(); this.g.kits?.apply(this.draft);
     });
     this.el.querySelector('#mcname').oninput = (e) => { this.draft.name = e.target.value.slice(0, 24) || a.name; this.el.querySelector('.go').textContent = 'Start as ' + this.draft.name; };
     this.el.querySelectorAll('input[type=color]').forEach((i) => i.oninput = () => { this.draft.colors[i.dataset.c] = num(i.value); this.g.kits?.apply(this.draft); });
+    this.el.querySelectorAll('.skin').forEach((b) => b.onclick = () => { this.draft.skin = +b.dataset.skin; this._render(); this.g.kits?.apply(this.draft); });
+    this.el.querySelectorAll('.build').forEach((b) => b.onclick = () => { this.draft.build = b.dataset.build; this._render(); this.g.kits?.apply(this.draft); });
+    this.el.querySelector('[data-h="hair"]').oninput = (e) => { this.draft.hair = num(e.target.value); this.g.kits?.apply(this.draft); };
+    this.el.querySelector('#mcheight').oninput = (e) => { this.draft.height = +e.target.value; this.el.querySelector('#mchv').textContent = `${Math.round(1.88 * this.draft.height * 100)} cm`; this.g.kits?.apply(this.draft); };
     this.el.querySelector('#mccape').onchange = (e) => { this.draft.cape = e.target.checked; this.g.kits?.apply(this.draft); };
     this.el.querySelector('.go').onclick = () => this.finish();
   }

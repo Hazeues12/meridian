@@ -40,6 +40,8 @@ import { QUALITY } from '../world/quality.js';
 import { mappedHarborWater } from '../world/heightfield.js';
 import { kitWords, MOVE_WORD, hasSenses } from '../hero/archetypes.js';
 import { CrashWatch } from '../core/crashwatch.js';
+import { REMAPPABLE, keyName } from '../core/input.js';
+import { exportCode, importCode, saveToStorage } from '../core/save.js';
 import { spaceSpeedWords, distWords } from '../space/space.js';
 import { timeWords } from '../sim/nav.js';
 import { BODIES as SPACE_BODIES } from '../space/ephemeris.js';
@@ -393,6 +395,8 @@ export class UI {
       if (i.id === this.trackedRescue) { best = { i, s, d }; break; }
       if (d < bd && d < reach) { bd = d; best = { i, s, d }; }
     }
+    const tr = !best && !g.space?.active && !g.nav?.to ? g.training?.current() : null;
+    if (tr) { this.objEl.style.display = 'block'; this.arrow.style.visibility = 'hidden'; this.objTitle.textContent = tr.title; this.objGoal.textContent = TOUCH ? touchGoal(this.words(tr.text)) : tr.text; this.objMeta.textContent = tr.need > 1 ? `${tr.need >= 100 ? Math.round(tr.n) + ' / ' + tr.need + ' m' : tr.n + ' / ' + tr.need}` : ''; return; }
     const nav = !best && !g.space?.active ? g.nav?.info() : null;
     if (nav) { // flying to a chosen place: the arrow points along the great circle, with distance and time
       this.objEl.style.display = 'block'; this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${nav.brg - g.aim.yaw}rad)`;
@@ -581,6 +585,21 @@ export class UI {
     const F = g.state.flags, row = (...k) => h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0' }, ...k);
     const slider = (key, min, max, step, label) => { const v = h('span', { class: 'muted' }, `${(F[key] ?? 1).toFixed(2)}×`); return row(label, h('input', { type: 'range', min, max, step, value: F[key] ?? 1, oninput: (e) => { F[key] = +e.target.value; v.textContent = `${F[key].toFixed(2)}×`; } }), v); };
     const ch = g.state.character;
+    { // keys: click a key, then press the new one (swaps with whatever had it)
+      const F = g.state.flags; F.keys ||= {}; const cur = (def) => F.keys[def] || def;
+      const grid = h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 10px' });
+      for (const [def, label] of REMAPPABLE) grid.append(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('span', {}, label), h('button', { style: 'min-width:64px', onclick: (e) => { e.target.textContent = 'Press…'; g.input.onRebind = (code) => {
+        if (code === 'Escape' || code === 'Tab') { this.renderMenu(); return; }
+        const other = REMAPPABLE.map(([d]) => d).find((d) => cur(d) === code && d !== def); if (other) F.keys[other] = cur(def); // swap
+        F.keys[def] = code; g.input.setBinds(F.keys); g.save(); this.renderMenu(); }; } }, keyName(cur(def)))));
+      b.append(h('h3', {}, 'Keys'), grid, row(h('button', { onclick: () => { F.keys = {}; g.input.setBinds({}); g.save(); this.renderMenu(); } }, 'Reset keys'), h('label', {}, h('input', { type: 'checkbox', checked: !!F.bigText, onchange: (e) => { F.bigText = e.target.checked; document.body.classList.toggle('mbig', F.bigText); g.save(); } }), ' Larger text')));
+    }
+    { // carry progress to another device: a save code to copy here and paste there
+      const box = h('textarea', { rows: 2, placeholder: 'Paste a save code from another device', style: 'width:100%;box-sizing:border-box;font:12px monospace;margin-top:4px' });
+      b.append(h('h3', {}, 'Play on another device'), h('p', { class: 'muted', style: 'margin:2px 0 6px' }, 'Your progress is kept in this browser. To continue on another phone or computer, copy your save code here and paste it there.'),
+        row(h('button', { onclick: async () => { g.save(); const code = await exportCode(g.state); navigator.clipboard?.writeText(code).then(() => this.toast(`Save code copied (${Math.round(code.length / 1024)} KB of text)`, 3), () => { box.value = code; box.select(); this.toast('Select the code in the box and copy it', 4); }); } }, 'Copy save code'),
+          h('button', { onclick: async () => { try { const st = await importCode(box.value); saveToStorage(st, localStorage); this.toast('Save loaded: restarting', 2); setTimeout(() => location.reload(), 800); } catch (e) { this.toast(e.message, 4); } } }, 'Load pasted code')), box);
+    }
     const crashes = CrashWatch.log(), lightOn = (() => { try { return localStorage.getItem('meridian.light') === '1'; } catch { return false; } })();
     b.append(h('h3', {}, 'Memory'), row(h('span', {}, lightOn ? 'Lighter mode is on: a smaller area loads around you.' : 'Lighter mode is off.'), h('button', { onclick: () => { CrashWatch.setLight(!lightOn); this.toast('Restart the game for this to take effect', 4); this.renderMenu(); } }, lightOn ? 'Turn off' : 'Turn on')));
     if (crashes.length) b.append(row(h('span', { class: 'muted' }, `${crashes.length} unexpected close${crashes.length > 1 ? 's' : ''} recorded on this device.`), h('button', { onclick: () => { const t = JSON.stringify(crashes); navigator.clipboard?.writeText(t).then(() => this.toast('Copied: paste it to your developer', 3), () => this.toast(t.slice(0, 300), 10)); } }, 'Copy crash notes')));

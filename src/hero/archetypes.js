@@ -7,6 +7,7 @@
 export const ARCHETYPES = [
   {
     id: 'paragon', style: 'flier', name: 'Paragon', kind: 'The flying powerhouse',
+    space: { can: true, how: 'Fly straight up at top speed: past 1,000 km you leave the atmosphere.' },
     resource: { name: 'Solar energy', color: 0x46d6ff, how: 'Sunlight recharges you; orbit overcharges you.' }, rescue: { range: 45, secs: 1.4, alt: 16, batch: 1, verb: 'carry them out' }, grab: { range: 60, throw: 1 },
     blurb: 'Flight to the edge of space, heat vision, freeze breath, and strength enough to lift buildings.',
     move: 'fly', flyMul: 1, scale: 1, cape: true,
@@ -17,6 +18,7 @@ export const ARCHETYPES = [
   },
   {
     id: 'velocity', style: 'runner', name: 'Velocity', kind: 'The speedster',
+    space: { can: false, how: 'A speedster needs ground under his feet: there is nothing to run on up there.' },
     resource: { name: 'Momentum', color: 0xffd23f, how: 'Builds while you run fast; drains slowly standing still.' }, rescue: { range: 30, secs: 0.35, alt: 8, batch: 1, verb: 'run them out in a blur' }, grab: { range: 10, throw: 2.2 },
     blurb: 'No flight, but nothing on Earth is faster on foot: run up to three times the speed of sound, across water and up walls. Hold Shift to slow the world down.',
     move: 'run', scale: 1, cape: false, waterRun: true, wallRun: true,
@@ -27,6 +29,7 @@ export const ARCHETYPES = [
   },
   {
     id: 'tidecaller', style: 'swimmer', name: 'Tidecaller', kind: 'The ocean sovereign',
+    space: { can: false, how: 'The Tidecaller belongs to the sea: he cannot reach space.' },
     resource: { name: 'Hydration', color: 0x5fc8ff, how: 'Refills fast in water and slowly near it; dry land wears it down.' }, rescue: { range: 45, secs: 1.2, alt: 16, batch: 1, verb: 'pull them out', water: 2.5 }, grab: { range: 35, throw: 1.1 },
     blurb: 'Swims faster than any ship, breathes underwater, commands water: jets that douse fires and knock threats down, and waves that push hazards back. On land, enormous leaps.',
     move: 'leap', swimMul: 4, jump: 38, leapFwd: 40, scale: 1.05, cape: false,
@@ -37,6 +40,7 @@ export const ARCHETYPES = [
   },
   {
     id: 'weaver', style: 'crawler', name: 'Weaver', kind: 'The wall-crawling swinger',
+    space: { can: false, how: 'There is nothing to swing from above the clouds: the Weaver cannot reach space.' },
     resource: { name: 'Web fluid', color: 0xe8e8f0, how: 'Your web shooters refill at a steady rate.' }, rescue: { range: 110, secs: 1.8, alt: 70, batch: 1, verb: 'lower them down on a web line' }, grab: { range: 90, throw: 1.3, line: true },
     blurb: 'Climbs any wall, swings between buildings on a line, and webs criminals and stolen cars in place without hurting anyone.',
     move: 'swing', jump: 14, scale: 0.95, cape: false, climb: true,
@@ -47,6 +51,7 @@ export const ARCHETYPES = [
   },
   {
     id: 'colossus', style: 'giant', name: 'Colossus', kind: 'The unstoppable giant',
+    space: { can: false, how: 'Even the Colossus cannot leap out of Earth\'s gravity: his biggest bound tops out a few kilometres up.' },
     resource: { name: 'Rage', color: 0x8fe05a, how: 'Grows when you smash, land hard or get hit; fades when calm.' }, rescue: { range: 40, secs: 2.4, alt: 20, batch: 3, verb: 'carry several out on your shoulders' }, grab: { range: 22, throw: 1.8 },
     blurb: 'Twice human size and stronger than anyone. Leaps kilometres in a single bound, shakes the ground on landing, and smashes anything in the way.',
     move: 'leap', jump: 70, leapFwd: 140, superJump: 3, scale: 2.1, cape: false, strength: 3,
@@ -57,6 +62,7 @@ export const ARCHETYPES = [
   },
   {
     id: 'arcanist', style: 'mystic', name: 'Arcanist', kind: 'The sorcerer',
+    space: { can: true, how: 'Open a portal to space from the Powers tab, or levitate up: above 15 km the thin air lets you rise fast.' },
     resource: { name: 'Mana', color: 0xb07aff, how: 'Flows back slowly, fast while you float still and meditate.' }, rescue: { range: 200, secs: 2.4, alt: 200, batch: 1, verb: 'send them through a portal' }, grab: { range: 50, throw: 1 },
     blurb: 'Levitates, casts arcane bolts, raises wards that stop hazards cold, and opens portals: aim and press Shift to step through up to two kilometres.',
     move: 'fly', flyMul: 0.25, flyCap: 60, scale: 1, cape: true,
@@ -67,16 +73,18 @@ export const ARCHETYPES = [
   },
   {
     id: 'blink', style: 'blinker', name: 'Blink', kind: 'The teleporter',
+    space: { can: true, how: 'Blink up to orbit from the Powers tab (you need to have flown or looked up there: it costs a lot of stamina).' },
     resource: { name: 'Stamina', color: 0x29e0c8, how: 'Recovers quickly on your feet, slowly mid-air.' }, rescue: { range: 45, secs: 0.5, alt: 30, batch: 1, verb: 'blink them out' }, grab: { range: 18, throw: 1 },
     blurb: 'Vanishes and reappears wherever you look, up to 300 metres a jump, chained as fast as you like. Shift jumps 3 km. Right mouse snatches a person to safety.',
     move: 'blink', jump: 10, scale: 1, cape: false,
     colors: { suit: 0x1c1c22, accent: 0x29e0c8, cape: 0x1c1c22, trim: 0x29e0c8 },
     labels: { primary: 'Blink', secondary: 'Snatch', grab: 'Grab / throw', special: 'Long blink' },
     beam: { color: 0x29e0c8, range: 300 }, cone: 'magic',
-    controls: 'Arrows move · left mouse blinks to where you aim (300 m); aim at a threat to blink-strike it · tap Shift to jump 3 km ahead, hold Shift to jump anywhere on Earth you have been (or find on the map) · right mouse snatches the nearest person in danger to safety · Q grab',
+    controls: 'Arrows move · left mouse blinks to where you aim (300 m); aim at a threat to blink-strike it · tap Shift to jump 3 km ahead, hold Shift to jump anywhere on Earth you have been (or find on the map) · right mouse snatches the nearest person in danger to safety, or, aimed at a drone or thief, jumps THEM away (a drone is dropped from 150 m, a thief lands in a cell) · Q grab',
   },
   {
     id: 'kinetic', style: 'psychic', name: 'Kinetic', kind: 'The telekinetic',
+    space: { can: true, how: 'Lift yourself in a bubble of force: above 15 km, where the air thins, you rise and fly at full speed.' },
     resource: { name: 'Focus', color: 0x7ad0ff, how: 'Comes back fast when you hold still, slowly on the move.' }, rescue: { range: 180, secs: 2, alt: 180, batch: 1, verb: 'lift them out with your mind' }, grab: { range: 200, throw: 1.5, float: true },
     blurb: 'Moves things with the mind: lifts cars and rubble from 200 metres away, pushes with a wall of force, catches falling people and debris in mid-air, and levitates.',
     move: 'fly', flyMul: 0.5, flyCap: 140, scale: 1, cape: false, grabRange: 200,
@@ -87,6 +95,7 @@ export const ARCHETYPES = [
   },
   {
     id: 'pyre', style: 'flame', name: 'Pyre', kind: 'The living flame',
+    space: { can: true, how: 'Burn upward like a rocket at top speed: past 1,000 km you are in space. Your flame feeds on sunlight out there.' },
     resource: { name: 'Heat', color: 0xff8a1f, how: 'Sunlight and absorbed fire feed you; water and rain put you out.' }, rescue: { range: 60, secs: 2.2, alt: 20, batch: 1, verb: 'guide them out through the flames' }, grab: { range: 40, throw: 1 },
     blurb: 'Bursts into flame and flies fast, throws fire, and can draw a blaze into itself to put it out (and recharge). Water and rain weaken it.',
     move: 'fly', flyMul: 0.7, scale: 1, cape: false, fireBody: true, hatesWater: true,
@@ -107,6 +116,7 @@ export function ensureCharacter(c) {
     archetype: a.id, name: typeof c?.name === 'string' && c.name.trim() ? c.name.trim().slice(0, 24) : a.name,
     colors: { suit: col(c?.colors?.suit, a.colors.suit), accent: col(c?.colors?.accent, a.colors.accent), cape: col(c?.colors?.cape, a.colors.cape), trim: col(c?.colors?.trim, a.colors.trim) },
     cape: typeof c?.cape === 'boolean' ? c.cape : a.cape, created: !!c?.created,
+    skin: col(c?.skin, 0xd8a47c), hair: col(c?.hair, 0x2b1d14), build: ['slim', 'athletic', 'heavy'].includes(c?.build) ? c.build : 'athletic', height: Number.isFinite(c?.height) ? Math.max(0.88, Math.min(1.12, c.height)) : 1,
   };
 }
 

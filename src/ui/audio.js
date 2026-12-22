@@ -134,6 +134,29 @@ export class GameAudio {
     this._noise(t, 1.4 + size, Math.min(0.8, a), 'lowpass', 260 + 400 * size, this.master);
     const o = this.ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(28, t + 0.9); this._env(o, t, 0.01, Math.min(0.9, a), 1.2).connect(this.master); o.start(t); o.stop(t + 1.3);
   }
+  /** Each hero's powers sound like that hero (synthesised, no recordings). */
+  sfx(name) {
+    if (!this.ctx || this.failed) return; const t = this.ctx.currentTime, M = this.master, now = performance.now();
+    if (this._sfxT?.[name] && now - this._sfxT[name] < 70) return; (this._sfxT ||= {})[name] = now; // rapid fire stays a crackle, not a roar
+    const sweep = (f0, f1, dur, type, peak, lp) => { const o = this.ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); let n = o; if (lp) { const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; o.connect(f); n = f; } this._env(n, t, 0.005, peak, dur).connect(M); o.start(t); o.stop(t + dur + 0.05); };
+    switch (name) {
+      case 'punch': this._noise(t, 0.05, 0.25, 'highpass', 2500, M); sweep(900, 120, 0.06, 'square', 0.06, 3000); break; // a crack of lightning
+      case 'whirl': this._noise(t, 0.35, 0.12, 'bandpass', 700, M); break;
+      case 'splash': this._noise(t, 0.5, 0.22, 'lowpass', 1600, M); this._noise(t + 0.05, 0.3, 0.1, 'highpass', 3000, M); break;
+      case 'wave': this._noise(t, 1.4, 0.3, 'lowpass', 500, M); sweep(120, 50, 1.2, 'sine', 0.2); break;
+      case 'web': sweep(2400, 600, 0.09, 'sawtooth', 0.05, 5000); this._noise(t, 0.06, 0.1, 'highpass', 4000, M); break; // thwip
+      case 'smash': this.boom(5, 0.6); sweep(70, 30, 0.5, 'sine', 0.5); break;
+      case 'clap': this._noise(t, 0.12, 0.6, 'highpass', 900, M); this.boom(10, 1.2); break;
+      case 'cast': [0, 4, 7, 12].forEach((s, i) => this._tone(523 * 2 ** (s / 12), t + i * 0.03, 0.35, 'sine', 0.04, M)); break; // a bright chord
+      case 'ward': [0, 7, 12, 19].forEach((s, i) => this._tone(262 * 2 ** (s / 12), t + i * 0.08, 1.4, 'triangle', 0.05, M, 2000, 0.2)); break;
+      case 'blink': sweep(1800, 90, 0.18, 'sine', 0.18); this._noise(t, 0.12, 0.15, 'lowpass', 900, M); break; // the pop of displaced air
+      case 'push': sweep(160, 60, 0.4, 'sine', 0.35); this._noise(t, 0.3, 0.1, 'lowpass', 400, M); break;
+      case 'hold': this._tone(55, t, 0.25, 'sine', 0.08, M); this._tone(82.5, t, 0.25, 'sine', 0.05, M); break;
+      case 'fireball': this._noise(t, 0.45, 0.25, 'lowpass', 1200, M); sweep(300, 90, 0.4, 'sawtooth', 0.04, 900); break;
+      case 'absorb': this._noise(t, 0.3, 0.12, 'bandpass', 500, M); break;
+      case 'heat': this._noise(t, 0.08, 0.04, 'bandpass', 3500, M); break;
+    }
+  }
   siren() { if (!this.ctx) return; const t = this.ctx.currentTime; for (let i = 0; i < 4; i++) this._tone(i % 2 ? 660 : 880, t + i * 0.22, 0.2, 'square', 0.05, this.master, 2400); }
   chime(ok) { if (!this.ctx) return; const t = this.ctx.currentTime, n = ok ? [72, 76, 79, 84] : [67, 63, 60, 55]; n.forEach((m, i) => this._tone(midi(m), t + i * 0.13, 0.5, 'triangle', 0.09, this.master)); }
 

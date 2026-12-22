@@ -36,7 +36,7 @@ async function open(args) {
   const hud = await page.evaluate(() => {
     const vis = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 20 && r.height > 8 && getComputedStyle(el).display !== 'none'; };
     const g = window.__meridian;
-    return { place: g.ui.place, speedo: vis(g.ui.speedo), placeShown: getComputedStyle(g.ui.placeEl).opacity === '1', noEmergencyCard: getComputedStyle(g.ui.objEl).display === 'none' || g.director.active().length > 0 };
+    return { place: g.ui.place, speedo: vis(g.ui.speedo), placeShown: getComputedStyle(g.ui.placeEl).opacity === '1', noEmergencyCard: getComputedStyle(g.ui.objEl).display === 'none' || g.director.active().length > 0 || !!g.training?.current() || !!g.nav?.target };
   });
   check('clean HUD: place name shown on arrival, speed panel visible, no empty emergency card', hud.speedo && hud.placeShown && hud.noEmergencyCard && /New York|Manhattan|Theater|Midtown|District/i.test(hud.place), JSON.stringify(hud));
   const look = await page.evaluate(() => { const g = window.__meridian, p0 = g.aim.pitch; g.input.look(0, -150); g.step(1 / 30); const up = g.aim.pitch - p0; g.input.look(0, 150); g.step(1 / 30); return up; });

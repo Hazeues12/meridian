@@ -9,6 +9,8 @@ import * as THREE from 'three';
 import { BODIES, positions, jdOf, poleVec, gmst, geoToEci, eciToGeo, enuAt, AU, C_KMS } from './ephemeris.js';
 import { bodyTexture, ringTexture, glowTexture, fbm } from './textures.js';
 import { LOW_POWER } from '../core/device.js';
+import placeRowsJson from '../data/world-places.json' with { type: 'json' };
+const placeRows = () => placeRowsJson;
 
 export const ENTER_KM = 1000, EXIT_KM = 800;
 /** Cruising speeds in space by speed tier (km/s): orbital, interplanetary, a tenth of light, then faster than light. */
@@ -49,7 +51,7 @@ export class Space {
     for (const [id, b] of Object.entries(BODIES)) {
       let mat;
       if (id === 'sun') mat = new THREE.MeshBasicMaterial({ color: 0xfff2d8 });
-      else if (id === 'earth') mat = new THREE.MeshStandardMaterial({ map: this.g.heroics?.globe?._texture?.() || null, roughness: 0.85, metalness: 0 });
+      else if (id === 'earth') { mat = new THREE.MeshStandardMaterial({ map: this.g.heroics?.globe?._texture?.() || null, roughness: 0.85, metalness: 0, emissive: 0xffc27a, emissiveIntensity: 1.4 }); this._nightLights(mat); }
       else mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, color: 0xffffff });
       const m = new THREE.Mesh(sphere, mat); m.userData.id = id; m.frustumCulled = false; S.add(m); this.meshes[id] = m;
       if (b.rings) { // a flat ring in the planet's equator; uv.x runs from the inner to the outer edge
@@ -67,6 +69,15 @@ export class Space {
     for (const [id, b] of Object.entries(BODIES)) { const t = document.createElement('div'); t.style.cssText = 'position:absolute;white-space:nowrap;text-shadow:0 0 4px #000;transform:translate(8px,-50%)'; this.labels.append(t); this.tags[id] = t; }
     this.patch = this._patchMesh(); S.add(this.patch);
     this._paintLater();
+  }
+
+  /** City lights on Earth's night side, painted from where people really live (the place index with populations). */
+  _nightLights(mat) {
+    const W = LOW_POWER ? 1024 : 2048, H = W / 2, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
+    for (const p of placeRows()) { const pop = p[5] || 0; if (pop < 15000) continue; const x = ((p[4] + 180) / 360) * W, y = ((90 - p[3]) / 180) * H, r = Math.min(9, 0.6 + Math.log10(pop / 10000) * (W / 1024) * 1.4), a = Math.min(0.9, 0.12 + Math.log10(pop / 10000) * 0.18); const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(255,214,150,${a})`); gr.addColorStop(1, 'rgba(255,190,110,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; mat.emissiveMap = t; this.uSun = { value: new THREE.Vector3(1, 0, 0) };
+    mat.onBeforeCompile = (sh) => { sh.uniforms.uSunView = this.uSun; sh.fragmentShader = 'uniform vec3 uSunView;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= smoothstep(0.08, -0.18, dot(normalize(vNormal), uSunView)); // lights only where it is night'); };
   }
 
   /** Planet maps take a moment each: paint them one per frame after entering, nearest first. */
@@ -212,6 +223,7 @@ export class Space {
     }
     for (const s of this.glows) { const m = this.meshes[s.userData.of]; s.position.copy(m.position); s.scale.setScalar(BODIES[s.userData.of].r * s.userData.k); }
     const sunV = place('sun'); this.sunLight.position.copy(sunV.clone().normalize().multiplyScalar(1e6)); this.sunLight.target.position.set(0, 0, 0);
+    this.cam.updateMatrixWorld(); if (this.uSun) this.uSun.value.copy(sunV).normalize().transformDirection(this.cam.matrixWorldInverse.copy(this.cam.matrixWorld).invert());
     this.stars.quaternion.copy(this.q); this.stars.position.copy(this.cam.position);
     if (this._toPaint?.length) { // one map per frame, nearest first
       this._toPaint.sort((a, b) => len(sub(P[a], this.pos)) - len(sub(P[b], this.pos)));
@@ -260,7 +272,7 @@ export class Space {
   }
 
   /** The Arcanist and Blink can't fly to orbit fast: they open a way straight up. */
-  portalUp() { const fs = this.g.fs; if (this.active) return; fs.y = (ENTER_KM + 20) * 1000; fs.vy = 50; fs.vx = fs.vz = 0; fs.mode = 'fly'; this.enter(); this.vel = [0, 0, 0]; }
+  portalUp() { const g = this.g, fs = g.fs, a = g.kits?.a; if (this.active || !a?.space?.can) return false; const cost = a.id === 'blink' ? 60 : a.id === 'arcanist' ? 45 : 0; if (g.state.hero.energy < cost) { g.ui?.toast?.(`That takes ${cost} ${a.resource.name.toLowerCase()}: you have ${Math.round(g.state.hero.energy)}`, 3); return false; } g.state.hero.energy -= cost; if (a.id === 'blink') g.kits?.scars?.open([fs.x, fs.y, fs.z], [0, 1, 0], 2); fs.y = (ENTER_KM + 20) * 1000; fs.vy = 50; fs.vx = fs.vz = 0; fs.mode = 'fly'; this.enter(); this.vel = [0, 0, 0]; }
 
   /** The solar system map: every world with its distance and the time to get there at your speed. */
   togglePanel() { if (this.panel?.style.display === 'block') return this._closePanel(); this._openPanel(); }
