@@ -15,7 +15,7 @@ const CSS = `
 #mtouch .side b,#mtouch .tiers b{width:52px;height:34px;border-radius:10px;font-size:11px;background:rgba(10,18,34,.38)}
 #mtouch b.on{background:rgba(240,194,75,.75);color:#111;text-shadow:none}
 #mtouch b.heat,#mtouch b.pri{border-color:var(--pri,#ff7a5c);border-width:2px}#mtouch b.sec{border-color:var(--sec,#8fd3ff);border-width:2px}#mtouch b.ice{border-color:#8fd3ff;border-width:2px}
-@media (orientation:portrait){#mtouch .side{top:calc(max(2px,env(safe-area-inset-top)) + 30px);left:8px;right:8px;flex-wrap:nowrap;justify-content:space-between}#mtouch .side b{width:auto;flex:1;max-width:60px;height:34px}#mtouch .tiers{left:18px;bottom:162px;flex-direction:row;gap:6px}#mtouch .tiers b{width:48px}}
+@media (orientation:portrait){#mtouch .side{top:calc(max(2px,env(safe-area-inset-top)) + 38px);left:8px;right:8px;flex-wrap:nowrap;justify-content:space-between}#mtouch .side b{width:auto;flex:1;max-width:60px;height:34px}#mtouch .tiers{left:18px;bottom:162px;flex-direction:row;gap:6px}#mtouch .tiers b{width:48px}}
 @media (max-width:760px) and (orientation:landscape){#mtouch .side{top:auto;bottom:max(10px,env(safe-area-inset-bottom));left:164px}#mtouch .tiers{bottom:60px}}
 `;
 

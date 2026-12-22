@@ -90,6 +90,7 @@ import { Space } from './space/space.js';
 import { Landmarks } from './world/landmarks.js';
 import { Secrets } from './sim/secrets.js';
 import { SeaState } from './sim/seastate.js';
+import { Nav } from './sim/nav.js';
 import { TouchControls } from './ui/touch.js';
 import { mapWaterAt } from './world/water-raster.js';
 import { Kits } from './hero/kits.js';
@@ -336,6 +337,7 @@ export class Game {
     this.heroics = new Heroics(this); this.systems.push(this.heroics); // the crime ladder, villains, wellbeing, restraint, solar power, story
     this.space = new Space(this); // past the atmosphere: the real solar system (space/)
     this.landmarks = new Landmarks(this); // famous landmarks you can break (world/landmarks.js)
+    this.nav = new Nav(this); // fly to any real place along the great circle (sim/nav.js)
     this.seaState = new SeaState(); // real wave height and direction (sim/seastate.js)
     this.secrets = new Secrets(this); // hidden places with a piece of the story (sim/secrets.js)
     this.ui = new UI(this);
@@ -575,7 +577,7 @@ export class Game {
     if (!this.interior.active && !this.driving && !this.armor.driving && !this.fs.depth && this._tryEnterBuilding(inp)) inp.interact = false; // E at a wall steps inside
     if (this.armor.driving) this._driveArmor(dt, inp);
     else if (this.interior.active) this._walkInside(dt, inp);
-    else { if (inp.interact && !this.fs.depth) this._toggleCar(); if (this.driving) this._driveCar(dt, inp); else if (this.space?.active) { this.space.drive(dt, inp); this.kits?.update(dt, inp); this.director.nextSpawn += dt; } else { this._drive(dt / slowF, inp); this.kits?.update(dt / slowF, inp); if (this.space?.shouldEnter(this.fs)) this.space.enter(); } }
+    else { if (inp.interact && !this.fs.depth) this._toggleCar(); if (this.driving) this._driveCar(dt, inp); else if (this.space?.active) { this.space.drive(dt, inp); this.kits?.update(dt, inp); this.director.nextSpawn += dt; } else { this.nav?.update(dt, inp); if (this.nav?.auto) this.aim.idle = 0; this._drive(dt / slowF, inp); this.kits?.update(dt / slowF, inp); if (this.space?.shouldEnter(this.fs)) this.space.enter(); } }
     const fs = this.fs, hero = this.state.hero;
     this.powers.update(dt, fs, this.aim, this.armor.driving || this.interior.active || this.state.life.civilian ? { ...inp, fire1: false, fire2: false, grab: false, xray: false, hearing: false } : inp); // in a vehicle the mouse fires its gun; a civilian has no powers
     const moving=this.physics.bodies.filter(b=>!b.pinned&&!b.asleep&&(b.kind==='car'||b.kind==='debris')&&Math.hypot(b.vx,b.vy,b.vz)>7).map(b=>[b,{x:b.x,y:b.y,z:b.z}]);

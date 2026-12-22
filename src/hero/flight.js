@@ -150,7 +150,8 @@ export function stepFlight(s, inp, dtRaw, env) {
     s.pitch += (aimPitch - s.pitch) * kf;
     s.roll += (clamp(-dy * 1.6, -0.9, 0.9) - s.roll) * kf;
     const tier = Math.min(TIERS.length - 1, s.tier + (inp.boost ? 1 : 0));
-    const cap = (K.moveMul || 1) * (submerged ? [16,29,51,81,115][tier] * (K.swimMul || 1) : (K.flyCap && s.y < 100000 ? Math.min(K.flyCap, TIERS[tier].cap) : TIERS[tier].cap * (K.flyMul || 1))) * (s.capMul > 0 ? s.capMul : 1); // capMul: flight growth and overcharge
+    const thin = !submerged && tier >= 4 ? 1 + 4 * Math.max(0, Math.min(1, (s.y - 20000) / 60000)) : 1; // high above the weather, top speed climbs to 5× (about 60 km/s at 80 km up): New York to London in a couple of minutes
+    const cap = thin * (K.moveMul || 1) * (submerged ? [16,29,51,81,115][tier] * (K.swimMul || 1) : (K.flyCap && s.y < 100000 ? Math.min(K.flyCap, TIERS[tier].cap) : TIERS[tier].cap * (K.flyMul || 1))) * (s.capMul > 0 ? s.capMul : 1); // capMul: flight growth and overcharge
     const f = forwardOf(aimYaw, aimPitch), rt = [Math.cos(aimYaw), 0, Math.sin(aimYaw)];
     let tx = f[0] * thr + rt[0] * str * 0.55, ty = f[1] * thr + lift * 0.55, tz = f[2] * thr + rt[2] * str * 0.55;
     const m = Math.hypot(tx, ty, tz);
@@ -170,7 +171,7 @@ export function stepFlight(s, inp, dtRaw, env) {
     const a = 1 - Math.exp(-k * (submerged ? 1.55 : 1) * dt);
     s.vx += (tx - s.vx) * a; s.vy += (ty - s.vy) * a; s.vz += (tz - s.vz) * a;
     const wind=env.windAt?.(s.x,s.y,s.z);
-    if(wind&&!submerged)[s.vx,s.vy,s.vz]=relativeDrag(s.vx,s.vy,s.vz,wind.x,0,wind.z,.0019,dt);
+    if(wind&&!submerged)[s.vx,s.vy,s.vz]=relativeDrag(s.vx,s.vy,s.vz,wind.x,0,wind.z,.0019*Math.exp(-Math.max(0,s.y)/8500),dt); // air thins with height (scale height ~8.5 km): high up there is almost nothing to push against
     const sp = Math.hypot(s.vx, s.vy, s.vz);
     if (sp > cap * 1.02) { const c = (cap * 1.02) / sp; s.vx *= c; s.vy *= c; s.vz *= c; }
     const n = clamp(Math.ceil((Math.hypot(s.vx, s.vy, s.vz) * dt) / STEP_M), 1, 60), h = dt / n;

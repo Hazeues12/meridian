@@ -41,6 +41,7 @@ import { mappedHarborWater } from '../world/heightfield.js';
 import { kitWords, MOVE_WORD, hasSenses } from '../hero/archetypes.js';
 import { CrashWatch } from '../core/crashwatch.js';
 import { spaceSpeedWords, distWords } from '../space/space.js';
+import { timeWords } from '../sim/nav.js';
 import { BODIES as SPACE_BODIES } from '../space/ephemeris.js';
 
 /** Incident goals are written for keyboard and mouse; on a touch screen, name the on-screen buttons instead. */
@@ -390,6 +391,13 @@ export class UI {
       if (i.id === this.trackedRescue) { best = { i, s, d }; break; }
       if (d < bd && d < reach) { bd = d; best = { i, s, d }; }
     }
+    const nav = !best && !g.space?.active ? g.nav?.info() : null;
+    if (nav) { // flying to a chosen place: the arrow points along the great circle, with distance and time
+      this.objEl.style.display = 'block'; this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${nav.brg - g.aim.yaw}rad)`;
+      this.objTitle.textContent = `To ${nav.name}${g.nav.auto ? ' · autopilot' : ''}`;
+      this.objGoal.textContent = `${nav.km < 10 ? nav.km.toFixed(1) : Math.round(nav.km).toLocaleString('en-US')} km ${nav.word} · about ${timeWords(nav.eta)} at this speed${g.nav.auto ? '' : ' · fly up high (speed 5) for the fastest trip'}`;
+      this.objMeta.textContent = ''; return;
+    }
     this.objEl.style.display = best && !this.g.space?.active ? 'block' : 'none';
     if (!best) return;
     const { i, s, d } = best, T = INCIDENT_TYPES[i.type], brg = Math.atan2(s.x - fs.x, -(s.z - fs.z));
@@ -716,7 +724,7 @@ export class UI {
     let queryClock=0,searchTimer;
     const renderMatches=matches=>list.replaceChildren(...matches.map(ct=>{
       const label=[...new Set([ct.name,ct.region,ct.country].filter(Boolean))].join(', ');
-      const town=h('button',{style:'margin:3px',onclick:()=>go(ct.lat,ct.lon,label)},label);
+      const town=h('span',{},h('button',{style:'margin:3px',onclick:()=>go(ct.lat,ct.lon,label)},label),h('button',{style:'margin:3px',title:'Fly there yourself, with an arrow showing the way',onclick:()=>{this.g.nav?.set(label,ct.lat,ct.lon,false);this.setOpen(null);}},'Fly there'),h('button',{style:'margin:3px',onclick:()=>{this.g.nav?.set(label,ct.lat,ct.lon,true);this.setOpen(null);}},'Autopilot'));
       if(!ct.spot)return town;
       return h('div',{},town,h('button',{style:'margin:3px',onclick:()=>visitSpot(ct.spot)},'Reviewed spot: '+ct.spot.label));
     }));
