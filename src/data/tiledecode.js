@@ -99,14 +99,16 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
           const o = ov.at(cx, cy);
           if (o) { h = o.h; mh = o.minh; heightsFromOverture++; } else h = NaN;
         }
-        emit(outer, h, mh, typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? parseInt(p.colour.slice(1), 16) : 0, cx, cy);
+        if (!extra?.onlyNew) emit(outer, h, mh, typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? parseInt(p.colour.slice(1), 16) : 0, cx, cy);
       }
     }
     // buildings only Overture knows (machine-mapped from aerial imagery by Microsoft and Google, or Esri community maps)
-    for (const o of ov.list) {
+    if (!extra?.heightsOnly) for (const o of ov.list) {
       if (o.fromOsm || !inTile(o.cx, o.cy) || osmGrid.covers(o.cx, o.cy)) continue;
-      emit(o.ring, o.h, o.minh, 0, o.cx, o.cy); addedFromOverture++;
+      const before = bld.n.length;
+      emit(o.ring, o.h, o.minh, 0, o.cx, o.cy); addedFromOverture += bld.n.length-before;
     }
+    if (!extra?.onlyNew) {
     const labels=createRoadLabels(L.transportation_name);
     if (L.transportation) for (let i = 0; i < L.transportation.length; i++) {
       const ft = L.transportation.feature(i), p = ft.properties;
@@ -160,6 +162,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
       const q = frame.toLocal(lat, lon);
       places.push({ name: String(p['name:en'] || p.name), nativeName: String(p.name), cls: p.class, rank, x: q.x, z: q.z, lat, lon });
     }
+  }
   }
   const arrays = {
     b_anchor: Int32Array.from(bld.anchor), b_h: Uint16Array.from(bld.h), b_minh: Uint16Array.from(bld.minh), b_col: Uint32Array.from(bld.col),

@@ -44,14 +44,21 @@ export class TileClient {
     if(!tile)throw new Error('No saved detail for this tile');
     return decodeTile(new Uint8Array(await tile.arrayBuffer()),x,y,z,origin);
   }
+  getDetail(x,y,z,origin){
+    if(!this.workers.length||!this.overture)return Promise.resolve(null);
+    return this._request(x,y,z,origin,true).catch(()=>null);
+  }
   get(x,y,z,origin){
     if(!this.workers.length)return this.getInline(x,y,z,origin);
+    return this._request(x,y,z,origin,false).catch(original=>this.getInline(x,y,z,origin).catch(()=>{throw original;}));
+  }
+  _request(x,y,z,origin,detail){
     const id=++this.seq,w=this.workers[this.next++%this.workers.length];
     return new Promise((res,rej)=>{
       const timer=setTimeout(()=>this._settle(id,new Error('Map tile request timed out')),this.timeout);
       this.pending.set(id,{res,rej,w,timer});
-      try{w.postMessage({id,x,y,z,origin,base:this.base,overture:this.overture});}
+      try{w.postMessage({id,x,y,z,origin,base:this.base,overture:this.overture,detail});}
       catch{this._drop(w);}
-    }).catch(original=>this.getInline(x,y,z,origin).catch(()=>{throw original;}));
+    });
   }
 }

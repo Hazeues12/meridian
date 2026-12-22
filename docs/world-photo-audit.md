@@ -39,3 +39,22 @@ layer feature counts from previous audits are not footprint counts.
 | Chamonix centre | 1,247 | 1,277 |
 
 This separate data check fetched the [Overture building theme](https://docs.overturemaps.org/guides/buildings/) and ran the game's existing footprint decoder. It did not change the shipped data or add offline packs. The trial fetches took approximately five to six seconds in this environment; that is longer than the 3.5-second optional enrichment budget. Preserve fast map arrival, and verify staged enrichment or budgeted local packs before making richer tiles part of the playable path. Most Sidi Bouzid heights are still inferred, including with enrichment.
+
+## Staged building detail
+
+Street geometry and the primary building block now become playable on their own.
+Once the player's main tile is ready, Meridian can fetch a second set of outlines
+for that tile and then adjacent tiles within 325 metres of the player. Extras use
+their own geometry and collision block, so mapped roads, traffic, town names,
+and the IDs of loaded base buildings do not change. Arrivals from a previous
+town are discarded after a teleport. The World Map reports the number of
+supplemental footprints actually installed, not the provider's potential count.
+
+A phone selects up to 1,250 nearby extras per tile, with a 3,600-building
+resident cap. Desktop limits are 3,000 and 10,000 respectively. There is also a
+vertex cap and an exclusion at the player's exact position as the layer arrives.
+Successfully fetched supplemental tiles may be cached on that device; world-wide
+offline data is not included. These limits are not a promise of real-device frame
+rate. Where the source has no footprints there is nothing to install. Neither
+source reliably supplies building-by-building roof shape, front doors,
+storefronts, or heights, so these still need estimating or local authoring.

@@ -18,17 +18,29 @@ function overture() {
   })().catch((e) => { ovP = null; ovRetryAt = Date.now() + 300000; throw e; });
   return ovP;
 }
-async function overtureTile(z, x, y, want) {
-  if (!want || z !== 14 || globalThis.navigator?.onLine === false) return null;
-  try {
-    // Extra building heights must not hold the base OpenStreetMap geometry.
-    // The same small budget includes both provider discovery and tile fetch.
-    let timer;
-    const rich=(async()=>{const pm=await overture();return pm?.getZxy(14,x,y);})();
-    const r=await Promise.race([rich,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),3500);})])
-      .finally(()=>clearTimeout(timer));
-    return r?.data ? new Uint8Array(r.data) : null;
-  } catch { return null; } // Overture is extra detail: without it the tile still loads from OpenStreetMap alone
+const richTiles=new Map();
+function overtureTile(z,x,y,want,base) {
+  if(!want||z!==14)return Promise.resolve(null);
+  const key=x+','+y;
+  const old=richTiles.get(key);
+  if(old&&old.expires>Date.now())return old.promise;
+  const promise=(async()=>{
+    const saved=await worldTile('building',z,x,y,base,async()=>{
+      if(globalThis.navigator?.onLine===false)return new Response(null,{status:503});
+      const pm=await overture();
+      const row=await pm?.getZxy(14,x,y,AbortSignal.timeout(12000));
+      return row?.data?new Response(row.data):new Response(null,{status:404});
+    },{keep:24,maxBytes:768*1024});
+    return saved.ok?new Uint8Array(await saved.arrayBuffer()):null;
+  })().catch(()=>null);
+  richTiles.set(key,{promise,expires:Date.now()+30000});
+  if(richTiles.size>10)richTiles.delete(richTiles.keys().next().value);
+  return promise;
+}
+async function bounded(promise,ms){
+ let timer;
+ return Promise.race([promise,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),ms);})])
+  .finally(()=>clearTimeout(timer));
 }
 
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
@@ -43,15 +55,18 @@ async function urlFor(z, x, y) {
 
 self.onmessage = async (e) => {
   if(e.data.inlineStarter){ setInlineStarterMap(e.data.inlineStarter); return; }
-  const { id, x, y, z, origin, base, overture: wantOverture = true } = e.data;
-  const ovTile = overtureTile(z, x, y, wantOverture);
+  const { id, x, y, z, origin, base, overture: wantOverture = true, detail = false } = e.data;
+  // Preserve fast-source heights on ordinary arrivals. Only the explicitly requested
+  // nearby detail job waits longer for the optional polygons.
+  const ovTile = bounded(overtureTile(z,x,y,wantOverture,base),detail?17500:1800);
   try {
     const r = await fetchStarterMap('vector', z, x, y, base) ?? await worldTile('vector',z,x,y,base,async()=>fetch(await urlFor(z,x,y),{signal:AbortSignal.timeout(12000)}));
     let buf = new Uint8Array(0);
     if (r.ok) buf = new Uint8Array(await r.arrayBuffer());
     else if (r.status !== 404 && r.status !== 204) throw new Error(`tile ${r.status}`);
-    const tile = decodeTile(buf, x, y, z, origin, { overture: await ovTile });
-    self.postMessage({ id, tile }, transferablesOf(tile));
+    const extra=await ovTile;
+    const tile = detail&&!extra ? null : decodeTile(buf, x, y, z, origin,{overture:extra,onlyNew:detail,heightsOnly:!detail});
+    self.postMessage({ id, tile }, tile?transferablesOf(tile):[]);
   } catch (err) {
     self.postMessage({ id, error: String(err && err.message || err) });
   }

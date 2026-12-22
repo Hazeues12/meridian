@@ -1,3 +1,4 @@
+import {pickDetails} from '../data/detail-pick.js';
 import {Frame} from '../core/geo.js';
 import {seamAt} from '../data/road-detail.js';
 import { inferredWalk } from '../data/road-rules.js';
@@ -19,6 +20,9 @@ export class WorldStream {
     this.recs = new Map(); this.inflight = 0; this.frameId = 0;
     this.stats = { net: 0, baked: 0, failed: 0, buildings: 0 };
     this.lastNetError = null;
+    this.detailJob=null; this.detailCount=0;
+    this.detailTileLimit=deps.detailTileLimit??2400;
+    this.detailResidentLimit=deps.detailResidentLimit??9000;
   }
 
   reset(frame) {
@@ -53,16 +57,59 @@ export class WorldStream {
       const d = Math.hypot(r.b.cx - hx, r.b.cz - hz) - r.b.r * 0.6;
       if (d > R + 2500) { if (r.state === 'ready') this._drop(r); if (r.state !== 'loading') this.recs.delete(r.key); }
     }
+    this.detailFocus={x:hx,z:hz,speed};
     if (speed > 700) return;
     want.sort((a, b) => a.d - b.d);
     for (const { r } of want) { if (this.inflight >= MAX_INFLIGHT) break; this._load(r); }
+    if(speed<75)this._nearbyDetail(lon2tx(lon,Z),lat2ty(lat,Z),hx,hz);
+  }
+
+  _nearbyDetail(x,y,hx,hz){
+    if(this.detailJob||!this.net?.overture||!this.net.getDetail||this.detailResidentLimit-this.detailCount<120)return;
+    const here=this.recs.get(tileKey(Z,wrapTileX(x,Z),y));
+    if(here?.state!=='ready')return; // never queue ahead of the playable base tile
+    const due=r=>r?.state==='ready'&&r.vecOnline&&!r.extra&&Date.now()>=(r.detailRetry??0);
+    let next=due(here)?here:null;
+    if(!next){
+      let best=325;
+      for(const r of this.near(hx,hz,325)){
+        if(!due(r))continue;
+        const b=r.b,d=Math.hypot(Math.max(0,b.x0-hx,hx-b.x1),Math.max(0,b.z0-hz,hz-b.z1));
+        if(d<best){best=d;next=r;}
+      }
+    }
+    if(next)void this._loadDetail(next);
+  }
+
+  async _loadDetail(r){
+    const fid=this.frameId, origin={lat:this.frame.lat0,lon:this.frame.lon0};
+    this.detailJob=r;
+    try{
+      const raw=await this.net.getDetail(r.x,r.y,Z,origin);
+      if(fid!==this.frameId||this.recs.get(r.key)!==r||r.state!=='ready'||!this.net.overture)return;
+      if(!raw){r.detailRetry=Date.now()+60000;return;}
+      if(!raw.keys.length){r.detailRetry=Infinity;return;}
+      const f=this.detailFocus,b=r.b;
+      if(!f||f.speed>=75||Math.hypot(Math.max(0,b.x0-f.x,f.x-b.x1),Math.max(0,b.z0-f.z,f.z-b.z1))>550){
+        r.detailRetry=Date.now()+3000;return;
+      }
+      const limit=Math.min(this.detailTileLimit,this.detailResidentLimit-this.detailCount);
+      if(limit<120)return;
+      const tile=pickDetails(raw,f.x,f.z,limit);
+      if(!tile.keys.length){r.detailRetry=Date.now()+8000;return;}
+      const blk=this.index.addBlock(tile.arrays,this.groundAt), key=r.key+':detail';
+      r.extra={tile,blk,key}; this.detailCount+=blk.n; this.stats.buildings+=blk.n;
+      if(this.destroyed?.size)for(let k=0;k<tile.keys.length;k++)if(this.destroyed.has(tile.keys[k]))this.index.kill(blk.start+k);
+      this.city?.addTile(key,tile,blk,r.b);
+    }catch{r.detailRetry=Date.now()+60000;}
+    finally{if(this.detailJob===r)this.detailJob=null;}
   }
 
   async _fetch(r, origin) {
     const { baked, net } = this;
     if (baked?.full(r.x, r.y)) { this.stats.baked++; return baked.get(r.x, r.y, origin); }
     if (net?.ok) {
-      try { const t = await net.get(r.x, r.y, Z, origin); this.stats.net++; return t; } catch (e) { this.lastNetError = e.message; }
+      try { const t = await net.get(r.x, r.y, Z, origin); r.vecOnline=true; this.stats.net++; return t; } catch (e) { this.lastNetError = e.message; }
     }
     if (baked?.any(r.x, r.y)) { this.stats.baked++; return baked.get(r.x, r.y, origin); }
     throw new Error(this.lastNetError || 'no source for this tile');
@@ -93,6 +140,7 @@ export class WorldStream {
   _drop(r) {
     this.onDropped?.(r);
     this.city?.removeTile(r.key);
+    if(r.extra){const {key,blk}=r.extra;this.city?.removeTile(key);this.index.removeBlock(blk);this.detailCount-=blk.n;this.stats.buildings-=blk.n;r.extra=null;}
     if (r.blk) { this.index.removeBlock(r.blk); this.stats.buildings -= r.blk.n; }
     r.state = 'idle'; r.tile = null; r.blk = null;
   }
@@ -105,11 +153,12 @@ export class WorldStream {
       if (r.state !== 'ready') continue;
       const L = r.b.ll; if (L.east < B.west || L.west > B.east || L.north < B.south || L.south > B.north) continue;
       this.index.reseatBlock(r.blk, this.groundAt); this.city?.markDirty?.(r.key);
+      if(r.extra){this.index.reseatBlock(r.extra.blk,this.groundAt);this.city?.markDirty?.(r.extra.key);}
     }
   }
 
   /** Location key of a building slot (for saving destruction), or null. */
-  keyOf(i) { for (const r of this.recs.values()) if (r.blk && i >= r.blk.start && i < r.blk.start + r.blk.n) return r.tile.keys[i - r.blk.start] ?? null; return null; }
+  keyOf(i) { for (const r of this.recs.values()) for(const part of [r,r.extra]) if (part?.blk && i >= part.blk.start && i < part.blk.start + part.blk.n) return part.tile.keys[i - part.blk.start] ?? null; return null; }
 
   tileAt(lat,lon) {
     const r=this.recs.get(tileKey(Z,wrapTileX(lon2tx(lon,Z),Z),lat2ty(lat,Z)));
@@ -120,9 +169,9 @@ export class WorldStream {
     const r=this.recs.get(tileKey(Z,wrapTileX(lon2tx(lon,Z),Z),lat2ty(lat,Z)));
     if(!r||r.state==='idle'||r.state==='loading')return {mode:'loading',roads:0,buildings:0};
     if(r.state!=='ready')return {mode:'overview',roads:0,buildings:0};
-    const roads=r.tile?.arrays?.r_class?.length??0,buildings=r.blk?.n??0;
+    const roads=r.tile?.arrays?.r_class?.length??0,buildings=(r.blk?.n??0)+(r.extra?.blk.n??0);
     const natural=(r.tile?.arrays?.w_poly?.length??0)>1||(r.tile?.arrays?.p_poly?.length??0)>1;
-    return {mode:roads||buildings?'mapped':natural?'open':'overview',roads,buildings};
+    return {mode:roads||buildings?'mapped':natural?'open':'overview',roads,buildings,...(r.extra?{supplement:r.extra.blk.n}:{})};
   }
 
   /** Loaded tiles whose box comes within m metres of (x,z). */

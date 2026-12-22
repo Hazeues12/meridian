@@ -431,7 +431,7 @@ export class City {
 
   /** Near cells in aerial-photo coverage: fetch the photo of the cell and lay it on the roofs of its low buildings. */
   _roofPhoto(rec) {
-    const c = rec.cell; if (!c?.bMesh || c.detail !== 0 || !this.roofJob || !this.aerialAt?.(rec.b.cx, rec.b.cz)) return;
+    const c = rec.cell; if (rec.key.endsWith(':detail') || !c?.bMesh || c.detail !== 0 || !this.roofJob || !this.aerialAt?.(rec.b.cx, rec.b.cz)) return;
     const { x0, z0, x1, z1 } = rec.b, S = Math.max(x1 - x0, z1 - z0);
     this.roofJob(x0, z0, S).then((bitmap) => {
       if (!bitmap) return;

@@ -326,7 +326,7 @@ export class UI {
 
   _mapDetail(){
     const g=this.g,h=g.state.hero,r=g.stream.coverageAt(h.lat,h.lon);
-    if(r.mode==='mapped')return `Current tile: ${r.roads} mapped road sections · ${r.buildings} mapped building footprints.`;
+    if(r.mode==='mapped')return `Current tile: ${r.roads} mapped road sections · ${r.buildings} mapped building footprints${r.supplement ? ` (${r.supplement} from Overture)` : ''}.`;
     if(r.mode==='open')return 'Current tile: mapped water or open land; no roads or buildings in this tile.';
     if(r.mode==='loading')return 'Current tile: requesting local map detail. The global overview is already available.';
     return 'Current tile: global overview only. Local detail is unavailable here right now.';
@@ -547,7 +547,7 @@ export class UI {
       h('div', { class:'muted' }, 'The world and 3D city use open map data.'),
       h('h3', {}, 'Buildings'),
       row(h('button', { class: g.net?.overture ? 'on' : '', onclick: () => { F.overture = !g.net.overture; g.net.overture = F.overture; this.toast('Applies to areas as they load. Fly somewhere new, or reload, to see it.', 5); this._again(); } }, g.net?.overture ? 'Extra buildings and heights: on' : 'Extra buildings and heights: off'),
-        h('span', { class: 'muted' }, "Overture Maps adds real heights for most buildings and the buildings OpenStreetMap hasn't mapped yet (machine-mapped by Microsoft and Google from aerial imagery). Without it, unknown heights are guessed.")),
+        h('span', { class: 'muted' }, "Overture Maps can fill nearby gaps after the base map loads. Unknown heights and most exteriors remain estimates.")),
       h('h3', {}, 'Ground'),
       row(h('button', { class: g.terrain?.drape?.aerial ? 'on' : '', onclick: () => { F.aerial = !(g.terrain.drape.aerial); g.terrain.drape.aerial = F.aerial; g.terrain.repaintDrapes(); this._again(); } }, g.terrain?.drape?.aerial ? 'Aerial photos (US): on' : 'Aerial photos (US): off'),
         h('span', { class: 'muted' }, { ok: 'Showing real aerial photos.', partial: 'Some photos still loading.', fail: "Photos aren't reachable from here (offline, or blocked inside the Claude app). Using the painted map.", none: 'Real aerial photos of the US ground and rooftops (public domain, USDA NAIP via USGS, about 2 m detail). Outside the US the painted map is used.' }[g.terrain?.drape?.aerialState || 'none'])),

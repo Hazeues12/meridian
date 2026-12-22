@@ -269,7 +269,8 @@ export class Game {
     };
     this.stream = new WorldStream({
       frame: this.frame, index: this.buildings, city: this.city, groundAt, elev: this.elev, baked: this.baked, net: this.net, destroyed: this.destroyed, radius: FAR + 600,
-      onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); this.farCity?.nearChanged(); },
+      detailTileLimit:LOW_POWER?1250:3000,detailResidentLimit:LOW_POWER?3600:10000,
+      onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); if(r.extra)this.damage.forget(r.extra.blk.start,r.extra.blk.n); this.farCity?.nearChanged(); },
       onLoaded: (r) => { this.farCity?.nearChanged(); this._coastTile(r); },
       bakedBox: this.packs.nycLater ? { minLat: 40.65, maxLat: 40.88, minLon: -74.05, maxLon: -73.88 } : null, // hold New York tiles until its pack arrives, so keys stay consistent
     });
