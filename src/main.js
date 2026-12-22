@@ -47,6 +47,7 @@ import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
 import { Governor } from './core/governor.js';
 import { Bolts } from './fx/bolts.js';
+import { Arcs } from './sim/arcs.js';
 import { WorldStream, mergeRoads } from './world/stream.js';
 import { BakedTiles } from './data/bakedtiles.js';
 import { TileClient } from './data/tileclient.js';
@@ -349,6 +350,7 @@ export class Game {
     this.space = new Space(this); // past the atmosphere: the real solar system (space/)
     this.landmarks = new Landmarks(this); // famous landmarks you can break (world/landmarks.js)
     this.training = new Training(this); // each hero's guided first outing (sim/training.js)
+    this.arcs = new Arcs(this); // story missions across real cities, one per villain (sim/arcs.js)
     this.nav = new Nav(this); // fly to any real place along the great circle (sim/nav.js)
     this.seaState = new SeaState(); // real wave height and direction (sim/seastate.js)
     this.secrets = new Secrets(this); // hidden places with a piece of the story (sim/secrets.js)
@@ -583,7 +585,7 @@ export class Game {
     const inp = this.input.snapshot(dt);
     if (this.photo?.active) { this.photo.step(dt, inp); return; } // photo mode: the world holds still while you frame the shot
     if (this.heroics?.hitStop > 0) { this.heroics.hitStop -= dt; dt *= 0.15; } // a big hit lands with a beat of slow motion
-    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.secrets?.update(dt); this.training?.update(dt);
+    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.secrets?.update(dt); this.training?.update(dt); this.arcs?.update(dt);
     if (this.creator?.open) { for (const k in inp) inp[k] = typeof inp[k] === 'number' ? 0 : typeof inp[k] === 'boolean' ? false : inp[k]; Object.assign(this.fs, { vx: 0, vy: 0, vz: 0 }); } // the character creator: the world keeps loading, the hero holds still
     const slowF = this.kits ? this.kits.slowFactor(inp) : 1; dt *= slowF; // the speedster's bullet time: the world slows, the hero doesn't
     if(this.marine?.active){

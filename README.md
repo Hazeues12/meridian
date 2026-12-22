@@ -64,8 +64,20 @@ You create your hero at the start (and can change it from Options). Each type mo
 | Blink | Teleports | Blink / blink-strike | Snatch, or jump a threat away | Tap: 3 km jump · hold: jump anywhere | Stamina | Blinks to orbit |
 | Kinetic | Levitates | Force push | Stasis bubble | Boost | Focus (holding still) | Rises in a force bubble |
 | Pyre | Flame flight | Fireballs | Absorb fire | Boost | Heat (sun, fire) | Burns up like a rocket |
+| Bastion | Armoured suit flight | Pulse cannon (hold) | Homing micro-missiles | Boost | Battery (land and stand still) | Seals the suit and flies up |
+| Fulcrum | Falls in any direction | Gravity well | Lift field (hold) | Crush down from the air | Pull (solid ground) | Falls upward |
+| Rime | Skates on ice, across water | Ice shards | Frost wave | Ice ramp and glide | Chill (water, cold, night) | Cannot |
+| Arclight | Leaps | Chain lightning | Electromagnetic pulse | Bolt dash (400 m) | Charge (storms, dense city) | Cannot |
 
 Phones show each hero's own buttons.
+
+## Missions and villains
+
+Ten original villains each have a home city and a story mission there (Menu → Missions): meet a contact at a real landmark, find three traces the villain left nearby (a gold beacon and the arrow guide you), then stop them. Boss fights have three phases: at two thirds health the villain calls helpers that shield it until you break them; at one third it gets faster and desperate, with short openings where it stops and takes double damage. Mire breeds sludge crawlers that go for people, Halcyon drags satellites down onto the city (shoot them down), Basalt walks from tower to tower smashing them, and Vesper hides behind portals you must close first.
+
+## Space
+
+Every planet, the Moon and the 20 major moons are where they really are today. Moon orbits come from JPL Horizons (baked into the game, accurate to a fraction of a degree for years); planets and moons spin by the IAU constants, and moons keep one face to their planet. Maps are real: Solar System Scope (CC BY 4.0) for the planets, the Moon and Saturn's rings; USGS Astrogeology mosaics from NASA missions (public domain) for the moons, Pluto and Charon. Parts of Pluto, Charon and Triton that no spacecraft photographed are artist fill, and Mimas, Deimos and the five big moons of Uranus have no public global map yet, so they are painted. Maps load only once you leave Earth.
 
 ## Hosted map starter packs
 

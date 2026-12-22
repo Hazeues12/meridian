@@ -59,7 +59,7 @@ export function makeCrimeAdapter(game, shared = {}) {
   }
   function villainBody(inc, rt, s, V) {
     const hp = V.hp * (1 + 0.25 * (inc.power || 0));
-    const b = P.add({ pos: [s.x, s.gy + 25, s.z], radius: 2.2, mass: 400, kind: 'threat', hp, data: { incident: inc.id, villain: V.id, hidden: true, color: V.color, heatImmune: V.weak === 'impact' } });
+    const b = P.add({ pos: [s.x, s.gy + 25, s.z], radius: V.id === 'basalt' ? 9 : V.id === 'mire' ? 3.5 : 2.2, mass: 400, kind: 'threat', hp, data: { incident: inc.id, villain: V.id, hidden: true, color: V.color, heatImmune: V.weak === 'impact' } });
     if (b) { b.pinned = true; rt.objects.push(b); rt.boss = b; rt.maxThreat = hp; }
     rt.home = { x: s.x, z: s.z }; rt.clock = 0; rt.ram = 0;
     return b;
@@ -165,6 +165,7 @@ export function makeCrimeAdapter(game, shared = {}) {
       rt.clock += dt;
       if (rt.coastal) game.coastal.hold(b.hp > 0 ? Math.max(1.2, rt.amp * b.hp / rt.maxThreat) : 0.6); // his water rises and falls with his strength
       if (b.hp <= 0) { if (!b.dead) { b.dead = true; fx.emit('boom', [b.x, b.y, b.z], 14, [0, 4, 0], 10); P.remove(b); game.ui?.toast(V.defeat, 5); for (const o of rt.objects) if (o !== b && o.kind === 'threat') o.hp = 0; } return; }
+      api.bossPhases(inc, rt, dt);
       // frozen, held in a field or knocked powerless (an electromagnetic pulse): it stops flying; powerless, it falls
       if (b.frozen > 0 || b.powerless > 0) { b.frozen = Math.max(0, (b.frozen || 0) - dt); b.powerless = Math.max(0, (b.powerless || 0) - dt); if (b.powerless > 0) { b.pinned = false; b.asleep = false; } s.x = b.x; s.z = b.z; s.y = b.y; return; }
       // movement: hover near home, keep some distance, dodge when the hero closes in
@@ -174,8 +175,11 @@ export function makeCrimeAdapter(game, shared = {}) {
       let mx = want.x - b.x, mz = want.z - b.z; const mm = Math.hypot(mx, mz) || 1;
       let speed = Math.min(14, mm);
       if (d < 50) { mx = -dx; mz = -dz; speed = 22; }
+      if (V.id === 'basalt') { if (rt.walkTo == null || D.collapsed.has(rt.walkTo) || !B.alive[rt.walkTo]) rt.walkTo = otherBuilding(b.x, b.z, 500, (i) => B.top[i] - B.base[i] > 20); if (rt.walkTo >= 0) { const c = centreOf(rt.walkTo); mx = c.x - b.x; mz = c.z - b.z; speed = Math.min(9, Math.hypot(mx, mz)); } } // a giant walks; he does not run from you
+      if (rt.phase === 3) speed *= 1.6;
+      if (rt.vulnerable > 0) speed = 0; // stopped to roar, aim or spill: the opening
       const len = Math.hypot(mx, mz) || 1; b.x += (mx / len) * speed * dt; b.z += (mz / len) * speed * dt;
-      const floor = V.id === 'gridlock' && rt.roof != null ? B.top[rt.roof] + 3 : groundAt(b.x, b.z) + 18;
+      const floor = V.id === 'gridlock' && rt.roof != null ? B.top[rt.roof] + 3 : V.id === 'basalt' ? groundAt(b.x, b.z) + b.r : V.id === 'mire' ? groundAt(b.x, b.z) + 3 : groundAt(b.x, b.z) + 18;
       b.y += (floor + Math.sin(rt.clock * 1.3) * 3 - b.y) * Math.min(1, dt * 2);
       s.x = b.x; s.z = b.z; s.gy = groundAt(b.x, b.z); s.y = b.y;
       // the hero flying into them
@@ -199,6 +203,68 @@ export function makeCrimeAdapter(game, shared = {}) {
       }
       if (V.id === 'swarm') for (const o of rt.objects) { if (o.frozen > 0 || o.powerless > 0) { o.frozen = Math.max(0, (o.frozen || 0) - dt); o.powerless = Math.max(0, (o.powerless || 0) - dt); if (o.powerless > 0) { o.pinned = false; o.asleep = false; } continue; } if (o === b || o.kind !== 'threat' || o.hp <= 0) { if (o.hp <= 0 && !o.dead && o !== b) { o.dead = true; fx.emit('boom', [o.x, o.y, o.z], 3, [0, 3, 0], 2); P.remove(o); } continue; } const p = o.data.phase + rt.clock * 1.4; o.x = b.x + Math.cos(p) * 22; o.z = b.z + Math.sin(p) * 22; o.y = b.y + Math.sin(p * 2) * 6; }
       if (V.id === 'stormbringer' && every('bolt', 6)) { const i = otherBuilding(b.x, b.z, 300); if (i >= 0) { const c = centreOf(i); if (game.weather) game.weather.flash = 1; fx.emit('spark', [c.x, B.top[i], c.z], 40, [0, 30, 0], 6); const r = D.damage(i, 500, [c.x, B.top[i], c.z]); if (r === 'burning') bus.emit('building:burning', { id: i }); } }
+      if (V.id === 'mire' && every('crawl', rt.phase === 3 ? 3 : rt.phase === 2 ? 5 : 7)) for (let k = 0; k < (rt.phase || 1); k++) api.minion(inc, rt, [b.x + (Math.random() - 0.5) * 8, groundAt(b.x, b.z) + 1, b.z + (Math.random() - 0.5) * 8], 90, 0x6b8a3a, 'crawler');
+      if (V.id === 'halcyon' && every('sat', rt.phase === 3 ? 16 : 28)) { const a = Math.random() * 6.28, r = 150 + Math.random() * 350, x = b.x + Math.cos(a) * r, z = b.z + Math.sin(a) * r; const sat = api.minion(inc, rt, [x, groundAt(x, z) + 1800, z], 260, 0xcfd8e0, 'satellite'); if (sat) { sat.radius = 3; game.ui?.toast?.('A satellite is falling on the city: shoot it down before it hits!', 4); } }
+      if (V.id === 'basalt') { if (rt.walkTo >= 0 && Math.hypot(centreOf(rt.walkTo).x - b.x, centreOf(rt.walkTo).z - b.z) < 25 && every('smash', 4)) { const i2 = rt.walkTo, c = centreOf(i2); fx.emit('dust', [c.x, B.base[i2] + 3, c.z], 40, [0, 8, 0], 14); D.collapse(i2, [c.x, B.base[i2] + 8, c.z]); bus.emit('collateral', { by: 'incident', pos: [c.x, 0, c.z], weight: 1 }); if (game.heroics) game.heroics.shake = Math.max(game.heroics.shake, 0.8); rt.walkTo = null; } if (Math.random() < dt * 8) fx.emit('fire', [b.x, b.y - b.r * 0.5, b.z], 1, [0, 3, 0], 2); }
+      if (V.id === 'vesper') {
+        if (!rt.portalsMade || (rt.phase === 2 && !rt.portals2)) { if (rt.phase === 2) rt.portals2 = true; rt.portalsMade = true; for (let k = 0; k < 3; k++) { const a = k * 2.094 + rt.clock, p2 = api.minion(inc, rt, [rt.home.x + Math.cos(a) * 70, groundAt(rt.home.x, rt.home.z) + 12, rt.home.z + Math.sin(a) * 70], 400, 0x2a1240, 'portal'); if (p2) p2.radius = 3; } }
+        if (every('shade', 8)) for (const o of rt.minions || []) if (o.mk === 'portal' && o.hp > 0) api.minion(inc, rt, [o.x, o.y, o.z], 60, 0x140a22, 'shade');
+        if (rt.phase === 3) { rt.flick = (rt.flick || 0) + dt; b.data.phased = Math.floor(rt.flick / 1.5) % 2 === 1; } // flickering: only solid half the time
+      }
+      api.minionTick(inc, rt, dt);
+    },
+    /** Boss fights in three phases. Phase 2 (two thirds health): reinforcements that shield the boss while they live.
+     *  Phase 3 (one third): faster and desperate, with short openings where it stops and takes double damage. */
+    bossPhases(inc, rt, dt) {
+      const b = rt.boss, V = rt.V; if (!b || b.hp <= 0) return;
+      rt.phase ||= 1; if (rt.lastHp == null) rt.lastHp = b.hp;
+      const lost = rt.lastHp - b.hp, guards = (rt.minions || []).some((o) => o.hp > 0 && (o.mk === 'guard' || o.mk === 'portal'));
+      if (lost > 0) { // damage since last frame: shields soak it, openings double it, a flicker makes it miss
+        if (V.id === 'vesper' && (guards || b.data.phased)) b.hp += lost;
+        else if (rt.phase >= 2 && guards) b.hp += lost * 0.6;
+        else if (rt.vulnerable > 0) b.hp -= lost;
+      }
+      rt.lastHp = b.hp; b.data.shielded = rt.phase >= 2 && guards; b.data.vuln = (rt.vulnerable || 0) > 0; // for the drawing
+      const frac = b.hp / rt.maxThreat;
+      if (rt.phase === 1 && frac < 0.66) {
+        rt.phase = 2; game.ui?.toast?.(`${V.name}: ${V.phase2 || 'calls in reinforcements. Break them to get through.'}`, 5); bus.emit('villain:phase', { id: V.id, phase: 2 });
+        if (V.id !== 'vesper') for (let k = 0; k < 4; k++) api.minion(inc, rt, [b.x, b.y, b.z], 180, V.color, 'guard');
+      }
+      if (rt.phase === 2 && frac < 0.33) { rt.phase = 3; rt.vulnT = 6; game.ui?.toast?.(`${V.name}: ${V.phase3 || 'is desperate and faster now, but stops to gather power: hit it then.'}`, 5); bus.emit('villain:phase', { id: V.id, phase: 3 }); }
+      if (rt.phase === 3) {
+        rt.vulnT -= dt; rt.vulnerable = Math.max(0, (rt.vulnerable || 0) - dt);
+        if (rt.vulnT <= 0) { rt.vulnT = 10; rt.vulnerable = 3; game.ui?.toast?.(`${V.name} has stopped: hit now for double damage!`, 2.5); }
+        if (rt.vulnerable > 0 && Math.random() < dt * 30) fx.emit('spark', [b.x + (Math.random() - 0.5) * 4, b.y + (Math.random() - 0.5) * 4, b.z + (Math.random() - 0.5) * 4], 1, [0, 2, 0], 1);
+      }
+      if (rt.phase >= 2 && guards && Math.random() < dt * 20) { const an = Math.random() * 6.28; fx.emit('magic', [b.x + Math.cos(an) * 4, b.y + (Math.random() - 0.5) * 4, b.z + Math.sin(an) * 4], 1, [0, 0, 0], 0.6); } // the shield glimmers
+    },
+    /** A villain's helper: guard drones, sludge crawlers, falling satellites, portals, shades. */
+    minion(inc, rt, pos, hp, color, mk) {
+      const spec = { pos, radius: mk === 'crawler' ? 1 : 1.3, mass: 40, kind: 'threat', hp, data: { incident: inc.id, drone: mk !== 'crawler', color, phase: Math.random() * 6 } };
+      let o = P.add(spec);
+      if (!o) { const k = P.bodies.findIndex((x) => x.kind !== 'threat' && x !== game.powers?.held); if (k >= 0) { P.remove(P.bodies[k]); o = P.add(spec); } } // a villain's helpers outrank parked props
+      if (!o) return null; o.pinned = true; o.mk = mk; if (mk === 'portal' || mk === 'satellite') o.data.hidden = true; rt.objects.push(o); (rt.minions ||= []).push(o); return o; // portals and satellites are drawn by the villain view
+    },
+    minionTick(inc, rt, dt) {
+      const b = rt.boss, f = hero(), list = rt.minions || [];
+      for (let k = list.length - 1; k >= 0; k--) {
+        const o = list[k];
+        if (o.hp <= 0) { if (!o.dead) { o.dead = true; fx.emit('boom', [o.x, o.y, o.z], 3, [0, 3, 0], o.mk === 'satellite' ? 6 : 2); P.remove(o); bus.emit('villain:minion', { kind: o.mk }); } list.splice(k, 1); continue; }
+        if (o.frozen > 0 || o.powerless > 0) { o.frozen = Math.max(0, (o.frozen || 0) - dt); o.powerless = Math.max(0, (o.powerless || 0) - dt); if (o.powerless > 0) { o.pinned = false; o.asleep = false; } continue; }
+        const ph = o.data.phase + rt.clock * 1.3;
+        if (o.mk === 'guard') { o.x = b.x + Math.cos(ph) * 14; o.z = b.z + Math.sin(ph) * 14; o.y = b.y + Math.sin(ph * 2) * 4; }
+        else if (o.mk === 'portal') { if (Math.random() < dt * 25) fx.emit('magic', [o.x + (Math.random() - 0.5) * 6, o.y + (Math.random() - 0.5) * 6, o.z + (Math.random() - 0.5) * 6], 1, [0, 0, 0], 1); }
+        else if (o.mk === 'shade' || o.mk === 'crawler') { // they go for people: the nearest pedestrian, or the hero if nobody is near
+          let tx = f.x, tz = f.z, best = 160, prey = null;
+          for (const a of T().peds) { if (a.rag || a.dead || a.detached) continue; const d = Math.hypot(a.x - o.x, a.z - o.z); if (d < best) { best = d; prey = a; tx = a.x; tz = a.z; } }
+          const dx = tx - o.x, dz = tz - o.z, d = Math.hypot(dx, dz) || 1, sp = o.mk === 'shade' ? 9 : 5;
+          o.x += dx / d * sp * dt; o.z += dz / d * sp * dt; o.y = groundAt(o.x, o.z) + (o.mk === 'shade' ? 3 + Math.sin(ph) : 0.8);
+          if (prey && d < 2) { bus.emit('ped:struck', { agent: prey, vel: [dx / d * 3, 3, dz / d * 3] }); inc.lost = Math.min(inc.civilians - inc.saved, inc.lost + 1); o.hp = 0; }
+        } else if (o.mk === 'satellite') { // falling: shoot it down before it reaches the ground
+          o.y -= (35 + (rt.phase === 3 ? 15 : 0)) * dt; if (Math.random() < dt * 30) fx.emit('fire', [o.x, o.y + 2, o.z], 1, [0, 8, 0], 1.5);
+          if (o.y <= groundAt(o.x, o.z) + 2) { o.hp = 0; game._shockwave?.([o.x, o.y, o.z], 60, 20); fx.emit('dust', [o.x, o.y, o.z], 50, [0, 8, 0], 16); B.queryRadius(o.x, o.z, 35, (i) => { if (B.alive[i]) D.damage(i, 900, [o.x, o.y, o.z]); }); inc.lost = Math.min(inc.civilians - inc.saved, inc.lost + 2); game.ui?.toast?.('A satellite hit the city.', 3); }
+        }
+      }
     },
     threatHazard(inc, rt) {
       const t = inc.type;

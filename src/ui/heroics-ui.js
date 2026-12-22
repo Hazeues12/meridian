@@ -24,8 +24,22 @@ export class HeroicsUI {
     if (ui.hud.classList.contains('touch')) { this.alertEl.style.bottom = 'auto'; this.alertEl.style.top = '240px'; this.decide.style.bottom = 'auto'; this.decide.style.top = '330px'; } // phones: keep clear of the thumb controls
     ui.hud.append(this.alertEl, this.decide); document.body.append(this.caption);
   }
-  tabs() { return [['threats', 'Threats'], ['phone', `Phone${this.g.heroics.story.s.choices.length ? ' (!)' : ''}`], ['powers', 'Powers'], ['skills', `Skills${this.g.kits?.skills.of(this.g.kits.a.id).points ? ' (!)' : ''}`]]; }
-  draw(id, b) { if (id === 'threats') return this._threats(b), true; if (id === 'phone') return this._phone(b), true; if (id === 'powers') return this._powers(b), true; if (id === 'skills') return this._skills(b), true; return false; }
+  tabs() { return [['missions', `Missions${this.g.arcs?.active() ? ' •' : ''}`], ['threats', 'Threats'], ['phone', `Phone${this.g.heroics.story.s.choices.length ? ' (!)' : ''}`], ['powers', 'Powers'], ['skills', `Skills${this.g.kits?.skills.of(this.g.kits.a.id).points ? ' (!)' : ''}`]]; }
+  draw(id, b) { if (id === 'missions') return this._missions(b), true; if (id === 'threats') return this._threats(b), true; if (id === 'phone') return this._phone(b), true; if (id === 'powers') return this._powers(b), true; if (id === 'skills') return this._skills(b), true; return false; }
+
+  /** Story missions: one per villain, across real cities. Start one, see where it stands, or give it up. */
+  _missions(b) {
+    const g = this.g, h = this.h, A = g.arcs; if (!A) return;
+    const cur = A.active(); b.append(h('h3', {}, 'Story missions'), h('div', { class: 'muted' }, 'Each mission follows one villain through a real city: meet a contact, track down what the villain left behind, then stop them. Finishing one gives a skill point.'));
+    if (cur) { const c = A.current(); b.append(h('div', { style: 'margin:10px 0;padding:10px;border:1px solid #c9a227;border-radius:10px' }, h('b', {}, c.title), h('div', {}, c.text), h('div', { style: 'margin-top:6px' }, h('button', { onclick: () => { A._guide(); g.ui.setOpen(null); } }, 'Show me the way'), ' ', h('button', { onclick: () => { A.abandon(); this.ui._again(); } }, 'Give up')))); }
+    for (const a of A.list()) {
+      const V = VILLAIN[a.villain], state = a.done ? 'Done' : a.active ? 'In progress' : a.locked ? 'Villain locked away' : '';
+      b.append(h('div', { style: 'margin:8px 0;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:9px' },
+        h('div', {}, h('b', {}, a.title), ` · ${V.name} · ${V.city}`, state ? h('span', { class: 'muted' }, ` · ${state}`) : ''),
+        h('div', { style: 'font-size:13px;opacity:.85' }, `${a.contact.name}, ${a.contact.role}, needs you at ${a.place}. ${V.power}.`),
+        !a.active && !a.locked ? h('button', { style: 'margin-top:5px', onclick: () => { A.start(a.villain); g.ui.setOpen(null); } }, a.done ? 'Play again' : 'Start') : ''));
+    }
+  }
 
   /** Discoveries found, and rumours of the rest. */
   _secrets(b, h) {

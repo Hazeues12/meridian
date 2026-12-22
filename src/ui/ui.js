@@ -399,6 +399,13 @@ export class UI {
       if (i.id === this.trackedRescue) { best = { i, s, d }; break; }
       if (d < bd && d < reach) { bd = d; best = { i, s, d }; }
     }
+    const arc = !best && !g.space?.active ? g.arcs?.current() : null, navNow = !best && !g.space?.active ? g.nav?.info() : null;
+    if (arc) { // a story mission: its step, with the arrow and distance when it has a place to go
+      this.objEl.style.display = 'block'; this.objTitle.textContent = arc.title; this.objGoal.textContent = TOUCH ? touchGoal(this.words(arc.text)) : arc.text;
+      if (navNow) { this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${navNow.brg - g.aim.yaw}rad)`; this.objMeta.textContent = `${navNow.km < 10 ? navNow.km.toFixed(1) : Math.round(navNow.km).toLocaleString('en-US')} km ${navNow.word} · about ${timeWords(navNow.eta)}`; }
+      else { this.arrow.style.visibility = 'hidden'; this.objMeta.textContent = ''; }
+      return;
+    }
     const tr = !best && !g.space?.active && !g.nav?.to ? g.training?.current() : null;
     if (tr) { this.objEl.style.display = 'block'; this.arrow.style.visibility = 'hidden'; this.objTitle.textContent = tr.title; this.objGoal.textContent = TOUCH ? touchGoal(this.words(tr.text)) : tr.text; this.objMeta.textContent = tr.need > 1 ? `${tr.need >= 100 ? Math.round(tr.n) + ' / ' + tr.need + ' m' : tr.n + ' / ' + tr.need}` : ''; return; }
     const nav = !best && !g.space?.active ? g.nav?.info() : null;

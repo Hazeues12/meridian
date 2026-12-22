@@ -89,7 +89,7 @@ try {
   // 6. a villain, rehearsed: their figure, the fight, the decision
   await page.evaluate(() => window.__meridian.heroics.rehearse(5)); await step(5);
   const v = await page.evaluate(() => { const g = window.__meridian, i = g.director.active().find((q) => q.type.startsWith('v_')); const rt = i && g.director.rt.get(i.id); return { type: i?.type, training: i?.training, boss: !!rt?.boss, drawn: g.heroics.villainView.items.size }; });
-  assert.ok(v.type && v.training && v.boss && v.drawn === 1, JSON.stringify(v));
+  assert.ok(v.type && v.training && v.boss && v.drawn >= 1, JSON.stringify(v));
   await page.evaluate(() => { const g = window.__meridian, i = g.director.active().find((q) => q.type.startsWith('v_')); g.director.rt.get(i.id).boss.hp = 0; }); await step(5);
   assert.equal(await page.evaluate(() => window.__meridian.heroics.villainView.items.size), 0);
   log(`villain rehearsal (${v.type}) drawn, fought and beaten`);

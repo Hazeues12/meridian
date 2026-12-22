@@ -1,4 +1,4 @@
-// The six original villains. Plain data, so new ones can be added without touching code.
+// The original villains. Plain data, so new ones can be added without touching code.
 // Each has a home city somewhere in the US, a power that threatens the city rather than the hero, and one way in.
 export const VILLAINS = [
   {
@@ -30,6 +30,26 @@ export const VILLAINS = [
     id: 'stormbringer', name: 'Stormbringer', power: 'Steers the weather', city: 'Oklahoma City, Oklahoma', lat: 35.4676, lon: -97.5164, color: 0x5ad1e6, hp: 2800, weak: 'heat',
     tactic: 'Calls a storm and drives lightning into buildings. Fly through the storm and hit him; freeze breath puts out the fires his lightning starts.',
     taunt: 'Sky, take them.', defeat: 'The clouds break. Stormbringer falls.',
+  },
+  {
+    id: 'mire', name: 'Mire', power: 'A walking swamp that breeds crawling sludge', city: 'New Orleans, Louisiana', lat: 29.9511, lon: -90.0715, color: 0x5d7a3a, hp: 2400, weak: 'freeze',
+    tactic: 'Sludge crawlers pour out of him and go for anyone on the street. Stop the crawlers before they reach people, and freeze Mire (right mouse) to make him brittle.',
+    taunt: 'Everything sinks back into the mud.', defeat: 'Mire dries to a crust and cracks apart.', phase2: 'Mire splits: more crawlers, and he hides behind them.', phase3: 'Mire is boiling over: crawlers everywhere. He slows down to spill them: hit him then.',
+  },
+  {
+    id: 'halcyon', name: 'Halcyon', power: 'A rogue AI that pulls satellites out of orbit', city: 'Houston, Texas', lat: 29.7604, lon: -95.3698, color: 0xd9e6f2, hp: 2600, weak: 'impact',
+    tactic: 'Halcyon drags dead satellites down onto the city. Shoot each one down before it hits (watch the sky), and hit Halcyon hard: energy weapons barely scratch its shell.',
+    taunt: 'Orbit is just a slower fall.', defeat: 'Halcyon goes dark. The satellites stop falling.', phase2: 'Halcyon calls its repair drones: break them to get through its shield.', phase3: 'Halcyon is pulling down everything it can reach. It has to stop to aim: that is your window.',
+  },
+  {
+    id: 'basalt', name: 'Basalt', power: 'A giant of cooling lava', city: 'Portland, Oregon', lat: 45.5152, lon: -122.6784, color: 0x3a2a24, hp: 3600, weak: 'freeze',
+    tactic: 'Basalt walks through the city from tower to tower, smashing each one. Get between him and the buildings, and freeze him: the thermal shock cracks his skin.',
+    taunt: 'Your city is just stone that has not melted yet.', defeat: 'Basalt cools solid and crumbles into a hill of black rock.', phase2: 'Basalt\'s lava runs hotter: molten pieces break off and fight for him.', phase3: 'Basalt is cracking open. He stops to roar: strike the glowing cracks.',
+  },
+  {
+    id: 'vesper', name: 'Vesper', power: 'A night sorcerer who opens doors to somewhere dark', city: 'Boston, Massachusetts', lat: 42.3601, lon: -71.0589, color: 0x3b1f5c, hp: 2200, weak: 'heat',
+    tactic: 'Vesper hides behind three dark portals that keep spitting out shades. Close every portal first (hit each one until it fails); while one stands, nothing touches her.',
+    taunt: 'Every shadow is a door, and I hold the keys.', defeat: 'The last door slams shut, with Vesper on this side of it.', phase2: 'Vesper opens new portals.', phase3: 'Vesper is losing her hold: she flickers in and out. Hit her when she is solid.',
   },
 ];
 export const VILLAIN = Object.fromEntries(VILLAINS.map((v) => [v.id, v]));
