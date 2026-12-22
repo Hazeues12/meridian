@@ -56,12 +56,17 @@ try{
  for(const cap of captures){
   await p.evaluate(cap=>{
    const g=__meridian;
-   g.teleport(cap.lat,cap.lon,45); g.ui.setOpen(null);
+   g.ui.setOpen('map');
    window.releaseDetail=null;window.requests=0;
    const decode=(x,y,z,origin,extra)=>window.decodeFixture(new Uint8Array(cap.base),x,y,z,origin,extra);
    g.net.get=async(x,y,z,origin)=>{if(x!==cap.x||y!==cap.y)throw Error('unneeded neighbor');return decode(x,y,z,origin,{heightsOnly:true});};
    g.net.getDetail=(x,y,z,origin)=>{window.requests++;return new Promise(resolve=>{window.releaseDetail=()=>resolve(decode(x,y,z,origin,{onlyNew:true,overture:new Uint8Array(cap.rich)}));});};
   },cap);
+  await p.type('[aria-label="Find a place or coordinates"]', {'Iqaluit':'ᐃᖃᓗᐃᑦ','Sidi Bouzid':'سيدي بوزيد'}[cap.name]??cap.name);
+  await p.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.startsWith('Reviewed spot:')));
+  await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith('Reviewed spot:')).click());
+  const spawn=await p.evaluate(()=>({lat:__meridian.state.hero.lat,lon:__meridian.state.hero.lon}));
+  assert.deepEqual(spawn,{lat:cap.lat,lon:cap.lon},cap.name+' reviewed location');
   await p.waitForFunction(({lat,lon})=>{const g=__meridian;g.step(.033);const r=g.stream.tileAt(lat,lon)[0];return r?.blk.n>0&&g.city.recs.get(r.key)?.cell?.bMesh&&window.requests===1;},{timeout:35000,polling:100},cap);
   const before=await p.evaluate(({lat,lon})=>{const g=__meridian,r=g.stream.tileAt(lat,lon)[0];return {buildings:r.blk.n,block:r.blk.start,roads:r.tile.arrays.r_class.length,extra:!!r.extra};},cap);
   assert.equal(before.extra,false);assert.ok(before.roads>0);

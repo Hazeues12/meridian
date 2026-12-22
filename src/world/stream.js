@@ -171,7 +171,7 @@ export class WorldStream {
     if(r.state!=='ready')return {mode:'overview',roads:0,buildings:0};
     const roads=r.tile?.arrays?.r_class?.length??0,buildings=(r.blk?.n??0)+(r.extra?.blk.n??0);
     const natural=(r.tile?.arrays?.w_poly?.length??0)>1||(r.tile?.arrays?.p_poly?.length??0)>1;
-    return {mode:roads||buildings?'mapped':natural?'open':'overview',roads,buildings,...(r.extra?{supplement:r.extra.blk.n}:{})};
+    return {mode:roads||buildings?'mapped':natural?'open':'overview',roads,buildings,...(r.extra?{supplement:r.extra.blk.n}:{}),...(r.tile?.stats?.addedFromLINZ?{localFootprints:r.tile.stats.addedFromLINZ}:{})};
   }
 
   /** Loaded tiles whose box comes within m metres of (x,z). */

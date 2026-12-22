@@ -6,7 +6,8 @@ export const placeCorrections = {
   'Romania/Alba Lulia': { name: 'Alba Iulia' },
   'Romania/Miercurea Cuic': { name: 'Miercurea Ciuc' },
   'Greece/Komatini': { name: 'Komotini' },
-  'Tunisia/Sdid Bouzid': { name: 'Sidi Bouzid', region: 'Sidi Bouzid' },
+  'Tunisia/Sdid Bouzid': { name: 'Sidi Bouzid', region: 'Sidi Bouzid', aliases: 'سيدي بوزيد' },
+  'Canada/Iqaluit': { aliases: 'ᐃᖃᓗᐃᑦ' },
   'South Korea/Seoul': { region: 'Seoul', aliases: 'Seoul Special City' },
 };
 export const countryAliases = {

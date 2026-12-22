@@ -1,3 +1,4 @@
+import linzMurchison from '../src/data/local/linz-murchison.json' with {type:'json'};
 import cities from '../src/data/offline-cities.json' with {type:'json'};
 import ruralCorridors from '../src/data/rural-corridors.json' with { type: 'json' };
 import { execFileSync } from 'node:child_process';
@@ -11,7 +12,7 @@ const manifestPath='data/starter-map/manifest.json';
 const old=existsSync(manifestPath)?JSON.parse(readFileSync(manifestPath)):null;
 const {template,attribution} = old || (()=>{const {tiles:[template],attribution}=JSON.parse(curl(feed));return {template,attribution};})();
 if (!template.startsWith(feed + '/')) throw Error('Unexpected vector tile host');
-const wanted = new Set();
+const wanted = new Set(Object.keys(linzMurchison).map(key=>'vector/14/'+key));
 for (const {lat,lon,radius:detail} of cities) {
   for (const [kind,z,radius] of [['vector',14,detail],...(detail?[['vector',12,0],['vector',10,0]]:[]),['terrain',12,0],['terrain',9,0]]) {
     const x=lon2tx(lon,z), y=lat2ty(lat,z);

@@ -58,3 +58,29 @@ offline data is not included. These limits are not a promise of real-device fram
 rate. Where the source has no footprints there is nothing to install. Neither
 source reliably supplies building-by-building roof shape, front doors,
 storefronts, or heights, so these still need estimating or local authoring.
+
+## Local sources and reviewed arrivals
+
+Choose **Reviewed spot** next to the normal World Map result for central Sidi
+Bouzid, Iqaluit's Four Corners area, the Ushuaia waterfront, or central Chamonix.
+Normal town travel still uses the town's own stored position. For the three
+building-enrichment checks, the reviewed fly-in uses the same geographic tile
+as the test. It does not promise the same building count on every device.
+The [Canadian names authority](https://geonames.nrcan.gc.ca/search-place-names/unique?id=OATZG&wbdisable=true)
+records ᐃᖃᓗᐃᑦ, and the [Tunisian municipal directory](https://opendata.interieur.gov.tn/ar/catalog/annuaire-des-municipalites)
+records سيدي بوزيد. Both can be searched offline. [Chamonix's municipality](https://www.chamonix.fr/points-interets/mairie-de-chamonix-mont-blanc/)
+provides the Church Square reference. The existing rural packs supply town
+points for Saguache, Llanidloes, and Murchison in the offline search index.
+
+Murchison also uses actual roof outlines from **Toitū Te Whenua Land Information
+New Zealand**, [NZ Building Outlines](https://data.linz.govt.nz/layer/101290-nz-building-outlines/),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This is an attributed
+subset of the public [LINZ boundary query service](https://services.arcgis.com/xdsHIIxuCWByZiCB/arcgis/rest/services/LINZ_NZ_Building_Outlines/FeatureServer/0).
+Query envelope: 172.312, -41.816, 172.342, -41.795; EPSG:4326; 2026-12-22 fetch.
+The offline copy contains 678 outline records (converted to tile-keyed vertex
+deltas with 7 decimal places). Across the four bundled street tiles, the
+decoder adds 56 outlines after rejecting overlaps with existing mapped
+buildings, duplicate/overlapping roof bounds, and very small polygons.
+Existing map features are retained. LINZ gives roof perimeters, not building
+heights, textures, doors or actual roof framing. The associated aerial capture
+predates the fetch; this is not a live building survey.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PLACE_COUNT, findPlaces, parseMapCoordinates } from '../src/data/place-search.js';
 
 test('offline gazetteer finds real small and remote places in several regions', () => {
-  assert.equal(PLACE_COUNT, 7342);
+  assert.equal(PLACE_COUNT, 7346);
   for (const [query, country, sign] of [
     ['Wasilla Alaska', 'United States of America', 1], ['Iqaluit Nunavut', 'Canada', 1],
     ['Ushuaia Argentina', 'Argentina', -1], ['Timbuktu Mali', 'Mali', 1],
@@ -49,5 +49,31 @@ test('every offline place round-trips in the travel frame and maps to a valid so
    const x=wrapTileX(lon2tx(p.lon,z),z),y=lat2ty(p.lat,z);
    assert.ok(x>=0&&x<2**z&&y>=0&&y<2**z,name);
   }
+ }
+});
+
+test('local place rows and official alternate scripts work without changing town arrivals',()=>{
+ for(const [q,name,coords] of [
+  ['Saguache Colorado','Saguache',[38.0875,-106.1417]],
+  ['Llanidloes Wales','Llanidloes',[52.448866,-3.540156]],
+  ['Murchison New Zealand','Murchison',[-41.805558,172.327970]],
+  ['Chamonix','Chamonix-Mont-Blanc',[45.923665,6.869431]],
+  ['سيدي بوزيد','Sidi Bouzid',[35.01670,9.50000]],
+  ['ᐃᖃᓗᐃᑦ','Iqaluit',[63.75046,-68.50019]],
+ ]){
+  const p=findPlaces(q)[0];assert.equal(p?.name,name,q);assert.deepEqual([p.lat,p.lon],coords);
+ }
+ assert.match(findPlaces('Springfield Illinois')[0]?.region,/Illinois/);
+ assert.ok(findPlaces('Springfield').length>1);
+});
+test('reviewed spot selection exposes exact tested tiles, separate from normal town travel',()=>{
+ for(const [q,coords] of [
+  ['Sidi Bouzid Tunisia',[35.038,9.484]],
+  ['Iqaluit Four Corners',[63.7473,-68.5172]],
+  ['Ushuaia waterfront',[-54.8079,-68.3098]],
+ ]){
+  const p=findPlaces(q)[0];assert.ok(p.spot?.label,q);
+  assert.deepEqual([p.spot.lat,p.spot.lon],coords);
+  assert.notDeepEqual([p.lat,p.lon],coords);
  }
 });

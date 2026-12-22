@@ -16,7 +16,7 @@
   ],
   "template": "https://tiles.openfreemap.org/planet/20261214_190122_pt/{z}/{x}/{y}.pbf",
   "attribution": "<a href=\"https://openfreemap.org\" target=\"_blank\">OpenFreeMap</a> <a href=\"https://www.openmaptiles.org/\" target=\"_blank\">&copy; OpenMapTiles</a> Data from <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">OpenStreetMap</a>",
-  "downloaded": "2026-12-21T02:31:02.285Z",
+  "downloaded": "2026-12-22T00:32:34.795Z",
   "entries": [
     "terrain/12/1050/1522",
     "terrain/12/1051/1522",
@@ -65,6 +65,7 @@
     "vector/12/840/1579",
     "vector/14/14552/6451",
     "vector/14/15073/9831",
+    "vector/14/16034/10289",
     "vector/14/16034/10290",
     "vector/14/16035/10289",
     "vector/14/16035/10290",
@@ -105,5 +106,5 @@
     "vector/6/31/21",
     "vector/6/62/40"
   ],
-  "bytes": 12303094
+  "bytes": 12323687
 }

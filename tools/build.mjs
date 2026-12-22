@@ -1,3 +1,4 @@
+import linzMurchison from '../src/data/local/linz-murchison.json' with {type:'json'};
 // Bundles src/ with esbuild and inlines the baked packs: one file, runs from file://.
 import { build } from 'esbuild';
 import fs from 'node:fs';
@@ -26,8 +27,15 @@ if (WEB) {
   for (const n of ['world', 'nyc']) fs.writeFileSync(`${dir}data/${n}.pack.z`, zlib.deflateSync(fs.readFileSync(`data/${n}.pack`), { level: 9 }));
   data = `window.__MERIDIAN_HOSTED__=true;window.__MERIDIAN_DATA__={world:{url:"data/world.pack.z"},nyc:{url:"data/nyc.pack.z",lazy:true}};`;
 } else {
-  // --artifact: the Claude app caps a page at 16 MB, so its copy leaves out the bundled starter tiles (New York and the world map stay)
-  const inline=process.argv.includes('--artifact')?{}:Object.fromEntries(mapManifest.entries.map(k=>[k,pack(mapSource+'/'+tileFile(k))]));
+  // Claude's smaller copy includes the four LINZ town tiles and matching
+  // elevation; other large starter packs remain hosted/full-download only.
+  const localSet=new Set(Object.keys(linzMurchison).flatMap(key=>{
+    const [x,y]=key.split('/').map(Number);
+    return ['vector/14/'+key,`terrain/12/${x>>2}/${y>>2}`,`terrain/9/${x>>5}/${y>>5}`];
+  }));
+  const inline=Object.fromEntries(mapManifest.entries
+    .filter(k=>!process.argv.includes('--artifact')||localSet.has(k))
+    .map(k=>[k,pack(mapSource+'/'+tileFile(k))]));
   data = `window.__MERIDIAN_DATA__={world:"${pack('data/world.pack')}",nyc:"${pack('data/nyc.pack')}"};window.__MERIDIAN_INLINE_MAP__=${JSON.stringify(inline)};`;
 }
 const depthDir='data/bathymetry';

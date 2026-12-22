@@ -1,3 +1,4 @@
+import linzMurchison from './local/linz-murchison.json' with {type:'json'};
 import {roadMeta,createRoadLabels} from './road-detail.js';
 import { mappedWaterType } from './water-types.js';
 // Turns one OpenMapTiles vector tile (OpenFreeMap, z14) into the game's arrays, already projected into the current local frame.
@@ -58,7 +59,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
   const road = { cls: [], flag: [], dir: [], walk: [], layer:[], form:[], lanes:[], surface:[], names:[], vstart: [0], v: [] };
   const water = new PolySet(), parks = new PolySet(), flow = [];
   const places = [];
-  let seen = 0, untagged = 0, heightsFromOverture = 0, addedFromOverture = 0;
+  let seen = 0, untagged = 0, heightsFromOverture = 0, addedFromOverture = 0, addedFromLINZ = 0;
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf || 0);
   if (bytes.length) {
     const vt = new VectorTile(new PbfReader(bytes));
@@ -86,14 +87,16 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
       bld.key.push(`${cy.toFixed(5)},${cx.toFixed(5)},${Math.round(h * 10)},${Math.round(mh * 10)}`); // stable across data updates: where it is and its size (stacked parts share a centre), not its order in the tile
     };
     const ov = overtureFootprints(extra?.overture, x, y, z), osmGrid = new FootprintGrid();
+    const localRings=z===14?linzMurchison[x+'/'+y]??[]:[];
     if (L.building) for (let i = 0; i < L.building.length; i++) {
       const ft = L.building.feature(i), p = ft.properties;
       if (p.hide_3d) continue;
       for (const poly of polysOf(ft.toGeoJSON(x, y, z).geometry)) {
         const outer = poly[0];
         let cx = 0, cy = 0; for (const q of outer) { cx += q[0]; cy += q[1]; } cx /= outer.length; cy /= outer.length;
-        if (!inTile(cx, cy)) continue; // the neighbouring tile owns it
-        osmGrid.add(outer);
+        const here=inTile(cx,cy);
+        if(here||localRings.length)osmGrid.add(outer); // buffered neighbour also suppresses duplicate LINZ roofs
+        if(!here)continue; // the neighbouring tile owns it
         let h = Number(p.render_height), mh = Number(p.render_min_height) || 0;
         if (!(Number.isFinite(h) && h > 0 && h !== DEFAULT_H)) { // OpenMapTiles' 5 m stands for "unknown": ask Overture
           const o = ov.at(cx, cy);
@@ -102,9 +105,23 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
         if (!extra?.onlyNew) emit(outer, h, mh, typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? parseInt(p.colour.slice(1), 16) : 0, cx, cy);
       }
     }
+    const linzGrid=new FootprintGrid();
+    for(const [id,coords] of localRings){
+      let a=1720000000,b=-420000000,cx=0,cy=0;const ring=[];
+      for(let i=0;i<coords.length;i+=2){a+=coords[i];b+=coords[i+1];const lon=a/1e7,lat=b/1e7;ring.push([lon,lat]);cx+=lon;cy+=lat;}
+      cx/=ring.length;cy/=ring.length;
+      if(!inTile(cx,cy)||osmGrid.overlapsBox(ring)||linzGrid.overlapsBox(ring))continue;
+      // Height isn't in the LINZ roof outline layer. Preserve the normal estimate.
+      if(!extra?.onlyNew){
+        const before=bld.n.length;emit(ring,NaN,0,0,cx,cy);
+        if(bld.n.length>before){bld.key[bld.key.length-1]='linz:'+id;addedFromLINZ++;}
+        else continue;
+      }else if(area(toLocalRing(ring))<12)continue;
+      linzGrid.add(ring);
+    }
     // buildings only Overture knows (machine-mapped from aerial imagery by Microsoft and Google, or Esri community maps)
     if (!extra?.heightsOnly) for (const o of ov.list) {
-      if (o.fromOsm || !inTile(o.cx, o.cy) || osmGrid.covers(o.cx, o.cy)) continue;
+      if (o.fromOsm || !inTile(o.cx, o.cy) || osmGrid.covers(o.cx, o.cy) || linzGrid.overlapsBox(o.ring)) continue;
       const before = bld.n.length;
       emit(o.ring, o.h, o.minh, 0, o.cx, o.cy); addedFromOverture += bld.n.length-before;
     }
@@ -171,7 +188,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
     r_layer:Int8Array.from(road.layer),r_form:Uint8Array.from(road.form),r_lanes:Uint8Array.from(road.lanes),r_surface:Uint8Array.from(road.surface),
     w_line: Float32Array.from(flow), ...water.arrays('w'), ...parks.arrays('p'),
   };
-  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays, roadNames:road.names, keys: bld.key, places, stats: { buildings: bld.n.length, seen, untagged, heightsFromOverture, addedFromOverture, roads: road.cls.length } };
+  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays, roadNames:road.names, keys: bld.key, places, stats: { buildings: bld.n.length, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, roads: road.cls.length } };
 }
 
 /** Typed arrays to hand to postMessage as transferables. */
@@ -192,6 +209,20 @@ export class FootprintGrid {
     let w = Infinity, e = -Infinity, s = Infinity, n = -Infinity; for (const q of ring) { if (q[0] < w) w = q[0]; if (q[0] > e) e = q[0]; if (q[1] < s) s = q[1]; if (q[1] > n) n = q[1]; }
     if (e - w > 0.02 || n - s > 0.02) return; // a mapping error, not a building
     for (let gx = Math.floor(w / CELL); gx <= Math.floor(e / CELL); gx++) for (let gy = Math.floor(s / CELL); gy <= Math.floor(n / CELL); gy++) { const k = `${gx},${gy}`; let c = this.cells.get(k); if (!c) this.cells.set(k, (c = [])); c.push([ring, item]); }
+  }
+  /** Conservative merge: never overlay two roof outlines with intersecting bounds. */
+  overlapsBox(ring) {
+    const bounds=r=>{let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity;for(const [x,y] of r){w=Math.min(w,x);s=Math.min(s,y);e=Math.max(e,x);n=Math.max(n,y);}return {w,s,e,n};};
+    const {w,s,e,n}=bounds(ring);
+    if(e-w>.02||n-s>.02)return true;
+    const seen=new Set();
+    for(let x=Math.floor(w/CELL);x<=Math.floor(e/CELL);x++)for(let y=Math.floor(s/CELL);y<=Math.floor(n/CELL);y++){
+      for(const [other] of this.cells.get(x+','+y)??[]){
+        if(seen.has(other))continue;seen.add(other);const q=bounds(other);
+        if(e>=q.w&&q.e>=w&&n>=q.s&&q.n>=s)return true;
+      }
+    }
+    return false;
   }
   find(lon, lat) { const c = this.cells.get(cellKey(lon, lat)); if (c) for (const [ring, item] of c) if (inRing(lon, lat, ring)) return item; return null; }
   covers(lon, lat) { return !!this.find(lon, lat); }

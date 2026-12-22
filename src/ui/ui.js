@@ -160,7 +160,7 @@ export class UI {
     this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick to fly · drag to look · Up / Down to climb · turn the phone sideways' : 'Arrows fly and turn · Space up · C down · Shift boost · mouse to look (click first) · U hides the HUD · Tab menu · H all controls');
     this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:16px;opacity:0;transition:opacity .4s' });
     R.append(this.placeEl, this.speedo, this.objEl, h('div', { class: 'box mm' }, this.mm), this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
-    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · Overture Maps Foundation · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Photos: USDA, USGS · Sentinel-2 cloudless - s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017) · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
+    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · Toitū Te Whenua Land Information New Zealand (CC BY 4.0) · Overture Maps Foundation · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Photos: USDA, USGS · Sentinel-2 cloudless - s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017) · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
     this.placeShowT = 0; this._repSeen = null; this.repShowT = 0;
     this.setHud(this.g.state.flags.hud !== false);
   }
@@ -326,7 +326,7 @@ export class UI {
 
   _mapDetail(){
     const g=this.g,h=g.state.hero,r=g.stream.coverageAt(h.lat,h.lon);
-    if(r.mode==='mapped')return `Current tile: ${r.roads} mapped road sections · ${r.buildings} mapped building footprints${r.supplement ? ` (${r.supplement} from Overture)` : ''}.`;
+    if(r.mode==='mapped')return `Current tile: ${r.roads} mapped road sections · ${r.buildings} mapped building footprints${r.supplement ? ` · ${r.supplement} from Overture` : ''}${r.localFootprints ? ` · ${r.localFootprints} from LINZ` : ''}.`;
     if(r.mode==='open')return 'Current tile: mapped water or open land; no roads or buildings in this tile.';
     if(r.mode==='loading')return 'Current tile: requesting local map detail. The global overview is already available.';
     return 'Current tile: global overview only. Local detail is unavailable here right now.';
@@ -622,6 +622,11 @@ export class UI {
     };
     draw(); // the baked picture, then cities, crises, the fortress, work and you on top
     const go = (lat, lon, name) => { g.teleport(lat, lon, 700); this.toast(`Arrived: ${name}`, 3); this.setOpen(null); };
+    const visitSpot = ({lat,lon,label}) => {
+      g.teleport(lat,lon,45);
+      g.fs.yaw=g.aim.yaw=g.state.hero.yaw=0;g.aim.pitch=-.34;
+      this.toast(`Arrived: ${label}`,3);this.setOpen(null);
+    };
     const watch = (site) => {
       // Set the arrival just south of the sighting, facing the habitat.
       g.teleport(site.lat - .00036, site.lon, site.species === 'gull' ? 27 : 16);
@@ -685,7 +690,9 @@ export class UI {
         : `Search ${PLACE_COUNT.toLocaleString()} named places offline, or enter latitude, longitude. Street and building detail varies with map coverage.`;
       list.replaceChildren(...matches.map(ct => {
         const label = [...new Set([ct.name, ct.region, ct.country].filter(Boolean))].join(', ');
-        return h('button', { style: 'margin:3px', onclick: () => go(ct.lat, ct.lon, label) }, label);
+        const town=h('button', { style: 'margin:3px', onclick: () => go(ct.lat, ct.lon, label) }, label);
+        if(!ct.spot)return town;
+        return h('div',{},town,h('button',{style:'margin:3px',onclick:()=>visitSpot(ct.spot)},'Reviewed spot: '+ct.spot.label));
       }));
     };
     const inp = h('input', {
