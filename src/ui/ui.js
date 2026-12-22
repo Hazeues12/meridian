@@ -390,31 +390,46 @@ export class UI {
   }
 
   _objective() {
-    const g = this.g, fs = g.fs, hear = g.powers.hearing, reach = hear ? 40000 : 4000; let best = null, bd = 1e12;
+    const g = this.g, fs = g.fs, hear = g.powers.hearing, reach = hear ? 40000 : 4000;
+    this.objBar.wrap.style.visibility = 'hidden';
+    this.arrow.style.visibility = 'hidden';
+    if (g.space?.active) { this.objEl.style.display = 'none'; return; }
+    // Automatic alerts can set trackedRescue while an unrelated player route is
+    // underway. The explicit Map choice remains authoritative until Dispatch is chosen.
+    if (g.nav?.to?.source === 'travel') this.trackedRescue = null;
+    let explicit = null, nearest = null, bd = Infinity, trackedOpen = false;
     for (const i of g.director.active()) {
       if (i.status !== 'open') continue;
+      if (i.id === this.trackedRescue) trackedOpen = true;
       const s = g.director.guideTo(i);
       if (!s) continue;
       const d = Math.hypot(s.x - fs.x, s.z - fs.z);
-      if (i.id === this.trackedRescue) { best = { i, s, d }; break; }
-      if (d < bd && d < reach) { bd = d; best = { i, s, d }; }
+      if (i.id === this.trackedRescue) explicit = { i, s, d };
+      if (d < bd && d < reach) { bd = d; nearest = { i, s, d }; }
     }
-    const arc = !best && !g.space?.active ? g.arcs?.current() : null, navNow = !best && !g.space?.active ? g.nav?.info() : null;
-    if (arc) { // a story mission: its step, with the arrow and distance when it has a place to go
-      this.objEl.style.display = 'block'; this.objTitle.textContent = arc.title; this.objGoal.textContent = TOUCH ? touchGoal(this.words(arc.text)) : arc.text;
-      if (navNow) { this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${navNow.brg - g.aim.yaw}rad)`; this.objMeta.textContent = `${navNow.km < 10 ? navNow.km.toFixed(1) : Math.round(navNow.km).toLocaleString('en-US')} km ${navNow.word} · about ${timeWords(navNow.eta)}`; }
-      else { this.arrow.style.visibility = 'hidden'; this.objMeta.textContent = ''; }
+    if (!trackedOpen) this.trackedRescue = null;
+    let best = explicit;
+    const nav = !best ? g.nav?.info() : null;
+    const arc = !best && nav?.source !== 'travel' ? g.arcs?.current() : null;
+    const navText = n => `${n.km < 10 ? n.km.toFixed(1) : Math.round(n.km).toLocaleString('en-US')} km ${n.word}${n.speed >= 5 ? ' · about ' + timeWords(n.eta) : ' · start moving for ETA'}`;
+    const point = n => { this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${n.brg - g.aim.yaw}rad)`; };
+    if (arc) {
+      this.objEl.style.display = 'block'; this.objTitle.textContent = arc.title;
+      this.objGoal.textContent = TOUCH ? touchGoal(this.words(arc.text)) : this.words(arc.text);
+      if (nav?.source === 'story') { point(nav); this.objMeta.textContent = navText(nav); }
+      else this.objMeta.textContent = 'Menu → Missions → Show me the way';
       return;
     }
-    const tr = !best && !g.space?.active && !g.nav?.to ? g.training?.current() : null;
-    if (tr) { this.objEl.style.display = 'block'; this.arrow.style.visibility = 'hidden'; this.objTitle.textContent = tr.title; this.objGoal.textContent = TOUCH ? touchGoal(this.words(tr.text)) : tr.text; this.objMeta.textContent = tr.need > 1 ? `${tr.need >= 100 ? Math.round(tr.n) + ' / ' + tr.need + ' m' : tr.n + ' / ' + tr.need}` : ''; return; }
-    const nav = !best && !g.space?.active ? g.nav?.info() : null;
-    if (nav) { // flying to a chosen place: the arrow points along the great circle, with distance and time
-      this.objEl.style.display = 'block'; this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${nav.brg - g.aim.yaw}rad)`;
+    if (nav) {
+      this.objEl.style.display = 'block'; point(nav);
       this.objTitle.textContent = `To ${nav.name}${g.nav.auto ? ' · autopilot' : ''}`;
-      this.objGoal.textContent = `${nav.km < 10 ? nav.km.toFixed(1) : Math.round(nav.km).toLocaleString('en-US')} km ${nav.word} · about ${timeWords(nav.eta)} at this speed${g.nav.auto ? '' : ' · fly up high (speed 5) for the fastest trip'}`;
-      this.objMeta.textContent = ''; return;
+      this.objGoal.textContent = navText(nav);
+      this.objMeta.textContent = g.nav.auto ? 'Steer to take over' : 'World map → Cancel route';
+      return;
     }
+    best ||= nearest;
+    const tr = !best ? g.training?.current() : null;
+    if (tr) { this.objEl.style.display = 'block'; this.objTitle.textContent = tr.title; this.objGoal.textContent = TOUCH ? touchGoal(this.words(tr.text)) : tr.text; this.objMeta.textContent = tr.need > 1 ? `${tr.need >= 100 ? Math.round(tr.n) + ' / ' + tr.need + ' m' : tr.n + ' / ' + tr.need}` : ''; return; }
     this.objEl.style.display = best && !this.g.space?.active ? 'block' : 'none';
     if (!best) return;
     const { i, s, d } = best, T = INCIDENT_TYPES[i.type], brg = Math.atan2(s.x - fs.x, -(s.z - fs.z));
@@ -499,9 +514,10 @@ export class UI {
   _tDispatch(b) {
     const g = this.g;
     const open = g.director.active().filter((i) => i.status === 'open');
-    const track = (i) => { this.trackedRescue = i.id; this.setOpen(null); this.toast('Follow the orange beacon', 3); };
+    const track = (i) => { g.nav?.clear(); this.trackedRescue = i.id; g.save(); this.setOpen(null); this.toast('Follow the orange beacon', 3); };
     b.append(h('h3', {}, 'Rescue Dispatch'),
-      h('p', { class: 'muted' }, 'Pick up a rescue call, follow its orange beacon, and get down to street level to help. Or resume and explore on your own.'));
+      h('p', { class: 'muted' }, 'Pick up a rescue call, follow its orange beacon, and get down to street level to help. Tracking a call switches off your previous route.'),
+      open.some(i => i.id === this.trackedRescue) ? h('button', { onclick: () => { this.trackedRescue = null; this._again(); } }, 'Use nearby alerts instead') : null);
     for (const i of open) {
       const r = g.director.rescueAt(i, g.fs);
       b.append(h('div', { class: 'card' }, h('b', {}, `${INCIDENT_TYPES[i.type].label} · ${i.place}`),
@@ -722,10 +738,23 @@ export class UI {
       }
       const F = g.state.fortress.site; if (F) { const [x, y] = P(F.lat, F.lon); c.fillStyle = '#7fd8ff'; c.beginPath(); c.moveTo(x, y - 7); c.lineTo(x + 5, y + 5); c.lineTo(x - 5, y + 5); c.fill(); c.fillText('Fortress', x + 7, y + 4); }
       const Wk = g.state.life.work; if (Wk) { const [x, y] = P(Wk.lat, Wk.lon); c.fillStyle = '#8dffb0'; c.fillRect(x - 3, y - 3, 6, 6); c.fillText('Work', x + 6, y + 4); }
+      if (g.nav?.to) {
+        const [x,y] = P(g.nav.to.lat,g.nav.to.lon);
+        c.strokeStyle='#ffd25a';c.lineWidth=2;c.beginPath();c.arc(x,y,7,0,Math.PI*2);c.stroke();
+        c.fillStyle='#ffd25a';c.font='11px system-ui';c.fillText('Route', x+9, y-7);
+      }
       this.ext.drawMap(c, P); // villain alerts, world-ending targets, live events
       const hx = ((g.state.hero.lon + 180) / 360) * W, hy = ((90 - g.state.hero.lat) / 180) * H; c.strokeStyle = '#ff5a3c'; c.lineWidth = 2; c.beginPath(); c.arc(hx, hy, 6, 0, 7); c.stroke();
     };
     draw(); // the baked picture, then cities, crises, the fortress, work and you on top
+    const setRoute = (name,lat,lon,auto) => { if (g.nav?.set(name,lat,lon,auto)) { g.save(); this.setOpen(null); } };
+    const routeInfo = g.nav?.info();
+    const routeCard = routeInfo ? h('div',{class:'card',id:'active-route'},
+      h('b',{},g.nav.auto?'Autopilot destination':'Tracked destination'),
+      h('div',{},routeInfo.name),
+      h('p',{class:'muted'},`${routeInfo.km.toFixed(1)} km ${routeInfo.word} · ${routeInfo.source==='story'?'Story mission':'Travel route'}`),
+      g.nav.auto ? h('button',{id:'manual-route',onclick:()=>{g.nav.stopAuto();this.renderMap();}},'Switch to manual') : null,
+      h('button',{id:'cancel-route',onclick:()=>{g.nav.clear();g.save();this.renderMap();}},'Cancel route')) : null;
     const go = (lat, lon, name) => { g.teleport(lat, lon, 700); this.toast(`Arrived: ${name}`, 3); this.setOpen(null); };
     const visitSpot = ({lat,lon,label}) => {
       g.teleport(lat,lon,45);
@@ -785,7 +814,7 @@ export class UI {
     let queryClock=0,searchTimer;
     const renderMatches=matches=>list.replaceChildren(...matches.map(ct=>{
       const label=[...new Set([ct.name,ct.region,ct.country].filter(Boolean))].join(', ');
-      const town=h('span',{},h('button',{style:'margin:3px',onclick:()=>go(ct.lat,ct.lon,label)},label),h('button',{style:'margin:3px',title:'Fly there yourself, with an arrow showing the way',onclick:()=>{this.g.nav?.set(label,ct.lat,ct.lon,false);this.setOpen(null);}},'Fly there'),h('button',{style:'margin:3px',onclick:()=>{this.g.nav?.set(label,ct.lat,ct.lon,true);this.setOpen(null);}},'Autopilot'));
+      const town=h('span',{},h('button',{style:'margin:3px',onclick:()=>go(ct.lat,ct.lon,label)},label),h('button',{style:'margin:3px',title:'Fly there yourself, with an arrow showing the way',onclick:()=>setRoute(label,ct.lat,ct.lon,false)},'Fly there'),h('button',{style:'margin:3px',onclick:()=>setRoute(label,ct.lat,ct.lon,true)},'Autopilot'));
       if(!ct.spot)return town;
       return h('div',{},town,h('button',{style:'margin:3px',onclick:()=>visitSpot(ct.spot)},'Reviewed spot: '+ct.spot.label));
     }));
@@ -816,7 +845,7 @@ export class UI {
       if(coords){
         const label=`${coords.lat}, ${coords.lon}`;
         mapStatus.textContent='Coordinate match';
-        list.replaceChildren(h('button',{onclick:()=>go(coords.lat,coords.lon,label)},`Travel to ${label}`));
+        list.replaceChildren(h('div',{class:'map-actions'},h('button',{onclick:()=>go(coords.lat,coords.lon,label)},`Travel to ${label}`),h('button',{onclick:()=>setRoute(label,coords.lat,coords.lon,false)},'Fly there'),h('button',{onclick:()=>setRoute(label,coords.lat,coords.lon,true)},'Autopilot')));
         return;
       }
       const local=raw?findPlaces(raw):cities.filter(ct=>ct.pop>8e6).sort((a,b)=>b.pop-a.pop).slice(0,12);
@@ -864,7 +893,7 @@ export class UI {
       offlineStatus().then(s=>{if(s?.ready){download.textContent='Offline pack ready';download.disabled=true;offline.textContent='City and rural map packs are ready on this device.';}}).catch(()=>{});
     } else this._offlineRow=h('div',{class:'muted'},'Standalone build: global overview and bundled city and rural map detail are already in this file.');
     this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, 'Close (M)')),
-      h('div',{class:'muted'},this._mapDetail()),
+      h('div',{class:'muted'},this._mapDetail()), routeCard,
       h('div', { class: 'muted' }, 'Tap anywhere to travel. Detailed buildings, roads and elevation stream where mapped; recently visited tiles may be kept on this device. The global overview is built in.'),
       this._offlineRow,
       h('h3', {}, 'Find a place'), h('div', {style:'margin:8px 0'},inp,h('button',{style:'margin-left:8px',onclick:()=>go(40.758,-73.9855,'Times Square, New York')},'Home: New York')),mapStatus,list,pointList,cv,

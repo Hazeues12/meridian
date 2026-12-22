@@ -31,13 +31,30 @@ export class HeroicsUI {
   _missions(b) {
     const g = this.g, h = this.h, A = g.arcs; if (!A) return;
     const cur = A.active(); b.append(h('h3', {}, 'Story missions'), h('div', { class: 'muted' }, 'Each mission follows one villain through a real city: meet a contact, track down what the villain left behind, then stop them. Finishing one gives a skill point.'));
-    if (cur) { const c = A.current(); b.append(h('div', { style: 'margin:10px 0;padding:10px;border:1px solid #c9a227;border-radius:10px' }, h('b', {}, c.title), h('div', {}, c.text), h('div', { style: 'margin-top:6px' }, h('button', { onclick: () => { A._guide(); g.ui.setOpen(null); } }, 'Show me the way'), ' ', h('button', { onclick: () => { A.abandon(); this.ui._again(); } }, 'Give up')))); }
+    const confirm = (event, label, action) => {
+      if (event.target.dataset.confirm !== 'yes') {
+        event.target.dataset.confirm = 'yes'; event.target.textContent = label; return;
+      }
+      action();
+    };
+    if (cur) {
+      const c = A.current(), paused = g.nav?.to?.source !== 'story' || g.ui.trackedRescue != null;
+      b.append(h('div', { style: 'margin:10px 0;padding:10px;border:1px solid #c9a227;border-radius:10px' },
+        h('b', {}, c.title), h('div', {}, c.text),
+        paused ? h('p', {class:'muted'}, 'Mission progress is saved. Select Show me the way to return to its route.') : null,
+        h('div', { style: 'margin-top:6px' },
+          h('button', { onclick: () => { A._guide(); g.save?.(); g.ui.setOpen(null); } }, 'Show me the way'), ' ',
+          h('button', { onclick: e => confirm(e, 'Confirm give up (progress lost)', () => { A.abandon(); this.ui._again(); }) }, 'Give up'))));
+    }
     for (const a of A.list()) {
       const V = VILLAIN[a.villain], state = a.done ? 'Done' : a.active ? 'In progress' : a.locked ? 'Villain locked away' : '';
       b.append(h('div', { style: 'margin:8px 0;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:9px' },
         h('div', {}, h('b', {}, a.title), ` · ${V.name} · ${V.city}`, state ? h('span', { class: 'muted' }, ` · ${state}`) : ''),
         h('div', { style: 'font-size:13px;opacity:.85' }, `${a.contact.name}, ${a.contact.role}, needs you at ${a.place}. ${V.power}.`),
-        !a.active && !a.locked ? h('button', { style: 'margin-top:5px', onclick: () => { A.start(a.villain); g.ui.setOpen(null); } }, a.done ? 'Play again' : 'Start') : ''));
+        !a.active && !a.locked ? h('button', { style: 'margin-top:5px', onclick: e => {
+          const start = () => { A.start(a.villain); g.ui.setOpen(null); };
+          if (cur) confirm(e, 'Confirm switch (current progress lost)', start); else start();
+        } }, cur ? 'Switch mission' : a.done ? 'Play again' : 'Start') : ''));
     }
   }
 

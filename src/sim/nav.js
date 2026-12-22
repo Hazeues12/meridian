@@ -9,19 +9,49 @@ export function bearing(a1, o1, a2, o2) { const y = Math.sin((o2 - o1) * D) * Ma
 export const compass16 = (rad) => ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(((rad / D + 360) % 360) / 22.5) % 16];
 export const timeWords = (s) => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 
+const route = (name, lat, lon, source = 'travel') =>
+  typeof name === 'string' && name.trim() && Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lon) && Math.abs(lon) <= 180
+    ? { name: name.trim().slice(0, 180), lat, lon, source: source === 'story' ? 'story' : 'travel' } : null;
+
 export class Nav {
-  constructor(game) { this.g = game; this.to = null; this.auto = false; }
-  set(name, lat, lon, auto = false) { this.to = { name, lat, lon }; this.auto = auto; this.g.ui?.toast?.(`Heading for ${name}${auto ? ' on autopilot (any steering takes over)' : ': follow the arrow'}`, 4); }
-  clear() { this.to = null; this.auto = false; }
+  constructor(game) {
+    this.g = game;
+    const saved = game.state?.navigation;
+    const old = saved?.target;
+    const story = game.arcs?.guidanceTarget?.();
+    // Restore the actual mission's current target, not a stale saved clue.
+    // Previous versions did not save a route at all: recover active story guidance.
+    this.to = (old?.source === 'story' || saved === undefined && story)
+      ? (story ? route(story.name, story.lat, story.lon, 'story') : null)
+      : old ? route(old.name, old.lat, old.lon, old.source) : null;
+    this.auto = false; // a reload never silently takes control of the hero
+    this._persist();
+  }
+  _persist() { if (this.g.state) this.g.state.navigation = { target: this.to ? { ...this.to } : null }; }
+  set(name, lat, lon, auto = false, source = 'travel') {
+    const next = route(name, lat, lon, source);
+    if (!next) return false;
+    this.to = next; this.auto = !!auto;
+    if (this.g.ui) this.g.ui.trackedRescue = null;
+    this._persist();
+    this.g.ui?.toast?.(`Heading for ${next.name}${auto ? ' on autopilot (any steering takes over)' : ': follow the arrow'}`, 4);
+    return true;
+  }
+  clear(source = null) {
+    if (source && this.to?.source !== source) return false;
+    this.to = null; this.auto = false; this._persist(); return true;
+  }
+  stopAuto() { this.auto = false; }
+
   /** Where the destination is from here: km, bearing, compass word, time at current speed. */
   info() {
     if (!this.to) return null; const g = this.g, ll = g.frame.toLL(g.fs.x, g.fs.z), km = greatCircleKm(ll.lat, ll.lon, this.to.lat, this.to.lon), brg = bearing(ll.lat, ll.lon, this.to.lat, this.to.lon), sp = Math.max(1, Math.hypot(g.fs.vx, g.fs.vz));
-    return { km, brg, word: compass16(brg), eta: (km * 1000) / sp, name: this.to.name };
+    return { km, brg, word: compass16(brg), eta: (km * 1000) / sp, name: this.to.name, source: this.to.source, speed: Math.hypot(g.fs.vx, g.fs.vz) };
   }
   /** Each frame while flying on Earth: autopilot steers onto the great circle, climbs to cruise, and lands. */
   update(dt, inp) {
     const g = this.g, n = this.info(); if (!n || g.space?.active) return;
-    if (n.km < 0.6 && g.fs.grounded) { g.ui?.toast?.(`You have arrived: ${n.name}`, 4); this.clear(); return; }
+    if (n.source !== 'story' && n.km < 0.6 && g.fs.grounded) { g.ui?.toast?.(`You have arrived: ${n.name}`, 4); this.clear(); g.save?.(); return; }
     if (!this.auto) return;
     if (inp.mouseMoved || inp.turn || inp.toggleFly) { this.auto = false; g.ui?.toast?.('Autopilot off', 2); return; }
     const a = g.aim, fs = g.fs, yaw = n.brg; // bearing clockwise from north = the game's yaw (0 looks north, +π/2 east)

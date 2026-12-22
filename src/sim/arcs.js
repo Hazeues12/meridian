@@ -39,18 +39,20 @@ export class Arcs {
   constructor(game) {
     this.g = game; const s = (game.state.arcs ||= {}); s.done ||= []; this.s = s;
     this.beacon = null;
+    // A saved final step must be able to resume even before an alert exists.
+    this._retry = s.step === 2 && s.id && game.heroics?.villains?.alert?.id !== s.id ? 0 : null;
     game.bus?.on?.('incident:end', ({ incident: i, outcome }) => { const a = this.active(); if (a && this.s.step === 2 && i?.type === `v_${a.villain}`) { if (outcome === 'success' || i.hazard <= 0) this._finish(true); else this._finish(false); } });
   }
   active() { return this.s.id ? ARC[this.s.id] : null; }
   list() { return ARCS.map((a) => ({ ...a, done: this.s.done.includes(a.villain), active: this.s.id === a.villain, locked: this.g.heroics?.villains?.s?.roster?.[a.villain]?.status === 'vault' })); }
   start(id) {
     const a = ARC[id]; if (!a) return false;
-    Object.assign(this.s, { id, step: 0, found: [] }); this._guide();
+    this._retry = null; Object.assign(this.s, { id, step: 0, found: [] }); this._guide();
     this.g.ui?.toast?.(`Mission: ${a.title}. ${a.contact.name} has asked for you in ${VILLAIN[id].city}.`, 5); this.g.save?.(); return true;
   }
-  abandon() { this.s.id = null; this.g.nav?.clear?.(); this._beaconOff(); }
+  abandon() { this.s.id = null; this._retry = null; this.g.nav?.clear?.('story'); this._beaconOff(); this.g.save?.(); }
   /** The objective box shows this when nothing more urgent is on. */
-  current() { const a = this.active(); if (!a) return null; return { title: `Mission · ${a.title} (${this.s.step + 1}/3)`, text: stepText(a, this.s), n: this.s.found?.length || 0, need: this.s.step === 1 ? CLUES : 1 }; }
+  current() { const a = this.active(); if (!a) return null; return { title: `Mission · ${a.title} (${this.s.step + 1}/3)`, text: this.s.step === 2 && this.g.heroics?.villains?.alert && this.g.heroics.villains.alert.id !== a.villain ? 'Another villain alert is active. Resolve it first; this mission will resume.' : stepText(a, this.s), n: this.s.found?.length || 0, need: this.s.step === 1 ? CLUES : 1 }; }
   _target() {
     const a = this.active(); if (!a) return null;
     if (this.s.step === 0) return { name: a.place, lat: a.lat, lon: a.lon, r: MEET_R };
@@ -58,19 +60,35 @@ export class Arcs {
     return null;
   }
   _here() { const fs = this.g.fs; return this.g.frame.toLL(fs.x, fs.z); }
-  _guide() { const t = this._target(); if (t && this.g.nav) this.g.nav.set(t.name, t.lat, t.lon); }
+  guidanceTarget() {
+    const a = this.active(); if (!a) return null;
+    if (this.s.step !== 2) return this._target();
+    const V = VILLAIN[a.villain], al = this.g.heroics?.villains?.alert;
+    const loc = al?.id === a.villain ? al : V;
+    return { name: V.name + ' · ' + V.city, lat: loc.lat, lon: loc.lon };
+  }
+  _guide(explicit = true) {
+    const nav = this.g.nav, t = this.guidanceTarget();
+    // Advancing a mission cannot steal a destination or rescue the player chose.
+    if (!t || !nav || !explicit && (nav.to?.source === 'travel' || this.g.ui?.trackedRescue != null)) return false;
+    return nav.set(t.name, t.lat, t.lon, false, 'story');
+  }
   _xp(n = STEP_XP) { const k = this.g.kits; if (!k) return; const up = k.skills.gain(k.a.id, n); if (up) this.g.ui?.toast?.(`Level up: a new skill point (Menu → Skills)`, 4); }
   update(dt) {
     const a = this.active(); if (!a || this.g.space?.active) { this._beaconOff(); return; }
+    if (this.g.paused) return;
+    if (this.s.step === 2 && this._retry != null) {
+      this._retry -= dt; if (this._retry <= 0) { this._retry = null; this._confront(a); }
+    }
     const t = this._target(), fs = this.g.fs;
     if (t) {
       const here = this._here(), km = kmBetween(here.lat, here.lon, t.lat, t.lon), agl = fs.y - (this.g.env?.groundAt?.(fs.x, fs.z) ?? 0);
       this._beaconAt(t, km);
       if (km * 1000 < t.r && agl < 120) {
-        if (this.s.step === 0) { this.s.step = 1; this._xp(); this.g.ui?.toast?.(`${a.contact.name}: "${VILLAIN[a.villain].name} has been here. Find the ${a.traces} before they strike."`, 6); this.g.audio?.sfx?.('cast'); this._guide(); }
+        if (this.s.step === 0) { this.s.step = 1; this._xp(); this.g.ui?.toast?.(`${a.contact.name}: "${VILLAIN[a.villain].name} has been here. Find the ${a.traces} before they strike."`, 6); this.g.audio?.sfx?.('cast'); this._guide(false); }
         else if (this.s.step === 1) {
           this.s.found.push(t.k); this._xp(30); this.g.fx?.emit('magic', [fs.x, fs.y, fs.z], 30, [0, 3, 0], 3); this.g.audio?.sfx?.('ward');
-          if (this.s.found.length >= CLUES) { this.s.step = 2; this._xp(); this._beaconOff(); this.g.nav?.clear?.(); this._confront(a); } else { this.g.ui?.toast?.(`Trace ${this.s.found.length} of ${CLUES} found`, 2.5); this._guide(); }
+          if (this.s.found.length >= CLUES) { this.s.step = 2; this._xp(); this._beaconOff(); this._confront(a); this._guide(false); } else { this.g.ui?.toast?.(`Trace ${this.s.found.length} of ${CLUES} found`, 2.5); this._guide(false); }
         }
         this.g.save?.();
       }
@@ -89,7 +107,7 @@ export class Arcs {
     const a = this.active(); if (!a) return;
     if (won) { if (!this.s.done.includes(a.villain)) this.s.done.push(a.villain); const k = this.g.kits; if (k) { k.skills.of(k.a.id).points++; this._xp(120); } this.g.ui?.toast?.(`Mission complete: ${a.title}. ${a.contact.name} thanks you. (+1 skill point)`, 6); this.g.bus?.emit('arc:done', { id: a.villain }); }
     else this.g.ui?.toast?.(`${VILLAIN[a.villain].name} got away. You can try the mission again from the Missions list.`, 6);
-    this.s.id = null; this._beaconOff(); this.g.save?.();
+    this.s.id = null; this._retry = null; this.g.nav?.clear?.('story'); this._beaconOff(); this.g.save?.();
   }
   _beaconAt(t, km) {
     const g = this.g; if (!this.beacon) { this.beacon = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd25a, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false })); this.beacon.frustumCulled = false; g.scene.add(this.beacon); }

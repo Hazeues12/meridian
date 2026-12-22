@@ -50,10 +50,11 @@ try {
     if (touch) await page.tap('button[data-track-call]'); else await resume.click();
 
     // Put the player within the beacon's reach to exercise the shipped hold control and full outcome.
-    const setAltitude = (height) => page.evaluate((height) => {
-      const g = window.__meridian, s = g.director.siteOf(g.ui.trackedRescue).access;
-      Object.assign(g.fs, { x: s.x, z: s.z, y: s.y + height, vx: 0, vy: 0, vz: 0, mode: 'fly' });
-    }, height);
+    const setAltitude = (height) => page.evaluate((height, id) => {
+      const g = window.__meridian, s = g.director.siteOf(id)?.access;
+      if (!s) return false;
+      Object.assign(g.fs, { x: s.x, z: s.z, y: s.y + height, vx: 0, vy: 0, vz: 0, mode: 'fly' }); return true;
+    }, height, tracked.id);
     await setAltitude(80);
     await step(3);
     assert.match(await page.evaluate(() => window.__meridian.ui.objGoal.textContent), /Descend/);
@@ -66,7 +67,9 @@ try {
       await page.touchscreen.touchStart(r.x + r.width / 2, r.y + r.height / 2);
     } else await page.keyboard.down('e');
     for (let k = 0; k < 30; k++) {
-      await setAltitude(5);
+      const open = await page.evaluate(id=>window.__meridian.director.active().some(i=>i.id===id&&i.status==='open'),tracked.id);
+      if (!open) break;
+      assert.ok(await setAltitude(5), 'open call still has a rescue access point');
       await step(10);
     }
     if (touch) await page.touchscreen.touchEnd(); else await page.keyboard.up('e');
@@ -76,6 +79,8 @@ try {
     }, tracked.id);
     assert.equal(outcome.incident.status, 'success', JSON.stringify(outcome));
     assert.ok(outcome.saved > before);
+    await step(1);
+    assert.notEqual(await page.evaluate(()=>window.__meridian.ui.trackedRescue),tracked.id,'completed call stops being tracked');
     assert.deepEqual(errors, []);
     console.log(`PASS ${touch ? 'phone touch (emulated)' : 'desktop keyboard'}: request → beacon → descend → hold → ${outcome.saved - before} saved`);
     await page.close();

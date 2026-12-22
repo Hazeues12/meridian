@@ -409,6 +409,10 @@ export class Game {
   /** Fast travel: put the hero above (lat, lon) and load the ground there. */
   teleport(lat, lon, alt = 700) {
     if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return false;
+    // Fast travel is an explicit player choice. Never continue a prior
+    // autopilot from the new city or keep tracking a discarded local incident.
+    this.nav?.stopAuto?.(); this.nav?.clear?.('travel');
+    if (this.ui) this.ui.trackedRescue = null;
     const h = this.state.hero, ground = Math.max(0, this.hf.heightAt(lat, lon)); // alt is above the ground: Denver is 1.6 km up
     h.lat = lat; h.lon = lon; h.alt = ground + alt;
     this.fs.y = h.alt; this.fs.depth=0; this.fs.vx = this.fs.vy = this.fs.vz = 0; this.fs.mode = 'fly';
