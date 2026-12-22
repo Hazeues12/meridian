@@ -1,5 +1,6 @@
 // One save schema. Every system reads and writes this object (Mason Library: "build the save file first").
 export const SAVE_KEY = 'meridian.save.v1';
+export const SAVE_BACKUP_KEY = 'meridian.save.previous.v1';
 export const NYC_START = { lat: 40.758, lon: -73.9855 };
 
 export function defaultState() {
@@ -22,6 +23,7 @@ export function defaultState() {
   };
 }
 
+const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const fin = (n) => typeof n === 'number' && Number.isFinite(n);
 const inRange = (n, a, b) => fin(n) && n >= a && n <= b;
 
@@ -42,24 +44,27 @@ export function validate(s) {
     if (!inRange(h.hp, 0, 100)) e.push('hero.hp out of range');
     if (!['ground', 'hover', 'fly'].includes(h.mode)) e.push('hero.mode invalid');
   }
-  if (!s.rep || !Array.isArray(s.rep.rumors) || !Array.isArray(s.rep.memory) || typeof s.rep.districts !== 'object' || !fin(s.rep.trust)) e.push('rep malformed');
+  if (!s.rep || !Array.isArray(s.rep.rumors) || !Array.isArray(s.rep.memory) || !record(s.rep.districts) || !fin(s.rep.trust)) e.push('rep malformed');
   if (!s.incidents || !Array.isArray(s.incidents.active) || !Array.isArray(s.incidents.history) || !fin(s.incidents.seq)) e.push('incidents malformed');
   if (!s.world || !Array.isArray(s.world.crises) || !fin(s.world.tension)) e.push('world malformed');
   else if (s.world.destroyed !== undefined && !Array.isArray(s.world.destroyed)) e.push('world.destroyed malformed');
   if (!s.life || !fin(s.life.cash) || !fin(s.life.age)) e.push('life malformed');
   if (!s.fortress || !s.fortress.companion) e.push('fortress malformed');
   if (!s.stats || !fin(s.stats.saved)) e.push('stats malformed');
-  if (!s.flags || typeof s.flags !== 'object') e.push('flags malformed');
+  if (!record(s.flags)) e.push('flags malformed');
+  if (!record(s.character) || !record(s.character.colors) || typeof s.character.archetype !== 'string' || typeof s.character.name !== 'string') e.push('character malformed');
   return e;
 }
 
-// Copy values from raw into a template, keeping the template's types. Unknown/mistyped keys are ignored.
+// Repair known template fields, retaining other systems' fields for forward compatibility.
 function mergeInto(tpl, raw) {
   if (Array.isArray(tpl)) return Array.isArray(raw) ? raw : tpl;
   if (tpl && typeof tpl === 'object') {
-    const out = {};
-    for (const k of Object.keys(tpl)) out[k] = raw && typeof raw === 'object' && k in raw ? mergeInto(tpl[k], raw[k]) : tpl[k];
-    if (raw && typeof raw === 'object' && Object.keys(tpl).length === 0) return { ...raw }; // open maps (districts, flags)
+    // Preserve fields owned by newer systems (skills, story, settings), while
+    // repairing known fields. Do not merge prototypes or array indices into records.
+    const out = record(raw) ? { ...raw } : {};
+    for (const k of ['__proto__', 'constructor', 'prototype']) delete out[k];
+    for (const k of Object.keys(tpl)) out[k] = record(raw) && Object.hasOwn(raw, k) ? mergeInto(tpl[k], raw[k]) : tpl[k];
     return out;
   }
   if (typeof tpl === 'number') return fin(raw) ? raw : tpl;
@@ -81,15 +86,55 @@ export function migrate(raw) {
   return { state: fresh, notice: 'Save data was damaged — started a new game.' };
 }
 
+function readRecord(storage, key) {
+  try {
+    const text = storage.getItem(key);
+    if (text == null) return { text: null, raw: null, valid: false };
+    try {
+      const raw = JSON.parse(text);
+      return { text, raw, valid: validate(raw).length === 0 };
+    } catch { return { text, raw: null, valid: false }; }
+  } catch { return { text: null, raw: null, valid: false, blocked: true }; }
+}
+
+// A rolling last-known-good snapshot. A corrupt primary must never overwrite it.
+// A quota-limited browser can still save the primary if the optional backup is too large.
 export function saveToStorage(state, storage) {
-  try { storage.setItem(SAVE_KEY, JSON.stringify(state)); return true; } catch { return false; }
+  try {
+    const text = JSON.stringify(state);
+    if (validate(JSON.parse(text)).length) return false;
+    const previous = readRecord(storage, SAVE_KEY);
+    if (previous.valid && previous.text !== text) {
+      try { storage.setItem(SAVE_BACKUP_KEY, previous.text); } catch { /* primary remains writable if backup exceeds quota */ }
+    }
+    storage.setItem(SAVE_KEY, text);
+    return storage.getItem(SAVE_KEY) === text;
+  } catch { return false; }
 }
 
 export function loadFromStorage(storage) {
-  let text = null;
-  try { text = storage.getItem(SAVE_KEY); } catch { /* storage blocked */ }
-  if (text === null || text === undefined) return { state: defaultState(), notice: null };
-  try { return migrate(JSON.parse(text)); } catch { return { state: defaultState(), notice: 'Save data was unreadable — started a new game.' }; }
+  const current = readRecord(storage, SAVE_KEY);
+  if (current.valid) return { state: current.raw, notice: null };
+  const backup = readRecord(storage, SAVE_BACKUP_KEY);
+  if (backup.valid) return { state: backup.raw, notice: 'Recovered your previous save snapshot. Your latest progress may have been lost.' };
+  if (current.blocked) return { state: defaultState(), notice: 'Browser storage is unavailable. Export a save file to keep your progress.' };
+  if (current.text == null) return { state: defaultState(), notice: null };
+  return current.raw !== null ? migrate(current.raw) : { state: defaultState(), notice: 'Save data was unreadable — started a new game.' };
+}
+
+export function clearSaveStorage(storage) {
+  try {
+    storage.removeItem(SAVE_BACKUP_KEY);
+    storage.removeItem(SAVE_KEY);
+    return storage.getItem(SAVE_KEY) == null && storage.getItem(SAVE_BACKUP_KEY) == null;
+  } catch { return false; }
+}
+
+export function hasPreviousSave(storage) { return readRecord(storage, SAVE_BACKUP_KEY).valid; }
+
+export function previousSave(storage) {
+  const backup = readRecord(storage, SAVE_BACKUP_KEY);
+  return backup.valid ? backup.raw : null;
 }
 
 /** A save as a short text code you can paste on another device (gzip + base64 where the browser can compress). */

@@ -37,7 +37,6 @@ import { FIELD, MISSION_KM, MISSION_SECONDS } from '../sim/crises.js';
 import { SHELLS, VEHICLES, makeVehicle, fire, status as vstatus, penetration } from '../sim/military.js';
 import { PARTS } from '../sim/fortress.js';
 import { DEBT_CAP } from '../sim/life.js';
-import { SAVE_KEY } from '../core/save.js';
 import { TOUCH } from '../core/device.js';
 import { haversine } from '../core/geo.js';
 import { US_STATES } from '../config/states.js';
@@ -46,7 +45,7 @@ import { mappedHarborWater } from '../world/heightfield.js';
 import { kitWords, MOVE_WORD, hasSenses } from '../hero/archetypes.js';
 import { CrashWatch } from '../core/crashwatch.js';
 import { REMAPPABLE, keyName } from '../core/input.js';
-import { exportCode, importCode, saveToStorage } from '../core/save.js';
+import { exportCode, importCode, hasPreviousSave, previousSave } from '../core/save.js';
 import { spaceSpeedWords, distWords } from '../space/space.js';
 import { timeWords } from '../sim/nav.js';
 import { BODIES as SPACE_BODIES } from '../space/ephemeris.js';
@@ -612,16 +611,32 @@ export class UI {
     }
     { // carry progress to another device: a save code to copy here and paste there
       const box = h('textarea', { rows: 2, placeholder: 'Paste a save code from another device', style: 'width:100%;box-sizing:border-box;font:12px monospace;margin-top:4px' });
+      const load = (st) => {
+        if (!g.replaceSavedState(st)) throw new Error('Could not load this save in this browser. Current game kept.');
+        this.toast('Save loaded: restarting', 2); setTimeout(() => location.reload(), 800);
+      };
       b.append(h('h3', {}, 'Play on another device'), h('p', { class: 'muted', style: 'margin:2px 0 6px' }, 'Your progress is kept in this browser. To continue on another phone or computer, copy your save code here and paste it there.'),
-        row(h('button', { onclick: async () => { g.save(); const code = await exportCode(g.state); navigator.clipboard?.writeText(code).then(() => this.toast(`Save code copied (${Math.round(code.length / 1024)} KB of text)`, 3), () => { box.value = code; box.select(); this.toast('Select the code in the box and copy it', 4); }); } }, 'Copy save code'),
-          h('button', { onclick: async () => { try { const st = await importCode(box.value); saveToStorage(st, localStorage); this.toast('Save loaded: restarting', 2); setTimeout(() => location.reload(), 800); } catch (e) { this.toast(e.message, 4); } } }, 'Load pasted code')), box,
+        row(h('button', { onclick: async () => { try { g.save(); const code = await exportCode(g.state); box.value = code;
+            try { if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable'); await navigator.clipboard.writeText(code); this.toast('Save code copied', 3); }
+            catch { box.focus(); box.select(); this.toast('Select the code in the box and copy it', 4); }
+          } catch { this.toast('Could not export the save code', 4); } } }, 'Copy save code'),
+          h('button', { onclick: async () => { try { const st = await importCode(box.value); load(st); } catch (e) { this.toast(e.message, 4); } } }, 'Load pasted code')), box,
         row(h('button', { onclick: async () => { g.save(); const code = await exportCode(g.state), name = 'meridian-save.txt'; // as a file: easier to send to yourself than a long code
           let dl = null; try { dl = (await window.claude?.use?.('downloads')) || null; } catch { dl = null; }
           if (dl) { try { await dl.save({ filename: name, data: code }); this.toast('Save file ready', 2); } catch (e) { if (e?.code !== 'declined') this.toast('Could not save a file here: use Copy save code instead', 4); } return; }
           const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([code], { type: 'text/plain' })); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); this.toast('Save file downloaded', 2.5);
         } }, 'Save to a file'),
-          h('label', { class: 'btn', style: 'cursor:pointer' }, 'Load a save file', h('input', { type: 'file', accept: '.txt,text/plain', style: 'display:none', onchange: async (e) => { const f = e.target.files?.[0]; if (!f) return; try { const st = await importCode(await f.text()); saveToStorage(st, localStorage); this.toast('Save loaded: restarting', 2); setTimeout(() => location.reload(), 800); } catch (err) { this.toast(err.message, 4); } } }))));
+          h('label', { class: 'btn', style: 'cursor:pointer' }, 'Load a save file', h('input', { type: 'file', accept: '.txt,text/plain', style: 'display:none', onchange: async (e) => { const f = e.target.files?.[0]; if (!f) return; try { const st = await importCode(await f.text()); load(st); } catch (err) { this.toast(err.message, 4); } } }))));
     }
+    const stored = g._storage();
+    b.append(h('h3', {}, 'Save recovery'),
+      h('p', { class: 'muted' }, g.lastSaveFailed ? 'Last save failed. Export a code or file before closing this page.' : hasPreviousSave(stored) ? 'A previous local save is available, in case your latest save is damaged.' : 'A previous save will be kept after the next successful change.'),
+      hasPreviousSave(stored) ? h('button', { onclick: (e) => {
+        if (e.target.dataset.confirm !== 'yes') { e.target.dataset.confirm = 'yes'; e.target.textContent = 'Confirm restore previous save'; return; }
+        const st = previousSave(stored);
+        if (!st || !g.replaceSavedState(st)) return this.toast('Could not restore the previous save. Current game kept.', 4);
+        this.toast('Previous save restored: restarting', 2); setTimeout(() => location.reload(), 800);
+      } }, 'Restore previous save') : null);
     const crashes = CrashWatch.log(), lightOn = (() => { try { return localStorage.getItem('meridian.light') === '1'; } catch { return false; } })();
     b.append(h('p',{class:'muted'},'Faroe elevation produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. ', h('a',{href:'https://registry.opendata.aws/copernicus-dem/',target:'_blank',rel:'noopener noreferrer'},'Source and license')));
     b.append(h('h3', {}, 'Memory'), row(h('span', {}, lightOn ? 'Lighter mode is on: a smaller area loads around you.' : 'Lighter mode is off.'), h('button', { onclick: () => { CrashWatch.setLight(!lightOn); this.toast('Restart the game for this to take effect', 4); this.renderMenu(); } }, lightOn ? 'Turn off' : 'Turn on')));
@@ -656,7 +671,8 @@ export class UI {
       h('div', { style: 'margin-top:8px' }, 'Your catalog (pick all your tracks at once, kept in this browser): ', h('input', { type: 'file', accept: 'audio/*', multiple: 'multiple', onchange: async (e) => { a.unlock(); const n = await a.loadCatalog(e.target.files); this.toast(n ? `${n} tracks on your station` : 'No audio files in that pick', 3); this._again(); } })),
       a.playlist?.length ? h('div', { style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px' }, h('span', { class: 'muted' }, `Now: ${a.trackName} (${a.track + 1} of ${a.playlist.length})`), h('button', { onclick: () => { a.nextTrack(-1); this._again(); } }, 'Previous'), h('button', { onclick: () => { a.nextTrack(1); this._again(); } }, 'Next'), h('button', { onclick: async () => { await a.clearCatalog(); this._again(); } }, 'Forget my catalog')) : null, h('div', { class: 'muted' }, 'Your file plays from this device only. It is not uploaded or saved.'),
       h('h3', {}, 'Save'), h('div', { style: 'display:flex;gap:8px;align-items:center' }, h('button', { onclick: () => { this.toast(g.save() ? 'Saved' : 'Could not save in this browser', 2.5); } }, 'Save now'),
-        h('button', { onclick: (e) => { if (!this._armed) { this._armed = true; e.target.textContent = 'Click again to erase everything'; return; } try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } location.reload(); } }, 'Reset save')));
+        h('button', { onclick: (e) => { if (e.target.dataset.confirm !== 'yes') { e.target.dataset.confirm = 'yes'; e.target.textContent = 'Click again to erase both local saves'; return; }
+          if (!g.resetSavedState()) return this.toast('Could not reset this browser’s save', 4); location.reload(); } }, 'Reset save')));
   }
 
   _tAbout(b) {

@@ -24,7 +24,7 @@ import { Wildlife } from './world/wildlife.js';
 import * as THREE from 'three';
 import { Frame } from './core/geo.js';
 import { GameClock } from './core/clock.js';
-import { loadFromStorage, saveToStorage } from './core/save.js';
+import { loadFromStorage, saveToStorage, clearSaveStorage } from './core/save.js';
 import { loadPacks } from './data/loader.js';
 import { HeightField } from './world/heightfield.js';
 import { Terrain } from './world/terrain.js';
@@ -366,6 +366,7 @@ export class Game {
     this.input.setBinds(this.state.flags.keys || {}); document.body.classList.toggle('mbig', !!this.state.flags.bigText); // your keys and text size
     { const st = document.createElement('style'); st.textContent = 'body.mbig #mhud{font-size:125%}body.mbig #mhud .box{font-size:115%}body.mbig .mov{font-size:17px}'; document.head.append(st); }
     this.crashWatch = new CrashWatch(this); // notices if the last session closed without warning, and switches on lighter mode
+    if (this.notice) setTimeout(() => this.ui?.toast(this.notice, 9), 500);
     { const n = this.crashWatch.notice(); if (n) setTimeout(() => this.ui?.toast(n, 9), 2500); }
     { const q = new URLSearchParams(location.search); if (q.has('creator') || (!this.state.character.created && !navigator.webdriver && !q.has('nocreator'))) this.creator.show(); } // first start: make your hero (skipped by automated tests)
     this._resize();
@@ -1039,7 +1040,27 @@ export class Game {
     addEventListener('error', (e) => { if (!this.guard.fatal) banner(`Something went wrong (${errorText(e.error || e.message)}).`, { ms: 8000 }); });
   }
 
-  save() { this.state.t = this.clock.t; return saveToStorage(this.state, this._storage()); }
+  // Import/reset is a storage transaction, then reload. Never let pagehide,
+  // a context loss or a final autosave write the outgoing game over that transaction.
+  save() {
+    if (this._reloadingSave) return false;
+    this.state.t = this.clock.t;
+    const ok = saveToStorage(this.state, this._storage());
+    this.lastSaveFailed = !ok;
+    return ok;
+  }
+  replaceSavedState(state) {
+    if (this._reloadingSave || !saveToStorage(state, this._storage())) return false;
+    this._reloadingSave = true;
+    this.paused = true;
+    return true;
+  }
+  resetSavedState() {
+    if (this._reloadingSave || !clearSaveStorage(this._storage())) return false;
+    this._reloadingSave = true;
+    this.paused = true;
+    return true;
+  }
 }
 
 export async function boot() {

@@ -104,3 +104,49 @@ test('corrupted save shapes always load to a valid state', () => {
     assert.deepEqual(validate(st), [], name);
   }
 });
+
+test('a damaged primary recovers the previous valid save and never replaces the backup with garbage', async () => {
+  const { SAVE_BACKUP_KEY } = await import('../src/core/save.js');
+  const storage = mem(), first = defaultState(); first.stats.saved = 17; first.skills = { pyre: { level: 4 } };
+  assert.ok(saveToStorage(first, storage));
+  const next = structuredClone(first); next.stats.saved = 22;
+  assert.ok(saveToStorage(next, storage));
+  assert.equal(JSON.parse(storage.getItem(SAVE_BACKUP_KEY)).stats.saved, 17);
+  storage.setItem(SAVE_KEY, '{broken');
+  let r = loadFromStorage(storage);
+  assert.equal(r.state.stats.saved, 17);
+  assert.equal(r.state.skills.pyre.level, 4);
+  assert.match(r.notice, /Recovered/);
+  assert.ok(saveToStorage(r.state, storage));
+  assert.equal(JSON.parse(storage.getItem(SAVE_BACKUP_KEY)).stats.saved, 17);
+});
+
+test('reset clears both copies, and write failure retains prior progress', async () => {
+  const { SAVE_BACKUP_KEY, clearSaveStorage } = await import('../src/core/save.js');
+  const storage = mem(), s = defaultState();
+  s.stats.saved = 13; assert.ok(saveToStorage(s, storage));
+  s.stats.saved = 24; assert.ok(saveToStorage(s, storage));
+  const broken = {...storage, setItem(){throw new Error('quota')}};
+  s.stats.saved = 80; assert.equal(saveToStorage(s, broken), false);
+  assert.equal(loadFromStorage(storage).state.stats.saved, 24);
+  assert.ok(clearSaveStorage(storage));
+  assert.equal(storage.getItem(SAVE_KEY), null);
+  assert.equal(storage.getItem(SAVE_BACKUP_KEY), null);
+  assert.equal(loadFromStorage(storage).state.stats.saved, 0);
+});
+
+test('repairing known shapes preserves new subsystem progression', () => {
+  const s = defaultState(); s.skills = { blink: { level: 5 } }; s.rep.districts = null;
+  const result = migrate(s);
+  assert.equal(result.state.skills.blink.level, 5);
+  assert.deepEqual(result.state.rep.districts, {});
+  assert.deepEqual(validate(result.state), []);
+});
+
+test('a missing character record is repaired instead of crashing boot', () => {
+  const s = defaultState(); delete s.character;
+  assert.ok(validate(s).length > 0);
+  const r = migrate(s);
+  assert.equal(r.state.character.archetype, 'paragon');
+  assert.deepEqual(validate(r.state), []);
+});

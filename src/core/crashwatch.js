@@ -14,7 +14,7 @@ export class CrashWatch {
   constructor(game) {
     this.g = game; this.t = 0; this.started = Date.now();
     this.crash = typeof localStorage !== 'undefined' ? lastCrash() : null;
-    if (this.crash) { const log = get(LOG) || []; log.push(this.crash); put(LOG, log.slice(-5)); put(LIGHT, '1'); }
+    if (this.crash) { const stored = get(LOG), log = Array.isArray(stored) ? stored : []; log.push(this.crash); put(LOG, log.slice(-5)); put(LIGHT, '1'); }
     const clean = () => this._write(true);
     addEventListener('pagehide', clean); addEventListener('beforeunload', clean);
     document.addEventListener('visibilitychange', () => (document.hidden ? clean() : this._write(false)));
@@ -31,7 +31,7 @@ export class CrashWatch {
     const c = this.crash; if (!c) return null;
     return `Meridian closed unexpectedly last time${c.lat ? ` near ${c.lat}, ${c.lon}` : ''}. Lighter mode is now on to use less memory (Menu → Options to change).`;
   }
-  static log() { return get(LOG) || []; }
+  static log() { const log = get(LOG); return Array.isArray(log) ? log : []; }
   static setLight(on) { put(LIGHT, on ? '1' : '0'); }
-  static light() { return get(LIGHT) === 1 || localStorage.getItem?.(LIGHT) === '1'; }
+  static light() { return get(LIGHT) === 1; }
 }
