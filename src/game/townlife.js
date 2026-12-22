@@ -39,8 +39,8 @@ export class TownLife {
     if (hidden || fast) { this.glow = 0; this.signals.t += dt; for (const r of [this.signs.root, this.signalView.root, this.civic.root, this.far.mesh]) r.visible = false; return; }
     if (T.signals !== this.signals) { T.signals = this.signals; T.onPed = (a) => this.people.bind(a); }
     this.signals.update(dt, T, fs, this.street.version);
-    this.signalView.update(dt, this.signals, cam, { ground, region: this.region, above });
-    this.signs.update(dt, cam, { stream: g.stream, B: g.buildings, hour: g.clock.hour, region: this.region.id, above, hidden, traffic: T, ground, frame: g.frame, news: g.news?.map?.((n) => n.text ?? n.headline ?? n.title ?? (typeof n === 'string' ? n : '')).filter(Boolean) });
+    this.signalView.update(dt, this.signals, cam, { ground, region: this.region, above, city:g.city });
+    this.signs.update(dt, cam, { stream: g.stream, B: g.buildings, hour: g.clock.hour, region: this.region.id, above, hidden, traffic: T, ground, frame: g.frame, city:g.city, news: g.news?.map?.((n) => n.text ?? n.headline ?? n.title ?? (typeof n === 'string' ? n : '')).filter(Boolean) });
     this.civic.update(dt, cam, { street: this.street, stream: g.stream, signs: this.signs, B: g.buildings, ground, above, hidden });
     this.far.update(dt, T, fs, { ground, clear: T.pedClear, above, hidden });
     const a = this.at, n = g.stream.near(fs.x, fs.z, 650).reduce((q, r) => q + 1 + (r.extra ? 1 : 0) + (r.est ? 1 : 0), 0); if ((this.t -= dt) <= 0) { this.t = 1.5; if (above < 400 && (!a || Math.hypot(fs.x - a.x, fs.z - a.z) > 380 || a.n !== n || a.stream !== this.street.frame)) { this.at = { x: fs.x, z: fs.z, n, stream: this.street.frame }; this._settle(fs); } }

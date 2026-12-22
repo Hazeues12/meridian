@@ -30,10 +30,12 @@ export class Signals {
     for (let gx = Math.floor((hero.x - R) / g0); gx <= Math.floor((hero.x + R) / g0); gx++) for (let gz = Math.floor((hero.z - R) / g0); gz <= Math.floor((hero.z + R) / g0); gz++) for (const v of grid.get(gx * 65537 + gz) || []) for (const q of [v, v + 1]) {
       const x = rv[2 * q], z = rv[2 * q + 1], key = T._key(x, z); if (nodes.has(key)) continue; nodes.set(key, null);
       const arms = []; for (const o of ends.get(key) || []) {
-        const c = cls[o.p]; if (c > 5 || c < 1) continue; if (T.layer?.[o.p] || T.flags?.[o.p]) continue; // bridges and tunnels cross without meeting
+        const c = cls[o.p]; if (c > 5 || c < 1) continue; if (T.layer?.[o.p] || T.flags?.[o.p] || T.drive?.[o.p] === 0) continue; // bridges and tunnels cross without meeting
         const s = o.dir > 0 ? o.v : o.v + 1, e = o.dir > 0 ? o.v + 1 : o.v, dx = rv[2 * e] - rv[2 * s], dz = rv[2 * e + 1] - rv[2 * s + 1], L = Math.hypot(dx, dz); if (L < 0.5) continue;
         if (arms.some((m) => m.x * dx / L + m.z * dz / L > 0.94)) continue;
-        const way = T.dir?.[o.p] || 0; arms.push({ x: dx / L, z: dz / L, c, half: HALF[c] ?? 3, inbound: !way || way !== o.dir });
+        const way = T.dir?.[o.p] || 0, form=T.form?.[o.p]??0, lanes=T.lanes?.[o.p]??0;
+        const half=lanes?Math.min(16,(lanes*3.3+(form===1?2.4:.7))*.5):form===3?2.8:form===1&&way?6.9:(c===1?8:c===4?3.75:HALF[c]??3);
+        arms.push({ x: dx / L, z: dz / L, c, half: HALF[c] ?? 3, paintHalf:half, inbound: !way || way !== o.dir, ox:rv[2*s], oz:rv[2*s+1], length:L, walkable:!!T.foot?.[o.p] && form!==3 && (T.surface?.[o.p]??0)!==2, oneway:!!way });
       }
       if (arms.length >= 3) nodes.set(key, { x, z, arms });
     }

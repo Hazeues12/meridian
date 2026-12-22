@@ -11,13 +11,35 @@ export const inkOf = (name, cat) => (PUBLIC.has(cat) ? ['#24496e', '#ffffff'] : 
 const EMOJI = { fastfood: '🍔', restaurant: '🍽️', cafe: '☕', bakery: '🥐', bar: '🍸', grocery: '🍎', convenience: '🥤', clothes: '👗', shop: '🛍️', electronics: '🎧', books: '📚', pharmacy: '💊', bank: '🏦', hotel: '🛏️', beauty: '💇', fuel: '⛽', car: '🔧', cinema: '🎬', gym: '🏋️', office: '🏢', theatre: '🎭', museum: '🏛️' };
 
 function fit(ctx, text, face, size, max) { ctx.font = face.replace('{s}', size); const w = ctx.measureText(text).width; if (w > max) { const s = Math.max(size * 0.45, (size * max) / w); ctx.font = face.replace('{s}', s.toFixed(1)); } }
-export function paintSign(name, cat, turned) {
+// Original sign treatments, inspired by physical channel letters, backlit
+// cabinet signs and neon tubes. No reference photos or commercial logos in textures.
+const TUBES = ['#ff705b','#ffb64e','#88dfef','#f6c5e9','#d1f98a'];
+const NEON_CATS = new Set(['restaurant','cafe','bar','cinema','theatre','fastfood','hotel','beauty','electronics','convenience']);
+export function signTreatment(name,cat,blade=false) {
+  if(PUBLIC.has(cat)) return 'paint';
+  const seed=seedOf(name);
+  return blade || NEON_CATS.has(cat) && seed%3!==0 ? 'neon' : ['hotel','office','bank'].includes(cat) ? 'channel' : 'paint';
+}
+export function paintSign(name, cat, turned, treatment=signTreatment(name,cat,turned)) {
   return (ctx, W, H) => {
     const [bg, fg] = inkOf(name, cat), s = seedOf(name), face = PUBLIC.has(cat) ? FACES[2] : FACES[(s >>> 5) % FACES.length];
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H); ctx.strokeStyle = fg; ctx.globalAlpha = 0.55; ctx.lineWidth = 2.5; if ((s >>> 9) % 3) ctx.strokeRect(4, 4, W - 8, H - 8); ctx.globalAlpha = 1;
-    ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    if (turned && CJK.test(name)) { const ch = Array.from(name).slice(0, 9), step = Math.min(H * 0.9, (W - 16) / ch.length); ctx.font = face.replace('{s}', Math.min(44, step * 0.92).toFixed(0)); ch.forEach((c, k) => { ctx.save(); ctx.translate(W / 2 + (k - (ch.length - 1) / 2) * step, H / 2); ctx.rotate(/[ー〜]/.test(c) ? 0 : -Math.PI / 2); ctx.fillText(c, 0, 2); ctx.restore(); }); return; }
-    fit(ctx, name, face, H * 0.6, W - 22); ctx.fillText(name, W / 2, H / 2 + 2, W - 16);
+    const neon=treatment==='neon', channel=treatment==='channel', tube=TUBES[(s>>>13)%TUBES.length];
+    ctx.fillStyle=neon?'#191a21':channel?'#28292a':bg;ctx.fillRect(0,0,W,H);
+    ctx.strokeStyle=neon?tube:channel?'#71664f':fg;ctx.lineWidth=neon?2:2.5;ctx.globalAlpha=neon?.8:.55;
+    if(neon || channel || (s>>>9)%3)ctx.strokeRect(4,4,W-8,H-8);ctx.globalAlpha=1;
+    ctx.fillStyle=neon?'#fff3db':channel?'#e8c984':fg;ctx.textAlign='center';ctx.textBaseline='middle';
+    const draw=(text,x,y,max)=>{
+      if(neon || channel){ctx.strokeStyle=neon?tube:'#5b452e';ctx.lineWidth=neon?3.5:2.8;ctx.lineJoin='round';ctx.shadowColor=neon?tube:'#000';ctx.shadowBlur=neon?8:2;ctx.strokeText(text,x,y,max);ctx.shadowBlur=0;}
+      ctx.fillText(text,x,y,max);
+    };
+    if (turned) {
+      // Artwork is stored horizontally and rotated by BoardSet. Rotate each
+      // glyph in the opposite direction so both CJK and Latin letters stand upright.
+      const ch=Array.from(name.replace(/\s+/g,'')).slice(0,14),step=Math.min(H*.92,(W-14)/Math.max(1,ch.length));
+      ctx.font=face.replace('{s}',Math.min(H*.68,step*.9).toFixed(0));
+      ch.forEach((c,k)=>{ctx.save();ctx.translate(W/2+(k-(ch.length-1)/2)*step,H/2);ctx.rotate(-Math.PI/2);draw(c,0,0,H-10);ctx.restore();});return;
+    }
+    fit(ctx,name,face,H*.62,W-22);draw(name,W/2,H/2+1,W-18);
   };
 }
 /** One advert: lettering on the left, the product on the right, clear background (the moving picture behind is made in the shader). */
@@ -68,16 +90,17 @@ export class Signs {
   near(stream, x, z, r) { const out = []; for (const rec of stream.near(x, z, r)) for (const s of this._tile(rec).shops) { const d = Math.hypot(s.x - x, s.z - z); if (d < r) out.push([d, s, rec]); } return out.sort((a, b) => a[0] - b[0]); }
 
   _place(s, c, B, asia) {
-    const f = facadeOf(B, s.x, s.z); s.at = null; if (!f) return; const ground = B.base[f.i], room = B.top[f.i] - ground, key = f.i + ':' + f.e, slots = c.slots.get(key) || c.slots.set(key, []).get(key);
+    const f = facadeOf(B, s.x, s.z); s.at = null; s.blade=null; if (!f) return; const ground = B.base[f.i], room = B.top[f.i] - ground, key = f.i + ':' + f.e, slots = c.slots.get(key) || c.slots.set(key, []).get(key);
     const len = Array.from(s.name).length, wide = CJK.test(s.name) ? 0.62 : 0.36, big = f.len > 9 ? 1.35 : 1, w = Math.min(9, f.len * 0.94, Math.max(2.4, 0.9 + len * wide) * big), h = Math.min(1.45, w / 3.6), mid = Math.min(f.len - w / 2, Math.max(w / 2, f.t * f.len));
     for (let row = 0; row < 7; row++) { // along the shopfront, then one floor up, and so on
       const y = 3.3 + row * 1.75; if (y + h / 2 > room - 0.3 && row) break; let at = null;
       for (const off of [0, w + 0.4, -w - 0.4, 2 * w + 0.8, -2 * w - 0.8]) { const m = mid + off; if (m - w / 2 < -0.01 || m + w / 2 > f.len + 0.01) continue; if (!slots.some((q) => q[2] === row && m - w / 2 < q[1] && m + w / 2 > q[0])) { at = m; break; } }
       if (at === null) continue; slots.push([at - w / 2, at + w / 2, row]);
-      s.at = { i: f.i, x: f.ax + f.ux * at + f.nx * 0.16, z: f.az + f.uz * at + f.nz * 0.16, y: ground + Math.min(y, room - h / 2 - 0.15), nx: f.nx, nz: f.nz, w, h, len: f.len, room, ax: f.ax, az: f.az, ux: f.ux, uz: f.uz };
-      if (seedOf(s.name + s.k) % (asia ? 2 : 4) === 0 && room > 6.5) { // a sign sticking out over the pavement, readable from along the street; tall ones in East Asia
-        const tall = asia && CJK.test(s.name), bh = tall ? Math.min(4.2, room - 4.6) : 0.62, by = tall ? 4.4 + bh / 2 + (seedOf(s.name) % 3) * Math.min(3, Math.max(0, room - 5 - bh)) / 2 : 3.9, m = at - w / 2 + 0.3;
-        s.blade = { x: f.ax + f.ux * m + f.nx * 0.95, z: f.az + f.uz * m + f.nz * 0.95, y: ground + by, w: tall ? bh / 4 : 1.55, h: bh, tall };
+      s.at = { i: f.i, x: f.ax + f.ux * at + f.nx * 0.16, z: f.az + f.uz * at + f.nz * 0.16, y: ground + Math.min(y, room - h / 2 - 0.15), nx: f.nx, nz: f.nz, w, h, len: f.len, room, within:f.within, ax: f.ax, az: f.az, ux: f.ux, uz: f.uz };
+      if (row===0 && seedOf(s.name + s.k) % (asia ? 2 : 4) === 0 && room > 6.5) { // a sign sticking out over the pavement, readable from along the street; tall ones in East Asia
+        const tall = (asia || ['restaurant','cafe','bar','cinema','hotel','theatre'].includes(s.cat)) && room > 7 && Array.from(s.name).length <= 18,
+          bh = tall ? Math.min(4.2, room - 4.6) : 0.62, by = tall ? 4.4 + bh / 2 : 3.9, m = Math.max(.4,Math.min(f.len-.4,at - w / 2 + 0.3));
+        s.blade = { x: f.ax + f.ux * m + f.nx * 0.95, z: f.az + f.uz * m + f.nz * 0.95, y: ground + by, w: tall ? bh / 4 : 1.55, h: bh, tall, nx:f.nx,nz:f.nz };
       }
       return;
     }
@@ -87,27 +110,47 @@ export class Signs {
   shopsIn(stream, B, i, x, z) { const k = 4 * i, cx = (B.bb[k] + B.bb[k + 2]) / 2, cz = (B.bb[k + 1] + B.bb[k + 3]) / 2, r = Math.hypot(B.bb[k + 2] - B.bb[k], B.bb[k + 3] - B.bb[k + 1]) / 2 + 14, out = [];
     for (const [, s] of this.near(stream, cx, cz, r)) if (B._pip(i, s.x, s.z) || s.at?.i === i) out.push([Math.hypot(s.x - x, s.z - z), s]); return out.sort((a, b) => a[0] - b[0]).map((q) => q[1]); }
 
-  update(dt, cam, { stream, B, hour, region, above, hidden, traffic, ground, news, frame }) {
+  update(dt, cam, { stream, B, hour, region, above, hidden, traffic, ground, news, frame, city }) {
     for (const b of [this.ads, this.signs, this.tickers]) b.uniforms.uT.value = (b.uniforms.uT.value + dt) % 5040; if (news) this.news = news; const on = !hidden && above < 420; this.root.visible = on; if (!on) { this.last = null; return; }
     if ((this.frame = (this.frame || 0) + 1) % 2) this.signs.paint(this.low ? 1 : 3); else if (this.frame % 8 === 0) { this.ads.paint(1); this.tickers.paint(1); }
     if (this.todo?.length) { const t0 = performance.now(); while (this.todo.length && performance.now() - t0 < 1.2) { const [s, rec] = this.todo.shift(); if (rec.tile && rec.blk) this._place(s, this._tile(rec), B, this.asia); } }
     this.t -= dt; if (this.t > 0 && this.last && Math.hypot(cam.x - this.last.x, cam.z - this.last.z) < 14) return; this.t = 0.5; this.last = { x: cam.x, z: cam.z };
     for (const k of this.cache.keys()) if (!stream.recs.has(k)) this.cache.delete(k);
-    const near = this.near(stream, cam.x, cam.z, this.R), asia = [392, 156, 158, 344, 410, 446].includes(region); this.stats.shops = near.length;
+    const rendered=i=>!city||city.renderedBuilding(i); const near = this.near(stream, cam.x, cam.z, this.R), asia = [392, 156, 158, 344, 410, 446].includes(region); this.stats.shops = near.length;
     this.asia = asia; this.todo = []; for (const [, s, rec] of near) if (s.at === undefined || (s.at && s.gen !== rec.blk?.start)) { s.gen = rec.blk?.start; this.todo.push([s, rec]); }
-    this.signs.begin(); const O = this.o; let ads = [];
+    this.signs.begin(); this.np=0; const O = this.o; let ads = []; const roofs=new Set();
     for (const [d, s] of near) {
-      const a = s.at; if (!a || !B.alive[a.i] || !B.valid[a.i]) continue; const lit = isOpen(s.cat, hour) || seedOf(s.name) % 3 === 0 ? 1 : 0.12;
-      const l = this.signs.layer(s.name + '|' + s.cat, paintSign(s.name, s.cat, false));
-      if (l >= 0) { O.position.set(a.x, a.y, a.z); O.rotation.set(0, Math.atan2(a.nx, a.nz), 0); O.scale.set(a.w, a.h, 0.22); O.updateMatrix(); this.signs.add(O.matrix, l, 0, lit, lit === 1 && NEON.has(s.cat) && seedOf(s.name) % 2 ? 1 : 0); }
-      if (s.blade) { const b = s.blade, bl = b.tall ? this.signs.layer(s.name + '|v', paintSign(s.name, s.cat, true)) : l; if (bl >= 0) { O.position.set(b.x, b.y, b.z); O.rotation.set(0, Math.atan2(a.nx, a.nz) + Math.PI / 2, 0); O.scale.set(b.w, b.h, 0.16); O.updateMatrix(); this.signs.add(O.matrix, bl, b.tall ? 1 : 0, lit, 0); } }
+      const a = s.at; if (!a || !B.alive[a.i] || !B.valid[a.i] || !rendered(a.i)) continue; const lit = isOpen(s.cat, hour) || seedOf(s.name) % 3 === 0 ? 1 : 0.12;
+      const treatment=signTreatment(s.name,s.cat), mode=treatment==='neon'?2:treatment==='channel'?3:0;
+      const l = this.signs.layer(s.name + '|' + s.cat, paintSign(s.name, s.cat, false,treatment));
+      if (l >= 0) { O.position.set(a.x, a.y, a.z); O.rotation.set(0, Math.atan2(a.nx, a.nz), 0); O.scale.set(a.w, a.h, 0.22); O.updateMatrix(); this.signs.add(O.matrix, l, 0, lit,mode); }
+      if (s.blade) {
+        const b=s.blade,bl=this.signs.layer(s.name+'|blade|'+s.cat+(b.tall?'|v':''),paintSign(s.name,s.cat,b.tall,'neon'));
+        // Skip a projecting sign if its outside edge would enter another building.
+        if(bl>=0 && this.signs.n<this.signs.cap && this.np<=218 && B.containsAt(b.x+a.nx*b.w*.48,b.y,b.z+a.nz*b.w*.48)<0) {
+          O.position.set(b.x,b.y,b.z);O.rotation.set(0,Math.atan2(a.nx,a.nz)+Math.PI/2,0);O.scale.set(b.w,b.h,.16);O.updateMatrix();
+          this.signs.add(O.matrix,bl,b.tall?1:0,lit,2);
+          for(const y of [b.y-b.h*.37,b.y+b.h*.37])this._brace(b.x-a.nx*.48,y,b.z-a.nz*.48,Math.atan2(a.nx,a.nz),.96,.10,.10);
+        }
+      }
+      // Mapped hotels/offices sometimes use an illuminated crown. Place one
+      // estimated name sign per suitable roof, supported by the actual footprint.
+      if(l>=0 && this.signs.n<this.signs.cap && this.np<=218 && a.room>22 && a.len>10 && ['hotel','office'].includes(s.cat) && !roofs.has(a.i) && a.within!==false) {
+        const w=Math.min(15,a.len*.66),h=Math.min(2.6,w/4),e=a.len/2;
+        const x=a.ax+a.ux*e-a.nx*.65,z=a.az+a.uz*e-a.nz*.65,top=B.top[a.i];
+        if([-0.38,0,.38].every(k=>{const px=x+a.ux*w*k,pz=z+a.uz*w*k;return B._pip(a.i,px,pz)&&Math.abs(B.roofAt(a.i,px,pz)-top)<.35;})) {
+          roofs.add(a.i);O.position.set(x,top+.6+h/2,z);O.rotation.set(0,Math.atan2(a.nx,a.nz),0);O.scale.set(w,h,.26);O.updateMatrix();
+          this.signs.add(O.matrix,l,0,lit,mode);
+          for(const k of [-.38,.38])this._post(x+a.ux*w*k,top-.05,z+a.uz*w*k,.8+h*.5,.16);
+        }
+      }
       if (a.len > 6 && d < this.R) ads.push([a, s]);
     }
     this.signs.end(); this.stats.signs = this.signs.n;
     const spot = frame && HOT.find((h) => { const q = frame.toLocal(h[0], h[1]); return Math.hypot(q.x - cam.x, q.z - cam.z) < h[2] + this.R; });
-    if (spot) { const q = frame.toLocal(spot[0], spot[1]); if (!this.hot || this.hot.spot !== spot || this.hot.frame !== frame || this.hot.n !== stream.stats.buildings || Math.hypot(this.hot.x - cam.x, this.hot.z - cam.z) > 70) this.hot = { spot, frame, n: stream.stats.buildings, x: cam.x, z: cam.z, faces: this._faces(B, cam, q, spot[2]) }; ads = [...this.hot.faces.filter((f) => B.alive[f.i] && B.valid[f.i]).map((f) => [f, { name: 'x' + f.i, k: f.e, cat: 'shop', crowd: 60, of: near.length >> 4 }]), ...ads]; } else this.hot = null;
+    if (spot) { const q = frame.toLocal(spot[0], spot[1]); if (!this.hot || this.hot.spot !== spot || this.hot.frame !== frame || this.hot.n !== stream.stats.buildings || Math.hypot(this.hot.x - cam.x, this.hot.z - cam.z) > 70) this.hot = { spot, frame, n: stream.stats.buildings, x: cam.x, z: cam.z, faces: this._faces(B, cam, q, spot[2]) }; ads = [...this.hot.faces.filter((f) => B.alive[f.i] && B.valid[f.i] && rendered(f.i)).map((f) => [f, { name: HOUSE[f.i%HOUSE.length][1].name, k: f.e, cat: HOUSE[f.i%HOUSE.length][1].cat, crowd: 60, of: near.length >> 4 }]), ...ads]; } else this.hot = null;
     // advertising only where shops really crowd together
-    this.ads.begin(); this.tickers.begin(); this.np = 0; const lines = this._lines(hour); const seen = new Set(), brands = near.filter(([, s]) => !PUBLIC.has(s.cat)).slice(0, 60);
+    this.ads.begin(); this.tickers.begin(); const lines = this._lines(hour); const seen = new Set(), brands = near.filter(([, s]) => !PUBLIC.has(s.cat)).slice(0, 60);
     for (const [a, s] of ads) {
       if (this.ads.n >= this.ads.cap) break; if (s.crowd === undefined || s.of !== near.length >> 4) { s.of = near.length >> 4; let n = 0; for (const [, q] of near) if (Math.abs(q.x - s.x) < 60 && Math.abs(q.z - s.z) < 60) n++; s.crowd = n; } const crowd = s.crowd; if (crowd < 13) continue;
       const roof = a.room > 5 && a.room < 34 && seedOf(s.name + s.k) % 3 === 0; if (roof && !seen.has('r' + a.i)) { // a board on the roof edge, on legs
@@ -136,6 +179,7 @@ export class Signs {
     const keep = Math.max(2, (this.ads.layers * 0.8) | 0), pick = (k) => brands[k % Math.max(1, Math.min(keep, brands.length))]?.[1] ?? fallback, art = (q) => { if (!q) return -1; const L = CATS[q.cat].lines; return this.ads.layer(q.name + '|' + q.cat, paintAd(q.name, q.cat, L[seedOf(q.name) % L.length])); };
     let a = art(pick(seed % keep)), b = art(pick((seed >>> 4) % keep)); if (a < 0) a = b; if (b < 0) b = a; return a < 0 ? null : [a, b];
   }
+  _brace(x,y,z,yaw,d,w,h) { if (this.np>=220) return;const O=this.o;O.position.set(x,y,z);O.rotation.set(0,yaw,0);O.scale.set(w,h,d);O.updateMatrix();this.posts.setMatrixAt(this.np++,O.matrix); }
   _post(x, y, z, h, w) { if (this.np >= 220) return; const O = this.o; O.position.set(x, y + h / 2, z); O.rotation.set(0, 0, 0); O.scale.set(w, h, w); O.updateMatrix(); this.posts.setMatrixAt(this.np++, O.matrix); }
   /** Big boards beside motorways and main roads, one every kilometre or so, away from buildings. */
   _roadside(T, cam, B, ground, brands) {

@@ -1,6 +1,8 @@
 // Traffic light posts for sim/signals.js: posts, arms, heads and lamps in four draw calls. North America hangs the lights over the far side
 // of the junction, Japan lays them on their side, most other places put a post at the stop line.
 import * as THREE from 'three';
+import { crossingMesh } from './crosswalks.js';
+import { NEAR_SURFACE_STEP, applyCurvature } from './terrain.js';
 const RED = [2.6, 0.12, 0.08], AMBER = [2.6, 1.25, 0.1], GREEN = [0.1, 2.2, 1.0], OFF = [0.05, 0.05, 0.05];
 export class SignalView {
   constructor(scene, { low = false } = {}) {
@@ -8,7 +10,8 @@ export class SignalView {
     const steel = new THREE.MeshLambertMaterial({ color: 0x4a5157 }), box = new THREE.BoxGeometry(1, 1, 1), M = (g, m, n, name) => { const i = new THREE.InstancedMesh(g, m, n); i.name = name; i.count = 0; i.frustumCulled = false; this.root.add(i); return i; };
     this.post = M(new THREE.CylinderGeometry(0.075, 0.11, 1, 7).translate(0, 0.5, 0), steel, this.cap, 'signal posts'); this.arm = M(box, steel, this.cap, 'signal arms');
     this.head = M(box, new THREE.MeshLambertMaterial({ color: 0xffffff }), this.cap, 'signal heads'); this.lamp = M(new THREE.CircleGeometry(0.115, 12), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), this.cap * 3, 'signal lamps');
-    this.o = new THREE.Object3D(); this.c = new THREE.Color(); this.rows = []; this.t = 0;
+    this.crossings = new THREE.Mesh(new THREE.BufferGeometry(), applyCurvature(new THREE.MeshLambertMaterial({color:0xd9dad4, emissive:0x242421, emissiveIntensity:.55, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-2}))); this.crossings.name='Pedestrian crossing paint'; this.root.add(this.crossings); this.crossings.visible=false;
+    this.crossingCount=0; this.o = new THREE.Object3D(); this.c = new THREE.Color(); this.rows = []; this.t = 0;
   }
   _layout(sig, cam, ground, region) {
     const far = region?.style === 'north', flat = region?.id === 392, side = region?.side ?? 1, O = this.o; this.rows = []; let n = 0, na = 0;
@@ -26,9 +29,18 @@ export class SignalView {
     this.post.count = this.head.count = n; this.arm.count = na; this.lamp.count = n * 3; for (const m of [this.post, this.arm, this.head, this.lamp]) m.instanceMatrix.needsUpdate = true; if (this.head.instanceColor) this.head.instanceColor.needsUpdate = true;
     this._paint(sig);
   }
+  _paintCrossings(sig,cam,ground,region,city) {
+    const list=[...sig.list].sort((a,b)=>Math.hypot(a.x-cam.x,a.z-cam.z)-Math.hypot(b.x-cam.x,b.z-cam.z));
+    const cells=city?[...city.recs.values()].filter(r=>r.cell?.detail===0&&r.cell.roads).map(r=>r.b):null;
+    const paint=crossingMesh(list,region,ground,NEAR_SURFACE_STEP,this.cap>100?100:36,(x,z)=>!cells||cells.some(b=>x>=b.x0&&x<=b.x1&&z>=b.z0&&z<=b.z1));
+    const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.BufferAttribute(paint.pos,3));geom.computeVertexNormals();
+    this.crossings.geometry.dispose();this.crossings.geometry=geom;this.crossings.visible=paint.count>0;this.crossingCount=paint.count;
+  }
   _paint(sig) { this.rows.forEach((r, n) => { const s = sig.colours(r.j)[r.g]; [['red', RED], ['amber', AMBER], ['green', GREEN]].forEach(([name, c], k) => this.lamp.setColorAt(n * 3 + k, this.c.setRGB(...(s === name ? c : OFF)))); }); if (this.lamp.instanceColor) this.lamp.instanceColor.needsUpdate = true; }
-  update(dt, sig, cam, { ground, region, above }) {
+  update(dt, sig, cam, { ground, region, above, city }) {
     this.root.visible = above < 260 && sig.list.length > 0; if (!this.root.visible) return;
-    if (this.v !== sig.version) { this.v = sig.version; this._layout(sig, cam, ground, region); } else if ((this.t -= dt) <= 0) { this.t = 0.25; this._paint(sig); }
+    if (this.v !== sig.version) { this.v = sig.version; this._layout(sig, cam, ground, region); this.readyVersion=-1; this.ct=0; this.crossings.visible=false; } else if ((this.t -= dt) <= 0) { this.t = 0.25; this._paint(sig); }
+    this.ct=(this.ct??0)-dt;
+    if(this.readyVersion!==(city?.renderVersion??0) && this.ct<=0) {this.ct=.25;this.readyVersion=city?.renderVersion??0;this._paintCrossings(sig,cam,ground,region,city);}
   }
 }

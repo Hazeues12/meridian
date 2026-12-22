@@ -355,7 +355,7 @@ export class City {
     this.matR = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     this.recs = new Map();  // tile key -> {key, tile, blk, b:{x0,z0,x1,z1,cx,cz,r}, segs, roadY, cell, task}
     this.active = true;
-    this.stats = { cells: 0, tris: 0 };
+    this.stats = { cells: 0, tris: 0 }; this.renderVersion=0;
   }
 
   setVisible(v) { this.group.visible = v; this.active = v; }
@@ -548,7 +548,7 @@ export class City {
     if (c.bMesh) { c.bMesh.onBeforeRender = () => {}; c.bMesh.onAfterRender = () => {}; }
     this.group.remove(c.group);
     c.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
-    rec.cell = null;
+    rec.cell = null; this.renderVersion++;
   }
 
   /** Build or refresh cells around (hx,hz) within the time budget. Returns the number of cells still being built. */
@@ -576,7 +576,7 @@ export class City {
         const r2 = rec.task.gen.next();
         if (r2.done) {
           this._dropCell(rec);
-          rec.cell = r2.value; this.group.add(rec.cell.group); rec.task = null; this._roofPhoto(rec);
+          rec.cell = r2.value; this.renderVersion++; this.group.add(rec.cell.group); rec.task = null; this._roofPhoto(rec);
           for (const id of rec.cell.slot ? rec.cell.slot.keys() : []) if (!this.index.alive[id]) { this._hideIn(rec.cell, id); if (!this.falling.some((f) => f.i === id)) this.addRubble(id); } // destroyed earlier: rubble stays
           break;
         }
@@ -590,6 +590,9 @@ export class City {
   /** Build everything near (hx,hz) now (teleport / tests). */
   flush(hx, hz) { let n = 1, g = 0; while (n && g++ < 400) n = this.update(hx, hz, 1e9); }
 
+  /** Detail props must not render ahead of their supporting city mesh. */
+  renderedBuilding(i) { return !!this._recOf(i)?.cell?.slot?.has(i); }
+  renderedRoad(x,z) { for(const r of this.recs.values()) if(r.cell?.detail===0 && r.cell.roads && x>=r.b.x0 && x<=r.b.x1 && z>=r.b.z0 && z<=r.b.z1) return true;return false; }
   _recOf(i) { for (const r of this.recs.values()) if (i >= r.blk.start && i < r.blk.start + r.blk.n) return r; return null; }
   _hideIn(cell, i) {
     const k = cell.slot?.get(i);

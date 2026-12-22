@@ -20,7 +20,7 @@ export class BoardSet {
           vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mvPosition;
           #include <logdepthbuf_vertex>
           #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-            vFragDepth *= .993; // stay in front of the wall it hangs on (see the building material)
+            vFragDepth *= .993; // match existing facade depth bias
           #endif
           #include <fog_vertex>
         }`,
@@ -52,9 +52,13 @@ export class BoardSet {
             float run = fract(q.x * vB.z + uT * .035 + vB.x * .21); vec4 t4 = texture(uArt, vec3(run, q.y, vB.x)); vec2 led = fract(vec2(q.x * vB.z * 512., q.y * 24.)) - .5; float dots = mix(1., 1.4 - 3.2 * dot(led, led), 1. - smoothstep(.2, .6, fwidth(q.y) * 24.));
             c = vec3(.02, .02, .025) + t4.rgb * dots * mix(1.2, 2.1, uNight);
           #else
-            c = texture(uArt, vec3(q, vB.x)).rgb; float sun = .62 + .38 * clamp(vN.y * .4 + .6 + vN.x * .25, 0., 1.);
+            c = texture(uArt, vec3(q, vB.x)).rgb; vec3 ink=c; float sun = .62 + .38 * clamp(vN.y * .4 + .6 + vN.x * .25, 0., 1.);
             c *= mix(sun, mix(.16, 1.25, vB.z), uNight);
-            if (vB.w > .5 && vFace > .5) { // a string of bulbs running round the edge
+            if(vB.w > 1.5 && vFace > .5) {
+              float bright=smoothstep(.14,.63,max(ink.r,max(ink.g,ink.b)));
+              c += ink*bright*vB.z*mix(.12, vB.w>2.5?.75:1.45,uNight);
+            }
+            if (vB.w > .5 && vB.w < 1.5 && vFace > .5) { // a string of bulbs running round the edge
               vec2 e = min(q, 1. - q) * vec2(4., 1.); float edge = min(e.x, e.y), way = e.x < e.y ? q.y : q.x * 4., on = step(.5, fract(way * 3.5 - uT * 1.4)), bulb = 1. - smoothstep(.16, .3, length(vec2(fract(way * 7.) - .5, (edge - .055) * 7.)));
               c = mix(c, vec3(1.5, 1.15, .45) * (.3 + 1.6 * on), bulb * step(edge, .12) * vB.z * (.35 + .65 * uNight)); }
           #endif
@@ -72,7 +76,7 @@ export class BoardSet {
     const l = this.of.get(id); if (l !== undefined) { this.used[l] = this.tick; return l; }
     if (!this.queue.some((q) => q.id === id)) this.queue.push({ id, paint, tick: this.tick }); return -1;
   }
-  add(m, layer, turned = 0, lit = 1, second = layer) { if (this.n >= this.cap) return; this.mesh.setMatrixAt(this.n, m); this.attr.setXYZW(this.n++, layer, turned, lit, second); }
+  add(m, layer, turned = 0, lit = 1, second = 0) { if (this.n >= this.cap) return; this.mesh.setMatrixAt(this.n, m); this.attr.setXYZW(this.n++, layer, turned, lit, second); }
   end() { this.mesh.count = this.n; this.mesh.visible = this.n > 0; this.mesh.instanceMatrix.needsUpdate = true; this.attr.needsUpdate = true; }
   /** Paint a few waiting boards. Returns how many were done. */
   paint(max) {
