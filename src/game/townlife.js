@@ -9,6 +9,7 @@ import { CivicView } from '../world/civic-view.js';
 import { FarCrowd } from '../world/crowd-far.js';
 import { CATS, profile, economyOf } from '../data/businesses.js';
 import { regionAt } from '../data/world-regions.js';
+import { LED } from '../world/city.js';
 import { LOW_POWER, LIGHT } from '../core/device.js';
 
 export class TownLife {
@@ -31,12 +32,12 @@ export class TownLife {
   }
 
   update(dt) {
-    const g = this.g, fs = g.fs, T = g.traffic, cam = g.camera.position, hidden = !!g.space?.active || g.underwater?.active || g.interior.active, ground = (x, z) => g.terrain.surfaceAt(x, z), above = Math.max(0, cam.y - ground(cam.x, cam.z)), fast = Math.hypot(fs.vx || 0, fs.vz || 0) > 260;
+    LED.value = (LED.value + dt) % 6283; const g = this.g, fs = g.fs, T = g.traffic, cam = g.camera.position, hidden = !!g.space?.active || g.underwater?.active || g.interior.active, ground = (x, z) => g.terrain.surfaceAt(x, z), above = Math.max(0, cam.y - ground(cam.x, cam.z)), fast = Math.hypot(fs.vx || 0, fs.vz || 0) > 260;
     if (hidden || fast) { this.glow = 0; this.signals.t += dt; for (const r of [this.signs.root, this.signalView.root, this.civic.root, this.far.mesh]) r.visible = false; return; }
     if (T.signals !== this.signals) { T.signals = this.signals; T.onPed = (a) => this.people.bind(a); }
     this.signals.update(dt, T, fs, this.street.version);
     this.signalView.update(dt, this.signals, cam, { ground, region: this.region, above });
-    this.signs.update(dt, cam, { stream: g.stream, B: g.buildings, hour: g.clock.hour, region: this.region.id, above, hidden });
+    this.signs.update(dt, cam, { stream: g.stream, B: g.buildings, hour: g.clock.hour, region: this.region.id, above, hidden, traffic: T, ground, frame: g.frame, news: g.news?.map?.((n) => n.text ?? n.headline ?? n.title ?? (typeof n === 'string' ? n : '')).filter(Boolean) });
     this.civic.update(dt, cam, { street: this.street, stream: g.stream, signs: this.signs, B: g.buildings, ground, above, hidden });
     this.far.update(dt, T, fs, { ground, clear: T.pedClear, above, hidden });
     const a = this.at, n = g.stream.near(fs.x, fs.z, 650).length; if ((this.t -= dt) <= 0) { this.t = 1.5; if (above < 400 && (!a || Math.hypot(fs.x - a.x, fs.z - a.z) > 380 || a.n !== n || a.stream !== this.street.frame)) { this.at = { x: fs.x, z: fs.z, n, stream: this.street.frame }; this._settle(fs); } }

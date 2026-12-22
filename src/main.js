@@ -4,6 +4,7 @@ import {chicagoRiverLevel} from './world/chicago-water.js';
 import {CHICAGO_RUN,rescueDeckAt} from './sim/chicago-run.js';
 import {StreetKit} from './world/street-kit.js';
 import { TownLife } from './game/townlife.js';
+import { OceanLife } from './world/ocean-life.js';
 import {miamiCauseway} from './world/miami-causeways.js';
 import { Bathymetry,loadBathymetry } from './data/bathymetry.js';
 import { CoastalResponse } from './sim/coastal.js';
@@ -333,6 +334,7 @@ export class Game {
     this.fortressView = new FortressView(this.scene); // the base itself, once founded
     this.interior = new InteriorMode(this.scene, this.buildings); // walk inside buildings, storey by storey
     this.armor = new ArmorColumn({ scene: this.scene, physics: this.physics, buildings: this.buildings, damage: this.damage, fx: this.fx, bus: this.bus, groundAt }); // runaway armor columns
+    this.ocean = new OceanLife(this.scene, { low: LOW_POWER, light: LIGHT }); this.ocean.reset(this.frame); this.ocean.drawn = (x, z) => (this.terrain.group.visible ? this.terrain.surfaceAt(x, z) : NaN);
     this.town = new TownLife(this); // shops, signs, traffic lights, people and their days
     this.audio = new GameAudio(this); this.audio.restoreCatalog?.();
     const pushNews = (text) => { this.news.unshift({ t: this.clock.t, text }); if (this.news.length > 8) this.news.length = 8; };
@@ -398,7 +400,7 @@ export class Game {
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();this.town?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();
+    this.streetKit?.reset();this.town?.reset(this.frame);this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.chase.reset();
@@ -736,6 +738,9 @@ export class Game {
     this.sky.hemi.color.setHex(0xc4d6ee);this.sky.hemi.groundColor.setHex(0x6b6253);
     this.underwater.update(dt,this.camera,hero,fs,this.water,this.env,this.waterAction,
       {xray:this.powers.xray,wet:this.weather.wet,night:this.sky.uniforms.uNight.value,month:new Date(this.clock.utcMs).getUTCMonth()+1});
+    this.ocean.update(dt,{cam:this.camera.position,hero,fs,env:this.env,under:this.underwater.active&&this.underwater.column?.type==='sea',night:this.sky.uniforms.uNight.value,above:Math.max(0,this.camera.position.y),fx:this.fx,range:this.underwater.range??30});
+    if(this.underwater.active){for(const n of this.ocean.nearby)if(!this.underwater.nearby.includes(n))this.underwater.nearby.push(n);
+      const tell=this.ocean.wreckName||this.ocean.vent;if(tell&&tell!==this._seaTold){this._seaTold=tell;this.ui?.toast(this.ocean.wreckName?`The wreck of ${tell}, at its real resting place.`:`${tell}: hot springs on the sea floor.`,6);}}
     this.dusable.update(dt,hero,this.frame,this.traffic);
     this.riverwalk.update(dt,hero,this.frame,this.traffic,(x,z)=>Math.max(this.env.groundAt(x,z),this.terrain.surfaceAt(x,z)));
     this.streetKit.update(dt,this.camera.position,this.city,{

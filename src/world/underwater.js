@@ -12,6 +12,13 @@ export const FLIGHT_DIVE_SITES=[
  {id:'pacific',name:'Pacific: deep water',lat:34.13,lon:-120.72},
  {id:'reef-garden',name:'Reef garden · shallow dive',lat:-17.027,lon:146.204},
  {id:'reef',name:'Great Barrier Reef: coastal dive',lat:-16.844,lon:146.235},
+ {id:'coral-sea',name:'Red Sea reef, Ras Mohammed',lat:27.722,lon:34.262},
+ {id:'kelp',name:'Monterey kelp forest',lat:36.634,lon:-121.945},
+ {id:'titanic',name:'RMS Titanic · 3,800 m',lat:41.7325,lon:-49.9469},
+ {id:'thistlegorm',name:'SS Thistlegorm wreck',lat:27.814,lon:33.921},
+ {id:'tag',name:'TAG hot springs, Mid-Atlantic Ridge',lat:26.137,lon:-44.826},
+ {id:'southern',name:'Southern Ocean, krill and whales',lat:-64.6,lon:-62.4},
+ {id:'cocos',name:'Cocos Island, hammerhead schools',lat:5.555,lon:-87.09},
 ];
 
 export class UnderwaterWorld {
@@ -239,6 +246,7 @@ export class UnderwaterWorld {
   this.fog.setHex(palette.deep).multiplyScalar(.065+.76*optics.sun);
   if(w.type==='river'||w.type==='pond')this.fog.setHex(habitat?.mist??0x526354).multiplyScalar(.16+.67*optics.sun);
   if(optics.sensor)this.fog.lerp(this.lamp.color,.045);
+  if(w.type==='sea')this.fog.multiplyScalar(1-.88*Math.min(1,Math.max(0,(depth-140)/420))); // past the last of the daylight
   this.transition.tint.copy(this.fog).lerp(this.lamp.color,.22);
   this.sky.uniforms.uWaterFog.value.copy(this.fog);
   this.fogK=.80/this.range;

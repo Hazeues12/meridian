@@ -2,7 +2,7 @@
 // district, the sun and your care, captions for super-hearing, and the Threats, Phone and Powers tabs.
 import { CAST, ACTS } from '../sim/story.js';
 import { MOVE_WORD, kitWords } from '../hero/archetypes.js';
-import { TREES, MASTERY, xpForLevel } from '../hero/skills.js';
+import { TREES, MASTERY, xpForLevel, pathsOf, PATH_LEVELS } from '../hero/skills.js';
 import { SECRETS } from '../sim/secrets.js';
 import { VILLAINS, VILLAIN } from '../data/villains.js';
 import { KINDS } from '../sim/catastrophe.js';
@@ -88,6 +88,15 @@ export class HeroicsUI {
       grid.append(col);
     });
     b.append(grid);
+    // the long road: three paths, one at a time
+    const at = s.path ?? { k: null, step: 0 }; b.append(h('h3', { style: 'margin-top:18px' }, 'Your path'), h('div', { class: 'muted', style: 'margin-bottom:8px' }, `From level ${PATH_LEVELS[0]}, choose who you are becoming. One path at a time. You can leave it and take the points back.`));
+    const road = h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px' });
+    pathsOf(a.id).forEach((p, k) => {
+      const on = at.k === k, off = at.k !== null && !on, box = h('div', { style: `background:${on ? 'rgba(240,194,75,.12)' : 'rgba(255,255,255,.04)'};border:1.5px solid ${on ? '#f0c24b' : 'transparent'};border-radius:12px;padding:10px;opacity:${off ? 0.5 : 1}` }, h('b', {}, p.title), h('div', { class: 'muted', style: 'font-size:12px;margin:2px 0 8px' }, p.role));
+      p.steps.forEach((q, i) => { const have = on && i < at.step; box.append(h('div', { style: `font-size:12px;margin:5px 0;opacity:${have || (i === (on ? at.step : 0) && !off) ? 1 : 0.6}` }, h('b', {}, `${have ? '✓ ' : ''}${q.name}`), ` · level ${PATH_LEVELS[i]}. ${q.desc}`)); });
+      if (!off && !(on && at.step >= PATH_LEVELS.length)) { const why = K.skills.pathBlocked(a.id, k); box.append(why ? h('div', { class: 'muted', style: 'font-size:11px' }, why) : h('button', { onclick: () => { if (K.skills.walk(a.id, k)) { K.refresh(); g.save?.(); g.ui?.toast?.(`${p.title}: ${p.steps[on ? at.step : 0].name}`, 2.5); this.g.ui?.renderMenu?.(); } } }, on ? 'Next step (1 point)' : 'Take this path (1 point)')); }
+      if (on) box.append(h('button', { style: 'margin-left:6px', onclick: () => { K.skills.leavePath(a.id); K.refresh(); g.save?.(); this.g.ui?.renderMenu?.(); } }, 'Leave path')); road.append(box);
+    }); b.append(road);
   }
 
   update(dt) {

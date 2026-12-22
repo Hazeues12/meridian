@@ -1,5 +1,6 @@
 import {labelOfPublicPlace,publicPlaceMatches,createPublicPlaceSearch} from '../data/public-places.js';
 import { MAP_CREDITS } from '../space/maps.js';
+import { OBIS_CREDIT } from '../world/ocean-life.js';
 import {AdminLabelIndex,formatAdminName,sameAdminCountry} from '../data/admin-labels.js';
 import {roadSpeed,placeLabel} from '../data/road-local.js';
 import { CHICAGO_RUN } from '../sim/chicago-run.js';
@@ -277,6 +278,7 @@ export class UI {
       if(dive.column?.estimated)this.speedS.textContent+=' · Estimated bed';
       else if(dive.column?.source?.startsWith('NOAA'))this.speedS.textContent+=` · NOAA bed ~${Math.round(dive.column.surface-dive.column.bed).toLocaleString()} m`;
       this.speedS.title=dive.column?.source??(dive.column?.estimated?'Gameplay estimate; depth data unavailable.':'');
+      if(this.g.ocean?.zone)this.speedS.textContent+=` · ${this.g.ocean.zone}`;
       if(dive.nearby?.length)this.speedS.textContent+=` · ${dive.nearby.join(', ')}`;
     }
     const animalLabel = g.wildlife?.nearby ?? '';
@@ -694,7 +696,7 @@ export class UI {
   _tAbout(b) {
     const g = this.g;
     b.append(h('p', {}, 'Meridian is a browser game: an original flying hero over the real Earth, with a faithful New York as the playable city. It combines ideas from your other games as system modules.'),
-      h('h3', {}, 'Data and credits'), h('div', { class: 'muted' }, `World: ${g.packs.world.header.sources}`), h('div', { class: 'muted' }, MAP_CREDITS), h('div', { class: 'muted' }, `New York: ${[].concat(g.packs.nyc?.header.sources || []).join('; ')}`), h('div', { class: 'muted' }, 'Global rivers and lakes: Natural Earth (public domain).'), h('div', { class: 'muted' }, 'Rendering: three.js (MIT). Storm front and atmospheric scattering: AllWeatherJS by Max Liebscher and contributors (MIT). Shore plants and reef-life meshes: selected forms baked from WeedsJS (MIT). Water optics, shoaling and swash: WateryJS (MIT).'),
+      h('h3', {}, 'Data and credits'), h('div', { class: 'muted' }, `World: ${g.packs.world.header.sources}`), h('div', { class: 'muted' }, MAP_CREDITS), h('div', { class: 'muted' }, OBIS_CREDIT + ' · Prices, jobs and ages: World Bank Open Data (CC BY 4.0) · Traffic lights, street trees, lamps and statues: Overture Maps Foundation, OpenStreetMap contributors (ODbL) · Shop names are parodies made from OpenStreetMap points; no brand is affiliated with this game'), h('div', { class: 'muted' }, `New York: ${[].concat(g.packs.nyc?.header.sources || []).join('; ')}`), h('div', { class: 'muted' }, 'Global rivers and lakes: Natural Earth (public domain).'), h('div', { class: 'muted' }, 'Rendering: three.js (MIT). Storm front and atmospheric scattering: AllWeatherJS by Max Liebscher and contributors (MIT). Shore plants and reef-life meshes: selected forms baked from WeedsJS (MIT). Water optics, shoaling and swash: WateryJS (MIT).'),
       h('h3', {}, 'Honest notes'), h('div', {}, 'The hero is original. Superman, his symbol and Metropolis belong to DC, so this game does not use them. Edit src/config/hero.js to change the look.'), h('div', {}, 'Crises are fictional scenarios between real countries. Vehicles and shells are generic. Nothing here is a prediction or a statement about real events.'));
   }
 

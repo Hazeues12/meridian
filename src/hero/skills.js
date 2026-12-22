@@ -122,7 +122,30 @@ export const TREES = {
 };
 
 /** Every hero's progress, stored in state.skills[archetype]. */
+// The long road: from level 6 every hero chooses who they are becoming. One path at a time, four steps each, and it can be changed
+// (the points come back). [guardian: saving people, vanguard: raw power, pathfinder: movement and the hero's own special move]
+export const PATH_LEVELS = [6, 9, 13, 18];
+const TITLES = {
+  paragon: ['Shepherd', 'Sunforged', 'Skylord'], velocity: ['First Responder', 'Thunderfist', 'Horizon Runner'], tidecaller: ['Lifeguard', 'Maelstrom', 'Deep Wanderer'], weaver: ['Safety Net', 'Silk Hunter', 'High Line'], colossus: ['Living Shield', 'Quake', 'Mountain Leaper'], arcanist: ['Warden of Doors', 'Spellstorm', 'Far Walker'],
+  blink: ['Vanishing Act', 'Nowhere Strike', 'World Jumper'], kinetic: ['Steady Hand', 'Mindbreaker', 'Weightless'], pyre: ['Fire Warden', 'Wildfire', 'Comet'], bastion: ['Rescue Frame', 'Siege Frame', 'Jet Frame'], fulcrum: ['Soft Landing', 'Event Horizon', 'Free Fall'], rime: ['Ice Bridge', 'Whiteout', 'Glacier Skater'],
+  arclight: ['Defibrillator', 'Overload', 'Live Wire'], kaida: ['Kind Spirit', 'Limit Breaker', 'Instant Step'], wildform: ['Pack Leader', 'Apex', 'Migrant'], veil: ['Unseen Friend', 'Cold Touch', 'Through Walls'], nightjar: ['City Watch', 'Long Night', 'Rooftop Runner'],
+  verdant: ['Shelter Tree', 'Thornheart', 'Rootwalker'], umbra: ['Quiet Dark', 'Eclipse', 'Shadow Road'], echo: ['Many Hands', 'Chorus', 'Everywhere'], minim: ['Small Mercies', 'Bullet Ant', 'Between Atoms'],
+};
+const WHAT = [['Guardian', [['Calm voice', 'Carry people out 25 % faster.', { rescueSecs: 0.75 }], ['Open arms', 'Carry one more person, from a little further away.', { rescueBatchAdd: 1, rescueRange: 1.25 }], ['Second wind', 'Recover 30 % faster.', { regen: 1.3 }], ['Nobody left behind', 'Rescues take 40 % less time again, and 30 more energy.', { rescueSecs: 0.6, energyAdd: 30 }]]],
+  ['Vanguard', [['Heavier hand', 'The first power is 25 % stronger.', { p1: 1.25 }], ['Both barrels', 'The second power is 25 % stronger.', { p2: 1.25 }], ['Relentless', 'Both powers come back 20 % sooner.', { p1Cd: 0.8, p2Cd: 0.8 }], ['Unleashed', 'Both powers are a third stronger, and the first costs less.', { p1: 1.35, p2: 1.35, p1Cost: 0.75 }]]],
+  ['Pathfinder', [['Long stride', 'Move 15 % faster.', { move: 1.15 }], ['Signature move', 'Your special move is 30 % stronger.', { special: 1.3 }], ['Second nature', 'Recover 25 % faster and lift 30 % more.', { regen: 1.25, lift: 1.3 }], ['No horizon', 'Move 20 % faster again, and a stronger special move.', { move: 1.2, special: 1.3 }]]]];
+/** The three paths of a hero type: [{ id, title, role, steps: [{ id, name, desc, fx }] }] */
+export const pathsOf = (id) => WHAT.map(([role, steps], k) => ({ id: `${id}:${k}`, title: TITLES[id]?.[k] ?? `${role} of the ${id}`, role, steps: steps.map(([name, desc, fx], i) => ({ id: `${id}:${k}:${i}`, name, desc, fx })) }));
+
 export class SkillBook {
+  /** Why the next step of a path can't be taken yet, or null. */
+  pathBlocked(id, k) {
+    const s = this.of(id), at = s.path ?? { k: null, step: 0 }; if (at.k !== null && at.k !== k) return 'You are on another path'; if (at.step >= PATH_LEVELS.length) return 'Path complete';
+    if (s.level < PATH_LEVELS[at.step]) return `Reach level ${PATH_LEVELS[at.step]}`; if (s.have.length < 3) return 'Learn three skills first'; return s.points < 1 ? 'Needs a skill point' : null;
+  }
+  walk(id, k) { if (this.pathBlocked(id, k)) return false; const s = this.of(id); s.path ??= { k: null, step: 0 }; s.path.k = k; s.path.step++; s.points--; return true; }
+  /** Leave the path: every point spent on it comes back. */
+  leavePath(id) { const s = this.of(id); if (!s.path?.step) return false; s.points += s.path.step; s.path = { k: null, step: 0 }; return true; }
   constructor(state) { this.state = state; state.skills ||= {}; }
   of(id) {
     const s = (this.state.skills[id] ||= { xp: 0, level: 1, points: 1, uses: [0, 0, 0], have: [] });
@@ -153,6 +176,7 @@ export class SkillBook {
   effect(id, key) {
     const s = this.of(id), add = key.endsWith('Add'); let v = add ? 0 : 1;
     for (const br of TREES[id] || []) for (const k of br.skills) if (s.have.includes(k.id) && k.fx[key] != null) v = add ? v + k.fx[key] : v * k.fx[key];
+    if (s.path?.step && s.path.k !== null) for (const k of WHAT[s.path.k][1].slice(0, s.path.step)) if (k[2][key] != null) v = add ? v + k[2][key] : v * k[2][key];
     return v;
   }
 }

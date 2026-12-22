@@ -39,9 +39,10 @@ export function rubbleGeometry(I, i) {
 import { LOW_POWER, LIGHT } from '../core/device.js';
 export const NEAR = LIGHT ? 900 : LOW_POWER ? 1300 : 2200, FAR = LIGHT ? 2600 : LOW_POWER ? 4000 : 7000; // lighter mode after a crash loads far less // detail-0 radius / outer load radius (meters); phones load far less
 
-const WINDOWS_VERT_DECL = 'varying vec3 vWPos; attribute vec3 aBH; varying vec3 vBH;';
+export const LED = { value: 0 }; // seconds, for the lights that run on tall buildings at night
+const WINDOWS_VERT_DECL = 'varying vec3 vWPos; attribute vec3 aBH; flat varying vec3 vBH;';
 export const MAX_HOLES = 24;
-const WINDOWS_FRAG_DECL = `varying vec3 vWPos; varying vec3 vBH; uniform float uNight; uniform vec4 uXray; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
+const WINDOWS_FRAG_DECL = `varying vec3 vWPos; flat varying vec3 vBH; uniform float uNight, uLed; uniform vec4 uXray; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }`;
 const WINDOWS_FRAG_BODY = `
 {
@@ -194,6 +195,14 @@ const WINDOWS_FRAG_BODY = `
         totalEmissiveRadiance += directionalLights[0].color * pow(max(dot(Rg, inverseTransformDirection(directionalLights[0].direction, viewMatrix)), 0.0), 260.0) * wall * (1.0 - band) * day * 1.6; // the sun, caught in the glass
       #endif
     }
+    if (H > 60.0 && uNight > 0.05) { // LED lighting on tall buildings: a lit crown, and on some, running edges or a slow colour wash
+      float who = h21(vec2(vBH.x + 0.7, vBH.y * 1.3)), hueL = fract(who * 7.3 + uLed * 0.012), up = yb / H, along = dot(vWPos, tng);
+      vec3 led = 0.5 + 0.5 * cos(6.2832 * (hueL + vec3(0.0, 0.33, 0.67))); led = mix(led, vec3(1.0, 0.9, 0.75), step(0.62, fract(who * 3.1)) * 0.8);
+      float crown = smoothstep(0.90, 0.985, up) * 0.9, fins = 0.0, scan = 0.0;
+      if (who > 0.55) { float fu = abs(fract(along / 7.2) - 0.5), fa = fwidth(along / 7.2); fins = (1.0 - smoothstep(0.018, 0.018 + max(fa, 0.004), fu)) * (1.0 - smoothstep(0.15, 0.6, fa)) * (0.45 + 0.55 * sin(up * 14.0 - uLed * 1.7 + who * 20.0)); }
+      if (who > 0.82) scan = pow(0.5 + 0.5 * sin(up * 9.0 - uLed * 0.8), 8.0) * 0.5;
+      totalEmissiveRadiance += led * (crown + max(fins, 0.0) * 1.3 + scan) * wall * uNight * step(0.22, who);
+    }
     float lit = isLit * win * wall * uNight * (0.35 + 0.65 * near);
     totalEmissiveRadiance += glow * lit * 1.15;
   }
@@ -211,7 +220,7 @@ function buildingMaterial(night, xray, holes) {
   const curv = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     curv(shader, r);
-    shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes; shader.uniforms.uRoof = ROOF_TEX; shader.uniforms.uRoofBox = ROOF_BOX;
+    shader.uniforms.uLed = LED; shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes; shader.uniforms.uRoof = ROOF_TEX; shader.uniforms.uRoofBox = ROOF_BOX;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_VERT_DECL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -222,7 +231,7 @@ function buildingMaterial(night, xray, holes) {
       .replace('#include <common>', '#include <common>\n' + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'cityd';
+  m.customProgramCacheKey = () => 'cityf';
   return m;
 }
 

@@ -78,7 +78,7 @@ export class Space {
     const W = LOW_POWER ? 1024 : 2048, H = W / 2, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
     for (const p of placeRows()) { const pop = p[5] || 0; if (pop < 15000) continue; const x = ((p[4] + 180) / 360) * W, y = ((90 - p[3]) / 180) * H, r = Math.min(9, 0.6 + Math.log10(pop / 10000) * (W / 1024) * 1.4), a = Math.min(0.9, 0.12 + Math.log10(pop / 10000) * 0.18); const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(255,214,150,${a})`); gr.addColorStop(1, 'rgba(255,190,110,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; mat.emissiveMap = t; this.uSun = { value: new THREE.Vector3(1, 0, 0) };
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; mat.emissiveMap = t; this.maps.loader.load('tex/earth-night.jpg', (n) => { n.colorSpace = THREE.SRGBColorSpace; n.anisotropy = 4; t.dispose(); mat.emissiveMap = n; mat.emissive.setHex(0xffe2b8); mat.emissiveIntensity = 2.1; mat.needsUpdate = true; }); /* the real lights, photographed from orbit; the painted ones stand in until they arrive */ this.uSun = { value: new THREE.Vector3(1, 0, 0) };
     mat.onBeforeCompile = (sh) => { sh.uniforms.uSunView = this.uSun; sh.fragmentShader = 'uniform vec3 uSunView;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= smoothstep(0.08, -0.18, dot(normalize(vNormal), uSunView)); // lights only where it is night'); };
   }
 
