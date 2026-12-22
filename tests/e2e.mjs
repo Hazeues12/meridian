@@ -98,14 +98,14 @@ async function open(args) {
   const menu = await page.evaluate(() => { const g = window.__meridian, el = g.ui.menuO, r = el.getBoundingClientRect(); return { open: g.ui.open, paused: g.paused, shown: getComputedStyle(el).display !== 'none' && r.width > 300 && r.height > 200, dispatch: !!g.ui.menuIn.querySelector('#request-rescue') }; });
   check('Tab opens the menu, visibly, and pauses', menu.open === 'menu' && menu.paused && menu.shown && menu.dispatch, JSON.stringify(menu));
   await page.screenshot({ path: '/tmp/e2e_menu.png' });
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('Escape');
   await page.evaluate(() => window.__meridian.step(1 / 30));
-  check('Tab again resumes', await page.evaluate(() => window.__meridian.ui.open === null && window.__meridian.paused === false));
+  check('Escape resumes', await page.evaluate(() => window.__meridian.ui.open === null && window.__meridian.paused === false));
   await page.keyboard.press('m');
   await page.evaluate(() => window.__meridian.step(1 / 30));
   const map = await page.evaluate(() => { const g = window.__meridian, el = g.ui.mapO, c = el.querySelector('canvas'); return { open: g.ui.open, w: c?.width, shown: getComputedStyle(el).display !== 'none' }; });
   check('M opens the world map', map.open === 'map' && map.shown && map.w === 960, JSON.stringify(map));
-  await page.keyboard.press('m');
+  await page.keyboard.press('Escape');
   await page.evaluate(() => window.__meridian.step(1 / 30));
 
   // an emergency appears in the objective card and can be resolved by unattended timeout without errors

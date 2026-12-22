@@ -102,26 +102,43 @@ body.meridian-dive #mhud{display:none}body.meridian-dive #game{touch-action:none
 #mhud.touch .toast{bottom:auto;top:30%;width:max-content;max-width:min(86vw,330px);padding:5px 9px;font-size:11px;background:rgba(8,13,24,.7)}
 #mhud.touch .hint{top:50%;margin-top:0;max-width:86vw;font-size:11px;padding:5px 10px}
 }
-.mov{position:fixed;inset:0;background:rgba(5,9,18,.88);z-index:80;display:none;color:#dfe8f8;font:14px/1.45 system-ui,sans-serif;overflow:auto}
+.mov{position:fixed;inset:0;background:rgba(5,9,18,.97);z-index:80;display:none;color:#dfe8f8;font:14px/1.45 system-ui,sans-serif;overflow:auto}
 .mov .in{max-width:900px;margin:24px auto;padding:0 18px}.mov h2{margin:4px 0 10px}.mov h3{margin:14px 0 6px;font-size:15px;color:#9fc0ff}
-.mov button,.mov select,.mov input{font:inherit;background:#1a2640;color:#e8f0ff;border:1px solid #38507f;border-radius:7px;padding:5px 10px;cursor:pointer}
+.mov button,.mov select,.mov input,.mov textarea{font:inherit;background:#1a2640;color:#e8f0ff;border:1px solid #38507f;border-radius:7px;padding:5px 10px;cursor:pointer}
 .mov button:hover{background:#243659}.mov button:disabled{opacity:.4;cursor:default}.mov .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.mov .tabs .on{background:#38507f}
 .mov .row{display:flex;gap:10px;align-items:baseline;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.07)}.mov .row b{min-width:240px}
 .mov .tag{font-size:11px;font-weight:700;padding:1px 7px;border-radius:8px;min-width:58px;text-align:center}.tag.live{background:#1f6b46}.tag.partial{background:#8a6a12}.tag.stub{background:#6b2a2a}
 .mov a{color:#9fc0ff}.mov .card{background:#101a2e;border:1px solid #2b3f66;border-radius:9px;padding:10px 12px;margin:8px 0}.mov .muted{color:#8da0c4}
 .mov .states{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px}.mov .states button{padding:8px 0}
 .map-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:7px 0}
+/* Full-screen menus have their own scroll area, including safe areas on phones. */
+.mov .in{box-sizing:border-box;max-width:900px;margin:0 auto;padding:max(18px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+.mov :focus-visible{outline:3px solid #ffd77a;outline-offset:2px}
+.mov .row{flex-wrap:wrap;overflow-wrap:anywhere}.mov .row b{max-width:100%}
+.mov button,.mov input,.mov select,.mov textarea{max-width:100%;box-sizing:border-box}
+.mov .table-scroll{max-width:100%;overflow-x:auto}
+.mov .tabs button{white-space:normal}.mov .tabs .on{border-color:#9fc0ff}
+@media(max-width:600px),(pointer:coarse){
+.mov .in{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+.mov .row b{min-width:0!important}.mov .row{gap:5px 10px}
+.mov button,.mov select,.mov input[type=search]{min-height:44px;font-size:16px}
+.mov input[type=checkbox]{width:22px;height:22px;vertical-align:middle}
+.mov input[type=range]{min-height:36px}
+.mov input[type=search]{width:100%;margin-bottom:6px}
+.mov textarea{font-size:16px!important}
+body.mbig .mov button,body.mbig .mov select,body.mbig .mov input[type=search]{font-size:18px}
+}
 .mov canvas{max-width:100%;border:1px solid #38507f;border-radius:8px;cursor:crosshair}.mov pre{white-space:pre-wrap;margin:6px 0}
 `;
 
 function h(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props || {})) { if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v); }
+  for (const [k, v] of Object.entries(props || {})) { if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (['checked','disabled','hidden','selected','multiple','required'].includes(k)) e.toggleAttribute(k, !!v); else e.setAttribute(k, v); }
   for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : String(c));
   return e;
 }
 const fmtTime = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
-const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: turn'], ['W A S D', 'Forward, back, and slide sideways'], ['Mouse', 'Look and steer (click the game to capture the mouse). Without the mouse the camera settles behind you'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car, machine or a whole building (if you are strong enough), press again to throw'], ['E', 'Facing a wall on foot: walk inside the building. Otherwise get into the nearest car and drive it (W/S, A/D or arrows, B brakes); E again to get out'], ['Inside a building', 'Walk with WASD, look with the mouse; Space / C on the stairs change floor; hold E by trapped people to carry them out; F flies out through a window'], ['E (hold)', 'At an emergency: rescue people / brace a failing building'], ['X', 'X-ray: see through nearby walls and the people inside (trapped people show red)'], ['V', 'Super-hearing: hear far-off emergencies from their direction (cries, sirens, fire); turn until they are in front of you'], ['K', 'Change between the hero and civilian clothes (on the ground)'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['U', 'Hide or show the HUD'], ['Z', 'Camera: near / far. In a car: driver\'s seat / chase view'], ['P', 'Photo mode: free camera, time of day, save a picture'], ['J', 'Phone: messages, decisions, your secret'], ['Controller', 'Left stick fly · right stick look · RT heat · LT freeze · A up · B down · LB boost · RB grab/throw · X interact (hold to rescue) · Y fly/walk · D-pad speed · L3 x-ray · R3 hearing · Start menu · Back map'], ['Tab', 'Menu'], ['H', 'This help'], ['Tab → Options', 'Invert look, look speed, turn speed']];
+const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: turn'], ['W A S D', 'Forward, back, and slide sideways'], ['Mouse', 'Look and steer (click the game to capture the mouse). Without the mouse the camera settles behind you'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car, machine or a whole building (if you are strong enough), press again to throw'], ['E', 'Facing a wall on foot: walk inside the building. Otherwise get into the nearest car and drive it (W/S, A/D or arrows, B brakes); E again to get out'], ['Inside a building', 'Walk with WASD, look with the mouse; Space / C on the stairs change floor; hold E by trapped people to carry them out; F flies out through a window'], ['E (hold)', 'At an emergency: rescue people / brace a failing building'], ['X', 'X-ray: see through nearby walls and the people inside (trapped people show red)'], ['V', 'Super-hearing: hear far-off emergencies from their direction (cries, sirens, fire); turn until they are in front of you'], ['K', 'Change between the hero and civilian clothes (on the ground)'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['U', 'Hide or show the HUD'], ['Z', 'Camera: near / far. In a car: driver\'s seat / chase view'], ['P', 'Photo mode: free camera, time of day, save a picture'], ['J', 'Phone: messages, decisions, your secret'], ['Controller', 'Left stick fly · right stick look · RT heat · LT freeze · A up · B down · LB boost · RB grab/throw · X interact (hold to rescue) · Y fly/walk · D-pad speed · L3 x-ray · R3 hearing · Start menu · Back map'], ['Tab / Esc', 'Open menu · Esc closes it; Tab moves between controls'], ['H', 'This help'], ['Tab → Options', 'Invert look, look speed, turn speed']];
 
 export class UI {
   constructor(game) {
@@ -132,7 +149,7 @@ export class UI {
     const b = game.bus;
     b.on('incident:end', ({ headline }) => this.toast(headline, 6));
     b.on('incident:start', ({ incident: i }) => this.toast(`${INCIDENT_TYPES[i.type].label} near ${i.place}`, 4));
-    addEventListener('keydown', (e) => { if (e.code === 'KeyN' && !e.repeat && e.target.tagName !== 'INPUT') game.audio?.setMuted(!game.audio.muted); if (game.audio) game.audio.unlock(); });
+    addEventListener('keydown', (e) => { if (e.code === 'KeyN' && !e.repeat && !e.target.closest?.('[data-ui],input,textarea,select,button,[contenteditable]')) game.audio?.setMuted(!game.audio.muted); if (game.audio) game.audio.unlock(); });
     addEventListener('pointerdown', () => game.audio?.unlock());
   }
 
@@ -171,7 +188,7 @@ export class UI {
     this.objEl = h('div', { class: 'box top', style: 'display:none' }, h('div', { style: 'display:flex;gap:8px;align-items:center' }, this.arrow, this.objTitle), this.objGoal, this.objBar.wrap, this.objMeta);
     this.mm = h('canvas', { width: 168, height: 168 }); this.mmOff = document.createElement('canvas'); this.mmOff.width = this.mmOff.height = 42;
     this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick to fly · drag to look · Up / Down to climb · turn the phone sideways' : 'Arrows fly and turn · Space up · C down · Shift boost · mouse to look (click first) · U hides the HUD · Tab menu · H all controls');
-    this.toastEl = h('div', { class: 'box toast', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:16px;opacity:0;transition:opacity .4s' });
+    this.toastEl = h('div', { class: 'box toast', role:'status', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:16px;opacity:0;transition:opacity .4s' });
     R.append(this.placeEl, this.speedo, this.objEl, h('div', { class: 'box mm' }, this.mm), this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
     R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · GeoNames (CC BY 4.0) · Toitū Te Whenua Land Information New Zealand (CC BY 4.0) · Overture Maps Foundation · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Faroe coast: Copernicus GLO-30 · Photos: USDA, USGS · Sentinel-2 cloudless - s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017) · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
     this.placeShowT = 0; this._repSeen = null; this.repShowT = 0;
@@ -181,13 +198,29 @@ export class UI {
   setHud(on) { this.hudOn = on; this.hud.classList.toggle('off', !on); this.g.state.flags.hud = on; }
 
 
-  _overlay() { const o = h('div', { class: 'mov', 'data-ui': '1' }); const inn = h('div', { class: 'in' }); o.append(inn); document.body.append(o); return { o, inn }; }
+  _overlay(title) {
+    const o = h('div', { class:'mov', 'data-ui':'1', role:'dialog', 'aria-modal':'true', 'aria-label':title, tabindex:'-1' });
+    const inn = h('div', { class:'in' }); o.append(inn); document.body.append(o);
+    o.addEventListener('keydown', e => {
+      if (this.g.input.onRebind) return; // let the explicit key-capture flow finish
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.setOpen(null); return; }
+      if (e.key === 'Tab') {
+        const controls = [...o.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]')].filter(el => el.getClientRects().length && !el.closest('[inert]'));
+        const first=controls[0],last=controls.at(-1);
+        if (!first || !controls.includes(document.activeElement) || (e.shiftKey && document.activeElement===first) || (!e.shiftKey && document.activeElement===last)) {
+          e.preventDefault(); (e.shiftKey ? last : first)?.focus();
+        }
+      }
+      e.stopPropagation(); // keyboard navigation inside a menu must never activate the hero
+    });
+    return {o,inn};
+  }
 
   _menu() {
-    const { o, inn } = this._overlay(); this.menuO = o; this.menuIn = inn;
+    const { o, inn } = this._overlay('Meridian menu'); this.menuO = o; this.menuIn = inn;
   }
   _mapUi() {
-    const { o, inn } = this._overlay(); this.mapO = o; this.mapIn = inn;
+    const { o, inn } = this._overlay('World map'); this.mapO = o; this.mapIn = inn;
   }
 
   _marineUi() {
@@ -243,10 +276,20 @@ export class UI {
 
   setOpen(which) {
     if (which === this.open) which = null;
+    const previous = this.open;
     this.open = which; this.menuO.style.display = which === 'menu' || which === 'help' ? 'block' : 'none'; this.mapO.style.display = which === 'map' ? 'block' : 'none';
+    if (previous !== which) {
+      this.g.input.onRebind = null;
+      this.g.input.clearTransient();
+      this.g.touch?.releaseAll();
+    }
     if (which) { try { document.exitPointerLock?.(); } catch { /* optional */ } }
     if (which === 'menu') this.renderMenu(); if (which === 'help') { this.tab = 'controls'; this.renderMenu(); } if (which === 'map') this.renderMap();
     this.g.paused = !!which;
+    this.g.touch?.update();
+    const panel = which === 'map' ? this.mapO : which === 'menu' || which === 'help' ? this.menuO : null;
+    if (panel) { panel.scrollTop=0; panel.querySelector('button')?.focus({preventScroll:true}); }
+    else if (!which && previous && previous !== 'dive') { this.g.canvas.tabIndex=-1; this.g.canvas.focus({preventScroll:true}); }
   }
 
   // ---------- per-frame ----------
@@ -504,12 +547,19 @@ export class UI {
 
   // ---------- menu ----------
   renderMenu() {
+    const prior = this.menuIn.contains(document.activeElement) ? document.activeElement : null, priorTab=prior?.dataset.menuTab;
     const g = this.g, tabs = [['dispatch', 'Rescue Dispatch'], ['status', 'Status'], ['world', 'World'], ['range', 'Range'], ['life', 'Life'], ['fortress', 'Fortress'], ...this.ext.tabs(), ['controls', 'Controls'], ['options', 'Options'], ['about', 'About']];
     const body = h('div'); const draw = { dispatch: () => this._tDispatch(body), status: () => this._tStatus(body), world: () => this._tWorld(body), range: () => this._tRange(body), life: () => this._tLife(body), fortress: () => this._tFortress(body), controls: () => this._tControls(body), options: () => this._tOptions(body), about: () => this._tAbout(body) };
     if (!this.ext.draw(this.tab, body)) (draw[this.tab] || draw.status)();
     if (this.tab === 'options') this.ext.options(body);
-    this.menuIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'Meridian'), h('button', { onclick: () => this.setOpen(null) }, TOUCH ? 'Resume' : 'Resume (Tab)')),
-      h('div', { class: 'tabs' }, tabs.map(([id, label]) => h('button', { class: id === this.tab ? 'on' : '', onclick: () => { this.tab = id; this.renderMenu(); } }, label))), body);
+    this.menuIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'Meridian'), h('button', { onclick: () => this.setOpen(null) }, TOUCH ? 'Resume' : 'Resume (Esc)')),
+      h('div', { class: 'tabs' }, tabs.map(([id, label]) => h('button', { class: id === this.tab ? 'on' : '', 'data-menu-tab':id, 'aria-pressed':String(id===this.tab), onclick: () => { this.tab = id; this.renderMenu(); } }, label))), body);
+    // Rendering a tab replaces its controls. Keep focus within the new menu rather than dropping it onto the world.
+    if(prior) {
+      const replacement = priorTab ? [...this.menuIn.querySelectorAll('[data-menu-tab]')].find(el=>el.dataset.menuTab===priorTab) :
+        [...this.menuIn.querySelectorAll('button,input,select,textarea')].find(el=>el.tagName===prior.tagName && el.textContent===prior.textContent && el.type===prior.type && (el.tagName==='BUTTON' || el.getAttribute('aria-label')===prior.getAttribute('aria-label') && el.getAttribute('placeholder')===prior.getAttribute('placeholder')));
+      (replacement || this.menuIn.querySelector('[aria-pressed="true"]') || this.menuIn.querySelector('button'))?.focus({preventScroll:true});
+    }
   }
   _again() { this.renderMenu(); }
 
@@ -611,13 +661,29 @@ export class UI {
     b.append(h('h3', {}, 'Companion'), h('div', { class: 'card' }, `Bond ${Math.round(F.companion.bond)}/100 · mood ${F.companion.mood}`), h('div', { style: 'display:flex;gap:6px' }, ['talk', 'train', 'gift'].map((k) => h('button', { onclick: () => { if (!f.interact(k)) this.toast('Not enough resources for a gift', 2.5); this._again(); } }, k === 'gift' ? 'Give a gift (5)' : k[0].toUpperCase() + k.slice(1)))));
   }
 
-  _tControls(b) { const a = this.kit; if (a) b.append(h('h3', {}, `${a.name}: ${a.kind}`), h('p', { style: 'margin:4px 0 10px' }, a.controls), h('h3', {}, 'Everything else')); b.append(CONTROLS.filter(([k, v]) => !a || a.id === 'paragon' || !/heat|freeze|x-ray|hearing|^F$|Fly/i.test(k + ' ' + v)).map(([k, v]) => h('div', { class: 'row' }, h('b', { style: 'min-width:150px' }, k), h('span', {}, v)))); }
+  _tControls(b) {
+    const g=this.g,a=this.kit, training=g.training?.current();
+    b.append(h('h3',{}, 'Learn your hero'), h('p',{},training ? this.words(training.title+': '+training.text) : 'Practice movement, powers and rescues at your own pace.'),
+      h('button',{onclick:()=>{if(training) g.training.skip(); else g.training?.restart();g.save();this.renderMenu();}},training?'Skip training':'Replay hero training'));
+    if(a)b.append(h('h3',{},a.name+': '+a.kind));
+    if(TOUCH) {
+      b.append(h('p',{},'Use the left stick to move. Drag the open game area to look around. Hold controls to keep moving, and tap Menu or Map any time.'),
+        h('h3',{},'Your on-screen buttons'));
+      for(const item of g.touch?.buttons || []) {
+        const action=item.kind==='hold'||item.kind==='bit'?'Press and hold; release to stop':item.kind==='toggle'?'Tap to toggle on or off':'Tap once';
+        b.append(h('div',{class:'row'},h('b',{style:'min-width:150px'},item.el.textContent),h('span',{},action)));
+      }
+      b.append(h('h3',{},'Keyboard and controller (optional)'));
+    } else if(a) b.append(h('p',{},a.controls),h('h3',{},'Everything else'));
+    b.append(CONTROLS.filter(([k,v])=>!a||a.id==='paragon'||!/heat|freeze|x-ray|hearing|^F$|Fly/i.test(k+' '+v)).map(([k,v])=>h('div',{class:'row'},h('b',{style:'min-width:150px'},k),h('span',{},v))));
+  }
 
   _tOptions(b) {
     const g = this.g, a = g.audio;
     const F = g.state.flags, row = (...k) => h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0' }, ...k);
-    const slider = (key, min, max, step, label) => { const v = h('span', { class: 'muted' }, `${(F[key] ?? 1).toFixed(2)}×`); return row(label, h('input', { type: 'range', min, max, step, value: F[key] ?? 1, oninput: (e) => { F[key] = +e.target.value; v.textContent = `${F[key].toFixed(2)}×`; } }), v); };
-    const ch = g.state.character;
+    const slider = (key, min, max, step, label) => { const v = h('span', { class: 'muted' }, `${(F[key] ?? 1).toFixed(2)}×`); return row(label, h('input', { type: 'range', 'aria-label':label, min, max, step, value: F[key] ?? 1, oninput: (e) => { F[key] = +e.target.value; v.textContent = `${F[key].toFixed(2)}×`; } }), v); };
+    const ch = g.state.character, keysOpen=!!this.menuIn.querySelector('#external-keys[open]');
+    b.append(h('h3',{},'Display'),row(h('label',{},h('input',{type:'checkbox',id:'larger-text',checked:!!F.bigText,onchange:e=>{F.bigText=e.target.checked;document.body.classList.toggle('mbig',F.bigText);g.save();}}),' Larger text')));
     { // keys: click a key, then press the new one (swaps with whatever had it)
       const F = g.state.flags; F.keys ||= {}; const cur = (def) => F.keys[def] || def;
       const grid = h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 10px' });
@@ -625,14 +691,16 @@ export class UI {
         if (code === 'Escape' || code === 'Tab') { this.renderMenu(); return; }
         const other = REMAPPABLE.map(([d]) => d).find((d) => cur(d) === code && d !== def); if (other) F.keys[other] = cur(def); // swap
         F.keys[def] = code; g.input.setBinds(F.keys); g.save(); this.renderMenu(); }; } }, keyName(cur(def)))));
-      b.append(h('h3', {}, 'Keys'), grid, row(h('button', { onclick: () => { F.keys = {}; g.input.setBinds({}); g.save(); this.renderMenu(); } }, 'Reset keys'), h('label', {}, h('input', { type: 'checkbox', checked: !!F.bigText, onchange: (e) => { F.bigText = e.target.checked; document.body.classList.toggle('mbig', F.bigText); g.save(); } }), ' Larger text')));
+      const keys=h('div',{},h('h3',{},'Keys'),grid,row(h('button',{onclick:()=>{F.keys={};g.input.setBinds({});g.save();this.renderMenu();}},'Reset keys')));
+      b.append(TOUCH?h('details',{id:'external-keys',...(keysOpen?{open:''}:{})},h('summary',{},'External keyboard bindings'),keys):keys);
     }
     { // carry progress to another device: a save code to copy here and paste there
-      const box = h('textarea', { rows: 2, placeholder: 'Paste a save code from another device', style: 'width:100%;box-sizing:border-box;font:12px monospace;margin-top:4px' });
+      const box = h('textarea', { rows: 2, 'aria-label':'Save code', placeholder: 'Paste a save code from another device', style: 'width:100%;box-sizing:border-box;font:12px monospace;margin-top:4px' });
       const load = (st) => {
         if (!g.replaceSavedState(st)) throw new Error('Could not load this save in this browser. Current game kept.');
         this.toast('Save loaded: restarting', 2); setTimeout(() => location.reload(), 800);
       };
+      const filePicker = h('input', { type:'file', accept:'.txt,text/plain', hidden:true, onchange:async(e)=>{const f=e.target.files?.[0];if(!f)return;try{const st=await importCode(await f.text());load(st);}catch(err){this.toast(err.message,4);}finally{e.target.value='';}}});
       b.append(h('h3', {}, 'Play on another device'), h('p', { class: 'muted', style: 'margin:2px 0 6px' }, 'Your progress is kept in this browser. To continue on another phone or computer, copy your save code here and paste it there.'),
         row(h('button', { onclick: async () => { try { g.save(); const code = await exportCode(g.state); box.value = code;
             try { if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable'); await navigator.clipboard.writeText(code); this.toast('Save code copied', 3); }
@@ -644,7 +712,7 @@ export class UI {
           if (dl) { try { await dl.save({ filename: name, data: code }); this.toast('Save file ready', 2); } catch (e) { if (e?.code !== 'declined') this.toast('Could not save a file here: use Copy save code instead', 4); } return; }
           const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([code], { type: 'text/plain' })); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); this.toast('Save file downloaded', 2.5);
         } }, 'Save to a file'),
-          h('label', { class: 'btn', style: 'cursor:pointer' }, 'Load a save file', h('input', { type: 'file', accept: '.txt,text/plain', style: 'display:none', onchange: async (e) => { const f = e.target.files?.[0]; if (!f) return; try { const st = await importCode(await f.text()); load(st); } catch (err) { this.toast(err.message, 4); } } }))));
+          h('button',{type:'button',onclick:()=>filePicker.click()},'Load a save file'),filePicker));
     }
     const stored = g._storage();
     b.append(h('h3', {}, 'Save recovery'),
@@ -894,7 +962,7 @@ export class UI {
       this._offlineRow=h('div',{style:'margin:8px 0'},download,area,status,offline,saved);
       offlineStatus().then(s=>{if(s?.ready){download.textContent='Offline pack ready';download.disabled=true;offline.textContent='City and rural map packs are ready on this device.';}}).catch(()=>{});
     } else this._offlineRow=h('div',{class:'muted'},'Standalone build: global overview and bundled city and rural map detail are already in this file.');
-    this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, 'Close (M)')),
+    this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, TOUCH ? 'Close' : 'Close (Esc)')),
       h('div',{class:'muted'},this._mapDetail()), routeCard,
       h('div', { class: 'muted' }, 'Tap anywhere to travel. Detailed buildings, roads and elevation stream where mapped; recently visited tiles may be kept on this device. The global overview is built in.'),
       this._offlineRow,
