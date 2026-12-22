@@ -1,8 +1,10 @@
 // Own-brand cars. Original in-world names and generic vehicle silhouettes; no real badges or copied identity.
-// Bodies are a side profile extruded across the car's width, plus windows, lights and four wheels, built once per model and
+// Bodies are smooth skins (carbody.js) shaped from each model's side profile, built once per model and
 // drawn instanced. Vertex colours mark which parts take the paint (white) and which stay dark (glass, tyres).
 import * as THREE from 'three';
-import { mergeGeometries,mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { loftBody,indexed,GLASS,DARK,CHROME,TAIL,AMBER,carMaterials } from './carbody.js';
+export { carMaterials };
 
 // profile: [z, y] points from the front bumper to the rear, along the top, in metres (z forward is negative, as in the game: cars face -z)
 export const CAR_MODELS = [
@@ -72,129 +74,50 @@ function colored(geo, rgb) {
   return g;
 }
 
-const GLASS = [0.08, 0.12, 0.16];
-const DARK=[.065,.072,.085], CHROME=[.38,.42,.46];
 /** Wheel axle positions along the car (from the front bumper). */
 export const axlesOf = (m) => (m.bus ? [1.9, m.L - 3.0] : m.truck ? [1.35, m.L - 1.6] : [m.L * 0.19, m.L * 0.81]);
 
-// Passenger vehicles narrow gradually over the beltline; commercial boxes retain
-// their usable width. Changing the shell and windows together keeps surfaces flush.
-export function sideWidth(m,y,z){
-  const top=Math.max(...m.profile.map(p=>p[1])),base=m.profile[0][1];
-  const commercial=m.bus||m.truck||m.id==='van'||m.id==='minibus'||m.id==='cityvan'||m.id==='armored';
-  const belt=base+(top-base)*.53,t=Math.max(0,Math.min(1,(y-belt)/Math.max(.1,top-belt)));
-  const end=Math.max(0,(Math.abs(z)-m.L*.39)/(m.L*.11));
-  return m.w*.5*(1-(commercial?.035:.15)*t-(commercial?.025:.08)*Math.min(1,end));
-}
-function quad(points,rgb,reverse=false){
- const p=points,m=new THREE.BufferGeometry(),vertices=reverse?[p[0],p[2],p[1],p[0],p[3],p[2]]:[p[0],p[1],p[2],p[0],p[2],p[3]];
- m.setAttribute('position',new THREE.Float32BufferAttribute(vertices.flat(),3));m.computeVertexNormals();
- return colored(m,rgb);
-}
-function plate(w,h,d,x,y,z,rgb){const g=new THREE.BoxGeometry(w,h,d);g.translate(x,y,z);return colored(g,rgb);}
-function yAt(m,z){
- for(let k=0;k<m.profile.length-1;k++){const [x,y]=m.profile[k],[xx,yy]=m.profile[k+1];if(z>=Math.min(x,xx)&&z<=Math.max(x,xx)&&x!==xx)return y+(yy-y)*(z-x)/(xx-x);}
- return Math.max(...m.profile.map(p=>p[1]));
-}
 export function wheelSocketsOf(m){
- const r=m.wheel,wy=r*Math.cos(Math.PI/14),a=axlesOf(m),zs=(m.L-.15)/m.L;
- return a.flatMap((z,i)=>[-1,1].map(side=>({x:side*(m.w/2-.10),y:wy,z:(z-m.L/2)*zs,front:i===0,side})));
+ const r=m.wheel,wy=r,a=axlesOf(m),zs=1;
+ return a.flatMap((z,i)=>[-1,1].map(side=>({x:side*(m.w/2-.125),y:wy,z:(z-m.L/2)*zs,front:i===0,side})));
 }
-/** Actual triangulated shell, neutral glass/trim and four independent wheel sockets.
- * The combined body/wheels remain available for offline previews and compatibility. */
+/** The smooth body (carbody.js), its glass, lamps and fittings, four independent wheels, and a light copy for traffic further off. */
 export function buildCarGeometry(m){
- const r=m.wheel,arch=r*1.18,sockets=wheelSocketsOf(m),wy=sockets[0].y,axles=axlesOf(m),yb=m.profile[0][1],zs=(m.L-.15)/m.L;
- const shape=new THREE.Shape();
- m.profile.forEach(([z,y],k)=>k?shape.lineTo(z,y):shape.moveTo(z,y));
- for(const az of [...axles].reverse()){
-   shape.lineTo(az+arch,yb);
-   const theta=Math.asin(Math.max(-1,Math.min(1,(yb-wy)/arch)));
-   shape.absarc(az,wy,arch,theta,Math.PI-theta,false);
- }
- shape.lineTo(0,yb);
- const bevel=Math.min(.085,m.w*.05);
- const raw=new THREE.ExtrudeGeometry(shape,{depth:m.w-2*bevel,bevelEnabled:true,bevelThickness:bevel,bevelSize:bevel,bevelSegments:2,curveSegments:5});
- raw.rotateY(-Math.PI/2);raw.translate(m.w/2-bevel,0,-m.L/2);raw.scale(1,1,zs);
- const a=raw.attributes.position;
- for(let i=0;i<a.count;i++)a.setX(i,a.getX(i)*sideWidth(m,a.getY(i),a.getZ(i))/(m.w/2));
- raw.deleteAttribute('normal');raw.deleteAttribute('uv');const smoothed=mergeVertices(raw,1e-4);smoothed.computeVertexNormals();
- const shellParts=[colored(smoothed,[1,1,1])],trim=[],top=Math.max(...m.profile.map(p=>p[1])),belt=m.bus?1.22:m.truck?1.55:yb+(top-yb)*.53;
- const [g0,g1]=m.glass;
- const panes=m.bus?7:(m.id==='van'?1:m.id==='cityvan'||m.id==='minibus'?3:2);
- const border=.05;
- for(const side of [-1,1]){
-   for(let k=0;k<panes;k++){
-    const lo=g0+(g1-g0)*k/panes+border,hi=g0+(g1-g0)*(k+1)/panes-border;
-    if(hi-lo<.08)continue;
-    const roof=z=>Math.max(belt+.03,Math.min(yAt(m,z),m.truck?2.49:99)-.09);
-    const p=(z,y)=>[side*(sideWidth(m,y,(z-m.L/2)*zs)+.018),y,(z-m.L/2)*zs];
-    trim.push(quad([p(lo,belt),p(hi,belt),p(hi,roof(hi)),p(lo,roof(lo))],GLASS,side>0));
-   }
-   // A continuous rocker and individual door seam/handle details.
-   trim.push(plate(.025,.055,m.L*.66,side*(sideWidth(m,yb+.10,0)+.013),yb+.10,0,DARK));
-   const doorZ=(g0+g1)*.5-m.L*.5,doorY=(belt+yb)*.5;
-   if(!m.truck&&!m.bus){
-     trim.push(plate(.018,Math.max(.16,belt-yb-.13),.018,side*(sideWidth(m,doorY,doorZ)+.02),doorY,doorZ,DARK));
-     trim.push(plate(.025,.035,.16,side*(sideWidth(m,belt-.12,doorZ-.22)+.02),belt-.12,doorZ-.22,CHROME));
-     if(m.id!=='coupe'&&m.id!=='van')trim.push(plate(.025,.035,.16,side*(sideWidth(m,belt-.12,doorZ+.62)+.02),belt-.12,doorZ+.62,CHROME));
-   }
-   if(!m.bus){
-     const x=side*(sideWidth(m,belt+.06,g0-m.L/2+.13)+.08);
-     shellParts.push(plate(.18,.09,.13,x,belt+.06,g0-m.L/2+.13,[1,1,1]));
-     trim.push(plate(.15,.075,.022,x,belt+.06,g0-m.L/2+.204,CHROME));
-   }
- }
- // Windshields follow only real sloped panels. Quads face outward on both sides.
- if(!m.bus){
- for(let k=0;k<m.profile.length-1;k++){
-   const [za,ya]=m.profile[k],[zb,yb2]=m.profile[k+1];
-   const rising=yb2>ya+.18&&zb>za,falling=ya>yb2+.18&&zb>za;
-   if(!(rising||falling)||Math.min(ya,yb2)<belt-.40||Math.max(ya,yb2)<belt+.08||(m.truck&&Math.max(za,zb)>2.35))continue;
-   const lo=rising?[za,ya]:[zb,yb2],hi=rising?[zb,yb2]:[za,ya],dy=hi[1]-lo[1],dz=hi[0]-lo[0];
-   const l=Math.max(lo[1]+.045,belt),h=hi[1]-.06;if(h-l<.06)continue;
-   const p=(sign,y)=>{const z=(lo[0]+dz*(y-lo[1])/dy-m.L/2)*zs,L=Math.hypot(dy,dz),offset=bevel+.021;
-      return [sign*Math.max(.12,sideWidth(m,y,z)-.095),y+Math.abs(dz)/L*offset,z+(rising?-1:1)*dy/L*offset];};
-   trim.push(quad([p(-1,l),p(1,l),p(1,h),p(-1,h)],GLASS,rising));
- }
- }else{
-   const h=m.bus?2.75:2.43, y=m.bus?1.35:1.7;
-   trim.push(plate(m.w*.80,h-y,.022,0,(h+y)/2,-m.L/2-.035,GLASS));
- }
- // Front fascia, bumper inserts, fictional neutral number plates, lamp housings.
- const fy=Math.max(yb+.16,m.profile[1][1]-.14),ry=Math.max(yb+.16,m.profile[m.profile.length-2][1]-.22);
- const grilleY=Math.max(yb+.09,fy-.19);
- const nose=-m.L/2-.040,tail=m.L/2+.040;
- trim.push(plate(m.w*.53,.12,.035,0,grilleY,nose,DARK));
- for(let i=0;i<3;i++)trim.push(plate(m.w*.48,.017,.015,0,grilleY-.04+.04*i,nose-.024,CHROME));
- trim.push(plate(m.w*.83,.045,.045,0,yb+.045,nose+.018,DARK));
- trim.push(plate(m.w*.30,.075,.055,0,Math.max(yb+.095,grilleY-.10),nose-.024,[.76,.78,.76]));
- trim.push(plate(m.w*.30,.075,.045,0,Math.max(yb+.11,ry-.15),tail+.010,[.77,.78,.76]));
- const lights=[];
- for(const side of [-1,1]){
-   const x=side*(m.w*.5-.28),lw=Math.min(.34,m.w*.23);
-   trim.push(plate(lw,.12,.052,x,fy,nose,[.75,.78,.80]));
-   trim.push(plate(lw,.13,.052,x,ry,tail,[.62,.055,.04]));
-   lights.push({x,y:fy,z:nose-.032,w:lw,kind:'front'},{x,y:ry,z:tail+.032,w:lw,kind:'rear'});
- }
- if(m.service==='police')trim.push(plate(m.w*.74,.15,.32,0,top+.07,-.15,[.16,.23,.32]));
- if(m.roofSign)trim.push(plate(.7,.18,.28,0,top+.09,.3,[.94,.91,.84]));
- const shell=mergeGeometries(shellParts);
- const trimG=mergeGeometries(trim);trimG.computeVertexNormals();
- const body=mergeGeometries([shell,trimG]);
- // Single hub-centred wheel unit; spokes rotate independently. The old static
- // merged 4-wheel assembly is retained for distant LOD and test/export compatibility.
- const tire=new THREE.CylinderGeometry(r,r,.27,12);tire.rotateZ(Math.PI/2);
- const hub=new THREE.CylinderGeometry(r*.60,r*.60,.285,10);hub.rotateZ(Math.PI/2);
- const wheelParts=[colored(tire,[.04,.04,.048]),colored(hub,[.12,.14,.16])];
- for(const side of [-1,1]){
-   const x=side*.148;
-   for(let i=0;i<5;i++){const angle=i*Math.PI*2/5;
-    const spoke=new THREE.BoxGeometry(.02,r*.50,.035);spoke.translate(x,r*.20,0);spoke.rotateX(angle);wheelParts.push(colored(spoke,[.65,.67,.70]));}
-   const cap=new THREE.CylinderGeometry(r*.17,r*.17,.02,8);cap.rotateZ(Math.PI/2);cap.translate(x,0,0);wheelParts.push(colored(cap,CHROME));
- }
- const unit=mergeGeometries(wheelParts);unit.computeVertexNormals();
- // Low-cost static wheel for distant traffic, no spokes allocation or transform.
- const farUnit=mergeGeometries(wheelParts.slice(0,2));
+ const r=m.wheel,sockets=wheelSocketsOf(m),wy=sockets[0].y,axles=axlesOf(m),B=loftBody(m,axles,wy,0),F=loftBody(m,axles,wy,1),{lay,side,zz}=B;
+ const flat=g=>{const q=g.index?g.toNonIndexed():g;for(const k of ['uv','uv1','uv2'])q.deleteAttribute(k);return q;};
+ const box=(w,h,d,x,y,z,rgb)=>colored(new THREE.BoxGeometry(w,h,d).translate(x,y,z),rgb), ball=(w,h,d,x,y,z,rgb)=>colored(new THREE.SphereGeometry(.5,8,6).scale(w,h,d).translate(x,y,z),rgb);
+ const paint=[flat(B.shell)],trim=[flat(B.trim)],far=[flat(F.shell)],farTrim=[flat(F.trim)],W=[1,1,1];
+ // seams: a thin line that follows the curve of the side
+ const seam=(z,y0,y1)=>{for(const s of [-1,1]){const n=4,p=[];for(let k=0;k<n;k++){const a=y0+(y1-y0)*k/n,b=y0+(y1-y0)*(k+1)/n,A=side(a,z)+.004,C=side(b,z)+.004,q=[[s*A,a,zz(z)-.006],[s*A,a,zz(z)+.006],[s*C,b,zz(z)+.006],[s*C,b,zz(z)-.006]];for(const i of [0,1,2,0,2,3])p.push(...q[i]);}
+   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.computeVertexNormals();trim.push(colored(g,DARK));}};
+ const belt=z=>lay.belt(z),car=!m.bus&&!m.truck,rows=m.id==='coupe'||m.id==='pickup'||m.id==='van'?1:2,z0=lay.cowl[0]+.2,z1=m.id==='pickup'?lay.deck[0]-.06:rows===2?Math.min(lay.back[0]+.1,axles[1]-r*.55):lay.front[0]+(lay.back[0]-lay.front[0])*(m.id==='van'?.16:.86);
+ const split=B.pillars[0]??(z0+z1)/2;
+ if(car){const low=lay.sill+.09;for(const z of rows===2?[z0,split,z1]:[z0,z1])seam(z,low,belt(z)-.015);
+  for(const z of rows===2?[split-.17,z1-.2]:[z1-.2])for(const s of [-1,1]){const y=belt(z)-.13;trim.push(box(.022,.028,.17,s*(side(y,z)+.012),y,zz(z),CHROME));}
+  if(m.id!=='van'&&m.id!=='pickup')seam(Math.min(lay.cowl[0]-.02,1.6),belt(1)-.12,belt(1)-.02);}
+ if(!m.bus)for(const s of [-1,1]){const z=lay.cowl[0]+(m.truck?.35:.3),y=belt(z)+(m.truck?.32:.075),x=s*(side(belt(z)-.02,z)+(m.truck?.08:.1));
+  paint.push(ball(.2,m.truck?.34:.13,.12,x,y,zz(z),W));trim.push(box(.15,m.truck?.26:.085,.012,x,y,zz(z)+.052,CHROME),box(.11,.025,.05,x-s*.09,y-.05,zz(z),DARK));}
+ const nose=zz(0),tail=m.L/2,f=B.ring(0),t=B.ring(lay.L);
+ const plateY=(f[2][1]+f[3][1])/2;trim.push(box(m.w*.27,.09,.014,0,plateY,nose-.012,[.8,.81,.78]),box(m.w*.27,.09,.014,0,m.truck?.75:(t[3][1]+t[4][1])/2-.02,tail+.012,[.8,.81,.78]));
+ trim.push(ball(.11,.075,.03,0,(f[4][1]+f[5][1])/2,nose-.012,CHROME)); // a plain oval, nobody's badge
+ for(let k=1;k<4&&!m.bus;k++){const y=f[3][1]+(f[4][1]-f[3][1])*k/4;trim.push(box(f[3][0]*1.16,.012,.014,0,y,nose-.008,CHROME));}
+ if(!m.bus&&!m.truck)for(const s of [-1,1])trim.push(box(.62,.012,.02,s*.3,belt(lay.cowl[0])+.045,zz(lay.cowl[0]+.04),DARK)); // wipers
+ if(['suv','wagon','patrol'].includes(m.id))for(const s of [-1,1])trim.push(box(.035,.04,lay.back[0]-lay.front[0]-.3,s*(lay.W*.62),lay.top+.055,zz((lay.back[0]+lay.front[0])/2),CHROME));
+ if(m.truck){const a=2.42,b=m.L,h=3.6,w=m.w,g=new THREE.BoxGeometry(w,h-1.0,b-a).translate(0,(h+1.0)/2,(a+b)/2-m.L/2);paint.push(colored(g,W));far.push(colored(g.clone(),W));
+  for(const [G,n] of [[trim,1],[farTrim,0]]){G.push(box(.9,.24,b-1.2,0,.82,(1.2+b)/2-m.L/2,DARK));if(n){for(const s of [-1,1]){G.push(box(.03,.05,b-a,s*w/2,1.03,(a+b)/2-m.L/2,CHROME),box(.03,.05,b-a,s*w/2,h-.03,(a+b)/2-m.L/2,CHROME),box(.06,.3,1.9,s*(w/2-.08),.72,3.6-m.L/2,DARK));}G.push(box(.02,h-1.15,.012,0,(h+1)/2,tail+.006,DARK),box(w*.96,.12,.05,0,.62,tail-.02,DARK));}}
+  for(const s of [-1,1])trim.push(box(.3,.14,.03,s*(w/2-.3),1.1,tail+.015,TAIL));}
+ if(m.bus){for(const [z,s] of [[.78,1],[6.4,1]])trim.push(box(.03,2.1,1.1,s*(lay.W+.004),1.5,z-m.L/2,GLASS),box(.04,2.1,.05,s*(lay.W+.008),1.5,z-m.L/2,CHROME));paint.push(box(1.7,.24,3.2,0,3.16,2.2,W),box(1.6,.2,1.8,0,3.14,-3,W));trim.push(box(1.7,.3,.03,0,2.82,nose-.012,DARK),box(1.4,.19,.03,0,2.82,nose-.02,AMBER));}
+ if(m.service==='police'){trim.push(box(m.w*.7,.1,.3,0,lay.top+.1,-.15,[.16,.23,.32]));for(const s of [-1,1])trim.push(box(.012,.26,1.5,s*(side(.75,2.4)+.008),.75,zz(2.4),[.05,.09,.22]));}
+ if(m.roofSign){trim.push(box(.72,.17,.26,0,lay.top+.12,.3,[.94,.91,.84]));farTrim.push(box(.72,.17,.26,0,lay.top+.12,.3,[.94,.91,.84]));}
+ const join=l=>indexed(mergeGeometries(l.map(flat))),shell=join(paint),trimG=join(trim),shellFar=join(far),trimFar=join(farTrim),body=mergeGeometries([shell,trimG]);
+ const lights=B.lights.map(l=>({...l}));if(m.truck)for(const s of [-1,1])lights.push({x:s*(m.w/2-.3),y:1.1,z:tail+.035,w:.3,h:.14,kind:'rear'});
+ // Wheels: a rounded tyre, a recessed alloy with five twin spokes, a disc behind it. Distant cars share a plain set of four.
+ const tyre=(n)=>{const w=.115,p=[[r*.64,-w*.8],[r*.7,-w],[r*.93,-w],[r,-w*.66],[r,w*.66],[r*.93,w],[r*.7,w],[r*.64,w*.8]];return colored(new THREE.LatheGeometry(p.map(([x,y])=>new THREE.Vector2(x,y)),n).rotateZ(Math.PI/2),[.03,.03,.034]);};
+ const parts=[tyre(20),colored(new THREE.CylinderGeometry(r*.655,r*.655,.12,20,1,true).rotateZ(Math.PI/2),[.3,.31,.33]),colored(new THREE.CylinderGeometry(r*.5,r*.5,.03,14).rotateZ(Math.PI/2),[.2,.2,.21])];
+ for(const s of [-1,1]){const heavy=m.bus||m.truck;for(let i=0;i<5;i++)for(const o of heavy?[0]:[-.17,.17])parts.push(colored(new THREE.BoxGeometry(.022,r*.6,r*(heavy?.3:.1)).translate(s*.085,r*.34,0).rotateX(i*Math.PI*2/5+o),[.6,.62,.65]));
+  parts.push(colored(new THREE.CylinderGeometry(r*.16,r*.19,.03,10).rotateZ(Math.PI/2).translate(s*.09,0,0),CHROME));}
+ const unit=mergeGeometries(parts.map(flat));
+ const farUnit=mergeGeometries([colored(new THREE.CylinderGeometry(r,r,.23,12).rotateZ(Math.PI/2),[.035,.035,.04]),colored(new THREE.CylinderGeometry(r*.6,r*.6,.236,12).rotateZ(Math.PI/2),[.17,.175,.19])].map(flat));
  const wheels=mergeGeometries(sockets.map(o=>farUnit.clone().translate(o.x,o.y,o.z)));
- return {body,shell,trim:trimG,wheels,wheelUnit:unit,wheelSockets:sockets,lights};
+ return {body,shell,trim:trimG,shellFar,trimFar,wheels,wheelUnit:unit,wheelSockets:sockets,lights};
 }

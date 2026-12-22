@@ -39,3 +39,12 @@ test('people: parts are light, a person is about 1.7 m tall standing on y=0, and
   const skins = new Set(), tops = new Set(); for (let id = 1; id < 400; id++) { const l = lookOf(id); skins.add(l.skin); tops.add(l.top); assert.ok(l.scale > 0.89 && l.scale < 1.09); }
   assert.equal(skins.size, SKIN.length, 'every skin tone appears'); assert.ok(tops.size >= 8);
 });
+
+import { buildPeople, buildFarPerson, VAR } from '../src/world/people.js'; import { quiet } from '../src/world/crowd-far.js';
+test('people: one jointed body with a light copy; children are smaller, and every hairstyle and outfit appears', () => {
+  const near = buildPeople(0), far = buildPeople(1), walker = buildFarPerson(), tris = (g) => g.index.count / 3; assert.ok(tris(near) < 3000 && tris(far) < 520 && tris(walker) < 130, [near, far, walker].map(tris).join());
+  for (const g of [near, far, walker]) { g.computeBoundingBox(); assert.ok(Math.abs(g.boundingBox.min.y) < 0.01 && g.boundingBox.max.y > 1.7 && g.boundingBox.max.y < 1.85); for (const v of g.attributes.position.array) assert.ok(Number.isFinite(v)); }
+  const hair = new Set(); let skirt = 0, coat = 0, pack = 0; for (let i = 0; i < 600; i++) { const l = lookOf(i); hair.add(l.flags & 7); skirt += l.flags >> 3 & 1; coat += l.flags >> 4 & 1; pack += l.flags >> 5 & 1; } for (const k of ['short', 'long', 'bun', 'curls', 'cap']) assert.ok(hair.has(VAR[k]), k); assert.ok(skirt > 30 && coat > 100 && pack > 40);
+  assert.ok(lookOf(9, 6).scale < 0.75 && lookOf(9, 6).kid && lookOf(9, 80).old); assert.deepEqual(lookOf(12), lookOf(12));
+});
+test('distant crowds: packed downtown, quiet in the suburbs', () => { assert.ok(quiet(0.44) > 0.4); assert.ok(quiet(0.18) < 0.03); assert.equal(quiet(0), 0); });

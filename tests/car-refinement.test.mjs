@@ -31,7 +31,7 @@ test('ambient detailed wheel matrices roll with travelled distance and far vehic
  const c=new CrowdView(scene,traffic,physics,event,{});
  c._draw(.033,{x:0,y:1,z:0});
  const cm=c.carById.get('sedan'),initial=new THREE.Matrix4();cm.wheelUnit.getMatrixAt(0,initial);
- assert.equal(cm.wheelUnit.count,4);assert.equal(cm.wheels.count,1);assert.equal(cm.mesh.count,2);assert.equal(cm.trim.count,2);
+ assert.equal(cm.wheelUnit.count,4);assert.equal(cm.wheels.count,1);assert.equal(cm.mesh.count,1);assert.equal(cm.trim.count,1);assert.equal(cm.far.count,1);assert.equal(cm.farTrim.count,1);assert.ok(cm.far.geometry.index.count<cm.mesh.geometry.index.count*.6,'the far copy is lighter');
  a.z=-.8;c._draw(.10,{x:0,y:1,z:0});
  const next=new THREE.Matrix4();cm.wheelUnit.getMatrixAt(0,next);
  assert.notEqual(a.wheelRoll,0);assert.notDeepEqual(next.elements,initial.elements);
