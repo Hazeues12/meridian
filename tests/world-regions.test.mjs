@@ -94,7 +94,7 @@ test('finer country geometry retains small states and prevents date-line claims 
   ['Saint Helena',-15.959,-5.717,-1],['Guam',13.47,144.75,1],
   ['Republic of the Congo',-4.25724,15.28274,1],
   ['Liechtenstein',47.134,9.517,1],['Monaco',43.753,7.407,1],
-  ['Vatican City',41.902,12.434,1],['Macao',22.223,113.509,-1],
+  ['Vatican City',41.902357,12.457291,1],['Macao',22.193444,113.539657,-1],
   ['Kiribati',1.32780,172.97696,-1],['Marshall Islands',7.08971,171.38027,1],
   ['Fiji',-17.6161,177.46662,-1],['Fiji',-17.6161,-182.53338,-1],
   ['Antarctica',-77.73228,166.86942,null],
@@ -103,6 +103,8 @@ test('finer country geometry retains small states and prevents date-line claims 
   assert.equal(p.country,name,lat+','+lon);
   assert.equal(p.side,side,name);
  }
+ assert.equal(regionAt(41.902,12.434).country,'Italy');
+ assert.equal(regionAt(22.223,113.509).country,'China');
  assert.equal(regionAt(-16.5,-29.175).id,0,'Fiji does not extend into the Atlantic');
  assert.equal(regionAt(0,-140).id,0);
 });

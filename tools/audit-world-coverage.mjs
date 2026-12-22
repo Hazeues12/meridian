@@ -8,6 +8,7 @@ import {feature} from 'topojson-client';
 import world from 'world-atlas/countries-50m.json' with {type:'json'};
 import {PNG} from 'pngjs';
 import {readPack} from '../src/data/pack.js';
+import {islandBoundaries} from '../src/data/local/island-boundaries-10m.js';
 import {regionAt} from '../src/data/world-regions.js';
 import {localPlaceRows} from '../src/data/local-places.js';
 import {placeCorrections} from '../src/data/place-corrections.js';
@@ -58,13 +59,13 @@ function fallback(polys,c){
 }
 const rows=header.countries.map(c=>{
  const f=features.get(c.name);
- const polys=f?.geometry?(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).map(continuousPolygon):[];
+ const polys=f?.geometry?(islandBoundaries[Number(f.id)]??(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates)).map(continuousPolygon):[];
  const ok=p=>inside(polys,p.lon,p.lat);
  const bounds=polys.reduce((a,p)=>p[0].reduce(([w,s,e,n],[x,y])=>[Math.min(w,x),Math.min(s,y),Math.max(e,x),Math.max(n,y)],a),[180,90,-180,-90]);
  const local=p=>p.lat>bounds[1]&&p.lat<bounds[3]&&[p.lon,p.lon-360,p.lon+360].some(x=>x>bounds[0]&&x<bounds[2])&&ok(p);
  const localPoints=points.filter(local);
  const p=capitals.find(p=>listed(c,p)&&local(p)) ??
-  localPoints.sort((a,b)=>b.pop-a.pop)[0] ?? (polys.length?fallback(polys,c):c);
+  localPoints.sort((a,b)=>b.pop-a.pop)[0] ?? (polys.length?fallback(polys,correctCountryAnchor(c)):c);
  const anchor=p.country?p.name:'Unnamed interior sample';
  const r=regionAt(p.lat,wrapLon(p.lon));
  const label=canon(c.name)===canon(r.sourceName??r.country);

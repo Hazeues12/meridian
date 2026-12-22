@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';import {createServer} from 'node:http';import {readFile} from 'node:fs/promises';import {resolve} from 'node:path';import puppeteer from 'puppeteer-core';
 const root=resolve('dist/web'),manifest=JSON.parse(await readFile(root+'/data/starter-map/manifest.json','utf8')),index=manifest.globalArrival;
-assert.ok(index.coverage.length===260&&index.coverage.filter(a=>a.ready).length>=250);
+assert.ok(index.coverage.length>=272&&index.coverage.filter(a=>a.ready).length>=260);
 const sw=await readFile(root+'/sw.js','utf8');assert.ok(!index.added.some(key=>sw.includes('data/starter-map/'+key+'.')),'world tiles must not be automatic precache');
 const svr=createServer(async(req,res)=>{try{const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+(path==='/'?'/index.html':path));if(!f.startsWith(root+'/'))throw Error();res.setHeader('Content-Type',f.endsWith('.html')?'text/html':f.endsWith('.json')?'application/json':f.endsWith('.js')?'text/javascript':'application/octet-stream');res.end(await readFile(f));}catch{res.statusCode=404;res.end();}});
 await new Promise(r=>svr.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+svr.address().port;

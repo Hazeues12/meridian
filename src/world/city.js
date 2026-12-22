@@ -63,9 +63,15 @@ const WINDOWS_FRAG_BODY = `
     }
   }
   vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));
-  float wall = gl_FrontFacing ? 1.0 - smoothstep(0.35, 0.6, abs(wn.y)) : 0.0; // windows and rooms only on the outside
+  float wall = gl_FrontFacing ? 1.0 - smoothstep(0.35, 0.6, abs(wn.y)) : 0.0;
+  float materialCode=floor(fract(vBH.z)*10.+.5); // windows and rooms only on the outside
   if (gl_FrontFacing && wn.y > 0.6 && wn.y < 0.97) { // pitched roofs: courses of shingles or tiles running along the slope
     float course = fract(vWPos.y * 4.2 + 0.0); diffuseColor.rgb *= 0.88 + 0.12 * step(0.3, course) + 0.05 * h21(floor(vWPos.xz * 1.5));
+    if(materialCode==2.||materialCode==3.){
+      float coord=(abs(wn.x)>abs(wn.z)?vWPos.z:vWPos.x)*6.;
+      float ribs=pow(.5+.5*cos(coord*6.283),6.)*(1.-smoothstep(.12,.7,fwidth(coord)));
+      diffuseColor.rgb*=.91+.12*ribs;
+    }
   } else if (gl_FrontFacing && wn.y >= 0.97) { // flat roofs: gravel, with darker plant rooms and water tanks here and there
     vec2 rc = floor(vWPos.xz / 6.0); float unit = step(0.82, h21(rc + 3.7)) * step(0.15, fract(vWPos.x / 6.0)) * step(fract(vWPos.x / 6.0), 0.75) * step(0.2, fract(vWPos.z / 6.0)) * step(fract(vWPos.z / 6.0), 0.7);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.43, 0.42, 0.4) * (0.92 + 0.16 * h21(floor(vWPos.xz * 0.8))), 0.65) * (1.0 - 0.35 * unit);
@@ -105,6 +111,20 @@ const WINDOWS_FRAG_BODY = `
       if (shop > 0.5) { float band = step(3.75, yb) * step(yb, 4.5); base = mix(base, vec3(0.1, 0.11, 0.13) + 0.3 * vec3(h21(id + 2.0), h21(id + 5.0), h21(id + 9.0)), band); }
       base *= 0.84 + 0.16 * smoothstep(0.0, 2.5, max(yb, 0.0));
       base *= 0.96 + 0.08 * h21(floor(vWPos.xz * 0.25) + floor(vWPos.y * 0.25));
+      // Material-specific surface detail is intentionally restrained at a
+      // distance; keep real tagged wall colors and the original collision hull.
+      float along=dot(vWPos,tng);
+      if(materialCode==1.){
+        float plank=yb*6.0;float seam=(1.-smoothstep(.045,.12,abs(fract(plank)-.5)))*(1.-smoothstep(.1,.7,fwidth(plank)));
+        base*=1.-.20*seam+.06*h21(vec2(floor(along*1.8),floor(plank)));
+      }else if(materialCode==2.||materialCode==3.){
+        float aaStucco=1.-smoothstep(.22,.9,max(fwidth(along*9.),fwidth(yb*9.)));
+        base*=.98+.065*h21(floor(vec2(along,yb)*9.))*aaStucco;
+      }else if(materialCode==4.){
+        vec2 blocks=vec2(along*1.9+mod(floor(yb*2.9),2.)*.5,yb*2.9);
+        float seams=(1.-smoothstep(.035,.12,min(abs(fract(blocks.x)-.5),abs(fract(blocks.y)-.5))))*(1.-smoothstep(.12,.7,max(fwidth(blocks.x),fwidth(blocks.y))));
+        base*=1.-.13*seams+.035*h21(floor(blocks));
+      }
       if (glassT > 0.5) base = mix(base, vec3(0.34, 0.38, 0.43), 0.6); // curtain-wall mullions read as metal
       if (shed > 0.5) { base = mix(base, vec3(0.66, 0.68, 0.7), 0.45) * (0.93 + 0.07 * step(0.5, fract(dot(vWPos, tng) / 0.35))); // ribbed metal cladding
         base = mix(base, vec3(0.42, 0.44, 0.46) * (0.9 + 0.1 * step(0.5, fract(yb * 3.0))), door); }                          // roller doors

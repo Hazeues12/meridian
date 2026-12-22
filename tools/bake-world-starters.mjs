@@ -15,7 +15,7 @@ export async function bakeWorldStarters(out,base,{local=process.env.MERIDIAN_WOR
  const entries=new Set(base.entries),jobs=new Map(),results=new Map(),sources={};
  for(const a of arrivals){
   const x=wrapTileX(lon2tx(a.lon,14),14),y=lat2ty(a.lat,14);
-  for(const [kind,z,tx,ty] of [['vector',14,x,y],['terrain',12,x>>2,y>>2]]){
+  for(const [kind,z,tx,ty] of [['vector',14,x,y],['terrain',12,x>>2,y>>2],...(a.reviewed?[['terrain',9,x>>5,y>>5]]:[])]){
    const key=[kind,z,tx,ty].join('/');
    if(!entries.has(key)&&!jobs.has(key))jobs.set(key,{a,kind,z,x:tx,y:ty,key});
   }

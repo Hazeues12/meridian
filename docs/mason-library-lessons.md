@@ -350,3 +350,18 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
 - Real photos: GO TOKYO official Marunouchi Naka-dori image (https://www.gotokyo.org/en/destinations/central-tokyo/tokyo-station-and-marunouchi/) shows mature trees on both sides. Add only along matching OSM name; measured locations and species are not surveyed. Photo candidates are source/reference material, never silently included as game assets. Kenya's highway-authority gallery https://kenha.co.ke/photo-gallery/ and 2022 infrastructure report support the elevated Nairobi Expressway. São Paulo's municipal 2025 photo report https://coleta.prefeitura.sp.gov.br/documents/d/sp_urbanismo/apres_5arosce_250813#page=22 and description https://prefeitura.sp.gov.br/web/comunicacao/w/noticias/129339 document paved tree-lined public space and a reflecting pool. Wales reference https://www.geograph.org.uk/photo/7829696 could not be downloaded. Wikimedia Commons photo-metadata calls encountered HTTP 429 and were stopped; do not retry with alternate identities or treat candidates as inspected photos.
 - Praça da Sé actual game test reproduced the water-column surface sitting as much as 1.06 m below rendered terrain. Sample inland mapped water from the same drawn surface, and moderate tiny pond waves and reflections; the precise pond water surface now stays 0.19 m above the ground at all sampled points. Surveyed water depths and sea physics remain separate.
 - Local hosted gameplay check with third-party providers blocked passed in Majuro, Koror, South Tarawa, Adamstown, Port-aux-Français, Nouméa, Monrovia and Cotonou. It verifies built-in starter data, not the full offline planet. General street-level art and four supplemental sparse crop cases still require investigation.
+
+### Dec 22 sparse atlas closure
+- For weak source coverage, choose a nearby *mapped road* with real building
+  footprints and decoded elevation, then validate it in actual gameplay.
+  Twelve reviewed arrivals now have hosted roads, terrain and buildings.
+  Four former sparse locations were fixed; see docs/world-photo-audit.md
+  and src/data/reviewed-world-arrivals.json for coordinates and provenance.
+- Finer island shapes solve coarse-map mismatches, but high-resolution does not
+  guarantee topology: quantization collapsed Vatican to a line. Use independently
+  verified geometry, test actual points on both sides, and prioritize local
+  detailed boundaries only where they contain the query. Retest all 241 entries.
+- Preserve the original 3D engine and asset budget. District materials use
+  existing shader attributes, no extra building geometry or copied photos.
+  The visual reference is not a claim of exact facades. Host arrival tiles
+  on demand; physical iPhone and individual streets remain separate QA.

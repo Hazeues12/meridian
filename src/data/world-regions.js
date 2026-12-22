@@ -5,6 +5,7 @@ import {feature} from 'topojson-client';
 import {continuousPolygon,polygonContains} from '../core/map-rings.js';
 import pitcairn from './local/pitcairn-boundary.json' with {type:'json'};
 import tarawa from './local/tarawa-boundary.json' with {type:'json'};
+import {islandBoundaries} from './local/island-boundaries-10m.js';
 import {wrapLon,haversine} from '../core/geo.js';
 const numeric=s=>new Set(s.split(' ').map(Number));
 // ISO 3166 numeric IDs with normal left-hand road traffic (not steering-wheel position).
@@ -25,7 +26,7 @@ const idx=(x,y)=>((x%60+60)%60)+60*y;
 const band=(x,y)=>[Math.floor((x+180)/6),Math.floor((y+90)/6)];
 const points=(p)=>p.reduce((a,[x,y])=>[Math.min(a[0],x),Math.min(a[1],y),Math.max(a[2],x),Math.max(a[3],y)],[Infinity,Infinity,-Infinity,-Infinity]);
 const aliases=new Map([
- ['Vatican','Vatican City'],['Marshall Is.','Marshall Islands'],['N. Mariana Is.','Northern Mariana Islands'],
+ ['Vatican','Vatican City'],['Cook Is.','Cook Islands'],['Marshall Is.','Marshall Islands'],['N. Mariana Is.','Northern Mariana Islands'],
  ['U.S. Virgin Is.','U.S. Virgin Islands'],['S. Geo. and the Is.','South Georgia and the South Sandwich Islands'],
  ['Br. Indian Ocean Ter.','British Indian Ocean Territory'],['Pitcairn Is.','Pitcairn Islands'],
  ['Turks and Caicos Is.','Turks and Caicos Islands'],['St. Pierre and Miquelon','Saint Pierre and Miquelon'],
@@ -46,7 +47,7 @@ for(const f of feature(countries,countries.objects.countries).features){
  const sourceName=f.properties.name,id=mapOnly.get(sourceName)??Number(f.id);
  if(!id||!f.geometry)continue;
  names.set(id,{display:aliases.get(sourceName)??sourceName,sourceName});
- let polygons=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
+ let polygons=islandBoundaries[id]??(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates);
  // Natural Earth 1:10m, via world-atlas, for the thin Tarawa atoll.
  if(id===296)polygons=polygons.concat(tarawa);
  // The coarser source drops Pitcairn proper, including its only settlement.
@@ -54,7 +55,7 @@ for(const f of feature(countries,countries.objects.countries).features){
  for(const raw of polygons){
   const p=continuousPolygon(raw),b=points(p[0]);
   if(b[0]===b[2]||b[1]===b[3])continue;
-  const [x,y]=band(b[0],b[1]),[u,v]=band(b[2],b[3]),row={id,b,p};
+  const [x,y]=band(b[0],b[1]),[u,v]=band(b[2],b[3]),row={id,b,p,precise:!!islandBoundaries[id]};
   for(let i=x;i<=u;i++)for(let j=y;j<=v;j++){const k=idx(i,j);if(!grid.has(k))grid.set(k,new Set());grid.get(k).add(row);}
  }
 }
@@ -74,13 +75,14 @@ export function regionAt(lat,lon){
  lon=wrapLon(lon);
  const get=(x,y)=>{
   const [gx,gy]=band(x,y);
+  let coarse=0;
   for(const q of grid.get(idx(gx,gy))??[]){
    const [west,south,east,north]=q.b;
    if(y<south||y>north)continue;
    const w=x+360*Math.round(((west+east)/2-x)/360);
-   if(w>=west&&w<=east&&polygonContains(q.p,w,y))return q.id;
+   if(w>=west&&w<=east&&polygonContains(q.p,w,y)){if(q.precise)return q.id;coarse||=q.id;}
   }
-  return 0;
+  return coarse;
  };
  let id=get(lon,lat);if(id)return profile(id);
  // The generalized shoreline omits the narrow causeways near Bairiki.

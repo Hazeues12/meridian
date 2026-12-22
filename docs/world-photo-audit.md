@@ -103,3 +103,38 @@ predates the fetch; this is not a live building survey.
   ambient vehicles stay on exact matching road segments with their IDs and
   speeds. Parallel roads, raised decks, and wrong-way traffic are not used
   as substitutes. This is not a fix for a genuinely missing road in source maps.
+
+## Sparse-arrival closure and island boundaries, 2026-12-22
+
+Twelve named stops were reselected from actual mapped road geometry, with
+building footprints counted within 400 m. This fixes four previously sparse
+supplemental scenes: Nuuk, Moroni, Avarua and McMurdo Station. Eight more
+reviewed spots: Cockburn Town, Mata-Utu, Saint-Pierre, Yaren, Hong Kong,
+Macau, Manama, Bridgetown. The local search and hosted arrival inventory
+use the same coordinates; old atlas views are not presented as updated.
+Each tested location had decoded streets, buildings, terrain and dry land
+with outside map services blocked. The current tile inventory is 272
+arrival entries, not all towns or guaranteed detailed offline access.
+
+Photo references actually inspected (not copied into the game):
+[Nuuk](https://visitgreenland.com/destinations/nuuk/),
+[Punanga Nui Market](https://www.ciic.gov.ck/asset-management/punanganui-market/),
+[Moroni Old Friday Mosque](https://www.islamicarchitecturalheritage.com/listings/old-friday-mosque-of-vendredi),
+[Cockburn Town](https://www.visittci.com/grand-turk/cockburn-town),
+[Saint-Pierre](https://en.spm-tourisme.fr/explore-en/our-exceptional-islands/saint-pierre-the-port-island/).
+[NSF McMurdo](https://www.nsf.gov/od/opp/ail/mcmurdo-station) establishes
+station location. Photo-informed procedural timber, stucco, corrugated roof
+and stone material hints are limited to specified local districts. No
+architectural replica or photo licensing is implied.
+
+The coarse country map misclassified small islands and territories. Use
+bounded public-domain Natural Earth 1:10m polygons where available, encoded
+as coordinate deltas at microdegree precision (world-atlas source). Its
+quantized Vatican shape collapsed to a line, so use the 2017 Vatican
+ADM0 [geoBoundaries open geometry](https://www.geoboundaries.org/api/current/gbOpen/VAT/ADM0/)
+(public-domain source per metadata), and the official Rome tourism
+[St Peter's Square](https://turismoroma.it/en/node/1518) coordinates.
+The old Vatican and Macau points actually fell outside their boundaries;
+correct both and regression-test that adjacent Italy and China remain
+correct. A fresh 241-entry geographic audit found all 241 region matches.
+Borders remain generalized rather than cadastral or political claims.

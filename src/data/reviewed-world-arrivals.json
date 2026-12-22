@@ -1,0 +1,122 @@
+[
+  {
+    "country": "Greenland",
+    "name": "Nuuk",
+    "label": "Nuuk Centrum",
+    "lat": 64.175286,
+    "lon": -51.738877,
+    "reference": "https://visitgreenland.com/destinations/nuuk/",
+    "road": "",
+    "nearbyBuildings": 189
+  },
+  {
+    "country": "Cook Islands",
+    "name": "Avarua",
+    "label": "Punanga Nui Market area",
+    "lat": -21.205348,
+    "lon": -159.782648,
+    "reference": "https://www.ciic.gov.ck/asset-management/punanganui-market/",
+    "road": "Marine Drive",
+    "nearbyBuildings": 108
+  },
+  {
+    "country": "Comoros",
+    "name": "Moroni",
+    "label": "Old Town waterfront",
+    "lat": -11.703757,
+    "lon": 43.251868,
+    "reference": "https://www.islamicarchitecturalheritage.com/listings/old-friday-mosque-of-vendredi",
+    "road": "Place Badjanani ساحة باجاناني",
+    "nearbyBuildings": 918
+  },
+  {
+    "country": "Antarctica",
+    "name": "McMurdo Station",
+    "label": "McMurdo Station arrival",
+    "lat": -77.84799,
+    "lon": 166.670806,
+    "reference": "https://www.nsf.gov/od/opp/ail/mcmurdo-station",
+    "road": "",
+    "nearbyBuildings": 96
+  },
+  {
+    "country": "Turks and Caicos Islands",
+    "name": "Cockburn Town",
+    "label": "Cockburn Town centre",
+    "lat": 21.46085,
+    "lon": -71.140185,
+    "reference": "https://www.visitturksandcaicos.com/turks-caicos-islands/grand-turk",
+    "road": "Osbourne Road · A1",
+    "nearbyBuildings": 294
+  },
+  {
+    "country": "Wallis and Futuna",
+    "name": "Mata-Utu",
+    "label": "Mata-Utu cathedral area",
+    "lat": -13.282435,
+    "lon": -176.173552,
+    "reference": "https://mapcarta.com/W259503104",
+    "road": "",
+    "nearbyBuildings": 155
+  },
+  {
+    "country": "Saint Pierre and Miquelon",
+    "name": "Saint-Pierre",
+    "label": "Saint-Pierre harbour town",
+    "lat": 46.777977,
+    "lon": -56.177087,
+    "reference": "https://en.spm-tourisme.fr/explore-en/our-exceptional-islands/saint-pierre-the-port-island/",
+    "road": "Rue des Miquelonnais",
+    "nearbyBuildings": 730
+  },
+  {
+    "country": "Nauru",
+    "name": "Yaren",
+    "label": "Yaren district",
+    "lat": -0.54692,
+    "lon": 166.924842,
+    "reference": "https://unfccc.int/sites/default/files/resource/Final_Nauru_SNC_Report_revised.pdf#page=28",
+    "road": "",
+    "nearbyBuildings": 8
+  },
+  {
+    "country": "Hong Kong S.A.R.",
+    "name": "Hong Kong",
+    "label": "Central Hong Kong",
+    "lat": 22.281389,
+    "lon": 114.158231,
+    "reference": "https://www.discoverhongkong.com/eng/explore/neighbourhoods/central.html",
+    "road": "德輔道中 Des Voeux Road Central",
+    "nearbyBuildings": 474
+  },
+  {
+    "country": "Macau S.A.R",
+    "name": "Macau",
+    "label": "Historic centre / Senado Square",
+    "lat": 22.193444,
+    "lon": 113.539657,
+    "reference": "https://www.macaotourism.gov.mo/en/sightseeing/macao-world-heritage/senado-square",
+    "road": "亞美打利庇盧大馬路 (新馬路) Avenida de Almeida Ribeiro",
+    "nearbyBuildings": 1991
+  },
+  {
+    "country": "Bahrain",
+    "name": "Manama",
+    "label": "Central Manama",
+    "lat": 26.236072,
+    "lon": 50.583082,
+    "reference": "Meridian bundled Natural Earth place index",
+    "road": "طريق 653",
+    "nearbyBuildings": 83
+  },
+  {
+    "country": "Barbados",
+    "name": "Bridgetown",
+    "label": "Central Bridgetown",
+    "lat": 13.101776,
+    "lon": -59.616434,
+    "reference": "Meridian bundled Natural Earth place index",
+    "road": "Lightfoot Lane",
+    "nearbyBuildings": 1195
+  }
+]

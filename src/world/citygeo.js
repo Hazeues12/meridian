@@ -105,6 +105,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const height = top - bot, style = styleOf(height, area0);
     const b0 = i * 4, xMid = (index.bb[b0] + index.bb[b0 + 2]) * 0.5, zMid = (index.bb[b0 + 1] + index.bb[b0 + 3]) * 0.5;
     const local = height < 22 && area0 < 1600 ? districts.find(d => (d.x-xMid)**2 + (d.z-zMid)**2 <= d.radius**2) : null;
+    const facadeStyle=style+((local?.material??0)*.1);
     const ll = frame && (local || style === 2) ? frame.toLL(xMid,zMid) : null;
     // Geographic seed, not the index slot (which changes on tile reload).
     const seed = ll ? Math.round(ll.lat*1e5)*31 + Math.round(ll.lon*1e5)*17 : i;
@@ -151,7 +152,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
       pos[3 * vt] = x; pos[3 * vt + 1] = wallTop; pos[3 * vt + 2] = z;
       col[3 * vb] = r * 0.72; col[3 * vb + 1] = g * 0.72; col[3 * vb + 2] = b * 0.72;
       col[3 * vt] = r; col[3 * vt + 1] = g; col[3 * vt + 2] = b;
-      bh[3 * vb] = bh[3 * vt] = bot; bh[3 * vb + 1] = bh[3 * vt + 1] = top - bot; bh[3 * vb + 2] = bh[3 * vt + 2] = style;
+      bh[3 * vb] = bh[3 * vt] = bot; bh[3 * vb + 1] = bh[3 * vt + 1] = top - bot; bh[3 * vb + 2] = bh[3 * vt + 2] = facadeStyle;
     }
     for (let j = 0; j < n; j++) {
       const j2 = (j + 1) % n;
@@ -161,7 +162,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     }
     if (gable) { // the roof: two slopes up to the ridge, and a gable triangle at each end in the wall colour
       const e = wallTop, t = top, [p0, p1, p2, p3] = gable.corners, [r0, r1] = gable.ridge, rc = gable.col;
-      const V = (p, y, c) => { const k = nv + 2 * n + (V.k = (V.k || 0) + 1) - 1; pos[3 * k] = p[0]; pos[3 * k + 1] = y; pos[3 * k + 2] = p[1]; col[3 * k] = c[0]; col[3 * k + 1] = c[1]; col[3 * k + 2] = c[2]; bh[3 * k] = bot; bh[3 * k + 1] = top - bot; bh[3 * k + 2] = 2; return k; };
+      const V = (p, y, c) => { const k = nv + 2 * n + (V.k = (V.k || 0) + 1) - 1; pos[3 * k] = p[0]; pos[3 * k + 1] = y; pos[3 * k + 2] = p[1]; col[3 * k] = c[0]; col[3 * k + 1] = c[1]; col[3 * k + 2] = c[2]; bh[3 * k] = bot; bh[3 * k + 1] = top - bot; bh[3 * k + 2] = facadeStyle; return k; };
       const q0 = V(p0, e, rc), q1 = V(p1, e, rc), q2 = V(p2, e, rc), q3 = V(p3, e, rc), s0 = V(r0, t, rc), s1 = V(r1, t, rc);
       const w = [r, g, b], g0 = V(p0, e, w), g3 = V(p3, e, w), gs0 = V(r0, t, w), g1 = V(p1, e, w), g2 = V(p2, e, w), gs1 = V(r1, t, w);
       const quad = (a, b2, c2, d2) => { idx[ni++] = a; idx[ni++] = b2; idx[ni++] = c2; idx[ni++] = a; idx[ni++] = c2; idx[ni++] = d2; idx[ni++] = a; idx[ni++] = c2; idx[ni++] = b2; idx[ni++] = a; idx[ni++] = d2; idx[ni++] = c2; }; // both windings: no gaps whichever way the footprint runs
@@ -176,7 +177,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
       const rc = hip.col, base = nv + 2 * n;
       for (let j = 0; j < n; j++) {
         const x = ring[2 * j], z = ring[2 * j + 1], ix = hip.mx + (x - hip.mx) * hip.k, iz = hip.mz + (z - hip.mz) * hip.k;
-        for (const [k2, px, py, pz] of [[base + j, x, wallTop, z], [base + n + j, ix, top, iz]]) { pos[3 * k2] = px; pos[3 * k2 + 1] = py; pos[3 * k2 + 2] = pz; col[3 * k2] = rc[0]; col[3 * k2 + 1] = rc[1]; col[3 * k2 + 2] = rc[2]; bh[3 * k2] = bot; bh[3 * k2 + 1] = top - bot; bh[3 * k2 + 2] = style; }
+        for (const [k2, px, py, pz] of [[base + j, x, wallTop, z], [base + n + j, ix, top, iz]]) { pos[3 * k2] = px; pos[3 * k2 + 1] = py; pos[3 * k2 + 2] = pz; col[3 * k2] = rc[0]; col[3 * k2 + 1] = rc[1]; col[3 * k2 + 2] = rc[2]; bh[3 * k2] = bot; bh[3 * k2 + 1] = top - bot; bh[3 * k2 + 2] = facadeStyle; }
       }
       for (let j = 0; j < n; j++) {
         const j2 = (j + 1) % n, a = base + j, b2 = base + j2, c2 = base + n + j2, d2 = base + n + j;
