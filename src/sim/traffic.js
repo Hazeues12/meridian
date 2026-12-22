@@ -1,3 +1,4 @@
+import {roadHalfWidth,laneOffset} from '../data/world-traffic.js';
 import {oppositeSeams} from '../data/road-detail.js';
 // Ambient life: cars and pedestrians that follow the baked street polylines. Pure simulation (no THREE) — rendering is in world/crowdview.js.
 // Roads: r_class[p], vertices r_vstart[p]..r_vstart[p+1] in r_v (x,z). Classes 1..5 and rural tracks (7) carry traffic; rail, paths and piers are skipped.
@@ -14,7 +15,7 @@ export class Traffic {
   /** arrays: nyc pack arrays. opts: { roadY: Float32Array per vertex (optional), rng: ()=>[0,1), maxCars, maxPeds } */
   constructor(arrays, opts = {}) {
     this.cls = arrays.r_class; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.foot = arrays.r_walk ?? Uint8Array.from(this.cls, inferredWalk); this.vs = arrays.r_vstart; this.rv = arrays.r_v;
-    this.layer=arrays.r_layer;this.form=arrays.r_form;this.tile=arrays.r_tile;this.seam=arrays.r_seam;this.names=opts.roadNames;
+    this.layer=arrays.r_layer;this.form=arrays.r_form;this.lanes=arrays.r_lanes;this.surface=arrays.r_surface;this.tile=arrays.r_tile;this.seam=arrays.r_seam;this.names=opts.roadNames;
     this.roadY = opts.roadY || null; this.groundAt = opts.groundAt || null; this.rng = opts.rng || Math.random;
     this.surfaceAt=opts.surfaceAt;
     this.services = opts.services || {};this.coastalAt=opts.coastalAt;
@@ -157,10 +158,15 @@ export class Traffic {
   }
   /** How many cars and people the neighbourhood should hold right now. Without data: the old fixed caps. */
   _targets(list, pedList) {
-    let cars = 0, dm = 0;
+    let cars = 0, dm = 0,arterial=0;this._carCdf=[];this._carWeight=0;
     const length = (v) => Math.hypot(this.rv[2 * v + 2] - this.rv[2 * v], this.rv[2 * v + 3] - this.rv[2 * v + 1]);
-    for (const v of list) if (this.flow) { const d = this.carDensity(v); cars += d * length(v); dm = Math.max(dm, d); }
-    this.carTarget = this.flow ? Math.min(this.maxCars, Math.round(cars)) : this.maxCars;
+    for (const v of list) if (this.flow) {
+      const d=this.carDensity(v),weight=d*length(v);
+      if(!(weight>0))continue;
+      cars+=weight;dm=Math.max(dm,d);this._carWeight+=weight;this._carCdf.push([this._carWeight,v]);
+      if(this.cls[this.segPoly[v]]<=2)arterial+=weight;
+    }
+    this.carTarget = this.flow ? Math.min(this.maxCars, Math.round(Math.min(cars,(this.carAreaLimit?.(this.cand.x,this.cand.z,arterial)??Infinity)*Math.max(.10,Math.min(1.25,hourShareOf(this.hour)/hourShareOf(12))),1.1*this.maxCars*Math.max(.10,Math.min(1.25,hourShareOf(this.hour)/hourShareOf(12)))))) : this.maxCars;
     this._dMax = dm || 1;
     this._pedCdf = []; this._nearPedCdf = [];
     this._pedWeight = 0; this._nearPedWeight = 0;
@@ -189,6 +195,13 @@ export class Traffic {
     return cdf[lo][1];
   }
 
+  _sampleCar(){
+    if(!this._carWeight)return null;
+    const x=this.rng()*this._carWeight,cdf=this._carCdf;
+    let lo=0,hi=cdf.length-1;
+    while(lo<hi){const mid=(lo+hi)>>>1;if(cdf[mid][0]>x)hi=mid;else lo=mid+1;}
+    return cdf[lo][1];
+  }
   profileOf(v) {
     if(!this.locateProfile)return null;
     let region=this.roadProfiles.get(v);
@@ -199,8 +212,13 @@ export class Traffic {
   _place(a, v, u, dir) {
     const { rv } = this, ax = rv[2 * v], az = rv[2 * v + 1], bx = rv[2 * v + 2], bz = rv[2 * v + 3];
     const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1e-6, hx = (dx / len) * dir, hz = (dz / len) * dir;
-    const half = CLASS_HALF[this.cls[this.segPoly[v]]] || 3, off = a.kind === 'car' ? Math.min(half * 0.45, 2.4) : this.foot[this.segPoly[v]] === 2 ? (a.pathOffset ?? .4) : half + (a.pathOffset ?? 1.4), side = a.kind === 'car' ? (this.profileOf(v)?.side??1) : a.side;
+    const p=this.segPoly[v],cls=this.cls[p],lanes=this.lanes?.[p]??0,form=this.form?.[p]??0,oneway=!!this.dir?.[p];
+    const half = roadHalfWidth(cls,lanes,form,oneway), off = a.kind === 'car' ? laneOffset(cls,lanes,form,oneway,a.laneIndex??0) : this.foot[this.segPoly[v]] === 2 ? (a.pathOffset ?? .4) : half + (a.pathOffset ?? 1.4), side = a.kind === 'car' ? (this.profileOf(v)?.side??1) : a.side;
     const rx = -hz * side, rz = hx * side; // right of heading (x east, z south)
+    if(a.kind==='car'&&!a.service&&!a.incident&&a.v!==undefined&&this.segPoly[a.v]!==p){
+      const speed=this.speedLimit?.[v]||CLASS_SPEED[cls]||8;
+      a.base=speed*(a.driverPace??1);
+    }
     a.v = v; a.u = u; a.dir = dir; a.len = len; a.hx = hx; a.hz = hz;
     a.x = ax + dx * u + rx * off; a.z = az + dz * u + rz * off;
     const y0 = this.roadY ? this.roadY[v] : 0, y1 = this.roadY ? this.roadY[v + 1] : 0;
@@ -217,7 +235,8 @@ export class Traffic {
     const rng = this.rng, p = this.segPoly[v], c = this.cls[p];
     const a = { kind, id: ++this._id || (this._id = 1), speed: 0, target: 0, base: (CLASS_SPEED[c] || 8) * (0.8 + rng() * 0.3), side: rng() < 0.5 ? -1 : 1, panicT: 0, stopT: 0, frozenT: 0, dead: false, deadT: 0, detached: false, occupants: 1 + Math.floor(rng() * 3), color: Math.floor(rng() * 8), phase: rng() * 6.28, body: null };
     a.profile=this.profileOf(v);
-    a.driverSide=a.profile?.side===-1?1:-1;
+    if(kind==='car'){const lanes=this.lanes?.[p]??0,available=this.dir?.[p]?lanes:Math.floor(lanes/2);a.laneIndex=available>1?Math.floor(rng()*available):0;}
+    a.driverSide=a.profile?.side===-1?1:-1;a.driverPace=kind==='car'?a.base/(CLASS_SPEED[c]||8):1;
     if (kind === 'ped') { a.base = 1.05 + rng() * 0.65; a.pathOffset = this.foot[p] === 2 ? 0.25 + rng() * 0.55 : 0.9 + rng() * 1.2; }
     a.speed = kind === 'car' ? a.base * 0.8 : a.base; a.target = a.base;
     this._place(a, v, rng(), (kind==='car'&&this.dir?.[p]) || (rng() < 0.5 ? 1 : -1));
@@ -405,20 +424,27 @@ export class Traffic {
     // spawn toward the targets, a few per frame
     const cand = this._candidates(hx, hz);
     if(cand.length && this.time >= (this.nextService ?? 0)){this.nextService=this.time+1; this._services(cand,hero);}
-    if (cand.length) for (let n = 0; n < 4; n++) {
-      // fill the neighbourhood first (no one sees the empty streets pop in at load), then only spawn out of sight
-      const okDist = (v, n, max) => n < max * 0.4 || Math.hypot(this.rv[2 * v] - hx, this.rv[2 * v + 1] - hz) > 150;
-      // where data exists, busier streets get proportionally more cars (and more trucks where trucks are counted); otherwise by road class
-      if (this.cars.length < this.carTarget) {
-        const v = cand[Math.floor(this.rng() * cand.length)], c = this.cls[this.segPoly[v]];
-        const ok = this.flow ? this.rng() < this.carDensity(v) / this._dMax : (c <= 4 || this.rng() < 0.4);
-        if (ok && okDist(v, this.cars.length, this.carTarget)) {
-          const a = this.spawn('car', v);
-          if (this.trucks) a.truck = this.rng() < this.trucks[v];
-          if (this.speedLimit && this.speedLimit[v] > 0) { a.base = this.speedLimit[v] * (0.8 + this.rng() * 0.25); a.speed = a.base * 0.8; a.target = a.base; }
-          this.cars.push(a);
-        }
+    // Cull only far, ordinary ambient cars when night or a device budget lowers demand.
+    if(this.flow&&this.cars.length>this.carTarget+4&&this.time>=(this.nextCarCull??0)){
+      this.nextCarCull=this.time+.35;let leaving=0;
+      for(let i=this.cars.length-1;i>=0&&leaving<4&&this.cars.length>this.carTarget;i--){
+        const a=this.cars[i];if(a.detached||a.incident||a.yard||a.driven||a.service||a.dead||a.body||Math.hypot(a.x-hx,a.z-hz)<180)continue;
+        a.gone=true;this.cars.splice(i,1);leaving++;
       }
+    }
+    if(cand.length)for(let n=0;n<6&&this.cars.length<this.carTarget;n++){
+      const v=this.flow?this._sampleCar():cand[Math.floor(this.rng()*cand.length)];
+      if(v==null)break;
+      const c=this.cls[this.segPoly[v]];
+      if(!this.flow&&c>4&&this.rng()>.4)continue;
+      const a=this.spawn('car',v);
+      if(this.flow&&this.cars.length>this.carTarget*.55&&Math.hypot(a.x-hx,a.z-hz)<65)continue;
+      if(this.trucks)a.truck=this.rng()<this.trucks[v];
+      if(!a.truck&&c<=2&&this.busShare)a.bus=this.rng()<this.busShare[v];
+      if(this.speedLimit&&this.speedLimit[v]>0){a.base=this.speedLimit[v]*(.8+this.rng()*.25);a.speed=a.base*.8;a.target=a.base;}
+      // Use actual heading/vertical separation, keeping ordinary moving vehicles from spawning inside each other.
+      if(this.flow&&this.cars.some(o=>!o.gone&&Math.abs(o.y-a.y)<2.2&&Math.hypot(o.x-a.x,o.z-a.z)<(a.bus||o.bus?9:a.truck||o.truck?7:4.7)))continue;
+      this.cars.push(a);
     }
     // Sample by path length × expected density. Real blocks draw crowds, not tiles with more vertices.
     if (this.peds.length > this.pedTarget + 5 && this.time >= (this.nextPedCull ?? 0)) {
@@ -430,10 +456,10 @@ export class Traffic {
       }
     }
     if (this.peds.length < this.pedTarget) for (let tries = 0; tries < (this.maxPeds>360?5:3) && this.peds.length < this.pedTarget; tries++) {
-      const v = this._sampleFoot(this.peds.length < this.pedTarget * .35);
+      const v = this._sampleFoot(this.peds.length < this.pedTarget * .60);
       if (v === null) break;
       const a = this.spawn('ped', v), mode = this.foot[this.segPoly[v]], bridge = this.flags?.[this.segPoly[v]] === 1;
-      if (this.peds.length > this.pedTarget * .4 && Math.hypot(a.x - hx, a.z - hz) < 100) continue;
+      if (this.peds.length > this.pedTarget * .55 && Math.hypot(a.x - hx, a.z - hz) < 48) continue;
       if (this.pedClear && !this.pedClear(a.x, a.y, a.z, bridge)) {
         if (mode !== 1) continue;
         a.side *= -1; this._place(a, v, a.u, a.dir);
@@ -443,6 +469,8 @@ export class Traffic {
     }
     // cars: follow the car ahead
     const cell = 12, grid = new Map();
+    const peopleGrid=new Map();
+    for(const p of this.peds){if(p.dead||p.detached||p.rag)continue;const k=Math.floor(p.x/cell)*65537+Math.floor(p.z/cell);let l=peopleGrid.get(k);if(!l)peopleGrid.set(k,l=[]);l.push(p);}
     for (const a of this.cars) { const k = Math.floor(a.x / cell) * 65537 + Math.floor(a.z / cell); let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(a); }
     for (const a of this.cars) {
       if (a.detached||a.yard) continue;
@@ -453,11 +481,19 @@ export class Traffic {
         a.target = depth>.42?0:a.base*(1-depth*1.45);
         const gx = Math.floor(a.x / cell), gz = Math.floor(a.z / cell);
         for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-          const l = grid.get((gx + i) * 65537 + (gz + j)); if (!l) continue;
+          const key=(gx+i)*65537+gz+j;
+          for(const p of peopleGrid.get(key)??[]){
+            if(Math.abs(p.y-(a.y-.75))>1.6)continue;
+            const dx=p.x-a.x,dz=p.z-a.z,ahead=dx*a.hx+dz*a.hz,side=Math.abs(dx*-a.hz+dz*a.hx);
+            if(ahead>0&&ahead<Math.min(12,3+a.speed*.8)&&side<1.4)a.target=Math.min(a.target,ahead<4?0:Math.max(1,(ahead-4)*.8));
+          }
+          const l = grid.get(key); if (!l) continue;
           for (const o of l) {
-            if (o === a) continue;
+            if (o === a || Math.abs(o.y-a.y)>2.2) continue;
             const dx = o.x - a.x, dz = o.z - a.z, ahead = dx * a.hx + dz * a.hz, lat = Math.abs(dx * -a.hz + dz * a.hx);
-            if (ahead > 0 && ahead < 13 && lat < 2.6 && o.hx * a.hx + o.hz * a.hz > 0.3) a.target = Math.min(a.target, ahead < 5.5 ? 0 : o.speed * 0.9);
+            const space=(a.bus||o.bus?10:a.truck||o.truck?7.5:5.5),look=space+Math.min(18,a.speed*.9);
+            if(ahead>0&&ahead<look&&lat<2.25&&o.hx*a.hx+o.hz*a.hz>.5)
+              a.target=Math.min(a.target,ahead<space?0:Math.max(o.speed*.9,(ahead-space)*.85));
           }
         }
       }
@@ -471,7 +507,24 @@ export class Traffic {
       if(ahead>.30&&ahead>depth+.10&&this.time>(a.nextFloodTurn??0)){
         a.nextFloodTurn=this.time+1.7;a.side*=-1;this._place(a,a.v,a.u,-a.dir);
       }
-      a.target = a.base * (a.panicT > 0 ? 2.6 : 1)*Math.max(.22,1-depth*.65); a.speed += (a.target - a.speed) * (1 - Math.exp(-6 * dt));
+      a.target = a.base * (a.panicT > 0 ? 2.6 : 1)*Math.max(.22,1-depth*.65);
+      if(!a.panicT&&this.walk){
+        const gx=Math.floor(a.x/cell),gz=Math.floor(a.z/cell);
+        // Keep walkers from passing through the person directly ahead. A small stationary
+        // pause is restricted to actual mapped footways; panic and mission actors override it.
+        if(!a.keep&&this.foot[this.segPoly[a.v]]===2){
+          if(a.nextPause==null)a.nextPause=this.time+12+(a.id%31);
+          if(this.time>=a.nextPause){a.pauseUntil=this.time+1+(a.id%4)*.45;a.nextPause=this.time+25+(a.id%37);}
+          if(this.time<(a.pauseUntil??0))a.target=0;
+        }
+        for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)
+          for(const p of peopleGrid.get((gx+i)*65537+gz+j)??[]){
+            if(a===p||Math.abs(p.y-a.y)>1.4||p.hx*a.hx+p.hz*a.hz<.5)continue;
+            const dx=p.x-a.x,dz=p.z-a.z,front=dx*a.hx+dz*a.hz,side=Math.abs(dx*-a.hz+dz*a.hx);
+            if(front>0&&front<1.4&&side<.5)a.target=Math.min(a.target,front<.55?0:p.speed*.9);
+          }
+      }
+      a.speed += (a.target - a.speed) * (1 - Math.exp(-6 * dt));
       this._advance(a, a.speed * dt);
     }
   }

@@ -8,6 +8,9 @@ import { build } from 'esbuild';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 
 // npm run build          -> dist/meridian.html (one file, everything inlined, works offline and in the Claude artifact)
 // npm run build -- --web -> dist/web/ (index.html + deflated packs beside it; New York loads in the background) for GitHub Pages
@@ -45,6 +48,15 @@ if (WEB) {
   if(process.env.MERIDIAN_SKIP_GEONAMES!=='1') {
     try {bakeExpandedPlaces(dir + 'data/places-v1');}
     catch(e){if(process.env.MERIDIAN_GEONAMES_DIR)throw e;console.warn('Optional GeoNames build unavailable:',String(e.message).slice(0,200));}
+  }
+  if(process.env.MERIDIAN_SKIP_GB_TRAFFIC!=='1'){
+    const scratch=fs.mkdtempSync(join(tmpdir(),'meridian-gb-'));
+    try{
+      const archive=process.env.MERIDIAN_GB_TRAFFIC_ZIP||join(scratch,'aadf.zip');
+      if(!process.env.MERIDIAN_GB_TRAFFIC_ZIP)execFileSync('curl',['-fsSL','--max-time','35','https://storage.googleapis.com/dft-statistics/road-traffic/downloads/data-gov-uk/dft_traffic_counts_aadf.zip','-o',archive],{timeout:42000});
+      execFileSync('python3',['tools/bake-gb-traffic.py',archive,'--hosted',dir+'data/gb-flow'],{stdio:'inherit',timeout:18000});
+    }catch(err){if(process.env.MERIDIAN_GB_TRAFFIC_ZIP)throw err;console.warn('Optional GB counts unavailable; bundled counts remain.',String(err.message).slice(0,160));}
+    finally{fs.rmSync(scratch,{recursive:true,force:true});}
   }
   for (const n of ['world', 'nyc']) fs.writeFileSync(`${dir}data/${n}.pack.z`, zlib.deflateSync(fs.readFileSync(`data/${n}.pack`), { level: 9 }));
   data = `window.__MERIDIAN_HOSTED__=true;window.__MERIDIAN_DATA__={world:{url:"data/world.pack.z"},nyc:{url:"data/nyc.pack.z",lazy:true}};`;

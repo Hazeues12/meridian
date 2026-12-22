@@ -55,6 +55,8 @@ import { CrowdBudget } from './data/crowd-budget.js';
 import nationalCensus from './data/local/census-national.json' with {type:'json'};
 import localCensus from './data/local/census-starters.json' with {type:'json'};
 import { TrafficCounts } from './data/trafficcounts.js';
+import { GBTraffic } from './data/gb-traffic.js';
+import { estimateTraffic, neighborhoodVehicleLimit } from './data/world-traffic.js';
 import { BuildingIndex } from './sim/buildings.js';
 import { haversine } from './core/geo.js';
 import { InputMap } from './core/input.js';
@@ -295,7 +297,7 @@ export class Game {
     this._trafficRng = mulberry32((state.seed ^ 0x51ed) >>> 0);
     this.liveCrowds = new LiveCrowds({seed:localCensus.rows,storage:this._storage()});
     this.crowdBudget = new CrowdBudget({mobile:LOW_POWER,light:LIGHT});
-    this._crowdV=-1; this.counts = new TrafficCounts(); this._countsT = 0; this._countsV = -1; // real daily traffic (FHWA HPMS) for the streets around you, when online
+    this._crowdV=-1; this._gbV=-1; this.gbTraffic=new GBTraffic({storage:this._storage()}); this.counts = new TrafficCounts(); this._countsT = 0; this._countsV = -1; // real daily traffic (FHWA HPMS) for the streets around you, when online
     this.traffic = this._newTraffic(mergeRoads([], () => null));
     this.crowd = new CrowdView(this.scene, this.traffic, this.physics, this.bus, this.fx); this.crowd.env = this.env;
     this.breakables=new Breakables(this,LOW_POWER);
@@ -482,7 +484,7 @@ export class Game {
     return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
       locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, roadNames, groundAt: this.env.groundAt, surfaceAt:(x,z)=>this.terrain.surfaceAt(x,z), coastalAt:this.env.coastalAt,
       pedClear: (x, y, z) => this.buildings.containsAt(x, y + .8, z) < 0,
-      maxCars: LIGHT ? 70 : LOW_POWER ? 90 : 220, maxPeds: this.crowdBudget.target, rng: this._trafficRng });
+      maxCars: this.crowdBudget.carTarget, maxPeds: this.crowdBudget.target, rng: this._trafficRng });
   }
   /** A tile arrived on or near a coast: redraw the ground there with the map's own shoreline, and re-seat its buildings. */
   _coastTile(r) {
@@ -513,7 +515,7 @@ export class Game {
   }
   /** Real vehicle counts and pedestrian weights from resident density, mapped foot access and building floor area. */
   _applyData(T) {
-    if (this.counts.stats.segments > 0) this.counts.apply(T, this.frame);
+    const nv=T.rv.length/2; T.flow=new Float32Array(nv);T.trucks=new Float32Array(nv);T.busShare=new Float32Array(nv);T.speedLimit=new Float32Array(nv);T.measured=new Uint8Array(nv);T.dataInfo=null;
     const I = this.buildings, cache = new Map(), walk = new Float32Array(T.rv.length / 2);
     const floorArea = (x, z) => {
       const k = `${Math.floor(x / 64)},${Math.floor(z / 64)}`;
@@ -536,13 +538,24 @@ export class Game {
     };
     for (let p = 0; p < T.cls.length; p++) {
       const access = T.foot[p];
-      if (!access) continue;
       for (let v = T.vs[p]; v + 1 < T.vs[p + 1]; v++) {
         const x = (T.rv[2 * v] + T.rv[2 * v + 2]) / 2, z = (T.rv[2 * v + 1] + T.rv[2 * v + 3]) / 2;
-        walk[v] = pedestrianWeight(access, floorArea(x, z), densityAt(x, z));
+        const density=densityAt(x,z),c=T.cls[p];
+        if(access)walk[v]=pedestrianWeight(access,floorArea(x,z),density);
+        const model=estimateTraffic(c,{density,lanes:T.lanes?.[p],surface:T.surface?.[p],oneway:!!T.dir?.[p],form:T.form?.[p]});
+        T.flow[v]=model.aadt;T.trucks[v]=model.trucks;T.speedLimit[v]=model.speed;
+        if(c<=2)T.busShare[v]=.014;
+
       }
     }
+    const region=regionAt(this.frame.lat0,this.frame.lon0).id;
+    if(region===840&&this.counts.stats.segments>0)this.counts.apply(T,this.frame);
+    else if(region===826)this.gbTraffic.apply(T,this.frame);
     T.walk = walk;
+    T.carAreaLimit=(x,z,arterial)=>{
+      const d=[densityAt(x,z),densityAt(x+360,z),densityAt(x-360,z),densityAt(x,z+360),densityAt(x,z-360)].filter(Number.isFinite);
+      return neighborhoodVehicleLimit(d.length?d.reduce((a,b)=>a+b,0)/d.length:undefined,arterial);
+    };
     // Density around the player limits the total, not just each individual segment.
     // Average nearby cells instead of using one empty park or station pixel as the city budget.
     T.pedAreaLimit=(x,z)=>{
@@ -609,15 +622,17 @@ export class Game {
     this._trafficRegion();
     if ((this._countsT -= dt) <= 0) {
       this._countsT = 2;
-      if (this.net?.ok) this.counts.want(hero.lat, hero.lon);
+      const country=regionAt(hero.lat,hero.lon).id;
+      if (this.net?.ok&&country===840) this.counts.want(hero.lat, hero.lon);
+      if(country===826&&navigator.onLine!==false)this.gbTraffic.want(hero.lat,hero.lon);
       // Don't query every city passed during supersonic flight, or block on public data.
       if(this.traffic.pedGrid.size && Math.hypot(fs.vx,fs.vz)<35)
         this.liveCrowds.want(hero.lat,hero.lon,!!globalThis.__MERIDIAN_HOSTED__ && navigator.onLine!==false);
     }
-    if (this.counts.version !== this._countsV || this.liveCrowds.version !== this._crowdV) {
-      this._countsV = this.counts.version;this._crowdV=this.liveCrowds.version;this._applyData(this.traffic);
+    if (this.counts.version !== this._countsV || this.liveCrowds.version !== this._crowdV || this.gbTraffic.version!==this._gbV) {
+      this._countsV = this.counts.version;this._crowdV=this.liveCrowds.version;this._gbV=this.gbTraffic.version;this._applyData(this.traffic);
     }
-    if(this.crowdBudget.update(dtRaw)){this.traffic.maxPeds=this.crowdBudget.target;this.traffic.cand.t=-1e9;}
+    if(this.crowdBudget.update(dtRaw)){this.traffic.maxPeds=this.crowdBudget.target;this.traffic.maxCars=this.crowdBudget.carTarget;this.traffic.cand.t=-1e9;}
     this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.update(dt, fs);
     this.breakables.update(dt,fs,hero.lat,this.weather.wind,this.clock.winter(hero.lat));
     this.wildlife.update(dt, hero); this.aviation.update(dt, hero);

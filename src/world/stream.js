@@ -199,7 +199,7 @@ export function mergeRoads(recs, roadYOf) {
   let nP = 0, nV = 0;
   for (const r of recs) { nP += r.tile.arrays.r_class.length; nV += r.tile.arrays.r_v.length / 2; }
   const r_class = new Uint8Array(nP), r_dir = new Int8Array(nP), r_flag = new Uint8Array(nP), r_walk = new Uint8Array(nP), r_vstart = new Uint32Array(nP + 1), r_v = new Float32Array(nV * 2), roadY = new Float32Array(nV);
-  const r_layer=new Int8Array(nP),r_form=new Uint8Array(nP),r_tile=new Uint16Array(nP),r_seam=new Uint8Array(nV),roadNames=new Array(nP);
+  const r_layer=new Int8Array(nP),r_form=new Uint8Array(nP),r_lanes=new Uint8Array(nP),r_surface=new Uint8Array(nP),r_tile=new Uint16Array(nP),r_seam=new Uint8Array(nV),roadNames=new Array(nP);
   let p0 = 0, v0 = 0, id=0;
   for (const r of recs) {
     const a = r.tile.arrays, n = a.r_class.length, y = roadYOf(r);
@@ -213,7 +213,7 @@ export function mergeRoads(recs, roadYOf) {
     for (let k = 0; k < n; k++) {
       const first=a.r_vstart[k],last=a.r_vstart[k+1]-1,j=p0+k;
       r_vstart[j]=first+v0;r_walk[j]=a.r_walk?.[k]??inferredWalk(a.r_class[k]);
-      r_layer[j]=a.r_layer?.[k]??(a.r_flag[k]===1?1:0);r_form[j]=a.r_form?.[k]??0;r_tile[j]=id;
+      r_layer[j]=a.r_layer?.[k]??(a.r_flag[k]===1?1:0);r_form[j]=a.r_form?.[k]??0;r_lanes[j]=a.r_lanes?.[k]??0;r_surface[j]=a.r_surface?.[k]??0;r_tile[j]=id;
       roadNames[j]=r.tile.roadNames?.[k]??'';
       for(const v of [first,last])r_seam[v0+v]=seamAt(a.r_v[2*v],a.r_v[2*v+1],bounds);
     }
@@ -221,5 +221,5 @@ export function mergeRoads(recs, roadYOf) {
     p0 += n; v0 += a.r_v.length / 2;
   }
   r_vstart[nP] = v0;
-  return { arrays: { r_class, ...(recs.some(r=>r.tile.arrays.r_dir)?{r_dir}:{}), r_flag, r_walk, r_layer,r_form,r_tile,r_seam,r_vstart, r_v }, roadY,roadNames };
+  return { arrays: { r_class, ...(recs.some(r=>r.tile.arrays.r_dir)?{r_dir}:{}), r_flag, r_walk, r_layer,r_form,r_lanes,r_surface,r_tile,r_seam,r_vstart, r_v }, roadY,roadNames };
 }

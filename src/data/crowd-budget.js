@@ -3,7 +3,8 @@
 export class CrowdBudget {
   constructor({mobile=false,light=false}={}){
     this.base=light?(mobile?90:180):mobile?120:360;
-    this.limit=light?this.base:mobile?160:480;
+    this.limit=light?this.base:mobile?180:560;
+    this.carBase=light?70:mobile?90:220;this.carLimit=light?this.carBase:mobile?120:280;this.carTarget=this.carBase;
     this.target=this.base;this.avg=1/30;this.elapsed=0;
   }
   update(dt){
@@ -12,9 +13,9 @@ export class CrowdBudget {
     this.avg+=(dt-this.avg)*Math.min(1,dt/2);
     this.elapsed+=dt;if(this.elapsed<8)return false;
     this.elapsed=0;
-    const old=this.target;
-    if(this.avg>.045)this.target=Math.max(this.base,Math.floor(this.target*.8));
-    else if(this.avg<.034)this.target=Math.min(this.limit,this.target+(this.limit-this.base)/2);
-    return old!==this.target;
+    const old=this.target,oldCars=this.carTarget;
+    if(this.avg>.045){this.target=Math.max(this.base,Math.floor(this.target*.8));this.carTarget=Math.max(this.carBase,Math.floor(this.carTarget*.8));}
+    else if(this.avg<.034){this.target=Math.min(this.limit,this.target+(this.limit-this.base)/2);this.carTarget=Math.min(this.carLimit,this.carTarget+(this.carLimit-this.carBase)/2);}
+    return old!==this.target||oldCars!==this.carTarget;
   }
 }

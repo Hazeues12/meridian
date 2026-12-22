@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Ragdoll, J as RJ } from '../sim/ragdoll.js';
 import { CAR_MODELS, ARMORED, POLICE, RELIEF, SERVICE_PAINT, buildCarGeometry, pickCar } from './cars.js';
-const TRUCK = CAR_MODELS.find((m) => m.id === 'truck');
+const TRUCK = CAR_MODELS.find((m) => m.id === 'truck'), BUS=CAR_MODELS.find(m=>m.id==='bus');
 import { buildPersonParts, lookOf } from './people.js';
 
 import { vehicleHit, vehicleWeight } from '../sim/breakables.js';
@@ -19,14 +19,14 @@ function crumpledFront(geometry,model){
 }
 
 export class CrowdView {
-  constructor(scene, traffic, physics, bus, fx, maxCars = 320, maxPeds = 520) {
+  constructor(scene, traffic, physics, bus, fx, maxCars = 320, maxPeds = 620) {
     this.traffic = traffic; this.physics = physics; this.bus = bus; this.fx = fx; this.maxCars = maxCars; this.maxPeds = maxPeds;
     const lam = () => new THREE.MeshLambertMaterial({ color: 0xffffff });
     // one instanced mesh per car model (own brands, see cars.js); paint comes from the instance colour
     // glossy paint and glass that reflect the sky (the renderer keeps carMat.envMap current); tyres and rims stay matte
     this.carMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.45, roughness: 0.32, envMapIntensity: 0.9 });
     const wheelMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
-    this.carModels = [...CAR_MODELS, ARMORED, POLICE, RELIEF].map((m) => { const g = buildCarGeometry(m), cap = m.service || m.id === 'bus' || m.id === 'armored' || m.id === 'truck' ? 24 : maxCars; return { m, mesh: new THREE.InstancedMesh(g.body, this.carMat, cap), dent: new THREE.InstancedMesh(crumpledFront(g.body,m),this.carMat,cap), wheels: new THREE.InstancedMesh(g.wheels, wheelMat, cap), n: 0, nIntact:0, nDent:0 }; });
+    this.carModels = [...CAR_MODELS, ARMORED, POLICE, RELIEF].map((m) => { const g = buildCarGeometry(m), cap = m.service || m.id === 'armored' ? 24 : maxCars; return { m, mesh: new THREE.InstancedMesh(g.body, this.carMat, cap), dent: new THREE.InstancedMesh(crumpledFront(g.body,m),this.carMat,cap), wheels: new THREE.InstancedMesh(g.wheels, wheelMat, cap), n: 0, nIntact:0, nDent:0 }; });
     this.carById = new Map(this.carModels.map((c) => [c.m.id, c]));
     // people: body, head, two arms and two legs, each instanced so limbs can swing as they walk
     const P = this.person = buildPersonParts(), pm = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
@@ -57,7 +57,7 @@ export class CrowdView {
 
   assignCar(a) {
     const T=this.traffic;
-    return a.car ||= a.armored ? { model: ARMORED, paint: ARMORED.paint } : a.service==='police' ? {model:POLICE,paint:SERVICE_PAINT[a.profile?.style]?.[0]??POLICE.paint} : a.service==='relief' ? {model:RELIEF,paint:SERVICE_PAINT[a.profile?.style]?.[1]??RELIEF.paint} : a.truck ? { model: TRUCK, paint: [0xf1f0ec, 0xd9d6cf, 0x9b2423, 0x234a86][a.id % 4] } : pickCar(a.id, T.cls[T.segPoly[a.v]] ?? 5,a.profile?.style);
+    return a.car ||= a.armored ? { model: ARMORED, paint: ARMORED.paint } : a.service==='police' ? {model:POLICE,paint:SERVICE_PAINT[a.profile?.style]?.[0]??POLICE.paint} : a.service==='relief' ? {model:RELIEF,paint:SERVICE_PAINT[a.profile?.style]?.[1]??RELIEF.paint} : a.bus ? {model:BUS,paint:BUS.paint} : a.truck ? { model: TRUCK, paint: [0xf1f0ec, 0xd9d6cf, 0x9b2423, 0x234a86][a.id % 4] } : pickCar(a.id, T.cls[T.segPoly[a.v]] ?? 5,a.profile?.style,a.profile?.id);
   }
 
   ensureBody(a) {

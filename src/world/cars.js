@@ -16,6 +16,10 @@ export const CAR_MODELS = [
     profile: [[0, 0.38], [0, 1.0], [0.55, 1.25], [1.15, 2.28], [5.4, 2.32], [5.4, 0.38]], glass: [0.7, 1.7] },
   { id: 'taxi', brand: 'Sunline', model: 'Be There-ish', w: 1.84, L: 4.75, wheel: 0.34, weight: 9, paint: 0xf2c12e,
     profile: [[0, 0.32], [0, 0.72], [0.95, 0.86], [1.75, 0.92], [2.45, 1.42], [3.45, 1.44], [4.15, 0.98], [4.75, 0.9], [4.75, 0.32]], glass: [1.85, 4.05], roofSign: true },
+  { id:'hatch',brand:'Wren',model:'Pocketline',w:1.68,L:3.85,wheel:.30,weight:6,
+    profile:[[0,.31],[0,.70],[.55,.80],[1.05,.92],[1.57,1.47],[3.2,1.48],[3.85,.88],[3.85,.31]],glass:[1.15,3.4] },
+  { id:'cityvan',brand:'Bento',model:'Parcelgo',w:1.49,L:3.40,wheel:.27,weight:3,
+    profile:[[0,.30],[0,.72],[.32,.82],[.65,1.65],[3.1,1.68],[3.4,1.52],[3.4,.30]],glass:[.5,3.1] },
   { id: 'truck', brand: 'Haulmark', model: 'Haul of Fame', w: 2.45, L: 8.4, wheel: 0.48, weight: 2, paint: 0xf1f0ec, mainRoadsOnly: true,
     profile: [[0, 0.55], [0, 1.45], [0.55, 1.6], [1.05, 2.55], [2.3, 2.6], [2.45, 2.6], [2.45, 3.6], [8.4, 3.6], [8.4, 0.55]], glass: [0.7, 2.2], truck: true },
   { id: 'bus', brand: 'Metrolux', model: 'Missed It', w: 2.55, L: 12.2, wheel: 0.5, weight: 3, paint: 0x2f6fb3, mainRoadsOnly: true,
@@ -34,11 +38,11 @@ const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return
 
 /** Deterministic model and paint for a traffic agent (id), given the class of road it is on. */
 const FLEETS={
-  north:{pickup:2.1,suv:1.4,sedan:1.05,van:.85},
-  latin:{pickup:1.10,sedan:1.37,bus:2.0,taxi:1.65},
-  europe:{van:1.65,sedan:1.3,pickup:.22,taxi:1.10,bus:1.55},
-  africa:{van:2.1,pickup:1.6,bus:1.7,sedan:.93},
-  asia:{van:1.60,taxi:1.7,bus:1.9,pickup:.45,sedan:1.3},
+  north:{pickup:2.1,suv:1.4,sedan:1.05,van:.85,hatch:.7,cityvan:.3},
+  latin:{pickup:1.10,sedan:1.37,bus:2.0,taxi:1.65,hatch:2.7,cityvan:1.0},
+  europe:{van:1.65,sedan:1.3,pickup:.22,taxi:1.10,bus:1.55,hatch:3.2,cityvan:1.4},
+  africa:{van:2.1,pickup:1.6,bus:1.7,sedan:.93,hatch:2.1,cityvan:1.0},
+  asia:{van:1.60,taxi:1.7,bus:1.9,pickup:.45,sedan:1.3,hatch:3.5,cityvan:2.6},
   pacific:{pickup:1.35,suv:1.5,sedan:.85},
 };
 const TAXI_PAINT={north:0xf2c12e,latin:0xe0bd55,europe:0x282d37,asia:0x556a91,africa:0xe2d9cb,pacific:0xe5d6bf};
@@ -47,9 +51,9 @@ export const SERVICE_PAINT={
  north:[0xeaf0f9,0x858a66],latin:[0x83a9b5,0x818363],europe:[0xbad0e6,0x849277],
  africa:[0xe0d9c4,0xa3976a],asia:[0x8c9aaa,0x79826b],pacific:[0xd6c985,0x868365],
 };
-export function pickCar(id, roadClass = 5, style = 'global') {
+export function pickCar(id, roadClass = 5, style = 'global', country=0) {
   const ok = CAR_MODELS.filter((m) => !m.mainRoadsOnly || roadClass <= 2);
-  const m = pickW(ok, hash(id), x=>x.weight*(FLEETS[style]?.[x.id]??1));
+  const m = pickW(ok, hash(id), x=>x.weight*(FLEETS[style]?.[x.id]??1)*(country===392?(x.id==='cityvan'?3.2:x.id==='hatch'?1.7:x.id==='pickup'?.35:1):country===356?(x.id==='hatch'?1.8:x.id==='cityvan'?1.5:1):1));
   return { model: m, paint: (m.id==='taxi'?TAXI_PAINT[style]:undefined) ?? m.paint ?? pickW(PAINT, hash(id + 0.5), (x) => x[1])[0] };
 }
 export const carName = (m) => `${m.brand} ${m.model}`;

@@ -61,13 +61,15 @@ export class TrafficCounts {
   }
 
   async _load(key, ix, iy) {
-    const c = { state: 'loading', feats: [], at: Date.now() }; this.cells.set(key, c);
+    const c = { state: 'loading', feats: [], at: Date.now(),ix,iy }; this.cells.set(key, c);
+    while(this.cells.size>24){const first=this.cells.keys().next().value;if(first===key)break;const old=this.cells.get(first);this.stats.segments=Math.max(0,this.stats.segments-old.feats.length);this.cells.delete(first);}
     const box = [ix * CELL, iy * CELL, (ix + 1) * CELL, (iy + 1) * CELL];
     try {
       const svc = await this._services();
       const states = Object.entries(STATE_BOX).filter(([, b]) => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1]).map(([s]) => s).filter((s) => svc[s]);
       for (const st of states) {
         for (let page = 0; page < 6; page++) {
+          if(this.cells.get(key)!==c)return;
           const q = `${HOST}/${svc[st].name}/FeatureServer/0/query?geometry=${box.join(',')}&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&spatialRel=esriSpatialRelIntersects&outFields=aadt,through_lanes,speed_limit,aadt_single_unit,aadt_combination&returnGeometry=true&f=json&resultRecordCount=2000&resultOffset=${page * 2000}`;
           const j = await this.fetchJson(q);
           for (const f of j.features || []) {
@@ -78,7 +80,7 @@ export class TrafficCounts {
         }
         this.stats.states.add(st); this.stats.years.add(svc[st].yr);
       }
-      c.state = 'ready'; this.stats.segments += c.feats.length; this.version++;
+      c.state = 'ready'; if(this.cells.get(key)===c){this.stats.segments += c.feats.length;this.version++;}
     } catch { c.state = 'failed'; c.at = Date.now(); this.stats.failed++; }
   }
 
@@ -89,7 +91,7 @@ export class TrafficCounts {
   apply(traffic, frame) {
     const f = frame instanceof Frame ? frame : new Frame(frame.lat0, frame.lon0);
     const G = 40, grid = new Map(), segs = [];
-    for (const c of this.cells.values()) if (c.state === 'ready') for (const ft of c.feats) {
+    for (const c of this.cells.values()) if (c.state === 'ready'&&Math.abs(c.ix*CELL-f.lon0)<.3&&Math.abs(c.iy*CELL-f.lat0)<.3) for (const ft of c.feats) {
       let prev = null;
       for (const [lon, lat] of ft.path) {
         const p = f.toLocal(lat, lon);
@@ -101,7 +103,7 @@ export class TrafficCounts {
       }
     }
     const { rv, cls, segPoly } = traffic, nV = rv.length / 2;
-    const flow = new Float32Array(nV), trucks = new Float32Array(nV), speed = new Float32Array(nV), measured = new Uint8Array(nV);
+    const flow = traffic.flow??new Float32Array(nV), trucks = traffic.trucks??new Float32Array(nV), speed = traffic.speedLimit??new Float32Array(nV), measured = new Uint8Array(nV);
     let matched = 0;
     for (let v = 0; v + 1 < nV; v++) {
       const p = segPoly[v]; if (v + 1 >= traffic.vs[p + 1]) continue;
@@ -117,12 +119,12 @@ export class TrafficCounts {
         }
       }
       const c = cls[p];
-      if (best) { flow[v] = best.aadt; trucks[v] = best.trucks; speed[v] = best.mph * 0.447; measured[v] = 1; matched++; } else { flow[v] = CLASS_AADT[c] || 400; trucks[v] = c <= 2 ? 0.06 : 0.02; }
+      if (best) { flow[v] = best.aadt; trucks[v] = best.trucks; speed[v] = best.mph * 0.447; measured[v] = 1; matched++; } else if(!traffic.flow) { flow[v] = CLASS_AADT[c] || 400; trucks[v] = c <= 2 ? 0.06 : 0.02; }
     }
     Object.assign(traffic, { flow, trucks, speedLimit: speed, measured });
-    traffic.dataInfo = { matched, total: nV - 1, states: [...this.stats.states], years: [...this.stats.years] };
+    traffic.dataInfo = { source:'US FHWA', matched, total: nV - 1, states: [...this.stats.states], years: [...this.stats.years] };
     return traffic.dataInfo;
   }
 }
 
-async function defaultFetch(url) { const r = await fetch(url); if (!r.ok) throw new Error(`HPMS ${r.status}`); return r.json(); }
+async function defaultFetch(url) { const r = await fetch(url,{signal:AbortSignal.timeout(12000)}); if (!r.ok) throw new Error(`HPMS ${r.status}`); return r.json(); }

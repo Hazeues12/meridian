@@ -31,28 +31,30 @@ try {
         }
         for(let i=0;i<360;i++) g.step(.033);
         const t=g.traffic, result={density:g.liveCrowds.lookup(lat,lon)?.density ?? g.populationDensity(lat,lon), census:g.liveCrowds.lookup(lat,lon)?.year ?? null, day:t.pedTarget,
-          people:t.peds.length, drawn:g.crowd.pedMesh.count, cap:t.maxPeds,
+          people:t.peds.length, drawn:g.crowd.pedMesh.count, cap:t.maxPeds,cars:t.cars.length,carDay:t.carTarget,carCap:t.maxCars,trafficSource:t.dataInfo?.source??'model',trafficMatched:t.dataInfo?.matched??0,
           footways:t.peds.filter(a=>t.foot[t.segPoly[a.v]]===2).length,
           invalid:t.peds.filter(a=>!t.foot[t.segPoly[a.v]]).length};
         g.clock.setLocalHour(3);t.cand.t=-1e9;g.step(.033);
-        result.night=t.pedTarget;
+        result.night=t.pedTarget;result.carNight=t.carTarget;
         return result;
       },lat,lon);
       console.log(mobile?'Phone':'Desktop',name,JSON.stringify(stats));
       assert.equal(stats.people,stats.drawn);
       assert.equal(stats.invalid,0);
       assert.ok(stats.people <= stats.cap);
+      assert.ok(stats.cars<=stats.carCap+4);
+      assert.ok(stats.carDay>=stats.carNight);
       return stats;
     };
     const city=await sample(['New York',40.758,-73.9855]);
     assert.ok(city.people > (mobile ? 65 : 120) && city.day >= city.night*2);
-    assert.ok(city.cap > (mobile?120:360) && city.cap <= (mobile?160:480));
+    assert.ok(city.cap > (mobile?120:360) && city.cap <= (mobile?180:560));
     assert.equal(city.census,2026);
     if (!mobile) {
       const tokyo=await sample(['Tokyo',35.68124,139.76714]);
       const rural=await sample(['Saguache',38.087,-106.142]);
       assert.ok(tokyo.people>35&&tokyo.footways>0&&tokyo.day>tokyo.night*2);
-      assert.ok(city.day>4*Math.max(1,rural.day) && rural.people>0 && rural.people<75);
+      assert.ok(city.day>4*Math.max(1,rural.day) && rural.people>0 && rural.people<75 && rural.carDay<city.carDay);
       for (const p of [['London',51.507,-.128],['Nairobi',-1.286,36.817],['São Paulo',-23.55,-46.633],['Sydney',-33.869,151.209]]){
         const regional=await sample(p);
         assert.equal(regional.census,2026);

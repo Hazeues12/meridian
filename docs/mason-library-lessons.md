@@ -296,3 +296,20 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
 - Increase the representation budget with measured frame headroom, not
   simply by raising the cap on every phone. Preserve the lighter startup
   mode and old baseline budget on weaker devices.
+
+### More realistic vehicle activity from local population and mapped transport
+- The initial non-US simulation filled to a device cap even in rural locations;
+  fixed demand on every mapped drivable link using resident density, road class,
+  lanes/surface and a time-of-day curve. Constrain the neighborhood total with
+  density but allow intercity arterial flow. The vehicle CDF weights length and
+  density, not number of vertices; skip overlapping spawns.
+- Merge lane and surface metadata into the simulation (not merely road
+  rendering). Use the same half-width formula, center single-lane one-way
+  carriageways, and preserve local traffic side. Check following/yielding
+  against same-level agents so a bridge does not stop traffic underneath.
+- Great Britain's DfT open annual count-point data gives a source-specific
+  override only near a matching numbered reference. A point must not stand in
+  for an arbitrary nearby or parallel road. Retain official estimated versus
+  counted distinction and do not describe annual flow as live sensor data.
+- Test both busy and rural locations and night, change representation budgets
+  only with measured frame headroom, and preserve a light-mode baseline.

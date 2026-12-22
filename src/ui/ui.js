@@ -9,6 +9,7 @@ import { AQUATIC_HABITATS, AQUATIC_NAMES } from '../data/aquatic-habitats.js';
 import {SHORE_LIFE_SITES} from '../world/shore-life.js';
 import { WATER_WATCH } from '../data/water-types.js';
 import { POP_CREDIT, POP_SOURCE } from '../data/crowd-population.js';
+import { GB_SOURCE } from '../data/gb-traffic.js';
 import { WORLDPOP_SOURCE, WORLDPOP_CREDIT } from '../data/live-crowds.js';
 import { SHIPPING_ROUTES } from '../data/shipping-routes.js';
 import { CIRCUITS } from '../sim/aviation.js';
@@ -524,7 +525,9 @@ export class UI {
     const census=g.liveCrowds?.lookup(s.hero.lat,s.hero.lon);
     const di = g.traffic.dataInfo, pct = di ? Math.round((100 * di.matched) / Math.max(1, di.total)) : 0;
     b.append(h('h3', {}, 'Traffic and crowds here'),
-      h('div', { class: 'muted' }, di ? `Real daily vehicle counts (FHWA HPMS ${di.years.join(', ')}, ${di.states.join(', ')}) on ${pct}% of nearby segments; other streets are estimated by road type.` : 'Vehicle traffic here is estimated by road type.'),
+      h('div', { class: 'muted' }, di?.source==='GB DfT' ? `Official Great Britain DfT 2025 AADF matched ${di.matched} nearby numbered-road segments (${di.counted} counted, others DfT estimates). Unmatched roads use census and map estimates.` : di?.matched ? `US FHWA HPMS ${di.years.join(', ')}: ${di.matched} nearby segments match official annual vehicle counts. Other streets use census and map estimates.` : 'Global traffic estimate uses local census density, road class, mapped lanes, surface and game hour. Not real-time road sensors.'),
+      h('div', {}, `${g.traffic.cars.length} vehicles nearby · ${g.traffic.carTarget} expected at this hour · ${g.traffic.maxCars} device limit`),
+      h('a',{href:GB_SOURCE,target:'_blank',rel:'noopener noreferrer'},'UK Department for Transport, Annual Average Daily Flow 2025 (OGL v3.0)'),
       h('div', {}, `${g.traffic.peds.length} pedestrians nearby · ${g.traffic.pedTarget} expected at this hour · ${g.traffic.maxPeds} device limit`),
       h('div', { class: 'muted' }, census ? `WorldPop ${census.year} local resident estimate: ${Math.round(census.density).toLocaleString()} people/km² (${census.source==='bundled'?'bundled census-based estimate':'saved online census-based estimate'}). Mapped paths and game hour shape simulated pedestrians; not measured live footfall.` : g.populationDensity ? 'Global 2020 census-derived density with 2020–2026 national trends where available, mapped paths and estimated daily rhythm. Not measured live footfall.' : 'Population data unavailable here; crowds use mapped walking paths and nearby floor space.'),
       h('a', { href: WORLDPOP_SOURCE, target: '_blank', rel: 'noopener noreferrer' }, WORLDPOP_CREDIT),
