@@ -24,6 +24,12 @@ export class GameAudio {
       this._noise(t,kind==='brush'?.29:.19,a*(kind==='brush'?.085:.19),'bandpass',kind==='wood'?710:kind==='metal'?2250:1700,this.master);
       if(kind==='wood')this._noise(t+.07,.24,a*.09,'lowpass',430,this.master);
     });
+    bus.on('vehicle:contact',({speed})=>{
+      if(!this.ctx||this.failed||this.muted||speed<1)return;
+      const t=this.ctx.currentTime,a=Math.min(.28,.035+speed*.011);
+      this._noise(t,.17,a,'bandpass',800+speed*52,this.master);
+      if(speed>6)this._noise(t+.025,.26,a*.6,'lowpass',410,this.master);
+    });
     bus.on('power:throw', () => this.boom(30, 0.18));
     bus.on('incident:start', () => this.siren());
     bus.on('incident:end', ({ incident }) => this.chime(incident.status === 'success'));
@@ -43,6 +49,16 @@ export class GameAudio {
       const loop = (type, freq, q = 0.7) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const gn = ctx.createGain(); gn.gain.value = 0; s.connect(f); f.connect(gn); gn.connect(this.master); s.start(); return { f, gn }; };
       this.wind = loop('lowpass', 300); this.beamN = loop('highpass', 2500); this.iceN = loop('bandpass', 4200, 2); this.rainN = loop('highpass', 1500); this.waterN=loop('lowpass',340);
       const hum = ctx.createOscillator(); hum.type = 'sawtooth'; hum.frequency.value = 52; const hf = ctx.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 160; this.humG = ctx.createGain(); this.humG.gain.value = 0; hum.connect(hf); hf.connect(this.humG); this.humG.connect(this.master); hum.start(); this.hum = hum;
+      // One engine voice for the driven vehicle plus bounded road/skid beds. No
+      // per-NPC audio nodes; this remains cheap on phones and works offline.
+      this.carRoad=loop('bandpass',680,.55);this.carSkid=loop('bandpass',2150,1.6);
+      const eg=this.engineG=ctx.createGain();eg.gain.value=0;
+      const ef=this.engineFilter=ctx.createBiquadFilter();ef.type='lowpass';ef.frequency.value=380;ef.Q.value=.65;
+      this.engineOsc=ctx.createOscillator();this.engineOsc.type='sawtooth';this.engineOsc.frequency.value=42;
+      this.engineSub=ctx.createOscillator();this.engineSub.type='triangle';this.engineSub.frequency.value=21;
+      const subGain=ctx.createGain();subGain.gain.value=.45;
+      this.engineOsc.connect(ef);this.engineSub.connect(subGain);subGain.connect(ef);ef.connect(eg);eg.connect(this.master);
+      this.engineOsc.start();this.engineSub.start();
       this.radio = ctx.createGain(); this.radio.gain.value = 0.55; this.radio.connect(this.master);
       this._applyStation();
     } catch (e) { this.failed = true; this.ctx = null; }
@@ -56,6 +72,20 @@ export class GameAudio {
     this.wind.gn.gain.setTargetAtTime(Math.min(0.5, sp / 900) * air, t, k); this.wind.f.frequency.setTargetAtTime(200 + Math.min(2600, sp * 3), t, k);
     this.humG.gain.setTargetAtTime((fs.mode === 'fly' ? 0.03 + Math.min(0.06, sp / 6000) : 0)*(1-.74*wet), t, k); this.hum.frequency.setTargetAtTime(48 + Math.min(70, sp / 25), t, k);
     this.beamN.gn.gain.setTargetAtTime(g.powers.heat.on ? 0.1 : 0, t, 0.03); this.iceN.gn.gain.setTargetAtTime(g.powers.freeze.on ? 0.13 : 0, t, 0.03);
+    const v=g.driving?.veh;
+    if(this.engineG){
+      const speed=Math.abs(v?.v??0),load=v?Math.min(1,Math.max(0,v.engineLoad??.2)):0,heavy=(v?.spec?.mass??0)>5000;
+      const shifts=heavy?[0,4,8,13,19,26]:[0,7,14,24,36,49];
+      let gear=0;while(gear<shifts.length-1&&speed>=shifts[gear+1])gear++;
+      const lo=shifts[gear],hi=shifts[gear+1]??(lo+15),rpmFrac=Math.max(0,Math.min(1,(speed-lo)/(hi-lo)));
+      const hz=(heavy?24:37)+(heavy?40:95)*rpmFrac+load*(heavy?8:20);
+      this.engineOsc.frequency.setTargetAtTime(hz,t,.10);this.engineSub.frequency.setTargetAtTime(hz*.5,t,.10);
+      this.engineFilter.frequency.setTargetAtTime(145+hz*3+load*170,t,.13);
+      this.engineG.gain.setTargetAtTime(v?(.045+load*.055)*(1-.8*wet):0,t,.15);
+      this.carRoad.gn.gain.setTargetAtTime(v?Math.min(.10,speed*.0024):0,t,.15);
+      this.carRoad.f.frequency.setTargetAtTime(280+Math.min(1400,speed*29),t,.12);
+      this.carSkid.gn.gain.setTargetAtTime(v?Math.min(.17,(v.skid??0)*.16):0,t,.08);
+    }
     this.rainN.gn.gain.setTargetAtTime(g.weather.wet * 0.05*(1-.93*wet) * Math.max(0, Math.min(1, 1 - (fs.y - 1200) / 1500)), t, 0.4);
     for (const _ of g.weather.fired) this.boom(900 + Math.random() * 1500, 1.1);
     if (this.station >= 1 && this.station <= 3) this._sequence();

@@ -33,7 +33,8 @@ import { FarCity } from './world/farcity.js';
 import { Breakables, BREAK_YARD } from './world/breakables.js';
 import { CAR_MODELS } from './world/cars.js';
 import { Debris } from './world/debris.js';
-import { Vehicle } from './sim/vehicle.js';
+import { Vehicle,SPECS } from './sim/vehicle.js';
+import { sweepCar,carImpact } from './sim/car-contact.js';
 import { CarInterior } from './world/carinterior.js';
 import { Sky } from './world/sky.js';
 import { City, FAR } from './world/city.js';
@@ -307,7 +308,7 @@ export class Game {
     this.env.castFoliage=(o,d,r)=>this.breakables.cast(o,d,r);
     this.env.heatFoliage=(p,q,x,z)=>this.breakables.hitPlant(p,q,x,z);
     this.bus.on('building:collapsed',e=>this.breakables.queue([e.x,e.base+1,e.z],Math.min(46,15+e.h*.35),Math.min(28,10+e.h*.23)));
-    this.gfx.envTargets.push(this.crowd.carMat, this.debris.glassMat); this.gfx.envT = 1e9; // car paint reflects the sky
+    this.gfx.envTargets.push(this.crowd.carMat,this.crowd.trimMat, this.debris.glassMat); this.gfx.envT = 1e9; // car paint reflects the sky
     this._trafficAt = { x: 1e12, z: 1e12, n: -1, t: -1e9 };
     this.rng = mulberry32((state.seed ^ 0xa17c) >>> 0);
     this.rep = new Reputation(state.rep); this.news = [];
@@ -636,7 +637,7 @@ export class Game {
       this._countsV = this.counts.version;this._crowdV=this.liveCrowds.version;this._gbV=this.gbTraffic.version;this._applyData(this.traffic);
     }
     if(this.crowdBudget.update(dtRaw)){this.traffic.maxPeds=this.crowdBudget.target;this.traffic.maxCars=this.crowdBudget.carTarget;this.traffic.cand.t=-1e9;}
-    this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.update(dt, fs);
+    this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.night=this.sky.uniforms.uNight.value;this.crowd.update(dt, fs);
     this.breakables.update(dt,fs,hero.lat,this.weather.wind,this.clock.winter(hero.lat));
     this.wildlife.update(dt, hero); this.aviation.update(dt, hero);
     const quietDispatch=this._tickChicagoRun(dt);
@@ -674,7 +675,7 @@ export class Game {
       if(diver)this.camera.lookAt(p.x+Math.sin(yaw)*Math.cos(pitch),p.y+Math.sin(pitch),p.z-Math.cos(yaw)*Math.cos(pitch));
     }
     const inCar = this.driving && this.cockpit; this.carInterior ||= new CarInterior(this.scene); this.carInterior.group.visible = !!inCar; if (this.driving) this.driving.agent.hidden = !!inCar; // from the driver's seat, the interior replaces the car's outside
-    if (inCar) { const v = this.driving.veh, w = this.driving.agent.car?.model?.w || 1.85, side=this.driving.agent.driverSide??-1, e = this.carInterior.eye(v, w, side); this.carInterior.update(v, w, this.driving.agent.car?.paint,side); this.camera.position.set(...e.p); this.camera.lookAt(...e.look); if (this.camera.near !== 0.05) { this._near0 ??= this.camera.near; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); } /* the dash is closer than a metre */ if (Math.abs(this.camera.fov - 72) > 0.05) { this.camera.fov = 72; this.camera.updateProjectionMatrix(); } }
+    if (inCar) { const v = this.driving.veh, w = this.driving.agent.car?.model?.w || 1.85, side=this.driving.agent.driverSide??-1, e = this.carInterior.eye(v,w,side,this.driving.agent.car?.model); this.carInterior.update(v,w,this.driving.agent.car?.paint,side,this.driving.agent.car?.model); this.camera.position.set(...e.p); this.camera.lookAt(...e.look); if (this.camera.near !== 0.05) { this._near0 ??= this.camera.near; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); } /* the dash is closer than a metre */ if (Math.abs(this.camera.fov - 72) > 0.05) { this.camera.fov = 72; this.camera.updateProjectionMatrix(); } }
     if (this.armor.driving) { // behind the commandeered vehicle, looking where the gun points
       const u = this.armor.driving, a = this.aim, fx = Math.sin(a.yaw), fz = -Math.cos(a.yaw);
       this.camera.position.set(u.x - fx * 15, u.y + 6.5, u.z - fz * 15); this.camera.lookAt(u.x + fx * 25, u.y + 2 + Math.sin(a.pitch) * 20, u.z + fz * 25);
@@ -792,6 +793,7 @@ export class Game {
     for (const a of this.traffic.cars) { if (a.dead || a.gone) continue; const d = Math.hypot(a.x - fs.x, a.z - fs.z, (a.y || 0) - fs.y); if (d < bd) { bd = d; best = a; } }
     if (!best) { this.ui?.toast('No car close enough. Stand next to one and press E.', 2); return; }
     const a = best; a.detached = true;a.driven=true; a.speed = 0; if (a.body) { this.physics.remove(a.body); a.body = null; }
+    this.crowd.assignCar(a);
     const model = a.armored ? 'armored' : a.car?.model?.id || 'sedan', yaw = Math.atan2(a.hx || 0, -(a.hz ?? -1));
     const deck=this.traffic.deckAt(a.x,a.z,a.y-.75,Math.sin(yaw),-Math.cos(yaw));
     this.driving = { agent: a, veh: new Vehicle(model, a.x, deck??this.terrain.groundAt(a.x, a.z), a.z, yaw) };
@@ -803,25 +805,72 @@ export class Game {
   _driveCar(dt, inp) {
     const fs = this.fs, { agent: a, veh: v } = this.driving;
     const prior={x:v.x,y:v.y+1,z:v.z};
+    const startCar={x:v.x,y:v.y,z:v.z,yaw:v.yaw};
     const evs = v.update(dt, { throttle: inp.throttle, steer: inp.strafe || inp.turn, brake: inp.brake, boost: inp.boost }, this.env);
     for (const e of evs) { // crashes: the building takes the car's real crash energy
       this.damage.damage(e.id, e.energy / 1.5e5, e.point, { fire: false, push: [v.heading[0] * e.speed, 0, v.heading[1] * e.speed] });
-      if (e.speed > 6) { this.fx.emit('spark', e.point, 10, [0, 3, 0], 2); this.fx.emit('dust', e.point, 6, [0, 2, 0], 3); this.ui?.toast(e.speed > 25 ? 'Crash!' : 'Bump', 1); }
+      if (e.speed > 6) { this.bus.emit('vehicle:contact',{speed:e.speed});this.fx.emit('spark', e.point, 10, [0, 3, 0], 2); this.fx.emit('dust', e.point, 6, [0, 2, 0], 3); this.ui?.toast(e.speed > 25 ? 'Crash!' : 'Bump', 1); }
       this.bus.emit('collateral', { by: 'hero', pos: e.point, weight: Math.min(3, e.speed / 15) });
     }
     const [dx,dz]=v.heading;
     const tree=this.breakables.contact(prior,{x:v.x,y:v.y+1,z:v.z},[dx*v.v,0,dz*v.v],dt,true);
     if(tree){v.hp=Math.max(0,v.hp-Math.abs(v.v)*2.8);v.x=prior.x;v.z=prior.z;v.v*=-.22;}
+    this._carContact(startCar,v,a,dt);
     if (v.hp <= 0 && !a.dead) { a.x=v.x;a.y=v.y+.75;a.z=v.z;a.speed=Math.abs(v.v);this.crowd.destroy(a,'crash');this._toggleCar();return; }
     // people in the way are thrown (they go limp; see ragdolls)
     const [hx, hz] = v.heading;
     if (Math.abs(v.v) > 4) for (const p of this.traffic.peds) { if (p.dead) continue; const dx = p.x - v.x, dz = p.z - v.z; if (dx * dx + dz * dz < 6) this.bus.emit('ped:struck', { agent: p, vel: [hx * v.v * 0.9, Math.abs(v.v) * 0.35, hz * v.v * 0.9] }); }
-    a.x = v.x; a.y = v.y + 0.75; a.z = v.z; a.hx = hx; a.hz = hz;
+    a.x = v.x; a.y = v.y + 0.75; a.z = v.z; a.hx = hx; a.hz = hz;a.speed=Math.abs(v.v);a.visualSteer=v.steer;a.visualBank=v.roll??0;a.drivePitch=v.pitch??0;a.braking=!!inp.brake||v.v>0&&inp.throttle<0;
     // the hero rides inside: the camera follows the car
     fs.x = v.x; fs.z = v.z; fs.y = v.y + 1.2; fs.driving = Math.max(4.5, a.car?.model?.L || 4.6) / 2.3; fs.vx = hx * v.v; fs.vz = hz * v.v; fs.vy = 0; fs.mode = 'walk'; fs.grounded = true;
     const k = 1 - Math.exp(-4 * dt); this.aim.yaw += Math.atan2(Math.sin(v.yaw - this.aim.yaw), Math.cos(v.yaw - this.aim.yaw)) * k; fs.yaw = this.aim.yaw;
     this.aim.pitch += (-0.18 - this.aim.pitch) * k;
     this.impacts = [];
+  }
+
+  /** Ordinary road collision, separate from superhero shockwave physics. */
+  _carContact(from,v,a,dt){
+    const own=a.car?.model;if(!own)return;
+    let best=null;const to={x:v.x,y:v.y,z:v.z,yaw:v.yaw};
+    for(const o of this.traffic.cars){
+      if(o===a||o.dead||o.gone||o.hidden||Math.abs((o.y??0)-.75-v.y)>1.7||Math.hypot(o.x-v.x,o.z-v.z)>16)continue;
+      this.crowd.assignCar(o);
+      const model=o.car.model,yaw=Math.atan2(o.hx||0,-(o.hz??-1));
+      const hit=sweepCar(from,to,own,{x:o.x,y:o.y-.75,z:o.z,yaw},model);
+      if(hit&&(!best||hit.t<best.hit.t))best={o,model,hit};
+    }
+    if(!best)return;
+    const {o,model,hit}=best,[nx,nz]=hit.normal,[fx,fz]=v.heading;
+    const va=[fx*v.v-fz*v.vLat,fz*v.v+fx*v.vLat];
+    const vb=o.body&&!o.body.pinned?[o.body.vx,o.body.vz]:[(o.hx||0)*(o.speed??0),(o.hz??0)*(o.speed??0)];
+    const response=carImpact(va,vb,v.spec.mass,SPECS[model.id]?.mass??1500,hit.normal);
+    // Correct the swept contact position without snapping across the other car.
+    if(hit.t===0){
+      v.x=from.x+nx*Math.min(1.1,hit.depth+.025);v.z=from.z+nz*Math.min(1.1,hit.depth+.025);
+    }else{
+      v.x=from.x+(to.x-from.x)*hit.safeT+nx*.035;v.z=from.z+(to.z-from.z)*hit.safeT+nz*.035;
+    }
+    if(response.closing<=.05)return;
+    v.v=response.a[0]*fx+response.a[1]*fz;v.vLat=-response.a[0]*fz+response.a[1]*fx;
+    const damage=Math.min(65,response.energy/7800);v.hp=Math.max(0,v.hp-damage);
+    if(damage>7)a.scuffed=true;
+    // Mild bumps stop traffic briefly; only a hard collision releases the real
+    // existing physics body, preserving grounded motion and attached parts.
+    if(response.closing>3.2){
+      const body=this.crowd.ensureBody(o);
+      if(body){
+        body.pinned=false;body.asleep=false;body.sleepT=0;body.vx=response.b[0];body.vz=response.b[1];body.vy=0;
+        o.detached=true;o.speed=Math.hypot(body.vx,body.vz);
+        body.hp=Math.max(1,body.hp-damage);
+      }else o.stopT=Math.max(o.stopT??0,1.4);
+      o.integrity=Math.max(0,(o.integrity??100)-damage);
+      if(o.integrity<70)o.scuffed=true;
+      if(o.integrity===0&&!o.dead)this.crowd.destroy(o,'crash');
+    }else o.stopT=Math.max(o.stopT??0,.8);
+    if(response.closing>5&&this._lastCarHit!==o.id){
+      this._lastCarHit=o.id;this.bus.emit('vehicle:contact',{speed:response.closing});this.fx.emit('spark',[v.x,v.y+.65,v.z],8,[0,2,0],1.3);
+      this.ui?.toast(response.closing>18?'Collision':'Bump',1);
+    }
   }
 
   /** People still in danger in building i (an open fire, collapse or hostage emergency there). */

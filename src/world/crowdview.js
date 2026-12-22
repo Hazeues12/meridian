@@ -4,6 +4,7 @@ import { Ragdoll, J as RJ } from '../sim/ragdoll.js';
 import { CAR_MODELS, ARMORED, POLICE, RELIEF, SERVICE_PAINT, buildCarGeometry, pickCar } from './cars.js';
 const TRUCK = CAR_MODELS.find((m) => m.id === 'truck'), BUS=CAR_MODELS.find(m=>m.id==='bus');
 import { buildPersonParts, lookOf } from './people.js';
+import { LOW_POWER, LIGHT } from '../core/device.js';
 
 import { vehicleHit, vehicleWeight } from '../sim/breakables.js';
 
@@ -26,21 +27,32 @@ export class CrowdView {
     // glossy paint and glass that reflect the sky (the renderer keeps carMat.envMap current); tyres and rims stay matte
     this.carMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.45, roughness: 0.32, envMapIntensity: 0.9 });
     const wheelMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
-    this.carModels = [...CAR_MODELS, ARMORED, POLICE, RELIEF].map((m) => { const g = buildCarGeometry(m), cap = m.service || m.id === 'armored' ? 24 : maxCars; return { m, mesh: new THREE.InstancedMesh(g.body, this.carMat, cap), dent: new THREE.InstancedMesh(crumpledFront(g.body,m),this.carMat,cap), wheels: new THREE.InstancedMesh(g.wheels, wheelMat, cap), n: 0, nIntact:0, nDent:0 }; });
+    // Glass, rims, fascia and lamps use neutral materials rather than inheriting body paint.
+    this.trimMat = new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,metalness:.12,roughness:.37,envMapIntensity:.8,side:THREE.DoubleSide});
+    this.wheelDetailCap=LIGHT?10:LOW_POWER?24:48;
+    this.carModels = [...CAR_MODELS, ARMORED, POLICE, RELIEF].map((m) => {
+      const g=buildCarGeometry(m),cap=m.service||m.id==='armored'?24:maxCars;
+      return {m,g,mesh:new THREE.InstancedMesh(g.shell,this.carMat,cap),dent:new THREE.InstancedMesh(crumpledFront(g.shell,m),this.carMat,cap),
+        trim:new THREE.InstancedMesh(g.trim,this.trimMat,cap),dentTrim:new THREE.InstancedMesh(crumpledFront(g.trim,m),this.trimMat,cap),
+        wheels:new THREE.InstancedMesh(g.wheels,wheelMat,cap), wheelUnit:new THREE.InstancedMesh(g.wheelUnit,wheelMat,this.wheelDetailCap*4),
+        n:0,nIntact:0,nDent:0,nFar:0,nNear:0};
+    });
     this.carById = new Map(this.carModels.map((c) => [c.m.id, c]));
     // people: body, head, two arms and two legs, each instanced so limbs can swing as they walk
     const P = this.person = buildPersonParts(), pm = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
     this.pedParts = { body: new THREE.InstancedMesh(P.body, pm, maxPeds), head: new THREE.InstancedMesh(P.head, pm, maxPeds), armL: new THREE.InstancedMesh(P.arm, pm, maxPeds), armR: new THREE.InstancedMesh(P.arm, pm, maxPeds), legL: new THREE.InstancedMesh(P.leg, pm, maxPeds), legR: new THREE.InstancedMesh(P.leg, pm, maxPeds) };
     this.pedMesh = this.pedParts.body;
-    for (const m of [...this.carModels.flatMap((c) => [c.mesh, c.dent, c.wheels]), ...Object.values(this.pedParts)]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.castShadow = true; scene.add(m); }
+    for (const m of [...this.carModels.flatMap((c) => [c.mesh,c.dent,c.trim,c.dentTrim,c.wheels,c.wheelUnit]), ...Object.values(this.pedParts)]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.castShadow = !this.carModels.some(c=>c.trim===m||c.dentTrim===m||c.wheelUnit===m); scene.add(m); }
     const thG = new THREE.BoxGeometry(1, 1, 1); this.threatMesh = new THREE.InstancedMesh(thG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x330808 }), 40);
     this.threatMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.threatMesh.frustumCulled = false; this.threatMesh.count = 0; scene.add(this.threatMesh);
     const dbG = new THREE.DodecahedronGeometry(1, 0); this.debrisMesh = new THREE.InstancedMesh(dbG, new THREE.MeshLambertMaterial({ color: 0xbdb7ac, emissive: 0x2e2b27, flatShading: true }), 160); // concrete chunks
     this.debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.debrisMesh.frustumCulled = false; this.debrisMesh.count = 0; scene.add(this.debrisMesh);
     this.signalMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(.57,.12,.23),new THREE.MeshBasicMaterial({color:0xffffff}),24);
     this.signalMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.signalMesh.frustumCulled=false;this.signalMesh.count=0;scene.add(this.signalMesh);
-    this.group = [...this.carModels.flatMap((c) => [c.mesh, c.dent, c.wheels]), ...Object.values(this.pedParts), this.threatMesh, this.debrisMesh, this.signalMesh];
-    this._j = new THREE.Matrix4(); this._r = new THREE.Matrix4();
+    this.carLampMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({color:0xffffff}),this.wheelDetailCap*8);
+    this.carLampMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.carLampMesh.frustumCulled=false;this.carLampMesh.count=0;scene.add(this.carLampMesh);
+    this.group = [...this.carModels.flatMap((c) => [c.mesh,c.dent,c.trim,c.dentTrim,c.wheels,c.wheelUnit]), ...Object.values(this.pedParts), this.threatMesh, this.debrisMesh, this.signalMesh,this.carLampMesh];
+    this._j = new THREE.Matrix4(); this._r = new THREE.Matrix4();this._wr=new THREE.Matrix4();this._wl=new THREE.Matrix4();this._ws=new THREE.Vector3();
     this._anchor=new THREE.Vector3(); this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(0, 0, 0, 'YXZ'); this._s = new THREE.Vector3(1, 1, 1); this._p = new THREE.Vector3(); this._c = new THREE.Color();
     this.bodies = new Map(); // agent -> physics body
     bus.on('power:grab', ({ body }) => { const a = body.data?.agent; if (a) { a.detached = true; a.speed = 0; } });
@@ -138,7 +150,7 @@ export class CrowdView {
     // a dead car keeps burning for a while
     for (const a of T.cars) if (a.dead && a.burning && a.deadT < 12 && Math.random() < dt * 5) { this.fx.emit('fire', [a.x, a.y + 1, a.z], 1, [0, 4, 0], 1.2); this.fx.emit('smoke', [a.x, a.y + 1.8, a.z], 1, [0, 5, 0], 1.2); }
     for (let i = T.cars.length - 1; i >= 0; i--) if (T.cars[i].gone) T.cars.splice(i, 1);
-    this._draw();
+    this._draw(dt,hero);
   }
 
   /** Body parts placed between ragdoll joints. */
@@ -159,20 +171,52 @@ export class CrowdView {
     c.setHex(look.skin); PP.head.setColorAt(k, c); c.setHex(look.bottom); PP.legL.setColorAt(k, c); PP.legR.setColorAt(k, c);
   }
 
-  _draw() {
+  _draw(dt=1/60,hero={x:0,y:0,z:0}) {
     const T = this.traffic, m = this._m, q = this._q, e = this._e, p = this._p, s = this._s, c = this._c;
-    for (const cm of this.carModels) cm.n = cm.nIntact = cm.nDent = 0;
-    let lights=0;
-    for (const a of T.cars) {
-      if (a.hidden || a.dead && this.breakables) continue; // the car you drive, seen from the driver's seat
+    for(const cm of this.carModels)cm.n=cm.nIntact=cm.nDent=cm.nFar=cm.nNear=0;
+    const nearest=new Set(T.cars.filter(a=>!a.hidden&&!a.dead&&Math.hypot(a.x-hero.x,(a.y||0)-(hero.y||0),a.z-hero.z)<105)
+      .map(a=>[a,Math.hypot(a.x-hero.x,a.z-hero.z)]).sort((a,b)=>a[1]-b[1]).slice(0,this.wheelDetailCap).map(a=>a[0]));
+    let lights=0,lamps=0;
+    const night=(this.night??(T.hour<6||T.hour>19?1:0))>.25;
+    for(const a of T.cars){
+      if(a.hidden||a.dead&&this.breakables)continue;
       this.assignCar(a);
-      const cm = a.armored ? this.carById.get('armored') : this.carById.get(a.car.model.id);
-      if (cm.n >= cm.mesh.instanceMatrix.count) continue;
-      e.set(a.body?.pitch||0, -Math.atan2(a.hx, -a.hz), a.body?.roll||0); q.setFromEuler(e); p.set(0,-.75,0).applyQuaternion(q).add(this._anchor.set(a.x,a.y,a.z)); m.compose(p, q, s); // y is the car's centre in the sim; models stand on their wheels
-      const shell=a.scuffed?cm.dent:cm.mesh, j=a.scuffed?cm.nDent++:cm.nIntact++;
-      shell.setMatrixAt(j,m); cm.wheels.setMatrixAt(cm.n, m);
-      if (a.dead) c.setHex(0x1a1a1a); else if(a.scuffed)c.setHex(a.car.paint).multiplyScalar(.58); else if (a.frozenT > 0) c.setHex(0xa9d8f0); else c.setHex(a.car.paint);
-      shell.setColorAt(j,c); cm.n++;
+      const cm=a.armored?this.carById.get('armored'):this.carById.get(a.car.model.id);
+      if(!cm||cm.n>=cm.mesh.instanceMatrix.count)continue;
+      const last=a._visualCar,yaw=Math.atan2(a.hx||0,-(a.hz??-1)),move=last?Math.hypot(a.x-last.x,a.z-last.z):0;
+      const signed=last?(a.x-last.x)*(a.hx||0)+(a.z-last.z)*(a.hz??-1):0;
+      const turn=last?Math.atan2(Math.sin(yaw-last.yaw),Math.cos(yaw-last.yaw)):0,plausible=move<12&&dt>0;
+      a._visualCar={x:a.x,y:a.y,z:a.z,yaw};
+      if(plausible&&move>.005&&!a.dead&&!a.body?.asleep)a.wheelRoll=((a.wheelRoll??0)-signed/cm.m.wheel)%(Math.PI*2);
+      const steer=a.driven?(a.visualSteer??0):plausible&&move>.035?Math.max(-.58,Math.min(.58,Math.atan2(turn*2.7,move))):0;
+      a.wheelSteer=(a.wheelSteer??0)+(steer-(a.wheelSteer??0))*Math.min(1,dt*8);
+      const slope=last&&plausible&&move>.07&&!a.detached?Math.max(-.20,Math.min(.20,Math.atan2(a.y-last.y,move))):0;
+      a.visualPitch=(a.visualPitch??0)+(slope-(a.visualPitch??0))*Math.min(1,dt*4);
+      const bank=a.driven?(a.visualBank??0):Math.max(-.13,Math.min(.13,(a.wheelSteer??0)*Math.min(.55,(a.speed??0)*.021)));
+      e.set(a.body?.pitch??(a.driven?a.drivePitch??0:a.visualPitch),-yaw,a.body?.roll??bank);q.setFromEuler(e);
+      p.set(0,-.75,0).applyQuaternion(q).add(this._anchor.set(a.x,a.y,a.z));m.compose(p,q,s);
+      const shell=a.scuffed?cm.dent:cm.mesh,trim=a.scuffed?cm.dentTrim:cm.trim,j=a.scuffed?cm.nDent++:cm.nIntact++;
+      shell.setMatrixAt(j,m);trim.setMatrixAt(j,m);
+      if(a.dead)c.setHex(0x1a1a1a);else if(a.scuffed)c.setHex(a.car.paint).multiplyScalar(.58);else if(a.frozenT>0)c.setHex(0xa9d8f0);else c.setHex(a.car.paint);
+      shell.setColorAt(j,c);cm.n++;
+      if(nearest.has(a)){
+        for(const w of cm.g.wheelSockets){
+          this._j.makeTranslation(w.x,w.y,w.z);
+          if(w.front)this._r.makeRotationY(-(a.wheelSteer??0));else this._r.identity();
+          this._wr.makeRotationX(a.wheelRoll??0);
+          this._j.multiply(this._r).multiply(this._wr).premultiply(m);
+          cm.wheelUnit.setMatrixAt(cm.nNear++,this._j);
+        }
+        if(!a.dead&&!a.frozenT){
+          const braking=a.driven?!!a.braking:(a.speed??0)>.4&&(a.target??0)<(a.speed??0)-.3||((a.stopT??0)>0);
+          for(const lamp of cm.g.lights){
+            if(lamps>=this.carLampMesh.instanceMatrix.count||(!night&&(lamp.kind==='front'||!braking)))continue;
+            this._j.makeScale(lamp.w*.88,.075,.018);this._j.setPosition(lamp.x,lamp.y,lamp.z);this._j.premultiply(m);
+            this.carLampMesh.setMatrixAt(lamps,this._j);
+            this.carLampMesh.setColorAt(lamps++,c.setHex(lamp.kind==='front'?0xfff1ce:braking?0xff3228:0xae231a));
+          }
+        }
+      }else cm.wheels.setMatrixAt(cm.nFar++,m);
       if(a.service==='police'&&!a.dead&&!a.detached&&lights<22){
         for(const [x,color] of [[-.33,0xb64447],[.33,0x3976c2]]){
           this._j.makeTranslation(x,1.90,-.15).premultiply(m);
@@ -180,8 +224,13 @@ export class CrowdView {
         }
       }
     }
-    for (const cm of this.carModels) { cm.mesh.count=cm.nIntact;cm.dent.count=cm.nDent;cm.wheels.count=cm.n; for(const m of [cm.mesh,cm.dent,cm.wheels]){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;} }
+    for(const cm of this.carModels){
+      cm.mesh.count=cm.trim.count=cm.nIntact;cm.dent.count=cm.dentTrim.count=cm.nDent;
+      cm.wheels.count=cm.nFar;cm.wheelUnit.count=cm.nNear;
+      for(const m of [cm.mesh,cm.dent,cm.trim,cm.dentTrim,cm.wheels,cm.wheelUnit]){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;}
+    }
     this.signalMesh.count=lights;this.signalMesh.instanceMatrix.needsUpdate=true;if(this.signalMesh.instanceColor)this.signalMesh.instanceColor.needsUpdate=true;
+    this.carLampMesh.count=lamps;this.carLampMesh.instanceMatrix.needsUpdate=true;if(this.carLampMesh.instanceColor)this.carLampMesh.instanceColor.needsUpdate=true;
     let k = 0; const t = performance.now() * 0.001, PP = this.pedParts, P = this.person, J = this._j, Rm = this._r;
     for (const a of T.peds) {
       if (k >= this.maxPeds) break;

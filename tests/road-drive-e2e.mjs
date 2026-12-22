@@ -55,7 +55,8 @@ try{
  assert.ok(r.moved>.35,JSON.stringify({...r,png:undefined}));
  assert.equal(r.label,r.expected);
  assert.equal(r.domName,r.expected);
- assert.match(r.localStatus,/^Chicago:/);
+ // A streamed street can truthfully have only a nearby-city fallback when local place metadata is missing.
+ assert.match(r.localStatus,/^(?:Near )?Chicago:/);
  writeFileSync(title+'/chicago-drive.png',Buffer.from(r.png,'base64'));delete r.png;
  await p.screenshot({path:title+'/chicago-phone.png'});
  assert.deepEqual(err,[]);

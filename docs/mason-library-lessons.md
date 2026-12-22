@@ -313,3 +313,23 @@ Expanded the baked OpenFreeMap ocean mask at zoom 11 from the Miami scene to the
   counted distinction and do not describe annual flow as live sensor data.
 - Test both busy and rural locations and night, change representation budgets
   only with measured frame headroom, and preserve a light-mode baseline.
+
+### Civilian vehicle art, motion and contact
+- Use a neutral trim material for glass, grille, plates and lamps: an instance
+  paint multiplier should tint only the painted shell. Match the trim surface
+  to the tapered shell, and offset front glass and fascia beyond the bevel;
+  the first showroom render exposed a hidden windshield and lamps.
+- [Three.js InstancedMesh](https://threejs.org/docs/pages/InstancedMesh.html):
+  batch detail and update instance matrices/colours explicitly. A hub-centred
+  wheel unit rotates from signed travelled distance divided by tire radius;
+  steering applies only to front sockets. Use merged static far wheels and
+  cap near detail, avoiding per-car light objects or unbounded geometry.
+- The existing grip-limited bicycle model remains intact, with distinct
+  approximate specifications and visible pitch/bank. A swept oriented
+  rectangle test stops player cars tunneling into parked/traffic cars;
+  reject vertical separation and transfer mass-dependent impulse only on
+  closing motion. Keep superhero destruction/gameplay physics separate.
+- Procedural engine, tire and collision audio uses a small, lazily unlocked
+  Web Audio graph instead of one oscillator per traffic vehicle. Verify
+  actual phone-width rendering, wheel matrices and local driving in-game;
+  a controlled test collision is a game test, not physical crash modeling.

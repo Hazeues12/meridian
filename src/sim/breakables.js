@@ -1,3 +1,4 @@
+import { SPECS } from './vehicle.js';
 // Authored game material limits; not engineering or hazard predictions.
 export const PLANT = {
   broadleaf:{breakAt:1, heave:.095, damage:.8},
@@ -28,7 +29,7 @@ export function foliageContact(p,a,b,r=.45){
  return y>=p.y-.45&&y<p.y+p.h+.25&&Math.hypot(x-p.x,z-p.z)<r+(p.kind==='brush'?p.h*.67:p.h*.049);
 }
 export function vehicleWeight(model){
- return model?.bus?9700:model?.truck?6200:model?.id==='armored'?5100:model?.id==='pickup'?2150:model?.id==='suv'||model?.id==='patrol'?1950:1480;
+ return SPECS[model?.id]?.mass??(model?.bus?13000:model?.truck?9000:1500);
 }
 export function vehicleHit(a,d){
  if(a.dead||!(d>0))return 'none';
