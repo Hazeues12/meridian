@@ -27,6 +27,6 @@ test('sidereal time and the Earth frame round-trip', () => {
 });
 test('moons orbit at their real distance', () => {
   const p = positions(jd('2026-12-21T00:00Z')), d = (a, b) => Math.hypot(p[a][0] - p[b][0], p[a][1] - p[b][1], p[a][2] - p[b][2]);
-  assert.ok(Math.abs(d('titan', 'saturn') - BODIES.titan.a) < 1);
-  assert.ok(Math.abs(d('phobos', 'mars') - 9376) < 1);
+  assert.ok(Math.abs(d('titan', 'saturn') / 1221870 - 1) < 0.035); // elliptical now: within its real eccentricity
+  assert.ok(Math.abs(d('phobos', 'mars') / 9376 - 1) < 0.02);
 });

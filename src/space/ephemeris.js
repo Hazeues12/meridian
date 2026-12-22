@@ -5,6 +5,8 @@
 // Sizes, tilts and gravity: NASA planetary fact sheets; pole directions: IAU WGCCRE (RA, Dec of the north pole, J2000).
 // Frames: positions come out in km, geocentric, equatorial J2000 (x to the March equinox, z to the celestial north pole).
 
+import { MOON_EL, EPOCH } from './moon-elements.js';
+
 export const AU = 149597870.7, C_KMS = 299792.458, OBLIQ = 23.43928 * Math.PI / 180;
 const D = Math.PI / 180;
 
@@ -19,27 +21,41 @@ const EL = { // a e I L varpi Omega, then rates per Julian century
   neptune: [[30.06992276, 0.00859048, 1.77004347, -55.12002969, 44.96476227, 131.78422574], [0.00026291, 0.00005105, 0.00035372, 218.45945325, -0.32241464, -0.00508664]],
 };
 
-/** The bodies: radius km, surface gravity m/s², north pole (RA, Dec deg), rotation period h (negative = retrograde), colours for the procedural map. */
+/** The bodies: radius km, surface gravity m/s², north pole (RA, Dec deg), rotation period h (negative = retrograde).
+ *  W: IAU WGCCRE 2015 prime meridian [W0 deg, deg/day] (NAIF pck00011), so the maps face the right way today.
+ *  Moons (parent set) follow real orbits (moon-elements.js) and keep one face to their planet, like the real ones. */
 export const BODIES = {
-  sun: { name: 'Sun', r: 695700, g: 274, pole: [286.13, 63.87], rot: 609.12 },
-  mercury: { name: 'Mercury', r: 2439.7, g: 3.7, pole: [281.01, 61.45], rot: 1407.6, tilt: 0.03 },
-  venus: { name: 'Venus', r: 6051.8, g: 8.87, pole: [272.76, 67.16], rot: -5832.5, tilt: 177.4 },
+  sun: { name: 'Sun', r: 695700, g: 274, pole: [286.13, 63.87], rot: 609.12, W: [84.176, 14.1844] },
+  mercury: { name: 'Mercury', r: 2439.7, g: 3.7, pole: [281.0103, 61.4155], rot: 1407.6, tilt: 0.03, W: [329.5988, 6.1385108] },
+  venus: { name: 'Venus', r: 6051.8, g: 8.87, pole: [272.76, 67.16], rot: -5832.5, tilt: 177.4, W: [160.20, -1.4813688] },
   earth: { name: 'Earth', r: 6371, g: 9.81, pole: [0, 90], rot: 23.9345, tilt: 23.44 },
   moon: { name: 'Moon', r: 1737.4, g: 1.62, pole: [269.99, 66.54], rot: 655.72, parent: 'earth' },
-  mars: { name: 'Mars', r: 3389.5, g: 3.71, pole: [317.68, 52.89], rot: 24.623, tilt: 25.19 },
-  phobos: { name: 'Phobos', r: 11.27, g: 0.0057, parent: 'mars', a: 9376, period: 0.31891, rot: 7.654 },
-  deimos: { name: 'Deimos', r: 6.2, g: 0.003, parent: 'mars', a: 23463, period: 1.26244, rot: 30.3 },
-  jupiter: { name: 'Jupiter', r: 69911, g: 24.79, pole: [268.06, 64.5], rot: 9.925, tilt: 3.13 },
-  io: { name: 'Io', r: 1821.6, g: 1.796, parent: 'jupiter', a: 421700, period: 1.769138 },
-  europa: { name: 'Europa', r: 1560.8, g: 1.315, parent: 'jupiter', a: 671034, period: 3.551181 },
-  ganymede: { name: 'Ganymede', r: 2634.1, g: 1.428, parent: 'jupiter', a: 1070412, period: 7.154553 },
-  callisto: { name: 'Callisto', r: 2410.3, g: 1.235, parent: 'jupiter', a: 1882709, period: 16.689018 },
-  saturn: { name: 'Saturn', r: 58232, g: 10.44, pole: [40.59, 83.54], rot: 10.656, tilt: 26.73, rings: [74500, 140220] },
-  titan: { name: 'Titan', r: 2574.7, g: 1.352, parent: 'saturn', a: 1221870, period: 15.945 },
-  uranus: { name: 'Uranus', r: 25362, g: 8.69, pole: [257.31, -15.18], rot: -17.24, tilt: 97.77, rings: [41837, 51149] },
-  titania: { name: 'Titania', r: 788.9, g: 0.379, parent: 'uranus', a: 435910, period: 8.706 },
-  neptune: { name: 'Neptune', r: 24622, g: 11.15, pole: [299.36, 43.46], rot: 16.11, tilt: 28.32 },
-  triton: { name: 'Triton', r: 1353.4, g: 0.779, parent: 'neptune', a: 354759, period: -5.877 },
+  mars: { name: 'Mars', r: 3389.5, g: 3.71, pole: [317.68143, 52.8865], rot: 24.623, tilt: 25.19, W: [176.049863, 350.891982443297] },
+  phobos: { name: 'Phobos', r: 11.27, g: 0.0057, parent: 'mars' },
+  deimos: { name: 'Deimos', r: 6.2, g: 0.003, parent: 'mars' },
+  jupiter: { name: 'Jupiter', r: 69911, g: 24.79, pole: [268.056595, 64.495303], rot: 9.925, tilt: 3.13, W: [284.95, 870.536] },
+  io: { name: 'Io', r: 1821.6, g: 1.796, parent: 'jupiter' },
+  europa: { name: 'Europa', r: 1560.8, g: 1.315, parent: 'jupiter' },
+  ganymede: { name: 'Ganymede', r: 2634.1, g: 1.428, parent: 'jupiter' },
+  callisto: { name: 'Callisto', r: 2410.3, g: 1.235, parent: 'jupiter' },
+  saturn: { name: 'Saturn', r: 58232, g: 10.44, pole: [40.589, 83.537], rot: 10.656, tilt: 26.73, rings: [74500, 140220], W: [38.90, 810.7939024] },
+  mimas: { name: 'Mimas', r: 198.2, g: 0.064, parent: 'saturn' },
+  enceladus: { name: 'Enceladus', r: 252.1, g: 0.113, parent: 'saturn' },
+  tethys: { name: 'Tethys', r: 531.1, g: 0.146, parent: 'saturn' },
+  dione: { name: 'Dione', r: 561.4, g: 0.232, parent: 'saturn' },
+  rhea: { name: 'Rhea', r: 763.8, g: 0.264, parent: 'saturn' },
+  titan: { name: 'Titan', r: 2574.7, g: 1.352, parent: 'saturn' },
+  iapetus: { name: 'Iapetus', r: 734.5, g: 0.223, parent: 'saturn' },
+  uranus: { name: 'Uranus', r: 25362, g: 8.69, pole: [257.311, -15.175], rot: -17.24, tilt: 97.77, rings: [41837, 51149], W: [203.81, -501.1600928] },
+  miranda: { name: 'Miranda', r: 235.8, g: 0.079, parent: 'uranus' },
+  ariel: { name: 'Ariel', r: 578.9, g: 0.27, parent: 'uranus' },
+  umbriel: { name: 'Umbriel', r: 584.7, g: 0.2, parent: 'uranus' },
+  titania: { name: 'Titania', r: 788.9, g: 0.379, parent: 'uranus' },
+  oberon: { name: 'Oberon', r: 761.4, g: 0.346, parent: 'uranus' },
+  neptune: { name: 'Neptune', r: 24622, g: 11.15, pole: [299.36, 43.46], rot: 16.11, tilt: 28.32, W: [249.978, 541.1397757] },
+  triton: { name: 'Triton', r: 1353.4, g: 0.779, parent: 'neptune' },
+  pluto: { name: 'Pluto', r: 1188.3, g: 0.62, pole: [132.993, -6.163], rot: -153.29, tilt: 122.5, W: [302.695, 56.3625225] },
+  charon: { name: 'Charon', r: 606, g: 0.288, parent: 'pluto' },
 };
 
 export const jdOf = (ms) => ms / 86400000 + 2440587.5;
@@ -84,14 +100,25 @@ export function positions(jd) {
   out.sun = earthH.map((v) => -v);
   for (const p of ['mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']) { const h = eclToEq(helioEcliptic(p, jd)).map((v) => v * AU); out[p] = [h[0] - earthH[0], h[1] - earthH[1], h[2] - earthH[2]]; }
   out.moon = moonGeo(jd);
-  for (const [id, b] of Object.entries(BODIES)) {
-    if (!b.a) continue;
-    const P = BODIES[b.parent], n = poleVec(P.pole), ref = Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
-    const u = norm(cross(ref, n)), v = cross(n, u), ang = ((jd - 2451545) / b.period) * 2 * Math.PI + hash(id) * 6.283; // phase unknown at J2000 here: the motion and size of the orbit are real, the starting angle is not
-    out[id] = [0, 1, 2].map((k) => out[b.parent][k] + b.a * (Math.cos(ang) * u[k] + Math.sin(ang) * v[k]));
-  }
+  out.pluto = sub3(eclToEq(kepler(MOON_EL.pluto, jd)), earthH);
+  for (const id of Object.keys(BODIES)) { const el = MOON_EL[id]; if (!el || id === 'pluto') continue; const r = kepler(el, jd), c = out[BODIES[id].parent]; out[id] = [c[0] + r[0], c[1] + r[1], c[2] + r[2]]; }
   return out;
 }
+const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+/** Position (km) from osculating elements at their epoch, the mean anomaly advanced by the mean period. Pure. */
+export function kepler(el0, jd) {
+  let el = el0;
+  const t = jd - EPOCH, dn = (el.dnode || 0) * t, dw = (el.dw || 0) * t, M = (el.M + (360 / el.P) * t - dn - dw) % 360, e = el.e; // mean longitude advances at the real rate; node and periapsis drift
+  el = { ...el, node: el.node + dn, w: el.w + dw };
+  let E = M * D; for (let k = 0; k < 6; k++) E -= (E - e * Math.sin(E) - M * D) / (1 - e * Math.cos(E));
+  const xp = el.a * (Math.cos(E) - e), yp = el.a * Math.sqrt(1 - e * e) * Math.sin(E);
+  const w = el.w * D, O = el.node * D, I = el.i * D, cw = Math.cos(w), sw = Math.sin(w), cO = Math.cos(O), sO = Math.sin(O), cI = Math.cos(I), sI = Math.sin(I);
+  return [(cw * cO - sw * sO * cI) * xp + (-sw * cO - cw * sO * cI) * yp, (cw * sO + sw * cO * cI) * xp + (-sw * sO + cw * cO * cI) * yp, sw * sI * xp + cw * sI * yp];
+}
+/** A moon's orbit normal (unit, equatorial): its spin axis too, since these moons keep one face to the planet. */
+export function orbitPole(id) { const el = MOON_EL[id]; if (!el) return null; const I = el.i * D, O = el.node * D; return [Math.sin(I) * Math.sin(O), -Math.sin(I) * Math.cos(O), Math.cos(I)]; }
+/** Days of one orbit (moons) — what a day lasts on a tidally locked moon. */
+export const periodDays = (id) => MOON_EL[id]?.P;
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
 const hash = (s) => { let h = 7; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) % 1000; return h / 1000; };

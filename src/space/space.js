@@ -6,16 +6,17 @@
 // its own scene, in kilometres, with the hero at the origin. Positions are kept in double precision and turned
 // into small offsets every frame, so standing on Neptune is as steady as standing on the Moon.
 import * as THREE from 'three';
-import { BODIES, positions, jdOf, poleVec, gmst, geoToEci, eciToGeo, enuAt, AU, C_KMS } from './ephemeris.js';
+import { BODIES, positions, jdOf, poleVec, gmst, geoToEci, eciToGeo, enuAt, AU, C_KMS, orbitPole, moonGeo } from './ephemeris.js';
 import { bodyTexture, ringTexture, glowTexture, fbm } from './textures.js';
 import { LOW_POWER } from '../core/device.js';
+import { MapLoader, MAP_CREDITS } from './maps.js';
 import placeRowsJson from '../data/world-places.json' with { type: 'json' };
 const placeRows = () => placeRowsJson;
 
 export const ENTER_KM = 1000, EXIT_KM = 800;
 /** Cruising speeds in space by speed tier (km/s): orbital, interplanetary, a tenth of light, then faster than light. */
 export const SPACE_TIERS = [8, 600, 0.1 * C_KMS, 10 * C_KMS, 1000 * C_KMS];
-const ROCKY = new Set(['mercury', 'venus', 'earth', 'moon', 'mars', 'phobos', 'deimos', 'io', 'europa', 'ganymede', 'callisto', 'titan', 'titania', 'triton']);
+const ROCKY = new Set(['mercury', 'venus', 'earth', 'moon', 'mars', 'phobos', 'deimos', 'io', 'europa', 'ganymede', 'callisto', 'mimas', 'enceladus', 'tethys', 'dione', 'rhea', 'titan', 'iapetus', 'miranda', 'ariel', 'umbriel', 'titania', 'oberon', 'triton', 'pluto', 'charon']);
 const V = (a, b, c) => new THREE.Vector3(a, b, c);
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const len = (a) => Math.hypot(a[0], a[1], a[2]);
@@ -41,7 +42,7 @@ export class Space {
     this.g = game; this.active = false; this.pos = [0, 0, 0]; this.vel = [0, 0, 0]; this.q = new THREE.Quaternion(); this.target = null; this.grounded = null;
     this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(70, 1, 0.0005, 2e10);
     this.sunLight = new THREE.DirectionalLight(0xfff4e6, 3.2); this.scene.add(this.sunLight, this.sunLight.target, new THREE.AmbientLight(0x404858, 0.06));
-    this.meshes = {}; this._built = false; this.px = LOW_POWER ? 512 : 1024;
+    this.meshes = {}; this._built = false; this.px = LOW_POWER ? 512 : 1024; this.maps = new MapLoader(LOW_POWER ? 1 : 2); MAPS = this.maps;
   }
 
   _build() {
@@ -59,13 +60,14 @@ export class Space {
         for (let i = 0; i < uv.count; i++) { const r = Math.hypot(p.getX(i), p.getY(i)) * b.r; uv.setXY(i, (r - r0) / (r1 - r0), 0.5); }
         g.rotateX(-Math.PI / 2);
         const ring = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: ringTexture(id, b.rings), transparent: true, side: THREE.DoubleSide, roughness: 1, metalness: 0, depthWrite: false }));
-        m.add(ring);
+        m.add(ring); if (id === 'saturn') this.maps.loader.load('tex/saturn-ring.png', (t) => { t.colorSpace = THREE.SRGBColorSpace; ring.material.map?.dispose(); ring.material.map = t; ring.material.needsUpdate = true; }); // the real ring strip (Solar System Scope)
       }
     }
     const glow = (id, rgb, k, op) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(rgb), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: op })); s.userData.k = k; s.userData.of = id; S.add(s); (this.glows ||= []).push(s); };
     glow('sun', '255,236,190', 6, 1); glow('earth', '120,170,255', 2.25, 0.35); glow('venus', '255,236,190', 2.2, 0.25); glow('titan', '230,160,80', 2.4, 0.35); glow('mars', '230,160,130', 2.1, 0.12);
     this.labels = document.createElement('div'); this.labels.id = 'mspace'; this.labels.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:40;font:12px system-ui,sans-serif;color:#dfe8ff;display:none';
     document.body.append(this.labels); this.tags = {};
+    { const c = document.createElement('div'); c.style.cssText = 'position:absolute;left:6px;bottom:3px;max-width:70vw;font-size:9px;opacity:.55'; c.textContent = MAP_CREDITS; this.labels.append(c); } // data credits stay visible in space
     for (const [id, b] of Object.entries(BODIES)) { const t = document.createElement('div'); t.style.cssText = 'position:absolute;white-space:nowrap;text-shadow:0 0 4px #000;transform:translate(8px,-50%)'; this.labels.append(t); this.tags[id] = t; }
     this.patch = this._patchMesh(); S.add(this.patch);
     this._paintLater();
@@ -136,7 +138,7 @@ export class Space {
 
   /** Movement in space (replaces the flight step). Speeds in km/s; the view frame keeps "up" sensible near worlds. */
   drive(dt, inp) {
-    const g = this.g, fs = g.fs, a = g.aim, jd = this.jd(), P = this.P = positions(jd);
+    const g = this.g, fs = g.fs, a = g.aim, jd = this.jd(), P = this.P = this._pos(jd);
     { // look around: mouse, touch drag, turn keys (no auto-levelling out here: there is no level)
       const F = g.state.flags || {}, sens = 0.0022 * (Number.isFinite(F.sens) ? F.sens : 1), inv = F.invertY ? -1 : 1;
       a.turnV = (a.turnV || 0) + ((inp.turn || 0) * 2.1 - (a.turnV || 0)) * (1 - Math.exp(-(inp.turn ? 7 : 12) * dt));
@@ -147,7 +149,7 @@ export class Space {
     // move with the world you are near: it carries you along its orbit (and its spin, when you stand on it)
     if (this._ref && this._ref.id === near.id && near.s < 60) {
       this.pos = add(this.pos, sub(P[near.id], this._ref.p));
-      if (this.grounded === near.id) { const bb = BODIES[near.id], w = (2 * Math.PI * dt) / ((bb.rot || (bb.period || 1) * 24) * 3600), pole = poleVec(bb.pole || BODIES[bb.parent]?.pole || [0, 90]), rel = sub(this.pos, P[near.id]); const c = Math.cos(w), s = Math.sin(w), k = dot(pole, rel), cr = cross(pole, rel); this.pos = add(P[near.id], [0, 1, 2].map((i) => rel[i] * c + cr[i] * s + pole[i] * k * (1 - c))); }
+      if (this.grounded === near.id) { const rel = V(...sub(this.pos, P[near.id])), m0 = this._bodyMatrix(near.id, jd), m1 = this._bodyMatrix(near.id, jd + dt / 86400); rel.applyMatrix4(m0.invert()).applyMatrix4(m1); this.pos = add(P[near.id], [rel.x, rel.y, rel.z]); } // ride along as the world turns (or as a locked moon swings round its planet)
       near = this._nearest(P);
     }
     this._ref = { id: near.id, p: P[near.id].slice() };
@@ -193,10 +195,22 @@ export class Space {
     const M = this._bodyMatrix(id, jd); const m = M.elements; return [m[0] * d[0] + m[1] * d[1] + m[2] * d[2], m[4] * d[0] + m[5] * d[1] + m[6] * d[2], m[8] * d[0] + m[9] * d[1] + m[10] * d[2]];
   }
   /** Rotation from a body's local frame (texture: +x longitude 0, +y north, −z longitude 90°E) to equatorial space. */
+  /** Every body's position at a date, worked out once per date. */
+  _pos(jd) { if (this._Pjd !== jd) { this._Pc = positions(jd); this._Pjd = jd; } return this._Pc; }
   _bodyMatrix(id, jd) {
-    const b = BODIES[id], par = BODIES[b.parent] || b, pole = poleVec((b.pole || par.pole || [0, 90]));
-    let node = cross([0, 0, 1], pole); if (len(node) < 1e-6) node = [1, 0, 0]; node = unit(node);
-    const W = id === 'earth' ? gmst(jd) : ((jd - 2451545) * 24 / (b.rot || (b.period ? b.period * 24 : 24))) * 2 * Math.PI, q2 = cross(pole, node);
+    const b = BODIES[id], d = jd - 2451545;
+    if (b.parent) { // a moon keeps one face (longitude 0) towards its planet: spin axis = orbit normal
+      const Pm = this._pos(jd), pole = orbitPole(id) || poleVec(BODIES[b.parent].pole), toP = sub(Pm[b.parent], Pm[id]);
+      const X = unit(sub(toP, scale(pole, dot(toP, pole)))), Y = cross(pole, X);
+      return new THREE.Matrix4().makeBasis(V(...X), V(...pole), V(...Y.map((v) => -v)));
+    }
+    if (id === 'moon') { // Earth's Moon: same rule, around the Earth
+      const toE = scale(moonGeo(jd), -1), pole = poleVec(b.pole), X = unit(sub(toE, scale(pole, dot(toE, pole)))), Y = cross(pole, X);
+      return new THREE.Matrix4().makeBasis(V(...X), V(...pole), V(...Y.map((v) => -v)));
+    }
+    const pole = poleVec(b.pole || [0, 90]);
+    let node = cross([0, 0, 1], pole); if (len(node) < 1e-6) node = [1, 0, 0]; node = unit(node); // the ascending node of the body's equator on the celestial equator, where IAU W is measured from
+    const W = id === 'earth' ? gmst(jd) : b.W ? ((b.W[0] + b.W[1] * d) % 360) * Math.PI / 180 : (d * 24 / (b.rot || 24)) * 2 * Math.PI, q2 = cross(pole, node);
     const X = add(scale(node, Math.cos(W)), scale(q2, Math.sin(W))), Y = cross(pole, X);
     return new THREE.Matrix4().makeBasis(V(...X), V(...pole), V(...Y.map((v) => -v)));
   }
@@ -212,7 +226,7 @@ export class Space {
 
   /** Per frame, after the chase camera: place every world around the hero and draw. */
   render() {
-    const g = this.g, R = g.renderer, jd = this.jd(), P = this.P || positions(jd), cam = g.camera;
+    const g = this.g, R = g.renderer, jd = this.jd(), P = this._pos(jd), cam = g.camera;
     this.cam.aspect = cam.aspect; this.cam.fov = cam.fov; this.cam.updateProjectionMatrix();
     const off = V().subVectors(cam.position, V(g.fs.x, g.fs.y, g.fs.z)).multiplyScalar(0.001); // the chase camera's offset, metres → km
     this.cam.position.copy(off); this.cam.quaternion.copy(cam.quaternion);
@@ -227,7 +241,11 @@ export class Space {
     this.stars.quaternion.copy(this.q); this.stars.position.copy(this.cam.position);
     if (this._toPaint?.length) { // one map per frame, nearest first
       this._toPaint.sort((a, b) => len(sub(P[a], this.pos)) - len(sub(P[b], this.pos)));
-      const id = this._toPaint.shift(), m = this.meshes[id]; if (m && !m.material.map) { m.material.map = bodyTexture(id, this.px); m.material.needsUpdate = true; }
+      const id = this._toPaint.shift(), m = this.meshes[id]; if (m && !m.material.map) this.maps.small(id, m, () => bodyTexture(id, this.px));
+    }
+    { // the world filling the view gets its sharp map
+      let best = null, bs = 0; for (const [id, m] of Object.entries(this.meshes)) { if (id === 'sun' || id === 'earth') continue; const s = BODIES[id].r / Math.max(1e-6, m.position.length()); if (s > bs) { bs = s; best = id; } }
+      if (best && bs > 0.12) this.maps.sharpen(best, this.meshes[best], (old) => this.maps.small(old, this.meshes[old], () => bodyTexture(old, this.px)));
     }
     this._updatePatch(jd, P);
     this._labels(P);
@@ -298,5 +316,6 @@ export class Space {
   }
 }
 
-const colorAt = (id, ll) => { try { return COL(id, ll.lat, ll.lon); } catch { return [128, 128, 128]; } };
+let MAPS = null;
+const colorAt = (id, ll) => { try { return MAPS?.colorAt(id, ll.lat, ll.lon) || COL(id, ll.lat, ll.lon); } catch { return [128, 128, 128]; } };
 import { colorOf as COL } from './textures.js';

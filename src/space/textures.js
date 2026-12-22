@@ -59,6 +59,11 @@ export function colorOf(id, lat, lon) {
     case 'callisto': return crater(mix([88, 78, 66], [70, 62, 54], n(5)), p, 70, 0.4, [200, 196, 186]);
     case 'titan': return mix([214, 156, 76], [190, 130, 60], n(3) * 0.6);
     case 'titania': return crater(mix([150, 144, 140], [110, 104, 100], n(5)), p, 40, 0.2);
+    case 'oberon': return crater(mix([140, 128, 118], [100, 90, 84], n(5)), p, 44, 0.3);
+    case 'umbriel': return crater(mix([92, 90, 90], [70, 68, 68], n(5)), p, 40, 0.25);
+    case 'ariel': return crater(mix([180, 176, 172], [140, 136, 132], n(6)), p, 34, 0.15);
+    case 'miranda': { const band = Math.abs(Math.sin(lon * 0.05 + n(2) * 6)); return crater(mix([170, 166, 162], [120, 116, 112], band * 0.6 + n(5) * 0.4), p, 30, 0.2); }
+    case 'mimas': { const dx = lon - 112, h = Math.hypot(dx * Math.cos(lat * Math.PI / 180), lat) ; return h < 16 ? mix([120, 118, 116], [190, 188, 184], h / 16) : crater(mix([196, 194, 190], [150, 148, 144], n(5)), p, 36, 0.35); } // Herschel crater
     case 'triton': { let c = mix([220, 196, 186], [190, 170, 164], n(5)); if (lat < -15) c = mix(c, [236, 214, 206], 0.5); return c; }
     case 'phobos': case 'deimos': return crater(mix([110, 100, 90], [84, 76, 68], n(5)), p, 30, 0.3);
     default: return [128, 128, 128];
