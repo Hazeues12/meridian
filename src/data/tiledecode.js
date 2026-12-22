@@ -4,7 +4,7 @@ import buildingStyles from './local/architecture-spots.js';
 import linzMurchison from './local/linz-murchison.json' with {type:'json'};
 import {architectureOf,boundsOf,similarFootprint} from './building-architecture.js';
 import {holeArrays,validCourtyards} from './building-rings.js';
-import {roadMeta,createRoadLabels} from './road-detail.js';
+import {decodeRoadLayer} from './road-tile.js';
 import { mappedWaterType } from './water-types.js';
 // Turns one OpenMapTiles vector tile (OpenFreeMap, z14) into the game's arrays, already projected into the current local frame.
 // Pure: runs in the tile Web Worker, in Node tests, and is the same layout the New York bake writes, so City / BuildingIndex /
@@ -15,7 +15,7 @@ import { PbfReader } from 'pbf';
 import { Frame } from '../core/geo.js';
 import { tileBounds } from '../core/tiles.js';
 
-import {roadAccess,clipRoad,walkAccess} from './road-rules.js';
+import {clipRoad} from './road-rules.js';
 export {ROAD} from './road-rules.js';
 const PLACE_RANK = { city: 1, town: 2, borough: 2, suburb: 3, quarter: 4, village: 4, neighbourhood: 5, hamlet: 6, isolated_dwelling: 7 };
 // Untagged buildings: OpenMapTiles fills render_height with 5 m when a building has no height or levels. Most of those are houses.
@@ -63,7 +63,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
   const holeOwner=[],holeN=[],holeV=[],arch=[];
   const styleRows=buildingStyles[x+'/'+y]??{},archUpdates=[];
   const bld = { id:[],anchor: [], h: [], minh: [], col: [], n: [], v: [], key: [] };
-  const road = { cls: [], flag: [], dir: [], walk: [], layer:[], form:[], lanes:[], surface:[], names:[], vstart: [0], v: [] };
+  let road=decodeRoadLayer({},x,y,z,frame);
   const water = new PolySet(), parks = new PolySet(), flow = [];
   const places = [],poiRows=[],shops=[],statues=[];
   let rejectedCourtyards=0;
@@ -158,33 +158,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
       emit(o.ring, o.h, o.minh, 0, o.cx, o.cy, o.holes,o.arch); addedFromOverture += bld.n.length-before;
     }
     if (!extra?.onlyNew) {
-    const labels=createRoadLabels(L.transportation_name);
-    if (L.transportation) for (let i = 0; i < L.transportation.length; i++) {
-      const ft = L.transportation.feature(i), p = ft.properties;
-      const info=roadAccess(p); if(!info)continue;
-      const m=roadMeta(p,info.bridge),name=ft.type===2&&!m.ramp?labels(ft.loadGeometry(),p.class,m.grade):'';
-      for(const line of linesOf(ft.toGeoJSON(x,y,z).geometry)){
-        let cur=[];
-        const flush=()=>{
-          if(cur.length>=2){
-            road.cls.push(info.cls); road.flag.push(info.bridge); road.dir.push(info.dir); road.walk.push(walkAccess(p, info.cls));
-            road.layer.push(m.grade);road.form.push(m.form);road.lanes.push(m.lanes);road.surface.push(m.surface);road.names.push(name);
-            for(const q of cur) {const pos=frame.toLocal(q[1],q[0]);road.v.push(pos.x,pos.z);}
-            road.vstart.push(road.v.length/2);
-          }
-          cur=[];
-        };
-        for(let k=0;k+1<line.length;k++){
-          const seg=clipRoad(line[k],line[k+1],B);
-          if(!seg){flush();continue;}
-          const prev=cur.at(-1);
-          if(prev && (Math.abs(prev[0]-seg[0][0])>1e-9||Math.abs(prev[1]-seg[0][1])>1e-9))flush();
-          if(!cur.length)cur.push(seg[0]);
-          cur.push(seg[1]);
-        }
-        flush();
-      }
-    }
+    road=decodeRoadLayer(L,x,y,z,frame);
     if (L.water) for (let i = 0; i < L.water.length; i++) {
       const ft = L.water.feature(i);
       for (const poly of polysOf(ft.toGeoJSON(x, y, z).geometry)) water.add(mappedWaterType(ft.properties), poly.map(toLocalRing));
@@ -230,11 +204,10 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
   const arrays = {
     b_anchor: Int32Array.from(bld.anchor), b_h: Uint16Array.from(bld.h), b_minh: Uint16Array.from(bld.minh), b_col: Uint32Array.from(bld.col),
     b_id:Float64Array.from(bld.id), b_n: Uint8Array.from(bld.n), b_v: Int16Array.from(bld.v), ...holeArrays(holeOwner,holeN,holeV), b_arch:Uint32Array.from(arch),
-    r_class: Uint8Array.from(road.cls), r_dir: Int8Array.from(road.dir), r_flag: Uint8Array.from(road.flag), r_walk: Uint8Array.from(road.walk), r_vstart: Uint32Array.from(road.vstart), r_v: Float32Array.from(road.v),
-    r_layer:Int8Array.from(road.layer),r_form:Uint8Array.from(road.form),r_lanes:Uint8Array.from(road.lanes),r_surface:Uint8Array.from(road.surface),
+    ...road.arrays,
     w_line: Float32Array.from(flow), ...water.arrays('w'), ...parks.arrays('p'),
   };
-  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays,archUpdates, roadNames:road.names, keys: bld.key, places,pois:selectPublicPlaces(poiRows),shops,statues, stats: { buildings: bld.n.length, courtyardRings:holeN.length,architectureBuildings:arch.length/9,rejectedCourtyards, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, roads: road.cls.length } };
+  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays,archUpdates, roadNames:road.roadNames,hiddenRoadNames:road.hiddenRoadNames, keys: bld.key, places,pois:selectPublicPlaces(poiRows),shops,statues, stats: { buildings: bld.n.length, courtyardRings:holeN.length,architectureBuildings:arch.length/9,rejectedCourtyards, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, ...road.stats } };
 }
 
 /** Latitude and longitude of a point (fractions across and down) in a web-map tile. */

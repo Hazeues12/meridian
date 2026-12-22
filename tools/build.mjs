@@ -32,6 +32,11 @@ if(WEB){
  if(process.env.MERIDIAN_SKIP_WORLD_STARTERS!=='1')mapManifest=await bakeWorldStarters(dir+'data/starter-map',mapManifest);
  fs.writeFileSync(dir+'data/starter-map/manifest.json',JSON.stringify(mapManifest,null,2)+'\n');
  bakePublicPlaces(dir+'data/starter-map',dir+'data/public-places-v1',mapManifest);
+ // Every deployment audits the supplied z14 road features, including newly
+ // staged world-arrival packs. Fail the build if a mapped road is dropped.
+ const roadAudit=execFileSync(process.execPath,['tools/audit-road-coverage.mjs',dir+'data/starter-map/vector/14'],{encoding:'utf8',maxBuffer:16*1024*1024,timeout:120000});
+ fs.writeFileSync(dir+'data/road-coverage-report.json',roadAudit);
+ console.log('Road source audit:',JSON.stringify(JSON.parse(roadAudit).totals));
 }
 // planet and moon maps sit beside the page and load only in space
 { const tdir = out.replace(/[^/]+$/, '') + 'tex'; fs.mkdirSync(tdir, { recursive: true }); fs.cpSync('public/tex', tdir, { recursive: true }); fs.cpSync('public/street', out.replace(/[^/]+$/, '') + 'street', { recursive: true }); }

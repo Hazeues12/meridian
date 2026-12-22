@@ -91,7 +91,7 @@ export function paintPatch(ctx, tiles, p) { // eslint-disable-line no-param-reas
   for (const cls of order) {
     const s = STYLE.road[cls]; if ((ROAD_MAX_MPP[cls] ?? Infinity) < mpp || photoRoads <= 0) continue;
     pass('transportation', (t, f) => { const p=f.properties, pc=p.class; if (roadClass(pc)!==cls) return false; if (meshes && !t.clip && t.z===14 && (p.brunnel==='tunnel'||p.brunnel==='bridge')) return false; const ramp=p.ramp===1||p.ramp==='1'||p.ramp===true||pc.endsWith('_link'); const dim=t.clip||p.brunnel==='tunnel'||pc.endsWith('_construction'); const close=meshes&&!t.clip&&t.z===14;
-      const width=close?({motorway:16,trunk:16,primary:11,secondary:9,tertiary:7.5,minor:6,service:5,track:3.6,path:1.9}[cls]??6):s[1];
+      const width=close?({motorway:16,trunk:16,primary:11,secondary:9,tertiary:7.5,minor:6,service:4.5,track:3.6,path:1.9}[cls]??6):s[1];
       return stroke(t,f,close?'#716e68':s[0],width*(ramp?0.72:1)*(A?0.8:1),close?.35:s[2]*(ramp?0.75:1),(dim?0.45:1)*(A?0.4*photoRoads:1)); });
   }
   if (mpp < 40 && !A) pass('transportation', (t, f) => (f.properties.class === 'rail' && f.properties.brunnel !== 'tunnel' ? stroke(t, f, STYLE.rail[0], STYLE.rail[1], STYLE.rail[2], 0.9) : false));

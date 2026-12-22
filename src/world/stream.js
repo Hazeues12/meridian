@@ -2,7 +2,7 @@ import {nearPublicPlaces} from '../data/public-places.js';
 import {pickDetails} from '../data/detail-pick.js';
 import {Frame} from '../core/geo.js';
 import {seamAt} from '../data/road-detail.js';
-import { inferredWalk } from '../data/road-rules.js';
+import { inferredWalk, canDriveClass } from '../data/road-rules.js';
 // Decides which map tiles the hero needs, loads them (baked New York first, then the network, then partial baked as a last resort),
 // waits for real ground under them, then hands them to the building index and the city. Far tiles are dropped again.
 // Everything is in the current local frame; reset() is called whenever the frame changes.
@@ -21,7 +21,7 @@ export class WorldStream {
     this.recs = new Map(); this.inflight = 0; this.frameId = 0;
     this.stats = { net: 0, baked: 0, failed: 0, buildings: 0 };
     this.lastNetError = null;
-    this.detailJob=null; this.detailCount=0;
+    this.detailJob=null; this.detailCount=0;this.roadJob=null;
     this.detailTileLimit=deps.detailTileLimit??2400;
     this.detailResidentLimit=deps.detailResidentLimit??9000;
   }
@@ -29,7 +29,7 @@ export class WorldStream {
   reset(frame) {
     for (const r of this.recs.values()) if (r.state === 'ready') this._drop(r);
     this.recs.clear(); this.frame = frame; this.frameId++;
-    this.inflight=0;this.detailJob=null;this.detailJobs=0;this.detailCount=0;this.detailFocus=null;this.lastNetError=null;
+    this.inflight=0;this.roadJob=null;this.detailJob=null;this.detailJobs=0;this.detailCount=0;this.detailFocus=null;this.lastNetError=null;
     this.net?.recenter?.();
   }
 
@@ -65,7 +65,29 @@ export class WorldStream {
     const target=tileKey(Z,wrapTileX(lon2tx(lon,Z),Z),lat2ty(lat,Z));
     want.sort((a,b)=>Number(b.r.key===target)-Number(a.r.key===target)||a.d-b.d);
     for (const { r } of want) { if (this.inflight >= MAX_INFLIGHT) break; this._load(r); }
-    if(speed<420)this._nearbyDetail(lon2tx(lon,Z),lat2ty(lat,Z),hx,hz);
+    if(speed<420){this._nearbyDetail(lon2tx(lon,Z),lat2ty(lat,Z),hx,hz);if(speed<65)this._nearbyBakedRoads(target,hx,hz);}
+  }
+
+  // The legacy NYC bake intentionally omitted service roads and paths. Keep the
+  // baked buildings and playable launch; replace only roads from a successful
+  // detailed tile, one nearby tile at a time. Offline fallback stays intact.
+  _nearbyBakedRoads(target,hx,hz){
+    if(this.roadJob||this.inflight>=MAX_INFLIGHT-1||!this.net?.getRoads)return;
+    const eligible=r=>r?.state==='ready'&&r.tile?.baked&&!r.roadDetail&&Date.now()>=(r.roadRetry??0);
+    let next=this.recs.get(target);
+    if(!eligible(next))next=this.near(hx,hz,1300).filter(eligible).sort((a,b)=>Math.hypot(a.b.cx-hx,a.b.cz-hz)-Math.hypot(b.b.cx-hx,b.b.cz-hz))[0];
+    if(!next)return;
+    const fid=this.frameId,origin={lat:this.frame.lat0,lon:this.frame.lon0};this.roadJob=next;
+    void this.net.getRoads(next.x,next.y,Z,origin).then(snapshot=>{
+      if(fid!==this.frameId||this.recs.get(next.key)!==next||next.state!=='ready')return;
+      if(!snapshot?.arrays?.r_class?.length){next.roadRetry=Date.now()+60000;return;}
+      // No guessed omissions: a suspiciously empty replacement does not remove the baked roads.
+      const prior=next.tile.arrays.r_class.length;
+      if(prior>10&&snapshot.arrays.r_class.length<prior*.35){next.roadRetry=Date.now()+60000;return;}
+      Object.assign(next.tile.arrays,snapshot.arrays);next.tile.roadNames=snapshot.roadNames;next.tile.hiddenRoadNames=snapshot.hiddenRoadNames;
+      Object.assign(next.tile.stats,snapshot.stats);next.roadDetail=true;
+      this.city?.replaceRoads?.(next.key);this.onRoadDetail?.(next);
+    }).catch(()=>{if(fid===this.frameId)next.roadRetry=Date.now()+60000;}).finally(()=>{if(this.roadJob===next)this.roadJob=null;});
   }
 
   _nearbyDetail(x,y,hx,hz){
@@ -169,7 +191,7 @@ export class WorldStream {
     this.city?.removeTile(r.key);
     if(r.extra){const {key,blk}=r.extra;this.city?.removeTile(key);this.index.removeBlock(blk);this.detailCount-=blk.n;this.stats.buildings-=blk.n;r.extra=null;}
     if(r.est){this.city?.removeTile(r.est.key);this.index.removeBlock(r.est.blk);this.stats.buildings-=r.est.blk.n;r.est=null;}
-    r.detailDone=r.detailCut=r.estDone=false;r.detailRetry=0;
+    r.detailDone=r.detailCut=r.estDone=r.roadDetail=false;r.detailRetry=0;
     if (r.blk) { this.index.removeBlock(r.blk); this.stats.buildings -= r.blk.n; }
     r.state = 'idle'; r.tile = null; r.blk = null;
   }
@@ -198,9 +220,9 @@ export class WorldStream {
     const r=this.recs.get(tileKey(Z,wrapTileX(lon2tx(lon,Z),Z),lat2ty(lat,Z)));
     if(!r||r.state==='idle'||r.state==='loading')return {mode:'loading',roads:0,buildings:0};
     if(r.state!=='ready')return {mode:'overview',roads:0,buildings:0};
-    const roads=r.tile?.arrays?.r_class?.length??0,buildings=(r.blk?.n??0)+(r.extra?.blk.n??0);
+    const roads=r.tile?.arrays?.r_class?.length??0,mapOnly=r.tile?.arrays?.u_kind?.length??0,buildings=(r.blk?.n??0)+(r.extra?.blk.n??0);
     const natural=(r.tile?.arrays?.w_poly?.length??0)>1||(r.tile?.arrays?.p_poly?.length??0)>1;
-    return {mode:roads||buildings?'mapped':natural?'open':'overview',roads,buildings,...(r.extra?{supplement:r.extra.blk.n}:{}),...(r.tile?.stats?.addedFromLINZ?{localFootprints:r.tile.stats.addedFromLINZ}:{})};
+    return {mode:roads||buildings||mapOnly?'mapped':natural?'open':'overview',roads,buildings,...(mapOnly?{mapOnly}:{}),...(r.tile?.stats?.serviceRoads?{serviceRoads:r.tile.stats.serviceRoads}:{}),...(r.tile?.stats?.restrictedRoads?{restrictedRoads:r.tile.stats.restrictedRoads}:{}),...(r.tile?.baked?{roadSource:r.roadDetail?'OSM detail + baked buildings':'baked snapshot'}:{}),...(r.extra?{supplement:r.extra.blk.n}:{}),...(r.tile?.stats?.addedFromLINZ?{localFootprints:r.tile.stats.addedFromLINZ}:{})};
   }
 
   /** Loaded tiles whose box comes within m metres of (x,z). */
@@ -225,7 +247,7 @@ export class WorldStream {
 export function mergeRoads(recs, roadYOf) {
   let nP = 0, nV = 0;
   for (const r of recs) { nP += r.tile.arrays.r_class.length; nV += r.tile.arrays.r_v.length / 2; }
-  const r_class = new Uint8Array(nP), r_dir = new Int8Array(nP), r_flag = new Uint8Array(nP), r_walk = new Uint8Array(nP), r_vstart = new Uint32Array(nP + 1), r_v = new Float32Array(nV * 2), roadY = new Float32Array(nV);
+  const r_class = new Uint8Array(nP), r_dir = new Int8Array(nP), r_flag = new Uint8Array(nP), r_walk = new Uint8Array(nP), r_drive = new Uint8Array(nP), r_vstart = new Uint32Array(nP + 1), r_v = new Float32Array(nV * 2), roadY = new Float32Array(nV);
   const r_layer=new Int8Array(nP),r_form=new Uint8Array(nP),r_lanes=new Uint8Array(nP),r_surface=new Uint8Array(nP),r_tile=new Uint16Array(nP),r_seam=new Uint8Array(nV),roadNames=new Array(nP);
   let p0 = 0, v0 = 0, id=0;
   for (const r of recs) {
@@ -239,7 +261,7 @@ export function mergeRoads(recs, roadYOf) {
     id++;
     for (let k = 0; k < n; k++) {
       const first=a.r_vstart[k],last=a.r_vstart[k+1]-1,j=p0+k;
-      r_vstart[j]=first+v0;r_walk[j]=a.r_walk?.[k]??inferredWalk(a.r_class[k]);
+      r_vstart[j]=first+v0;r_walk[j]=a.r_walk?.[k]??inferredWalk(a.r_class[k]);r_drive[j]=a.r_drive?.[k]??(canDriveClass(a.r_class[k])?1:0);
       r_layer[j]=a.r_layer?.[k]??(a.r_flag[k]===1?1:0);r_form[j]=a.r_form?.[k]??0;r_lanes[j]=a.r_lanes?.[k]??0;r_surface[j]=a.r_surface?.[k]??0;r_tile[j]=id;
       roadNames[j]=r.tile.roadNames?.[k]??'';
       for(const v of [first,last])r_seam[v0+v]=seamAt(a.r_v[2*v],a.r_v[2*v+1],bounds);
@@ -248,5 +270,5 @@ export function mergeRoads(recs, roadYOf) {
     p0 += n; v0 += a.r_v.length / 2;
   }
   r_vstart[nP] = v0;
-  return { arrays: { r_class, ...(recs.some(r=>r.tile.arrays.r_dir)?{r_dir}:{}), r_flag, r_walk, r_layer,r_form,r_lanes,r_surface,r_tile,r_seam,r_vstart, r_v }, roadY,roadNames };
+  return { arrays: { r_class, ...(recs.some(r=>r.tile.arrays.r_dir)?{r_dir}:{}), r_flag, r_walk, r_drive, r_layer,r_form,r_lanes,r_surface,r_tile,r_seam,r_vstart, r_v }, roadY,roadNames };
 }

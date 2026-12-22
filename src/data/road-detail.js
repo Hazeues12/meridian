@@ -1,6 +1,6 @@
 // OpenMapTiles transportation metadata. Unknown stays unknown (zero lanes).
 export function roadMeta(p,bridge=0){
- const n=Number(p.layer), grade=p.layer!=null&&Number.isFinite(n)?Math.max(-8,Math.min(8,Math.round(n))):bridge?1:0;
+ const n=Number(p.layer), grade=p.layer!=null&&Number.isFinite(n)?Math.max(-8,Math.min(8,Math.round(n))):p.brunnel==='tunnel'?-1:bridge?1:0;
  const count=Number(p.lanes), lanes=Number.isInteger(count)&&count>0&&count<=8?count:0;
  const ramp=p.ramp===1||p.ramp===true||p.ramp==='1'||p.ramp==='yes'||String(p.class).endsWith('_link');
  const surface=['unpaved','gravel','dirt','earth','ground','sand','grass','fine_gravel','compacted','mud'].includes(p.surface)?2:

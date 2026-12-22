@@ -1,4 +1,5 @@
 import { decodeTile } from './tiledecode.js';
+import {decodeRoadTile} from './road-tile.js';
 import { starterMapBase, getInlineStarterMap, fetchStarterMap } from './starter-map.js';
 import { readCachedWorldTile } from './world-tile-cache.js';
 // Worker is preferred. A failed or stalled worker must not strand the map queue.
@@ -56,6 +57,16 @@ export class TileClient {
     const tile=await fetchStarterMap('vector',z,x,y,this.base)??await readCachedWorldTile('vector',z,x,y,this.base);
     if(!tile)throw new Error('No saved detail for this tile');
     return decodeTile(new Uint8Array(await tile.arrayBuffer()),x,y,z,origin);
+  }
+  async getRoads(x,y,z,origin){
+    const generation=this.generation;
+    if(this.workers.length){
+      try{return await this._request(x,y,z,origin,false,{roadsOnly:true});}
+      catch(e){if(e.cancelled||generation!==this.generation)throw e;}
+    }
+    const tile=await fetchStarterMap('vector',z,x,y,this.base)??await readCachedWorldTile('vector',z,x,y,this.base);
+    if(!tile)throw Error('No saved road detail');
+    return decodeRoadTile(new Uint8Array(await tile.arrayBuffer()),x,y,z,origin);
   }
   getDetail(x,y,z,origin){
     if(!this.workers.length||!this.overture)return Promise.resolve(null);

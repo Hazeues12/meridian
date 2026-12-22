@@ -1,0 +1,53 @@
+import {VectorTile} from '@mapbox/vector-tile';
+import {PbfReader} from 'pbf';
+import {Frame} from '../core/geo.js';
+import {tileBounds} from '../core/tiles.js';
+import {roadAccess,walkAccess,driveAccess,mapOnlyRoad,clipRoad,roadClass,ROAD} from './road-rules.js';
+import {roadMeta,createRoadLabels} from './road-detail.js';
+const linesOf=g=>g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[];
+const lineSet=()=>({cls:[],flag:[],dir:[],walk:[],drive:[],layer:[],form:[],lanes:[],surface:[],names:[],vstart:[0],v:[],kind:[]});
+export function decodeRoadLayer(L,x,y,z,frame){
+ const B=tileBounds(x,y,z),road=lineSet(),hidden=lineSet(),labels=createRoadLabels(L.transportation_name);
+ const stats={roadFeatures:0,serviceFeatures:0,mapOnlyFeatures:0,restrictedFeatures:0,otherTransportFeatures:0};
+ if(L.transportation)for(let i=0;i<L.transportation.length;i++){
+  const f=L.transportation.feature(i),p=f.properties;
+  if(f.type!==2)continue;
+  const info=roadAccess(p),reason=mapOnlyRoad(p),kind=roadClass(p.class);
+  if(!info&&!reason){stats.otherTransportFeatures++;continue;}
+  // Rail, piers, and roads share the existing mesh; status counts distinguish them.
+  const roadLike=kind!=='rail'&&kind!=='pier';
+  const cls=info?.cls??ROAD[kind]??6,meta=roadMeta(p,info?.bridge??0),drive=info?driveAccess(p,cls):false;
+  const name=String(p.name||p.ref||(!meta.ramp?labels(f.loadGeometry(),p.class,meta.grade):'')||'').slice(0,95);
+  const set=reason?hidden:road;let emitted=false;
+  for(const line of linesOf(f.toGeoJSON(x,y,z).geometry)){
+   let cur=[];
+   const flush=()=>{
+    if(cur.length>=2){
+     emitted=true;set.cls.push(cls);set.names.push(name);set.kind.push(reason);
+     if(!reason){set.flag.push(info.bridge);set.dir.push(info.dir);set.walk.push(walkAccess(p,cls));set.drive.push(drive?1:0);
+      set.layer.push(meta.grade);set.form.push(meta.form);set.lanes.push(meta.lanes);set.surface.push(meta.surface);}
+     for(const q of cur){const pos=frame.toLocal(q[1],q[0]);set.v.push(pos.x,pos.z);}
+     set.vstart.push(set.v.length/2);
+    }cur=[];
+   };
+   for(let k=0;k+1<line.length;k++){
+    const seg=clipRoad(line[k],line[k+1],B);
+    if(!seg){flush();continue;}
+    const prev=cur.at(-1);
+    if(prev&&(Math.abs(prev[0]-seg[0][0])>1e-9||Math.abs(prev[1]-seg[0][1])>1e-9))flush();
+    if(!cur.length)cur.push(seg[0]);cur.push(seg[1]);
+   }flush();
+  }
+  if(emitted&&roadLike){
+    stats.roadFeatures++;if(kind==='service')stats.serviceFeatures++;
+    if(reason)stats.mapOnlyFeatures++;else if(cls<=7&&!drive)stats.restrictedFeatures++;
+  }
+ }
+ const arrays={r_class:Uint8Array.from(road.cls),r_dir:Int8Array.from(road.dir),r_flag:Uint8Array.from(road.flag),r_walk:Uint8Array.from(road.walk),r_drive:Uint8Array.from(road.drive),
+  r_vstart:Uint32Array.from(road.vstart),r_v:Float32Array.from(road.v),r_layer:Int8Array.from(road.layer),r_form:Uint8Array.from(road.form),r_lanes:Uint8Array.from(road.lanes),r_surface:Uint8Array.from(road.surface),
+  u_class:Uint8Array.from(hidden.cls),u_kind:Uint8Array.from(hidden.kind),u_vstart:Uint32Array.from(hidden.vstart),u_v:Float32Array.from(hidden.v)};
+ return {arrays,roadNames:road.names,hiddenRoadNames:hidden.names,stats:{...stats,roads:road.cls.length,mapOnlyRoads:hidden.cls.length,serviceRoads:road.cls.filter(c=>c===6).length,restrictedRoads:road.cls.filter((c,i)=>c<=7&&!road.drive[i]).length}};
+}
+export function decodeRoadTile(buf,x,y,z,origin){
+ return {x,y,z,origin,...decodeRoadLayer(buf?.byteLength?new VectorTile(new PbfReader(buf)).layers:{},x,y,z,new Frame(origin.lat,origin.lon))};
+}

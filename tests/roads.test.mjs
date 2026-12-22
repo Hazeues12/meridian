@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {clipRoad,roadAccess} from '../src/data/road-rules.js';
+import {clipRoad,roadAccess,driveAccess,walkAccess,mapOnlyRoad} from '../src/data/road-rules.js';
 import {decodeTile} from '../src/data/tiledecode.js';
 import {Traffic} from '../src/sim/traffic.js';
 import {tileBounds} from '../src/core/tiles.js';
@@ -19,7 +19,10 @@ test('clipping stitches a mapped road without copying a seam-aligned line twice'
 test('ramp direction, rural tracks, and private access are taken from geometry tags',()=>{
  assert.deepEqual(roadAccess({class:'motorway_link',oneway:'yes',brunnel:'bridge'}),{cls:1,bridge:1,dir:1});
  assert.equal(roadAccess({class:'track'}).cls,7);
- assert.equal(roadAccess({class:'track',access:'private'}).cls,9);
+ assert.equal(roadAccess({class:'track',access:'private'}).cls,7);assert.equal(driveAccess({access:'private'},7),false);
+ assert.equal(driveAccess({access:false},5),false);assert.equal(walkAccess({access:false},5),0);
+ for(const service of ['driveway','parking_aisle','alley'])assert.equal(roadAccess({class:'service',service}).cls,6);
+ assert.equal(mapOnlyRoad({class:'primary',brunnel:'tunnel'}),1);assert.equal(mapOnlyRoad({class:'busway'}),3);
  assert.equal(roadAccess({class:'primary_construction'}),null);
  assert.equal(roadAccess({class:'primary',brunnel:'tunnel'}),null);
  assert.equal(roadAccess({class:'secondary',oneway:-1}).dir,-1);
@@ -126,4 +129,41 @@ test('player car climbs the mapped deck instead of sinking or snapping onto a hi
  assert.ok(c.x>=90&&c.y>=5,`${c.x}, ${c.y}`);
  assert.equal(t.deckAt(100,0,0,1,0),null);
  assert.equal(t.deckAt(100,0,7,0,1),null);
+});
+
+test('service and restricted roads retain actual geometry without letting ordinary traffic enter private access',()=>{
+ const t=new Traffic({r_vstart:Uint32Array.of(0,2,4,6),r_v:Float32Array.of(-20,0,0,0,0,0,15,0,0,0,0,15),
+ r_class:Uint8Array.of(5,6,6),r_drive:Uint8Array.of(1,1,0),r_walk:Uint8Array.of(1,0,0),r_dir:Int8Array.of(0,0,0)});
+ const choices=t.junctionOptions(1,0);
+ assert.ok(choices.some(o=>o.p===1));assert.ok(!choices.some(o=>o.p===2));
+ assert.equal(t._canDrive(2),false);
+});
+
+test('real supplied tiles retain actual service roads and separately mapped tunnels',async()=>{
+ const {decodeRoadTile}=await import('../src/data/road-tile.js');
+ const {atlasLines,atlasSummary,nearestAtlasRoad}=await import('../src/ui/road-atlas.js');
+ const x=4203,y=6089,z=14,B=tileBounds(x,y,z),origin={lat:(B.north+B.south)/2,lon:(B.east+B.west)/2};
+ const t=decodeRoadTile(fs.readFileSync(new URL(`../data/starter-map/vector/14/${x}/${y}.pbf`,import.meta.url)),x,y,z,origin);
+ assert.ok(t.stats.serviceRoads>0);assert.ok(t.stats.mapOnlyRoads>0);assert.ok(t.arrays.u_kind.some(k=>k===1));
+ const lines=atlasLines([{tile:t}],0,0,5000),summary=atlasSummary(lines);
+ assert.ok(summary.service>0&&summary.tunnels>0);
+ const line=lines.find(l=>l.reason===1),i=line.start*2;
+ assert.ok(nearestAtlasRoad([line],line.v[i],line.v[i+1],2));
+ assert.equal(mergeRoads([{tile:t}],()=>null).arrays.r_class.length,t.arrays.r_class.length);
+});
+
+test('baked road refresh keeps building arrays and slots, updates only road geometry and ignores a stale completion',async()=>{
+ const {WorldStream}=await import('../src/world/stream.js');
+ let done,changed=0,replaced=0;
+ const s=new WorldStream({frame:new Frame(40.758,-73.9855),index:{},city:{replaceRoads:()=>replaced++},net:{getRoads:()=>new Promise(r=>done=r)},onRoadDetail:()=>changed++});
+ const tile={baked:true,arrays:{b_anchor:Int32Array.of(1,2),r_class:Uint8Array.of(5)},stats:{buildings:1,roads:1}};
+ const anchor=tile.arrays.b_anchor,blk={start:42,n:1},rec={key:'current',x:4824,y:6157,tile,blk,state:'ready',b:{x0:-20,z0:-20,x1:20,z1:20,cx:0,cz:0}};
+ s.recs.set(rec.key,rec);s._nearbyBakedRoads('current',0,0);
+ done({arrays:{r_class:Uint8Array.of(5,6),r_drive:Uint8Array.of(1,0)},roadNames:['A','B'],hiddenRoadNames:[],stats:{roads:2}});
+ await new Promise(r=>setTimeout(r,0));
+ assert.equal(tile.arrays.b_anchor,anchor);assert.equal(rec.blk,blk);assert.equal(tile.stats.buildings,1);
+ assert.equal(tile.stats.roads,2);assert.equal(rec.roadDetail,true);assert.equal(changed,1);assert.equal(replaced,1);
+ rec.roadDetail=false;s._nearbyBakedRoads('current',0,0);s.frameId++;
+ done({arrays:{r_class:Uint8Array.of(1)},stats:{roads:1}});
+ await new Promise(r=>setTimeout(r,0));assert.equal(tile.stats.roads,2);assert.equal(changed,1);
 });

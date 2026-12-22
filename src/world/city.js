@@ -369,6 +369,7 @@ export class City {
     this.recs.set(key, rec);
     return rec;
   }
+  replaceRoads(key){const r=this.recs.get(key);if(!r)return;const a=r.tile.arrays,segs=[];for(let p=0;p+1<a.r_vstart.length;p++)for(let v=a.r_vstart[p];v+1<a.r_vstart[p+1];v++)segs.push(v);r.segs=segs;r.task=null;this.markDirty(key);}
   /** Rebuild a tile's cell (its ground changed); the old cell stays on screen until the new one is ready. */
   markDirty(key) { const r = this.recs.get(key); if (!r) return; r.roadY = roadYFor(r.tile.arrays, this.groundAt); r.dirty = true; }
   removeTile(key) {

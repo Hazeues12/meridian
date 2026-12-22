@@ -1,20 +1,20 @@
 import {roadHalfWidth,laneOffset} from '../data/world-traffic.js';
 import {oppositeSeams} from '../data/road-detail.js';
 // Ambient life: cars and pedestrians that follow the baked street polylines. Pure simulation (no THREE) — rendering is in world/crowdview.js.
-// Roads: r_class[p], vertices r_vstart[p]..r_vstart[p+1] in r_v (x,z). Classes 1..5 and rural tracks (7) carry traffic; rail, paths and piers are skipped.
-const CLASS_SPEED = { 1: 24, 2: 15, 3: 12, 4: 10, 5: 7.5, 7: 5 };
-const CLASS_HALF = { 1: 7, 2: 5.5, 3: 4.5, 4: 3.6, 5: 3, 7: 1.8 };   // rough half road width, for lane and sidewalk offsets
+// Roads: r_class[p], vertices r_vstart[p]..r_vstart[p+1] in r_v (x,z). Classes 1..7 carry traffic where access permits; rail, paths and piers are skipped.
+const CLASS_SPEED = { 1: 24, 2: 15, 3: 12, 4: 10, 5: 7.5, 6: 4.5, 7: 5 };
+const CLASS_HALF = { 1: 7, 2: 5.5, 3: 4.5, 4: 3.6, 5: 3, 6: 2.25, 7: 1.8 };   // rough half road width, for lane and sidewalk offsets
 const GRID = 128;
 import { roadLift } from '../world/surface-mesh.js';
-import { inferredWalk } from '../data/road-rules.js';
+import { inferredWalk, canDriveClass } from '../data/road-rules.js';
 import { hourShare as hourShareOf, walkShare as walkShareOf } from '../data/trafficcounts.js';
 
-const drivable = (c) => (c >= 1 && c <= 5) || c === 7;
+const drivable = canDriveClass;
 
 export class Traffic {
   /** arrays: nyc pack arrays. opts: { roadY: Float32Array per vertex (optional), rng: ()=>[0,1), maxCars, maxPeds } */
   constructor(arrays, opts = {}) {
-    this.cls = arrays.r_class; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.foot = arrays.r_walk ?? Uint8Array.from(this.cls, inferredWalk); this.vs = arrays.r_vstart; this.rv = arrays.r_v;
+    this.cls = arrays.r_class; this.drive=arrays.r_drive; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.foot = arrays.r_walk ?? Uint8Array.from(this.cls, inferredWalk); this.vs = arrays.r_vstart; this.rv = arrays.r_v;
     this.layer=arrays.r_layer;this.form=arrays.r_form;this.lanes=arrays.r_lanes;this.surface=arrays.r_surface;this.tile=arrays.r_tile;this.seam=arrays.r_seam;this.names=opts.roadNames;
     this.roadY = opts.roadY || null; this.groundAt = opts.groundAt || null; this.rng = opts.rng || Math.random;
     this.surfaceAt=opts.surfaceAt;
@@ -94,6 +94,8 @@ export class Traffic {
     return carried;
   }
 
+  _canDrive(p){return drivable(this.cls[p])&&(this.drive?.[p]??1)===1;}
+
   _build() {
     const { cls, vs, rv } = this, nP = cls.length, nV = rv.length / 2;
     this.segPoly = new Uint32Array(nV);
@@ -101,7 +103,7 @@ export class Traffic {
     this.grid = new Map(); this.pedGrid = new Map(); this.ends = new Map();this.bridgeGrid=new Map();
     const key = (x, z) => Math.round(x) + ',' + Math.round(z);
     for (let p = 0; p < nP; p++) {
-      const car = drivable(cls[p]), ped = !!this.foot[p];
+      const car = this._canDrive(p), ped = !!this.foot[p];
       if (!car && !ped) continue;
       const a = vs[p], b = vs[p + 1] - 1; if (b <= a) continue;
       for (let v = a; v < b; v++) {
@@ -254,7 +256,7 @@ export class Traffic {
     } else keys.push(this._key(x, z));
     const opts = [];
     for (const key of keys) for (const o of this.ends.get(key) || []) {
-      if (o.p === p || (kind === 'ped' && !this.foot[o.p]) || (kind === 'car' && (!drivable(this.cls[o.p]) || (this.dir?.[o.p] && this.dir[o.p] !== o.dir)))) continue;
+      if (o.p === p || (kind === 'ped' && !this.foot[o.p]) || (kind === 'car' && (!this._canDrive(o.p) || (this.dir?.[o.p] && this.dir[o.p] !== o.dir)))) continue;
       if (this.roadY && Math.abs(this.roadY[endV] - this.roadY[o.point]) > 2.25) continue;
       const gap=Math.hypot(x-rv[2*o.point],z-rv[2*o.point+1]);
       if(gap>radius)continue;
@@ -325,7 +327,7 @@ export class Traffic {
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const v of grid.get((cx+i)*65537+cz+j)??[]){
       if(seen.has(v))continue;seen.add(v);
       const p=this.segPoly[v],cls=this.cls[p],flag=this.flags?.[p]??0;
-      if((driving||nearFly)&&!drivable(cls))continue;
+      if(driving&&!this._canDrive(p)||nearFly&&!drivable(cls))continue;
       if(flag===2||(flag!==1&&(this.layer?.[p]??0)<0))continue; // buried roads are not the street above
       const k=2*v,ax=this.rv[k],az=this.rv[k+1],dx=this.rv[k+2]-ax,dz=this.rv[k+3]-az,L=Math.hypot(dx,dz);
       if(L<.06)continue;

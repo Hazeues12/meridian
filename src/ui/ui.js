@@ -19,6 +19,7 @@ import { WORLD_HUBS,regionAt } from '../data/world-regions.js';
 import { WILDLIFE_SITES } from '../data/wildlife-sites.js';
 import japanArrivals from '../data/japan-arrivals.json' with {type:'json'};
 import offlineCities from '../data/offline-cities.json';
+import {atlasLines,atlasSummary,atlasDescription,drawRoadAtlas,nearestAtlasRoad} from './road-atlas.js';
 import { HeroicsUI } from './heroics-ui.js';
 import { PhotoMode } from './photomode.js';
 import ruralCorridors from '../data/rural-corridors.json';
@@ -389,7 +390,7 @@ export class UI {
 
   _mapDetail(){
     const g=this.g,h=g.state.hero,r=g.stream.coverageAt(h.lat,h.lon);
-    if(r.mode==='mapped')return `Current tile: ${r.roads} mapped road sections · ${r.buildings} mapped building footprints${r.supplement ? ` · ${r.supplement} from Overture` : ''}${r.localFootprints ? ` · ${r.localFootprints} from LINZ` : ''}.`;
+    if(r.mode==='mapped')return `Current tile: ${r.roads} mapped surface sections${r.mapOnly?' · '+r.mapOnly+' map-only roads':''}${r.roadSource?' · '+r.roadSource:''} · ${r.buildings} mapped building footprints${r.supplement ? ` · ${r.supplement} from Overture` : ''}${r.localFootprints ? ` · ${r.localFootprints} from LINZ` : ''}.`;
     if(r.mode==='open')return 'Current tile: mapped water or open land; no roads or buildings in this tile.';
     if(r.mode==='loading')return 'Current tile: requesting local map detail. The global overview is already available.';
     return 'Current tile: global overview only. Local detail is unavailable here right now.';
@@ -768,6 +769,19 @@ export class UI {
       h('h3', {}, 'Honest notes'), h('div', {}, 'The hero is original. Superman, his symbol and Metropolis belong to DC, so this game does not use them. Edit src/config/hero.js to change the look.'), h('div', {}, 'Crises are fictional scenarios between real countries. Vehicles and shells are generic. Nothing here is a prediction or a statement about real events.'));
   }
 
+  _localRoadMap(){
+    const g=this.g,canvas=h('canvas',{width:600,height:600,id:'local-road-atlas','aria-label':'Local mapped streets, service roads, paths and tunnels',style:'width:min(100%,440px);height:auto;display:block;touch-action:manipulation'});
+    const report=h('p',{class:'muted',id:'local-road-report',role:'status'}),selected=h('p',{class:'muted',id:'local-road-selected',role:'status'},'Tap a line to inspect its mapped name or type.');
+    const panel=h('details',{},h('summary',{},'Local road atlas'),h('p',{class:'muted'},'Gold: highways · light: streets · lavender: service roads · green: trails · orange: restricted or dashed map-only roads. Only resident map tiles are shown; underground roads stay off the surface traffic graph.'));
+    let radius=2000,lines=[],scale=1;
+    const draw=()=>{const {x,z}=g.fs;lines=atlasLines(g.stream.near(x,z,radius),x,z,radius);scale=drawRoadAtlas(canvas,lines,x,z,radius);
+      const a=atlasSummary(lines);report.textContent=lines.length?`${a.surface} visible surface sections · ${a.service} service · ${a.restricted} restricted · ${a.mapOnly} map-only (${a.tunnels} tunnels)${a.baked?' · includes older baked New York roads':''}`: 'No nearby detailed road data loaded. Resume and allow local map data to stream.';};
+    panel.append(h('div',{class:'map-actions'},...[500,2000,5000].map(r=>h('button',{onclick:()=>{radius=r;draw();}},(r*2/1000)+' km map'))),canvas,report,selected);
+    panel.addEventListener('toggle',()=>{if(panel.open)draw();});
+    canvas.addEventListener('click',e=>{const b=canvas.getBoundingClientRect(),px=(e.clientX-b.left)*canvas.width/b.width,pz=(e.clientY-b.top)*canvas.height/b.height;selected.textContent=atlasDescription(nearestAtlasRoad(lines,g.fs.x+(px-canvas.width/2)/scale,g.fs.z+(pz-canvas.height/2)/scale,16/scale));});
+    return panel;
+  }
+
   // ---------- world map ----------
   renderMap() {
     const g = this.g, W = 960, H = 480, cv = h('canvas', { width: W, height: H }), c = cv.getContext('2d');
@@ -973,9 +987,9 @@ export class UI {
       offlineStatus().then(s=>{if(s?.ready){download.textContent='Offline pack ready';download.disabled=true;offline.textContent='Offline game pack ready · '+s.files+' files verified. Other locations may need internet.';}else if(s?.missing){download.textContent='Repair offline pack';offline.textContent=s.missing+' game files missing. Reconnect and repair before playing offline.';}}).catch(()=>{});
     } else this._offlineRow=h('div',{class:'muted'},'Standalone build: global overview and bundled city and rural map detail are already in this file.');
     this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, TOUCH ? 'Close' : 'Close (Esc)')),
-      h('div',{class:'muted'},this._mapDetail()), routeCard,
+      h('div',{class:'muted'},this._mapDetail()), ...(routeCard?[routeCard]:[]),
       h('div', { class: 'muted' }, 'Tap anywhere to travel. Detailed buildings, roads and elevation stream where mapped; recently visited tiles may be kept on this device. The global overview is built in.'),
-      this._offlineRow,
+      this._offlineRow,this._localRoadMap(),
       h('h3', {}, 'Find a place'), h('div', {style:'margin:8px 0'},inp,h('button',{style:'margin-left:8px',onclick:()=>go(40.758,-73.9855,'Times Square, New York')},'Home: New York')),mapStatus,list,pointList,cv,
       h('h3', {}, 'Built-in city maps'),
       h('p', {class:'muted'}, 'Real roads, buildings and elevation around these city centers. Included with the offline download. Detail beyond the bundled area may need internet.'),

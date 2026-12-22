@@ -295,6 +295,7 @@ export class Game {
       detailTileLimit:LIGHT?1250:LOW_POWER?2600:7000,detailResidentLimit:LIGHT?3600:LOW_POWER?9000:42000,
       onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); for(const q of [r.extra,r.est])if(q)this.damage.forget(q.blk.start,q.blk.n); this.farCity?.nearChanged();this.suburbs?.changed(r.b); },
       onLoaded: (r) => { this.farCity?.nearChanged();this.suburbs?.changed(r.b); this._coastTile(r); },
+      onRoadDetail: () => { if(this._trafficAt)this._trafficAt.n=-1; },
       bakedBox: this.packs.nycLater ? { minLat: 40.65, maxLat: 40.88, minLon: -74.05, maxLon: -73.88 } : null, // hold New York tiles until its pack arrives, so keys stay consistent
     });
     // the street map decides where the sea is (world/water-raster.js), so low coasts are not drawn under water

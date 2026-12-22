@@ -2,6 +2,7 @@ import { worldTile } from './world-tile-cache.js';
 import { fetchStarterMap, setInlineStarterMap } from './starter-map.js';
 // Web Worker: fetches OpenFreeMap vector tiles and decodes them off the main thread, so flying never hitches on a big city tile.
 import { decodeTile, transferablesOf } from './tiledecode.js';
+import { decodeRoadTile } from './road-tile.js';
 import { PMTiles } from 'pmtiles';
 import { boxesOf, coverOf } from './suburb-tile.js';
 
@@ -65,15 +66,16 @@ async function urlFor(z, x, y) {
 self.onmessage = async (e) => {
   if(e.data.inlineStarter){ setInlineStarterMap(e.data.inlineStarter); return; }
   if (e.data.kind) { try { await areaJob(e.data); } catch (err) { self.postMessage({ id: e.data.id, error: String(err?.message || err) }); } return; }
-  const { id, x, y, z, origin, base, overture: wantOverture = true, detail = false } = e.data;
+  const { id, x, y, z, origin, base, overture: wantOverture = true, detail = false, roadsOnly=false } = e.data;
   // Preserve fast-source heights on ordinary arrivals. Only the explicitly requested
   // nearby detail job waits longer for the optional polygons.
-  const ovTile = bounded(overtureTile(z,x,y,wantOverture,base),detail?17500:1800);
+  const ovTile = bounded(overtureTile(z,x,y,wantOverture&&!roadsOnly,base),detail?17500:1800);
   try {
     const r = await fetchStarterMap('vector', z, x, y, base) ?? await worldTile('vector',z,x,y,base,async()=>fetch(await urlFor(z,x,y),{signal:AbortSignal.timeout(12000)}));
     let buf = new Uint8Array(0);
     if (r.ok) buf = new Uint8Array(await r.arrayBuffer());
     else if (r.status !== 404 && r.status !== 204) throw new Error(`tile ${r.status}`);
+    if(roadsOnly){if(!buf.byteLength)throw Error('No mapped road tile');const tile=decodeRoadTile(buf,x,y,z,origin);self.postMessage({id,tile},transferablesOf(tile));return;}
     const extra=await ovTile;
     const tile = detail&&!extra ? null : decodeTile(buf, x, y, z, origin,{overture:extra,onlyNew:detail,heightsOnly:!detail});
     self.postMessage({ id, tile }, tile?transferablesOf(tile):[]);
