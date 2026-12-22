@@ -6,7 +6,7 @@ Photo observation is separate from map verification. A reference can identify a 
 | --- | --- | --- | --- |
 | Apia, Beach Road near Mulivai | [UNDP: Dealing with flooding in the capital](https://www.undp.org/samoa/stories/dealing-flooding-capital), [Samoa Ministry of Works: Apia Waterfront](https://www.mwti.gov.ws/apia-waterfront/) | Light exterior surfaces and subdued metal-like roof colors for nearby mapped low-rises | Cathedral silhouette, clock tower, actual seawall geometry |
 | Suva, southern Victoria Parade | [UN Pacific: Pacific Pioneers](https://pacific.un.org/en/296798-pacific-pioneers-how-fijian-cities-and-towns-are-shaping-a-sustainable-future), [Fiji government on Albert Park and Victoria Parade](https://www.pmoffice.gov.fj/hon-pms-speech-at-the-sydney-fiji-day-celebrations-26-10-19/) | Coastal civic-area off-whites and warm neutrals; localized to the park/hotel vicinity | Hotel arches, balconies, and exact roadside palms; not a hotel replica |
-| Sidi Bouzid, central civic area | [Al Jazeera's Sidi Bouzid photo](https://www.aljazeera.net/encyclopedia/2014/11/20/سيدي-بوزيد), [Ncibi's city photograph](https://commons.wikimedia.org/wiki/File:Sidi_bouzid.jpg) | Pale plaster and warm mineral tones near center | Only one mapped footprint in the earlier sampled center tile; paint cannot fill missing buildings; check alternate open footprint data before modeling more |
+| Sidi Bouzid, central civic area | [Al Jazeera's Sidi Bouzid photo](https://www.aljazeera.net/encyclopedia/2014/11/20/سيدي-بوزيد), [Ncibi's city photograph](https://commons.wikimedia.org/wiki/File:Sidi_bouzid.jpg) | Pale plaster and warm mineral tones near center | Photo models and frontage still missing; alternate data substantially improves the footprint count (below) |
 | Iqaluit, central streets | [Nunatta Sunakkutaangit Museum exterior](https://www.voyageurtripper.com/things-to-do-in-iqaluit/), [Simon Sulyma's street photos](https://www.simonsulyma.com/2019/09/12-things-set-iqaluit-apart-p2.html) | Restrained off-whites and siding colors, painted metal roof palette | Actual foundation heights, ramps, stair access, and museum mesh; museum image not generalized to every block |
 | Nuuk, Old Harbour | [Guide to Greenland: Nuuk Old Harbour photos](https://guidetogreenland.com/about-greenland/travel-information/the-ultimate-travel-guide-to-nuuk/) | Red, ochre, and cool painted siding tones with dark roof colors around the old harbour only | Modern Nuuk is not the old harbour; exact buildings and quay require separate work |
 | Ushuaia, waterfront | [InterPatagonia's city tour photographs](https://www.interpatagonia.com/ushuaia/ushuaia-citytour.html) | Painted waterfront low-rises and blue, charcoal, and red roof colors | Exact marina, shops, signs, and the uphill city |
@@ -20,3 +20,22 @@ No photos are shipped. Building footprints, heights, mesh topology, collision, a
 2. Check independent map data or official sources before adding missing geometry. Mark missing footprints as missing; a photo doesn't establish a building's georeferenced outline.
 3. Use geographically limited material profiles for mapped low-rises; use individual meshes only for recognisable landmarks validated from multiple views and coordinates. Preserve mapped colors and geometry.
 4. Recheck the same sightline in game plus road connectivity, nearby water/terrain joins, and phone rendering. Keep a difference list, not a blanket 'city verified' badge.
+
+## Checked the footprint gap against a second source
+
+Counts below are decoded, tile-owned, renderable polygons at the center of each
+named district, not total buildings in the city, surveys, or counts of raw
+vector records. One vector record can contain many separate polygons, so raw
+layer feature counts from previous audits are not footprint counts.
+
+| Center tile | Base OpenFreeMap | Base plus Overture 2026-12-16.0 |
+| --- | ---: | ---: |
+| Apia Beach Road | 1,216 | 1,216 |
+| Suva Victoria Parade | 1,311 | 1,311 |
+| Sidi Bouzid centre | 1,048 | 7,834 |
+| Iqaluit Four Corners | 344 | 364 |
+| Nuuk Old Harbour | 33 | 33 |
+| Ushuaia waterfront | 822 | 1,514 |
+| Chamonix centre | 1,247 | 1,277 |
+
+This separate data check fetched the [Overture building theme](https://docs.overturemaps.org/guides/buildings/) and ran the game's existing footprint decoder. It did not change the shipped data or add offline packs. The trial fetches took approximately five to six seconds in this environment; that is longer than the 3.5-second optional enrichment budget. Preserve fast map arrival, and verify staged enrichment or budgeted local packs before making richer tiles part of the playable path. Most Sidi Bouzid heights are still inferred, including with enrichment.
