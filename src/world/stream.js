@@ -84,7 +84,7 @@ export class WorldStream {
       // No guessed omissions: a suspiciously empty replacement does not remove the baked roads.
       const prior=next.tile.arrays.r_class.length;
       if(prior>10&&snapshot.arrays.r_class.length<prior*.35){next.roadRetry=Date.now()+60000;return;}
-      Object.assign(next.tile.arrays,snapshot.arrays);next.tile.roadNames=snapshot.roadNames;next.tile.stations=snapshot.stations;next.tile.stops=snapshot.stops;next.tile.lots=snapshot.lots;next.tile.hiddenRoadNames=snapshot.hiddenRoadNames;
+      Object.assign(next.tile.arrays,snapshot.arrays);next.tile.roadNames=snapshot.roadNames;next.tile.roadGuide=snapshot.roadGuide;next.tile.roadJunctions=snapshot.roadJunctions;next.tile.stations=snapshot.stations;next.tile.stops=snapshot.stops;next.tile.lots=snapshot.lots;next.tile.hiddenRoadNames=snapshot.hiddenRoadNames;
       Object.assign(next.tile.stats,snapshot.stats);next.roadDetail=true;
       this.city?.replaceRoads?.(next.key);this.onRoadDetail?.(next);
     }).catch(()=>{if(fid===this.frameId)next.roadRetry=Date.now()+60000;}).finally(()=>{if(this.roadJob===next)this.roadJob=null;});
@@ -248,7 +248,7 @@ export function mergeRoads(recs, roadYOf) {
   let nP = 0, nV = 0;
   for (const r of recs) { nP += r.tile.arrays.r_class.length; nV += r.tile.arrays.r_v.length / 2; }
   const r_class = new Uint8Array(nP), r_dir = new Int8Array(nP), r_flag = new Uint8Array(nP), r_walk = new Uint8Array(nP), r_drive = new Uint8Array(nP), r_vstart = new Uint32Array(nP + 1), r_v = new Float32Array(nV * 2), roadY = new Float32Array(nV);
-  const r_layer=new Int8Array(nP),r_form=new Uint8Array(nP),r_lanes=new Uint8Array(nP),r_surface=new Uint8Array(nP),r_tile=new Uint16Array(nP),r_seam=new Uint8Array(nV),r_bank=new Uint8Array(nP),roadNames=new Array(nP);
+  const r_layer=new Int8Array(nP),r_form=new Uint8Array(nP),r_lanes=new Uint8Array(nP),r_surface=new Uint8Array(nP),r_tile=new Uint16Array(nP),r_seam=new Uint8Array(nV),r_bank=new Uint8Array(nP),roadNames=new Array(nP),roadGuide=new Array(nP),roadJunctions=[];
   let p0 = 0, v0 = 0, id=0;
   for (const r of recs) {
     const a = r.tile.arrays, n = a.r_class.length, y = roadYOf(r);
@@ -258,17 +258,17 @@ export function mergeRoads(recs, roadYOf) {
       const ll=tileBounds(r.tile.x,r.tile.y,r.tile.z),f=new Frame(r.tile.origin.lat,r.tile.origin.lon);
       const a=f.toLocal(ll.north,ll.west),b=f.toLocal(ll.south,ll.east);bounds={x0:a.x,z0:a.z,x1:b.x,z1:b.z};
     }
-    id++;
+    id++;roadJunctions.push(...(r.tile.roadJunctions??[]));
     for (let k = 0; k < n; k++) {
       const first=a.r_vstart[k],last=a.r_vstart[k+1]-1,j=p0+k;
       r_vstart[j]=first+v0;r_walk[j]=a.r_walk?.[k]??inferredWalk(a.r_class[k]);r_drive[j]=a.r_drive?.[k]??(canDriveClass(a.r_class[k])?1:0);
       r_layer[j]=a.r_layer?.[k]??(a.r_flag[k]===1?1:0);r_form[j]=a.r_form?.[k]??0;r_lanes[j]=a.r_lanes?.[k]??0;r_surface[j]=a.r_surface?.[k]??0;r_tile[j]=id;
-      roadNames[j]=r.tile.roadNames?.[k]??'';
+      roadNames[j]=r.tile.roadNames?.[k]??'';roadGuide[j]=r.tile.roadGuide?.[k]??null;
       for(const v of [first,last])r_seam[v0+v]=seamAt(a.r_v[2*v],a.r_v[2*v+1],bounds);
     }
     r_v.set(a.r_v, v0 * 2); if (y) roadY.set(y, v0);
     p0 += n; v0 += a.r_v.length / 2;
   }
   r_vstart[nP] = v0;
-  return { arrays: { r_class, ...(recs.some(r=>r.tile.arrays.r_dir)?{r_dir}:{}), r_flag, r_walk, r_drive, r_layer,r_form,r_lanes,r_surface,r_tile,r_seam,r_bank,r_vstart, r_v }, roadY,roadNames };
+  return { arrays: { r_class, ...(recs.some(r=>r.tile.arrays.r_dir)?{r_dir}:{}), r_flag, r_walk, r_drive, r_layer,r_form,r_lanes,r_surface,r_tile,r_seam,r_bank,r_vstart, r_v }, roadY,roadNames,roadGuide,roadJunctions };
 }

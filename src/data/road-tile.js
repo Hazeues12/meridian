@@ -3,11 +3,29 @@ import {PbfReader} from 'pbf';
 import {Frame} from '../core/geo.js';
 import {tileBounds} from '../core/tiles.js';
 import {roadAccess,walkAccess,driveAccess,mapOnlyRoad,clipRoad,roadClass,roadDirection,ROAD} from './road-rules.js';
-import {roadMeta,createRoadLabels} from './road-detail.js';
+import {roadMeta,createRoadLabels,mappedRef} from './road-detail.js';
 import {railCode} from '../sim/rail.js';
 import {prepBridges,bridgeArrays} from './bridge-prep.js';
 const linesOf=g=>g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[];
-const lineSet=()=>({cls:[],flag:[],dir:[],walk:[],drive:[],layer:[],form:[],lanes:[],surface:[],rail:[],names:[],vstart:[0],v:[],kind:[]});
+const textOf=v=>typeof v==='string'?v.trim().slice(0,100):typeof v==='number'?String(v):'';
+const split=v=>textOf(v).split(';').map(x=>x.trim()).filter(Boolean).slice(0,3);
+export function guideOf(p){
+ const dest=split(p.destination),forward=split(p['destination:forward']),back=split(p['destination:backward']),ref=textOf(p['destination:ref']),exit=textOf(p['junction:ref']);
+ return dest.length||forward.length||back.length||ref||exit?{dest,forward,back,ref,exit}:null;
+}
+function junctionsOf(L,B,frame,x,y,z){
+ const out=[],layer=L.transportation_name;if(!layer)return out;
+ for(let i=0;i<layer.length;i++){const f=layer.feature(i),p=f.properties;
+  if(f.type!==1||p.subclass!=='junction')continue;
+  const native=textOf(p.name||p['name:nonlatin']),latin=textOf(p['name:en']||p.name_en||p['name:latin']),ref=textOf(p.ref);
+  if(!native&&!latin&&!ref)continue;
+  const g=f.toGeoJSON(x,y,z).geometry,coords=g.type==='Point'?[g.coordinates]:g.coordinates;
+  for(const [lon,lat] of coords){if(lon<B.west||lon>=B.east||lat<=B.south||lat>B.north)continue;
+   const q=frame.toLocal(lat,lon);out.push({x:q.x,z:q.z,native,latin:latin!==native?latin:'',ref});
+  }
+ }return out;
+}
+const lineSet=()=>({cls:[],flag:[],dir:[],walk:[],drive:[],layer:[],form:[],lanes:[],surface:[],rail:[],names:[],guide:[],vstart:[0],v:[],kind:[]});
 /** Places transport stops, for sim/rail.js, world/transit.js and world/parking.js: stations, bus stops and car parks the map names. */
 function transitOf(L,B,frame,x,y,z){
  const o={stations:[],stops:[],lots:[]},P=L.poi;if(P)for(let i=0;i<P.length;i++){const f=P.feature(i),p=f.properties;if(f.type!==1)continue;
@@ -29,16 +47,20 @@ export function decodeRoadLayer(L,x,y,z,frame){
   const railway=kind==='rail'||kind==='transit',code=railway?railCode(p):p.service==='parking_aisle'?128:0,roadLike=!railway&&kind!=='pier';
   if(railway&&info&&(code&7)===4)info.bridge=0; // a tram shares the road's own bridge (sim/rail.js finds its height)
   const cls=info?.cls??ROAD[kind]??6,meta=roadMeta(p,info?.bridge??0),drive=info?driveAccess(p,cls):false;
-  const name=String(p.name||p.ref||(!meta.ramp?labels(f.loadGeometry(),p.class,meta.grade)||(p.brunnel==='tunnel'?labels(f.loadGeometry(),p.class,0):''):'')||'').slice(0,95);
+  const name=String(p.name||mappedRef(p)||(!meta.ramp?labels(f.loadGeometry(),p.class,meta.grade)||(p.brunnel==='tunnel'?labels(f.loadGeometry(),p.class,0):''):'')||'').slice(0,95);
   const set=reason?hidden:road;let emitted=false;
   for(const line of linesOf(f.toGeoJSON(x,y,z).geometry)){
    let cur=[];
    const flush=()=>{
     if(cur.length>=2){
-     emitted=true;set.cls.push(cls);set.names.push(name);set.kind.push(reason);
+     const pts=[];for(const q of cur){const o=frame.toLocal(q[1],q[0]),X=Math.fround(o.x),Z=Math.fround(o.z),prev=pts.at(-1);
+      if(!prev||Math.hypot(X-prev[0],Z-prev[1])>=.045)pts.push([X,Z]);
+     }
+     if(pts.length<2){cur=[];return;}
+     emitted=true;set.cls.push(cls);set.names.push(name);set.kind.push(reason);set.guide.push(guideOf(p));
      if(reason)set.dir.push(roadDirection(p.oneway));else{set.flag.push(info.bridge);set.dir.push(info.dir);set.walk.push(walkAccess(p,cls));set.drive.push(drive?1:0);
       set.layer.push(meta.grade);set.form.push(meta.form);set.lanes.push(meta.lanes);set.surface.push(meta.surface);set.rail.push(code);}
-     for(const q of cur){const pos=frame.toLocal(q[1],q[0]);set.v.push(pos.x,pos.z);}
+     for(const q of pts)set.v.push(...q);
      set.vstart.push(set.v.length/2);
     }cur=[];
    };
@@ -64,7 +86,7 @@ export function decodeRoadLayer(L,x,y,z,frame){
  const arrays={...(road.bank&&bridgeArrays(road)),r_class:Uint8Array.from(road.cls),r_dir:Int8Array.from(road.dir),r_flag:Uint8Array.from(road.flag),r_walk:Uint8Array.from(road.walk),r_drive:Uint8Array.from(road.drive),
   r_vstart:Uint32Array.from(road.vstart),r_v:Float32Array.from(road.v),r_layer:Int8Array.from(road.layer),r_form:Uint8Array.from(road.form),r_lanes:Uint8Array.from(road.lanes),r_surface:Uint8Array.from(road.surface),r_rail:Uint8Array.from(road.rail),
   u_class:Uint8Array.from(hidden.cls),u_kind:Uint8Array.from(hidden.kind),u_dir:Int8Array.from(hidden.dir),u_vstart:Uint32Array.from(hidden.vstart),u_v:Float32Array.from(hidden.v)};
- return {arrays,...transitOf(L,B,frame,x,y,z),roadNames:road.names,hiddenRoadNames:hidden.names,stats:{...stats,roads:road.cls.length,mapOnlyRoads:hidden.cls.length,serviceRoads:road.cls.filter(c=>c===6).length,restrictedRoads:road.cls.filter((c,i)=>c<=7&&!road.drive[i]).length}};
+ return {arrays,...transitOf(L,B,frame,x,y,z),roadNames:road.names,roadGuide:road.guide,roadJunctions:junctionsOf(L,B,frame,x,y,z),hiddenRoadNames:hidden.names,stats:{...stats,roads:road.cls.length,mapOnlyRoads:hidden.cls.length,serviceRoads:road.cls.filter(c=>c===6).length,restrictedRoads:road.cls.filter((c,i)=>c<=7&&!road.drive[i]).length}};
 }
 export function decodeRoadTile(buf,x,y,z,origin){
  return {x,y,z,origin,...decodeRoadLayer(buf?.byteLength?new VectorTile(new PbfReader(buf)).layers:{},x,y,z,new Frame(origin.lat,origin.lon))};

@@ -4,19 +4,23 @@ import * as THREE from 'three';
 
 export class BoardSet {
   /** W x H: pixels of one board. layers: how many different boards can be on show. */
-  constructor(scene, { W, H, layers, cap = layers, night, name, screen = false, ticker = false }) {
+  constructor(scene, { W, H, layers, cap = layers, night, name, screen = false, ticker = false, frontOnly = false }) {
     Object.assign(this, { W, H, layers, cap }); this.owner = new Array(layers).fill(null); this.of = new Map(); this.used = new Uint32Array(layers); this.tick = 0; this.queue = [];
     const c = this.canvas = document.createElement('canvas'); c.width = W; c.height = H; this.ctx = c.getContext('2d', { willReadFrequently: true });
     this.tex = new THREE.DataArrayTexture(new Uint8Array(W * H * 4 * layers), W, H, layers);
     Object.assign(this.tex, { format: THREE.RGBAFormat, colorSpace: THREE.SRGBColorSpace, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
     const g = new THREE.BoxGeometry(1, 1, 1); this.attr = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); this.attr.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aBoard', this.attr); // layer, turned (vertical text), lit, second layer
     this.uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uT: { value: 0 } }]); this.uniforms.uArt = { value: this.tex }; this.uniforms.uNight = night;
-    this.mat = new THREE.ShaderMaterial({ uniforms: this.uniforms, fog: true, defines: screen ? { SCREEN: 1 } : ticker ? { TICKER: 1 } : {},
+    this.mat = new THREE.ShaderMaterial({ uniforms: this.uniforms, fog: true, defines: {...(screen ? { SCREEN: 1 } : ticker ? { TICKER: 1 } : {}),...(frontOnly?{FRONT_ONLY:1}:{})},
       vertexShader: `attribute vec4 aBoard; varying vec2 vU; varying vec4 vB; varying vec3 vN; varying float vFace;
         #include <common>
         #include <fog_pars_vertex>
         #include <logdepthbuf_pars_vertex>
-        void main(){ vU = uv; vB = aBoard; vFace = abs(normal.z) > .5 ? 1. : 0.; vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+        void main(){ vU = uv; vB = aBoard; vFace = abs(normal.z) > .5 ? 1. : 0.;
+          #ifdef FRONT_ONLY
+          vFace = normal.z > .5 ? 1. : 0.;
+          #endif
+           vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
           vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mvPosition;
           #include <logdepthbuf_vertex>
           #ifdef USE_LOGARITHMIC_DEPTH_BUFFER

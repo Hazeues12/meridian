@@ -15,7 +15,7 @@ export class Traffic {
   /** arrays: nyc pack arrays. opts: { roadY: Float32Array per vertex (optional), rng: ()=>[0,1), maxCars, maxPeds } */
   constructor(arrays, opts = {}) {
     this.cls = arrays.r_class; this.drive=arrays.r_drive; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.bank = arrays.r_bank; this.foot = arrays.r_walk ?? Uint8Array.from(this.cls, inferredWalk); this.vs = arrays.r_vstart; this.rv = arrays.r_v;
-    this.layer=arrays.r_layer;this.form=arrays.r_form;this.lanes=arrays.r_lanes;this.surface=arrays.r_surface;this.tile=arrays.r_tile;this.seam=arrays.r_seam;this.names=opts.roadNames;
+    this.layer=arrays.r_layer;this.form=arrays.r_form;this.lanes=arrays.r_lanes;this.surface=arrays.r_surface;this.tile=arrays.r_tile;this.seam=arrays.r_seam;this.names=opts.roadNames;this.roadGuide=opts.roadGuide;this.roadJunctions=opts.roadJunctions??[];
     this.roadY = opts.roadY || null; this.groundAt = opts.groundAt || null; this.rng = opts.rng || Math.random;
     this.surfaceAt=opts.surfaceAt;
     this.services = opts.services || {};this.coastalAt=opts.coastalAt;
@@ -108,6 +108,7 @@ export class Traffic {
       if (!car && !ped) continue;
       const a = vs[p], b = vs[p + 1] - 1; if (b <= a) continue;
       for (let v = a; v < b; v++) {
+        if(Math.hypot(rv[2*v+2]-rv[2*v],rv[2*v+3]-rv[2*v+1])<.045)continue;
         const gx = Math.floor(((rv[2 * v] + rv[2 * v + 2]) / 2) / GRID), gz = Math.floor(((rv[2 * v + 1] + rv[2 * v + 3]) / 2) / GRID), k = gx * 65537 + gz;
         if (car) { let l = this.grid.get(k); if (!l) this.grid.set(k, (l = [])); l.push(v); }
         if(car&&this.flags?.[p]===1&&this.roadY){
@@ -335,7 +336,7 @@ export class Traffic {
       const k=2*v,ax=this.rv[k],az=this.rv[k+1],dx=this.rv[k+2]-ax,dz=this.rv[k+3]-az,L=Math.hypot(dx,dz);
       if(L<.06)continue;
       const u=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(L*L)));
-      const px=ax+u*dx,pz=az+u*dz,d=Math.hypot(x-px,z-pz),half=CLASS_HALF[cls]??1.2;
+      const px=ax+u*dx,pz=az+u*dz,d=Math.hypot(x-px,z-pz),half=roadHalfWidth(cls,this.lanes?.[p],this.form?.[p],!!this.dir?.[p]);
       if(d>(nearFly?30:driving?half+2.2:half+3.1))continue;
       const h=flag===1&&this.roadY?this.roadY[v]+u*(this.roadY[v+1]-this.roadY[v]):this.surfaceAt?.(px,pz)??this.groundAt?.(px,pz)??0;
       const dy=Math.abs(y-h);

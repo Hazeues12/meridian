@@ -16,6 +16,16 @@ export function seamAt(x,z,b,slop=.10){
 }
 export function oppositeSeams(a,b){return ((a&5)<<1&b)||((a&10)>>1&b);}
 
+// Preserve network semantics when a vector tile shortens US route refs to digits.
+export function mappedRef(p){
+ if(typeof p.ref!=='string')return '';
+ const network=String(p.network||p.route_1_network||'');
+ return p.ref.split(';').map(r=>r.trim()).filter(Boolean).map(r=>{
+  if(/^\d+[A-Z]?$/.test(r)&&/^(us-interstate|US:I)$/i.test(network))return 'I-'+r;
+  if(/^\d+[A-Z]?$/.test(r)&&/^(us-highway|US:US)$/i.test(network))return 'US '+r;
+  return r.replace(/^I\s+(\d)/,'I-$1');
+ }).join('; ');
+}
 // Labels are separately generalized geometries. Require overlapping centerlines
 // of matching class/layer; don't guess that a close parallel frontage road shares a name.
 const CELL=64;
@@ -25,7 +35,7 @@ export function createRoadLabels(layer){
  if(layer)for(let i=0;i<layer.length;i++){
   const f=layer.feature(i),p=f.properties;
   if(f.type!==2)continue;
-  const name=[p.name||p['name:nonlatin']||p.name_en||p['name:latin'],p.ref].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.trim()).filter((v,j,a)=>a.indexOf(v)===j).join(' · ').slice(0,95);
+  const name=[p.name||p['name:nonlatin']||p.name_en||p['name:latin'],mappedRef(p)].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.trim()).filter((v,j,a)=>a.indexOf(v)===j).join(' · ').slice(0,95);
   if(!name)continue;
   for(const line of f.loadGeometry()) for(let j=1;j<line.length;j++){
    const a=line[j-1],b=line[j],dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy);

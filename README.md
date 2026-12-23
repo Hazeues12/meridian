@@ -367,3 +367,22 @@ Vehicle-specific approximate mass, acceleration, wheelbase, grip and top speed d
 
 ### Street and airport NPC faces
 Nearby citizens and the modeled airport-public-hall passengers use an original shared anatomical face mesh: contoured jaw, cheek and brow, attached ears, bridge/tip of nose, eyelids, sclera, iris and pupils, and separate upper/lower lips. Deterministic per-person facial morphs vary the proportions and resting expressions, and the eye surfaces blink asynchronously. This is stylized low-poly geometry, not scanned identities. The distant crowd meshes retain their existing 478- and 96-triangle silhouettes; the nearby full character (all wardrobe variants) stays under the previous 3,000-triangle budget. No new asset downloads, per-NPC face textures or extra street draw calls.
+
+### Direction boards, motorway exits and road continuity
+The game now constructs bounded 3D guide boards along the local road graph. Native names and exit numbers from the vector tile's motorway-junction points are retained; explicit OSM destination and destination:ref tags are used when supplied. Otherwise the board identifies the mapped route or an unambiguous connected named street, never a guessed distant city. An outgoing link must be legal in that direction, connected at the matching height/layer and not shut. Signs are scaled game approximations, not surveyed sign installations, exact sign distances or live directions.
+Country palettes are based on official references for US, UK, Germany, France, Japan, Hong Kong, South Africa, Brazil, New Zealand and Australia. Other countries use a generic guide until individually verified. The text retains mapped native names and a second language when provided. No API keys or Google popups. The starter vectors omit OSM destination tags but do contain names, references and junctions; full intercity destination coverage remains data-dependent.
+
+The geometry pass preserves stacked bridge decks on distinct levels, removes near-zero-length collapsed road edges from decoded source polylines, and uses the same width model for street identification as driving. The offline audit tested all 39 bundled vector tiles with their real network geometry, not every road on Earth. The roads outside the bundled regions are streamed from available open data; exact signage and missing roads require further source verification.
+
+Sources:
+- OpenStreetMap motorway junction and destination conventions: https://wiki.openstreetmap.org/wiki/Tag:highway%3Dmotorway_junction and https://wiki.openstreetmap.org/wiki/Key:destination
+- U.S. FHWA MUTCD, Chapter 2G: https://mutcd.fhwa.dot.gov/pdfs/11th_Editionr1/Chapter2gr1.pdf
+- UK Highway Code: https://www.gov.uk/guidance/the-highway-code/traffic-signs
+- German StVO: https://www.gesetze-im-internet.de/stvo_2013/anlage_3.html
+- France: https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000829916
+- Japan MLIT: https://wwwtb.mlit.go.jp/chubu/kankou/pdf/r2/english.pdf
+- Hong Kong Transport Department: https://www.td.gov.hk/en/road_safety/road_users_code/index/chapter_8_the_language_of_the_road/direction_signs_/index.html
+- South African Road Traffic Signs Manual: https://www.transport.gov.za/wp-content/uploads/2023/02/V1C4.pdf
+- Brazilian DNIT: https://www.gov.br/dnit/pt-br/rodovias/operacoes-rodoviarias/faixa-de-dominio/regulamentacao-atual/743_manualsinalizacaorodoviaria-30-04-2021.pdf
+- NZTA: https://nzta.govt.nz/driving-skills/learn-to-drive/roadcode/general-road-code/about-driving/key-driving-skills/motorway-driving
+- Main Roads WA: https://www.mainroads.wa.gov.au/technical-commercial/technical-library/road-traffic-engineering/traffic-management/directional-sign-guidelines/directional-signs-sign-face-layout-design-guidelines/

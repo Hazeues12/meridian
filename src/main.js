@@ -3,6 +3,7 @@ import {DuSableDetail,dusableWalkAt} from './world/dusable-detail.js';
 import {chicagoRiverLevel} from './world/chicago-water.js';
 import {CHICAGO_RUN,rescueDeckAt} from './sim/chicago-run.js';
 import {StreetKit} from './world/street-kit.js';
+import {HighwaySigns} from './world/highway-signs.js';
 import { TownLife } from './game/townlife.js';
 import { Suburbs } from './world/suburbs.js'; import { carves, deckFloor } from './world/bridge-deck.js'; import { BridgeBreak } from './world/bridge-break.js'; import { halfWidth, chainBridges } from './world/citygeo.js';
 import { Forest } from './world/forest.js';
@@ -198,6 +199,7 @@ export class Game {
     this.dusable=new DuSableDetail(this.scene,this.sky.uniforms.uNight);
     this.riverwalk=new ChicagoRiverwalk(this.scene);
     this.streetKit=new StreetKit(this.scene,this.sky.uniforms.uNight,{lowPower:LOW_POWER});
+    this.highwaySigns=new HighwaySigns(this.scene,this.sky.uniforms.uNight,{low:LOW_POWER});
     this.city.legacyWater = (x, z) => { const {lat,lon} = this.frame.toLL(x,z); return legacyWater(lat,lon,groundAt(x,z)); };
     this.city.hasAerial=(x,z)=>this.terrain.hasAerial(x,z);
     let roofPending=0;
@@ -421,7 +423,7 @@ export class Game {
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.parking?.reset();this.transit?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
+    this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.parking?.reset();this.transit?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.chase.reset();
@@ -518,9 +520,9 @@ export class Game {
     return WORLD_HUBS.some(h=>haversine(lat,lon,h.lat,h.lon)<16000);
   }
 
-  _newTraffic({ arrays, roadY,roadNames }) {
+  _newTraffic({ arrays, roadY,roadNames,roadGuide,roadJunctions }) {
     return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
-      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, roadNames, groundAt: this.env.groundAt, surfaceAt:(x,z)=>this.tunnels?.cutAt(x,z)??this.terrain.surfaceAt(x,z), coastalAt:this.env.coastalAt,
+      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, roadNames,roadGuide,roadJunctions, groundAt: this.env.groundAt, surfaceAt:(x,z)=>this.tunnels?.cutAt(x,z)??this.terrain.surfaceAt(x,z), coastalAt:this.env.coastalAt,
       pedClear: (x, y, z) => this.buildings.containsAt(x, y + .8, z) < 0,
       maxCars: this.crowdBudget.carTarget, maxPeds: this.crowdBudget.target, rng: this._trafficRng });
   }
@@ -776,6 +778,11 @@ export class Game {
       lamps:(x,z,r)=>this.lampLight.near(x,z,r),towardRoad:(x,z)=>this.traffic.towardRoad(x,z),
       water:(x,z)=>!!this.env.waterColumn(x,z),
       open:(x,y,z,r)=>[[0,0],[r,0],[-r,0],[0,r],[0,-r]].every(([dx,dz])=>this.buildings.containsAt(x+dx,y+.7,z+dz)<0),
+    });
+    this.highwaySigns.update(dt,this.traffic,this.camera.position,{
+      ground:(x,z)=>this.terrain.surfaceAt(x,z),water:(x,z)=>!!this.env.waterColumn(x,z),
+      hidden:this.underwater.active||this.interior.active,
+      open:(x,y,z,r)=>[[0,0],[r,0],[-r,0],[0,r],[0,-r]].every(([dx,dz])=>this.buildings.containsAt(x+dx,y+.35,z+dz)<0),
     });
     this.waterShelf.update(dt,this.camera.position,fs,hero,this.env);
     this.shoreLife.update(dt,this.camera.position,hero,this.env,this.weather,this.clock.winter(hero.lat));

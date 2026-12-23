@@ -207,7 +207,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
     ...road.arrays,
     w_line: Float32Array.from(flow), ...water.arrays('w'), ...parks.arrays('p'),
   };
-  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays,archUpdates, roadNames:road.roadNames,hiddenRoadNames:road.hiddenRoadNames, keys: bld.key, places,pois:selectPublicPlaces(poiRows),stations:road.stations??[],stops:road.stops??[],lots:road.lots??[],shops,statues, stats: { buildings: bld.n.length, courtyardRings:holeN.length,architectureBuildings:arch.length/9,rejectedCourtyards, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, ...road.stats } };
+  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays,archUpdates, roadNames:road.roadNames,roadGuide:road.roadGuide,roadJunctions:road.roadJunctions,hiddenRoadNames:road.hiddenRoadNames, keys: bld.key, places,pois:selectPublicPlaces(poiRows),stations:road.stations??[],stops:road.stops??[],lots:road.lots??[],shops,statues, stats: { buildings: bld.n.length, courtyardRings:holeN.length,architectureBuildings:arch.length/9,rejectedCourtyards, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, ...road.stats } };
 }
 
 /** Latitude and longitude of a point (fractions across and down) in a web-map tile. */

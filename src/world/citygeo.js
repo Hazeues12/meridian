@@ -449,7 +449,7 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
   if(c===8&&(arrays.r_rail?.[p]&7)===4)continue; // tram rails lie in the street: world/trains.js draws them
   if(detail>0&&!bridge)continue; // distant terrain has its own road paint, not floating vector sheets
   const a=at(v),b=at(v+1),d=dir(a,b);if(!d)continue;
-  const ka=key(...a),kb=key(...b),sig=(ka<kb?ka+'|'+kb:kb+'|'+ka)+'/'+(bridge?1:0);
+  const ka=key(...a),kb=key(...b),sig=(ka<kb?ka+'|'+kb:kb+'|'+ka)+'/'+(bridge?1:0)+'/'+(arrays.r_layer?.[p]??0)+(bridge&&roadY?'/'+Math.round((roadY[v]+roadY[v+1])*5)/10:'');
   if(pts.has(sig))continue;pts.set(sig,true);
   const form=arrays.r_form?.[p]??0,surface=arrays.r_surface?.[p]??0,oneWay=!!arrays.r_dir?.[p];
   const lanes=arrays.r_lanes?.[p]??0;
