@@ -56,7 +56,9 @@ export function decodeRoadLayer(L,x,y,z,frame){
      const pts=[];for(const q of cur){const o=frame.toLocal(q[1],q[0]),X=Math.fround(o.x),Z=Math.fround(o.z),prev=pts.at(-1);
       if(!prev||Math.hypot(X-prev[0],Z-prev[1])>=.045)pts.push([X,Z]);
      }
-     if(pts.length<2){cur=[];return;}
+     // Retain a whole tiny clipped source feature for coverage accounting
+     // (the renderer and traffic grid already skip its collapsed edge).
+     if(pts.length<2){pts.length=0;for(const q of [cur[0],cur.at(-1)]){const o=frame.toLocal(q[1],q[0]);pts.push([Math.fround(o.x),Math.fround(o.z)]);}}
      emitted=true;set.cls.push(cls);set.names.push(name);set.kind.push(reason);set.guide.push(guideOf(p));
      if(reason)set.dir.push(roadDirection(p.oneway));else{set.flag.push(info.bridge);set.dir.push(info.dir);set.walk.push(walkAccess(p,cls));set.drive.push(drive?1:0);
       set.layer.push(meta.grade);set.form.push(meta.form);set.lanes.push(meta.lanes);set.surface.push(meta.surface);set.rail.push(code);}

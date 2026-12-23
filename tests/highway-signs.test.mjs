@@ -48,3 +48,12 @@ test('a direction board is never installed across an elevated deck over the appr
  const U=new Traffic(a,{roadY:Float32Array.of(0,0,0,0,0,0,0,0,7,7),roadNames:T.names,roadJunctions:T.roadJunctions,locateProfile:()=>({side:1,id:840})});
  const r=planHighwaySigns(U,{x:-50,z:0},{});assert.ok(!r.some(s=>s.exit==='12A'),JSON.stringify(r));
 });
+
+test('a tiny mapped clipped road retains its source feature and name without becoming a driveable geometry spike',async()=>{
+ const {decodeRoadLayer}=await import('../src/data/road-tile.js');
+ const x=4203,y=6089,z=14,B=tileBounds(x,y,z),lat=(B.north+B.south)/2,lon=(B.east+B.west)/2;
+ const f={type:2,properties:{class:'minor',name:'Tiny mapped link'},toGeoJSON(){return{geometry:{type:'LineString',coordinates:[[lon,lat],[lon+1e-9,lat]]}}}};
+ const r=decodeRoadLayer({transportation:{length:1,feature:()=>f}},x,y,z,new Frame(lat,lon));
+ assert.equal(r.stats.roadFeatures,1);assert.equal(r.roadNames[0],'Tiny mapped link');assert.equal(r.arrays.r_vstart[1],2);
+ const T=new Traffic(r.arrays,{roadNames:r.roadNames});assert.equal(T.grid.size,0);
+});
