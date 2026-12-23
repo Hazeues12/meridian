@@ -12,7 +12,7 @@ export const FINALE = { id: 'surveyor', name: 'The Surveyor', power: 'Holds thin
 export const CHAPTERS = [
   { id: 'mark', title: 'A Mark on the Map', steps: [
     { kind: 'go', place: 'The Battery, New York', lat: 40.7033, lon: -74.017, text: 'Meet Rosa Vance at The Battery', say: [S('rosa', 'You came. I am not here about you. Look at the ground.'), S('rosa', 'Brass survey marks. Eleven cities, all set in one night. Nobody ordered them. Find me three.')] },
-    { kind: 'find', n: 3, r: 420, place: 'The Battery, New York', lat: 40.7033, lon: -74.017, thing: 'survey marks', text: 'Find the survey marks', say: [S('rosa', 'Same stamp on every one: a line, and a small zero. Whoever this is, they are measuring something.')] } ] },
+    { kind: 'find', n: 3, r: 260, place: 'The Battery, New York', lat: 40.7056, lon: -74.0128, thing: 'survey marks', text: 'Find the survey marks', say: [S('rosa', 'Same stamp on every one: a line, and a small zero. Whoever this is, they are measuring something.')] } ] },
   { id: 'fixed', title: 'Fixed Points', steps: [
     { kind: 'go', place: 'the equator monument north of Quito', lat: -0.0022, lon: -78.4558, text: 'Fly to the equator monument in Ecuador', say: [S('inspector', 'My instruments stopped on Tuesday. Not broken: the ground here has stopped moving. Ground always moves.')] },
     { kind: 'find', n: 3, r: 380, place: 'the equator monument', lat: -0.0022, lon: -78.4558, thing: 'marker stones', text: 'Pull out the marker stones', say: [S('inspector', 'The needles are moving again. And now we get all the tremors it was holding back. Go!')] },
@@ -21,7 +21,7 @@ export const CHAPTERS = [
     { kind: 'beat', n: 2, text: 'Beat two villains and learn where their power comes from', say: [S('aria', 'Both of them carried a splinter of that stone. Somebody is handing out power and watching what it does.'), S('rosa', 'They are not a gang. They are a field test.')] } ] },
   { id: 'drowned', title: 'The Village That Is Not There', steps: [
     { kind: 'go', place: 'the harbour in Reykjavík', lat: 64.1504, lon: -21.9327, text: 'Find Ívar Dal at the harbour in Reykjavík', say: [S('ivar', 'The stamp? That is Edda\'s. She made the best maps in the north. She drew my village the week before the sea took it.'), S('ivar', 'They told her to correct the map. Take the houses off. She said: no. I will correct the sea.')] },
-    { kind: 'find', n: 3, r: 450, place: 'the harbour in Reykjavík', lat: 64.1504, lon: -21.9327, thing: 'pages of her notebook', text: 'Find the pages of her notebook', say: [S('edda', 'A map is a promise that a place will still be there. I am tired of broken promises.')] } ] },
+    { kind: 'find', n: 3, r: 300, place: 'the harbour in Reykjavík', lat: 64.1468, lon: -21.9335, thing: 'pages of her notebook', text: 'Find the pages of her notebook', say: [S('edda', 'A map is a promise that a place will still be there. I am tired of broken promises.')] } ] },
   { id: 'still', title: 'A Quiet Day in Cairo', steps: [
     { kind: 'go', place: 'the Cairo Tower', lat: 30.0459, lon: 31.2243, text: 'Meet Dr. Nadia Fahmy at the Cairo Tower', say: [S('nadia', 'Nothing has gone wrong in this city for nine days. No crash, no fire, no birth. I am a doctor. That last one frightens me.')] },
     { kind: 'event', type: 'villain', place: 'Cairo', lat: 30.0459, lon: 31.2243, text: 'Stop the machine guarding the stone', say: [S('nadia', 'My ward just rang. It is a girl. Seven more on the way.'), S('edda', 'You think I am cruel. Count the ones who did not die this week.')] } ] },
