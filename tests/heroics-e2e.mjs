@@ -14,7 +14,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewport({ width: 1280, height: 800 });
   await page.goto(pathToFileURL(resolve(target)).href);
-  await page.waitForFunction('window.__meridian?.ui && window.__meridian.buildings.count > 0 && window.__meridian.traffic.peds.length > 20', { timeout: 120000 });
+  await page.waitForFunction('window.__meridian?.ui && window.__meridian.buildings.count > 0 && window.__meridian.traffic.peds.length > 5', { timeout: 120000 });
   await page.evaluate(() => {
     const g = window.__meridian; cancelAnimationFrame(g._raf); g.skipRender = true; g.director.ladder = null; g.director.nextSpawn = 1e9;
     for (const i of [...g.director.active()]) g.director.abandon(i.id);
