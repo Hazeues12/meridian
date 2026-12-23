@@ -40,7 +40,7 @@ if(WEB){
 }
 // planet and moon maps sit beside the page and load only in space
 { const tdir = out.replace(/[^/]+$/, '') + 'tex'; fs.mkdirSync(tdir, { recursive: true }); fs.cpSync('public/tex', tdir, { recursive: true }); fs.cpSync('public/street', out.replace(/[^/]+$/, '') + 'street', { recursive: true }); }
-const mapDefine = { __STARTER_MAP_KEYS__: JSON.stringify(WEB ? Object.fromEntries(mapManifest.entries.map(k => [k, true])) : {}) };
+const mapDefine = { __LOCAL_MAP__: String(process.argv.includes('--artifact')), __STARTER_MAP_KEYS__: JSON.stringify(WEB ? Object.fromEntries(mapManifest.entries.map(k => [k, true])) : {}) };
 // the tile worker is bundled on its own and handed to the game as a string, so it can start from a blob: URL inside one file
 const w = await build({ entryPoints: ['src/data/tileworker.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: mapDefine });
 const dw = await build({ entryPoints: ['src/data/drapeworker.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: mapDefine });

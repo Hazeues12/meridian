@@ -80,16 +80,19 @@ export function paintPatch(ctx, tiles, p) { // eslint-disable-line no-param-reas
   if (!A) pass('landcover', (t, f) => { const s = STYLE.landcover[f.properties.class] || STYLE.landcover[f.properties.subclass]; return s ? fill(t, f, s[0], s[1]) : false; });
   if (!A) pass('park', (t, f) => fill(t, f, STYLE.park[0], STYLE.park[1]));
   if (!A) pass('landuse', (t, f) => { const s = STYLE.landuse[f.properties.class]; return s ? fill(t, f, s[0], s[1]) : false; });
-  pass('water', (t, f) => (f.properties.brunnel === 'tunnel' ? false : fill(t, f, STYLE.water[0], A ? (mpp > 16 ? 0.25 : 0.45) : STYLE.water[1])));
+  if (!(A && mpp > 100)) pass('water', (t, f) => (f.properties.brunnel === 'tunnel' ? false : fill(t, f, STYLE.water[0], A ? (mpp > 16 ? 0.25 : 0.45) : STYLE.water[1])));
   pass('waterway', (t, f) => { const s = STYLE.waterway[f.properties.class]; if (!s || f.properties.brunnel === 'tunnel' || s[0] / mpp < 0.15) return false; return stroke(t, f, STYLE.water[0], s[0], s[1], A ? 0.4 : 0.9); });
   if (!A) pass('aeroway', (t, f) => { const c = STYLE.aeroway[f.properties.class]; if (!c) return false; return f.type === 3 ? fill(t, f, c, 0.9) : stroke(t, f, c, 45, 1); });
   if (mpp < 6 && !A) pass('building', (t, f) => !t.clip && fill(t, f, STYLE.building, 0.95));
   // roads, smallest first so highways end up on top
   const meshes=!!p.streetMeshes;
   const order = ['path', 'track', 'service', 'minor', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
+  // from high up only the main roads are drawn over the photo, thin and pale, so towns stay joined up
+  const HIGH = { motorway: [2600, 0.75], trunk: [900, 0.6], primary: [260, 0.55], secondary: [120, 0.45], tertiary: [50, 0.4], minor: [36, 0.22] };
   const photoRoads = A ? Math.max(0, Math.min(1, (16 - mpp) / 10)) : 1; // over real photos, painted roads fade out once the photo shows them by itself
   for (const cls of order) {
-    const s = STYLE.road[cls]; if ((ROAD_MAX_MPP[cls] ?? Infinity) < mpp || photoRoads <= 0) continue;
+    const s = STYLE.road[cls], hi = A && mpp >= 12 ? HIGH[cls] : null; if ((ROAD_MAX_MPP[cls] ?? Infinity) < mpp || (photoRoads <= 0 && !(hi && mpp < hi[0]))) continue;
+    if (hi && mpp < hi[0]) { pass('transportation', (t, f) => (roadClass(f.properties.class) === cls && f.properties.brunnel !== 'tunnel' ? stroke(t, f, s[0], s[1], cls === 'motorway' ? 1.3 : 0.9, hi[1] * (mpp > 150 ? 0.6 : 1)) : false)); continue; }
     pass('transportation', (t, f) => { const p=f.properties, pc=p.class; if (roadClass(pc)!==cls) return false; if (meshes && !t.clip && t.z===14 && (p.brunnel==='tunnel'||p.brunnel==='bridge')) return false; const ramp=p.ramp===1||p.ramp==='1'||p.ramp===true||pc.endsWith('_link'); const dim=t.clip||p.brunnel==='tunnel'||pc.endsWith('_construction'); const close=meshes&&!t.clip&&t.z===14;
       const width=close?({motorway:16,trunk:16,primary:11,secondary:9,tertiary:7.5,minor:6,service:4.5,track:3.6,path:1.9}[cls]??6):s[1];
       return stroke(t,f,close?'#716e68':s[0],width*(ramp?0.72:1)*(A?0.8:1),close?.35:s[2]*(ramp?0.75:1),(dim?0.45:1)*(A?0.4*photoRoads:1)); });

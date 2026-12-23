@@ -96,13 +96,13 @@ body.meridian-dive #mhud{display:none}body.meridian-dive #game{touch-action:none
 @media (orientation:landscape){#mhud.touch .attr{left:auto;right:max(8px,env(safe-area-inset-right));transform:none;max-width:30vw;text-align:right;font-size:8px;line-height:1.15}}
 @media (orientation:portrait){
 #mhud.touch .attr{top:max(2px,env(safe-area-inset-top));left:8px;right:8px;transform:none;text-align:center;font-size:7.5px;line-height:1.1;opacity:.55}
-#mhud.touch .speedo{top:calc(max(2px,env(safe-area-inset-top)) + 74px);left:8px;width:calc(50% - 26px);padding:6px 9px}
+#mhud.touch .speedo{top:calc(max(2px,env(safe-area-inset-top)) + 62px);left:8px;width:calc(50% - 26px);padding:6px 9px}
 #mhud.touch .speedo .x{display:none}#mhud.touch .speedo .sub{font-size:11px}
-#mhud.touch .top{top:calc(max(2px,env(safe-area-inset-top)) + 74px);right:8px;width:calc(50% - 30px);padding:6px 9px;font-size:11px}
+#mhud.touch .top{top:calc(max(2px,env(safe-area-inset-top)) + 62px);right:8px;width:calc(50% - 30px);padding:6px 9px;font-size:11px}
 #mhud.touch .top .goal{display:block;line-height:1.25;overflow-wrap:break-word}
 #mhud.touch .place{position:absolute;top:33%;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
 #mhud.touch .toast{bottom:auto;top:30%;width:max-content;max-width:min(86vw,330px);padding:5px 9px;font-size:11px;background:rgba(8,13,24,.7)}
-#mhud.touch .hint{top:50%;margin-top:0;max-width:86vw;font-size:11px;padding:5px 10px}
+#mhud.touch .hint{top:37%;margin-top:0;max-width:86vw;font-size:11px;padding:5px 10px}
 }
 .mov{position:fixed;inset:0;background:rgba(5,9,18,.97);z-index:80;display:none;color:#dfe8f8;font:14px/1.45 system-ui,sans-serif;overflow:auto}
 .mov .in{max-width:900px;margin:24px auto;padding:0 18px}.mov h2{margin:4px 0 10px}.mov h3{margin:14px 0 6px;font-size:15px;color:#9fc0ff}
@@ -140,6 +140,7 @@ function h(tag, props = {}, ...kids) {
   return e;
 }
 const fmtTime = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
+const STREAM_CREDITS = '© OpenStreetMap contributors · GeoNames (CC BY 4.0) · Toitū Te Whenua Land Information New Zealand (CC BY 4.0) · Overture Maps Foundation · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Faroe coast: Copernicus GLO-30 · Photos: USDA, USGS · Sentinel-2 cloudless - s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017) · Weather: Open-Meteo, NWS';
 const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: turn'], ['W A S D', 'Forward, back, and slide sideways'], ['Mouse', 'Look and steer (click the game to capture the mouse). Without the mouse the camera settles behind you'], ['Space / C', 'Up / down (jump on foot)'], ['Shift', 'Boost one speed tier'], ['R / G or wheel', 'Speed tier up / down (1-5 sets it)'], ['F', 'Fly / walk'], ['B', 'Brake'], ['Left mouse', 'Heat vision'], ['Right mouse', 'Freeze breath (puts out fires)'], ['Q', 'Grab a car, machine or a whole building (if you are strong enough), press again to throw'], ['E', 'Facing a wall on foot: walk inside the building. Otherwise get into the nearest car and drive it (W/S, A/D or arrows, B brakes); E again to get out'], ['Inside a building', 'Walk with WASD, look with the mouse; Space / C on the stairs change floor; hold E by trapped people to carry them out; F flies out through a window'], ['E (hold)', 'At an emergency: rescue people / brace a failing building'], ['X', 'X-ray: see through nearby walls and the people inside (trapped people show red)'], ['V', 'Super-hearing: hear far-off emergencies from their direction (cries, sirens, fire); turn until they are in front of you'], ['K', 'Change between the hero and civilian clothes (on the ground)'], ['M', 'World map and fast travel'], ['T', 'Radio station'], ['N', 'Mute'], ['U', 'Hide or show the HUD'], ['Z', 'Camera: near / far. In a car: driver\'s seat / chase view'], ['P', 'Photo mode: free camera, time of day, save a picture'], ['J', 'Phone: messages, decisions, your secret'], ['Controller', 'Left stick fly · right stick look · RT heat · LT freeze · A up · B down · LB boost · RB grab/throw · X interact (hold to rescue) · Y fly/walk · D-pad speed · L3 x-ray · R3 hearing · Start menu · Back map'], ['Tab / Esc', 'Open menu · Esc closes it; Tab moves between controls'], ['H', 'This help'], ['Tab → Options', 'Invert look, look speed, turn speed']];
 
 export class UI {
@@ -167,7 +168,9 @@ export class UI {
   }
   words(t) { const w = kitWords(t, this.kit, TOUCH); return TOUCH && w ? touchGoal(w) : w; }
 
-  toast(text, secs = 4) { text = this.words(text); this.toastEl.textContent = text; this.toastEl.style.opacity = 1; this.toastT = secs; }
+  toast(text, secs = 4) { text = this.words(text);
+    if (TOUCH && innerHeight > innerWidth) { let y = innerHeight * 0.3; for (const e of [this.speedo, this.objEl]) if (e?.offsetHeight) y = Math.max(y, e.offsetTop + e.offsetHeight + 8); this.toastEl.style.top = Math.min(y, innerHeight * 0.55) + 'px'; } else this.toastEl.style.top = ''; // under the cards, never over them
+    this.toastEl.textContent = text; this.toastEl.style.opacity = 1; this.toastT = secs; }
 
   _hud() {
     const R = this.hud = h('div', { id: 'mhud', class: TOUCH ? 'touch' : '' }); document.body.append(R);
@@ -192,7 +195,7 @@ export class UI {
     this.hintEl = h('div', { class: 'box hint' }, TOUCH ? 'Left stick to fly · drag to look · Up / Down to climb · turn the phone sideways' : 'Arrows fly and turn · Space up · C down · Shift boost · mouse to look (click first) · U hides the HUD · Tab menu · H all controls');
     this.toastEl = h('div', { class: 'box toast', role:'status', style: 'opacity:0' }); this.chips = h('div', { class: 'box chips' }); this.cross = h('div', { class: 'cross', style: 'display:none' }); this.radioEl = h('div', { class: 'box', style: 'bottom:64px;right:16px;opacity:0;transition:opacity .4s' });
     R.append(this.placeEl, this.speedo, this.objEl, h('div', { class: 'box mm' }, this.mm), this.hintEl, this.toastEl, this.chips, this.cross, this.radioEl);
-    R.append(h('div', { class: 'attr' }, '© OpenStreetMap contributors · GeoNames (CC BY 4.0) · Toitū Te Whenua Land Information New Zealand (CC BY 4.0) · Overture Maps Foundation · OpenFreeMap · OpenMapTiles · AWS Terrain Tiles · Faroe coast: Copernicus GLO-30 · Photos: USDA, USGS · Sentinel-2 cloudless - s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017) · Weather: Open-Meteo, NWS')); // required credit for the streamed map data
+    R.append(h('div', { class: 'attr' }, TOUCH ? '© OpenStreetMap · Sentinel-2 cloudless by EOX · Overture · NASA · WorldPop · all credits: Menu' : STREAM_CREDITS)); // required credit for the streamed map data (the full list is always in the menu)
     this.placeShowT = 0; this._repSeen = null; this.repShowT = 0;
     this.setHud(this.g.state.flags.hud !== false);
   }
@@ -360,8 +363,8 @@ export class UI {
     this.placeT -= dt;
     if (this.placeT <= 0) {
       this.placeT = 1;
-      const mode=g.stream.coverageAt(hero.lat,hero.lon).mode;
-      const localDetail=mode==='loading'?'Loading local map…':mode==='overview'?'Overview · no local map tile':'';
+      const cov=g.stream.coverageAt(hero.lat,hero.lon),mode=cov.mode;
+      const localDetail=mode==='loading'?'Loading local map…':mode==='overview'?'Overview · no local map tile':cov.estimated&&cov.roads?'Main roads real · side streets and houses estimated':'';
       this.detailS.hidden=!localDetail;
       if(this.detailS.textContent!==localDetail)this.detailS.textContent=localDetail;
       const driving=!!(g.driving||g.armor?.driving),above=fs.y-g.env.groundAt(fs.x,fs.z);
@@ -741,7 +744,9 @@ export class UI {
       row(h('button', { class: g.net?.overture ? 'on' : '', onclick: () => { F.overture = !g.net.overture; g.net.overture = F.overture; this.toast('Applies to areas as they load. Fly somewhere new, or reload, to see it.', 5); this._again(); } }, g.net?.overture ? 'Extra buildings and heights: on' : 'Extra buildings and heights: off'),
         h('span', { class: 'muted' }, "Overture Maps can fill nearby gaps after the base map loads. Unknown heights and most exteriors remain estimates.")),
       h('h3', {}, 'Ground'),
-      row(h('button', { class: g.terrain?.drape?.aerial ? 'on' : '', onclick: () => { F.aerial = !(g.terrain.drape.aerial); g.terrain.drape.aerial = F.aerial; g.terrain.repaintDrapes(); this._again(); } }, g.terrain?.drape?.aerial ? 'Aerial photos (US): on' : 'Aerial photos (US): off'),
+      row(h('button', { class: F.placeNames !== false ? 'on' : '', onclick: () => { F.placeNames = F.placeNames === false; this._again(); } }, F.placeNames !== false ? 'Place names from the air: on' : 'Place names from the air: off'),
+        h('span', { class: 'muted' }, 'Names of cities, towns and villages over the map when you fly high.')),
+      row(h('button', { class: g.terrain?.drape?.aerial ? 'on' : '', onclick: () => { F.aerial = !(g.terrain.drape.aerial); g.terrain.drape.aerial = F.aerial; g.terrain.repaintDrapes(); this._again(); } }, g.terrain?.drape?.aerial ? 'Photo ground: on' : 'Photo ground: off'),
         h('span', { class: 'muted' }, { ok: 'Showing real aerial photos.', partial: 'Some photos still loading.', fail: "Photos aren't reachable from here (offline, or blocked inside the Claude app). Using the painted map.", none: 'Real aerial photos of the US ground and rooftops (public domain, USDA NAIP via USGS, about 2 m detail). Outside the US the painted map is used.' }[g.terrain?.drape?.aerialState || 'none'])),
       h('h3', {}, 'Time and weather'),
       row(h('button', { class: g.clock.scale === 1 ? 'on' : '', onclick: () => { F.fastDay = false; g.clock.scale = 1; g.clock.syncNow(); this._again(); } }, 'Real time'),
@@ -766,7 +771,7 @@ export class UI {
   _tAbout(b) {
     const g = this.g;
     b.append(h('p', {}, 'Meridian is a browser game: an original flying hero over the real Earth, with a faithful New York as the playable city. It combines ideas from your other games as system modules.'),
-      h('h3', {}, 'Data and credits'), h('div', { class: 'muted' }, `World: ${g.packs.world.header.sources}`), h('div', { class: 'muted' }, MAP_CREDITS), h('div', { class: 'muted' }, OBIS_CREDIT + ' · Buildings between cities: Overture Maps Foundation, OpenStreetMap contributors, Microsoft, Google Open Buildings and others (ODbL) · Land cover: © ESA WorldCover project 2020, contains modified Copernicus Sentinel data (CC BY 4.0), through Overture Maps · Prices, jobs and ages: World Bank Open Data (CC BY 4.0) · Traffic lights, street trees, lamps and statues: Overture Maps Foundation, OpenStreetMap contributors (ODbL) · Shop names are parodies made from OpenStreetMap points; no brand is affiliated with this game'), h('div', { class: 'muted' }, `New York: ${[].concat(g.packs.nyc?.header.sources || []).join('; ')}`), h('div', { class: 'muted' }, 'Global rivers and lakes: Natural Earth (public domain).'), h('div', { class: 'muted' }, 'Rendering: three.js (MIT). Storm front and atmospheric scattering: AllWeatherJS by Max Liebscher and contributors (MIT). Shore plants and reef-life meshes: selected forms baked from WeedsJS (MIT). Water optics, shoaling and swash: WateryJS (MIT).'),
+      h('h3', {}, 'Data and credits'), h('div', { class: 'muted' }, `World: ${g.packs.world.header.sources}`), h('div', { class: 'muted' }, MAP_CREDITS), h('div', { class: 'muted' }, STREAM_CREDITS), h('div', { class: 'muted' }, 'Ground from space: Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0 · City lights: NASA Earth Observatory, Suomi NPP VIIRS Black Marble · People per square kilometre: WorldPop 2020, CC BY 4.0'), h('div', { class: 'muted' }, OBIS_CREDIT + ' · Buildings between cities: Overture Maps Foundation, OpenStreetMap contributors, Microsoft, Google Open Buildings and others (ODbL) · Land cover: © ESA WorldCover project 2020, contains modified Copernicus Sentinel data (CC BY 4.0), through Overture Maps · Prices, jobs and ages: World Bank Open Data (CC BY 4.0) · Traffic lights, street trees, lamps and statues: Overture Maps Foundation, OpenStreetMap contributors (ODbL) · Shop names are parodies made from OpenStreetMap points; no brand is affiliated with this game'), h('div', { class: 'muted' }, `New York: ${[].concat(g.packs.nyc?.header.sources || []).join('; ')}`), h('div', { class: 'muted' }, 'Global rivers and lakes: Natural Earth (public domain).'), h('div', { class: 'muted' }, 'Rendering: three.js (MIT). Storm front and atmospheric scattering: AllWeatherJS by Max Liebscher and contributors (MIT). Shore plants and reef-life meshes: selected forms baked from WeedsJS (MIT). Water optics, shoaling and swash: WateryJS (MIT).'),
       h('h3', {}, 'Honest notes'), h('div', {}, 'The hero is original. Superman, his symbol and Metropolis belong to DC, so this game does not use them. Edit src/config/hero.js to change the look.'), h('div', {}, 'Crises are fictional scenarios between real countries. Vehicles and shells are generic. Nothing here is a prediction or a statement about real events.'));
   }
 

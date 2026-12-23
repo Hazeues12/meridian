@@ -3,6 +3,7 @@ import { fetchStarterMap, setInlineStarterMap } from './starter-map.js';
 // Web Worker: fetches OpenFreeMap vector tiles and decodes them off the main thread, so flying never hitches on a big city tile.
 import { decodeTile, transferablesOf } from './tiledecode.js';
 import { decodeRoadTile } from './road-tile.js';
+import { LOCAL } from './localmap.js'; import { localVector, realTile } from './local-tiles.js'; import { localCover } from './local-cover.js';
 import { PMTiles } from 'pmtiles';
 import { boxesOf, coverOf } from './suburb-tile.js';
 
@@ -22,7 +23,7 @@ function overture() {
 }
 const richTiles=new Map();
 function overtureTile(z,x,y,want,base) {
-  if(!want||z!==14)return Promise.resolve(null);
+  if(LOCAL||!want||z!==14)return Promise.resolve(null);
   const key=x+','+y;
   const old=richTiles.get(key);
   if(old&&old.expires>Date.now())return old.promise;
@@ -44,6 +45,11 @@ function overtureTile(z,x,y,want,base) {
 /** Lighter jobs for the land between cities: building boxes at any zoom, and ground cover. */
 async function areaJob(d) {
   const { id, kind, x, y, z, origin, base, cap } = d;
+  if (LOCAL && kind === 'boxes') { // the same buildings the full tiles will show, as light boxes; coarser squares join their four (or sixteen) tiles
+    const k = 2 ** (14 - z), parts = []; for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) { const b = await localVector(14, x * k + i, y * k + j, base); if (b) parts.push(boxesOf(b, x * k + i, y * k + j, 14, origin, Math.ceil(cap / k / k))); }
+    const n = parts.reduce((s, p) => s + p.big.length, 0), box = new Float32Array(n * 6), big = new Uint8Array(n); let o = 0; for (const p of parts) { box.set(p.box, o * 6); big.set(p.big, o); o += p.big.length; } self.postMessage({ id, tile: { x, y, z, box, big } }, [box.buffer, big.buffer]); return;
+  }
+  if (LOCAL) { const g = await localCover(x, y, z, base); self.postMessage({ id, tile: g }, [g.buffer]); return; }
   if (kind === 'boxes') { let buf; if (z === 14) buf = await overtureTile(14, x, y, true, base); else { const pm = await overture(); buf = (await pm.getZxy(z, x, y, AbortSignal.timeout(15000)))?.data; } const t = boxesOf(buf ? new Uint8Array(buf) : null, x, y, z, origin, cap); self.postMessage({ id, tile: t }, [t.box.buffer, t.big.buffer]); return; }
   await overture(); baseP ??= new PMTiles(ovUrl(ovRel, 'base')); const row = await baseP.getZxy(z, x, y, AbortSignal.timeout(15000)), g = coverOf(row?.data ? new Uint8Array(row.data) : null); self.postMessage({ id, tile: g }, [g.buffer]);
 }
@@ -71,13 +77,14 @@ self.onmessage = async (e) => {
   // nearby detail job waits longer for the optional polygons.
   const ovTile = bounded(overtureTile(z,x,y,wantOverture&&!roadsOnly,base),detail?17500:1800);
   try {
-    const r = await fetchStarterMap('vector', z, x, y, base) ?? await worldTile('vector',z,x,y,base,async()=>fetch(await urlFor(z,x,y),{signal:AbortSignal.timeout(12000)}));
+    const r = LOCAL ? await localVector(z,x,y,base).then((b)=>new Response(b,{status:200})) : await fetchStarterMap('vector', z, x, y, base) ?? await worldTile('vector',z,x,y,base,async()=>fetch(await urlFor(z,x,y),{signal:AbortSignal.timeout(12000)}));
     let buf = new Uint8Array(0);
     if (r.ok) buf = new Uint8Array(await r.arrayBuffer());
     else if (r.status !== 404 && r.status !== 204) throw new Error(`tile ${r.status}`);
     if(roadsOnly){if(!buf.byteLength)throw Error('No mapped road tile');const tile=decodeRoadTile(buf,x,y,z,origin);self.postMessage({id,tile},transferablesOf(tile));return;}
     const extra=await ovTile;
     const tile = detail&&!extra ? null : decodeTile(buf, x, y, z, origin,{overture:extra,onlyNew:detail,heightsOnly:!detail});
+    if(LOCAL&&tile)tile.estimated=!(await realTile(x,y,base));
     self.postMessage({ id, tile }, tile?transferablesOf(tile):[]);
   } catch (err) {
     self.postMessage({ id, error: String(err && err.message || err) });

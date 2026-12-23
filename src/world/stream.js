@@ -222,7 +222,7 @@ export class WorldStream {
     if(r.state!=='ready')return {mode:'overview',roads:0,buildings:0};
     const roads=r.tile?.arrays?.r_class?.length??0,mapOnly=r.tile?.arrays?.u_kind?.length??0,buildings=(r.blk?.n??0)+(r.extra?.blk.n??0);
     const natural=(r.tile?.arrays?.w_poly?.length??0)>1||(r.tile?.arrays?.p_poly?.length??0)>1;
-    return {mode:roads||buildings||mapOnly?'mapped':natural?'open':'overview',roads,buildings,...(mapOnly?{mapOnly}:{}),...(r.tile?.stats?.serviceRoads?{serviceRoads:r.tile.stats.serviceRoads}:{}),...(r.tile?.stats?.restrictedRoads?{restrictedRoads:r.tile.stats.restrictedRoads}:{}),...(r.tile?.baked?{roadSource:r.roadDetail?'OSM detail + baked buildings':'baked snapshot'}:{}),...(r.extra?{supplement:r.extra.blk.n}:{}),...(r.tile?.stats?.addedFromLINZ?{localFootprints:r.tile.stats.addedFromLINZ}:{})};
+    return {mode:roads||buildings||mapOnly?'mapped':natural?'open':'overview',roads,buildings,...(r.tile?.estimated?{estimated:true}:{}),...(mapOnly?{mapOnly}:{}),...(r.tile?.stats?.serviceRoads?{serviceRoads:r.tile.stats.serviceRoads}:{}),...(r.tile?.stats?.restrictedRoads?{restrictedRoads:r.tile.stats.restrictedRoads}:{}),...(r.tile?.baked?{roadSource:r.roadDetail?'OSM detail + baked buildings':'baked snapshot'}:{}),...(r.extra?{supplement:r.extra.blk.n}:{}),...(r.tile?.stats?.addedFromLINZ?{localFootprints:r.tile.stats.addedFromLINZ}:{})};
   }
 
   /** Loaded tiles whose box comes within m metres of (x,z). */

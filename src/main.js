@@ -31,7 +31,8 @@ import { GameClock } from './core/clock.js';
 import { loadFromStorage, saveToStorage, clearSaveStorage } from './core/save.js';
 import { loadPacks } from './data/loader.js';
 import { HeightField } from './world/heightfield.js';
-import { Terrain } from './world/terrain.js';
+import { PlaceLabels } from './ui/placelabels.js';
+import { Terrain, NIGHT } from './world/terrain.js';
 import { DrapeClient } from './world/drapeclient.js';
 import { FarCity } from './world/farcity.js';
 import { Breakables, BREAK_YARD } from './world/breakables.js';
@@ -735,6 +736,8 @@ export class Game {
     this.terrain.update(fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vz));
     this.debris.update(dt, fs);
     { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0); if (sp > 90 && !this.driving && !fs.depth) this._flyby(fs, sp); }
+    NIGHT.value = this.sky.uniforms.uNight.value;
+    (this.placeLabels ??= new PlaceLabels(this, LOW_POWER)).update(dt);
     this.farCity.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), this.sky.uniforms.uNight.value);
     { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), alt = this.camera.position.y; this.suburbs.update(dt, hero, fs, sp, alt); this.forest.update(dt, this.camera.position, sp); }
     this.city.update(fs.x, fs.z, LOW_POWER ? 4 : 6); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
@@ -1051,7 +1054,7 @@ export class Game {
     };
     { // steady frame rate: lower the resolution a step when frames run long (not in automated tests, which run slowly on purpose)
       const auto = !navigator.webdriver && this.state.flags.autoRes !== false;
-      this.governor = new Governor((k) => { this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.gfx.q.ratio) * k); this.gfx.resize(); }, { target: LOW_POWER ? 33.4 : 16.7 });
+      this.governor = new Governor((k) => { this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.gfx.q.ratio) * k); this.gfx.resize(); }, { target: LOW_POWER ? 33.4 : 16.7, floor: LOW_POWER ? 0.7 : 0 });
       this.governor.enabled = auto;
       if (!navigator.webdriver) this.renderer.debug.checkShaderErrors = false; // reading shader logs stalls parallel compiling
       // build the solar system and compile its shaders while nothing is happening, so leaving Earth doesn't freeze

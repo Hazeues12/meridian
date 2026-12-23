@@ -1,6 +1,7 @@
 // Rendering quality. Low keeps phones fast; Medium adds sun shadows near the hero, filmic tone mapping and sky reflections;
 // High adds sharper, farther shadows, full-resolution rendering and bloom so lit windows glow at night.
 import { WaterLens } from './water-lens.js';
+import { TOUCH } from '../core/device.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -8,7 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 export const QUALITY = [
-  { name: 'Low', shadows: 0, ratio: 1, bloom: false },
+  { name: 'Low', shadows: 0, ratio: TOUCH ? 1.4 : 1, bloom: false },
   { name: 'Medium', shadows: 1024, shadowR: 260, ratio: 1.25, bloom: false },
   { name: 'High', shadows: 2048, shadowR: 420, ratio: 2, bloom: true },
 ];

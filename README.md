@@ -116,6 +116,9 @@ The [starter manifest](data/starter-map/manifest.json) lists the exact source sn
 | live | Cloth cape | ~1.4 kg cloth pushed by air from your motion plus the real wind; folds, flaps, slides over the body. Walls and roofs push it back out. |
 | live | Real time, seasons and time zones | Real date and time, sun at your exact longitude, local time zone in the HUD, winter colours by latitude and hemisphere; fast-day option. |
 | live | Built-in city maps | Offline street-level coverage around eight city centers, plus the larger New York pack. World map → Built-in city maps. |
+| partial | Packed Earth in the Claude app copy | That copy may not download maps, so satellite ground, NASA city lights, elevation, water, main roads, place names and population travel with it for the whole planet. New York and about 45 big cities have real streets and buildings; elsewhere side streets and houses are estimates placed from real population, and the status card says so. The live site has the real street map everywhere |
+| live | City lights on the ground at night | Towns, streets and motorways glow from low flight to the edge of space; brightness from NASA Black Marble 2016, gathered onto mapped roads close up. Painted light: it does not light walls |
+| live | Place names from the air | Cities, towns and villages named over the map from about 450 m up; only big cities from very high. Can be switched off |
 | live | Aerial photos of the ground (US) | Public-domain aerial photos (USDA NAIP via USGS, ~2 m as served) under painted roads and water, all 50 states and Puerto Rico; low buildings near you get their real roof colours. Painted map elsewhere, offline, or inside the Claude app. |
 | live | Live weather and clouds | Current weather where you are (Open-Meteo, or the US National Weather Service): rain, snow, fog, storms, real wind, cloud cover, snow on the ground. Clouds drift with the wind and part when you fly through. Simulated inside the Claude app or offline. |
 | live | Building heights and missing buildings | Nearby tiles can add Overture Maps footprints after base roads and buildings are playable. Added geometry gets collision and counts against a device budget. Slow enrichment never prevents base play. Many mapped heights are unknown and estimated. |
@@ -198,6 +201,8 @@ Conventions worth knowing: local frame is x east, y up, z south, in meters (`src
 and include the logdepth chunks in custom shaders; `game.skipRender = true` makes many-step simulation in tests fast.
 
 ## Data and credits
+
+City lights at night: NASA Earth Observatory, Suomi NPP VIIRS Black Marble 2016 (public domain). Packed Earth: Sentinel-2 cloudless 2016 by EOX IT Services GmbH (CC BY 4.0, contains modified Copernicus Sentinel data 2016), WorldPop 2020 1 km population (CC BY 4.0), OpenStreetMap contributors (ODbL) through OpenFreeMap, AWS Terrain Tiles.
 
 - Bridges: kind, span, height and clearance from [Wikidata](https://www.wikidata.org/) (CC0), fetched with `tools/fetch-bridges.py`; `tools/audit-roads.mjs` checks headroom and grades on random real tiles.
 - Buildings, roads, water, parks and place names: © OpenStreetMap contributors (ODbL), served by OpenFreeMap. Elevation: AWS Terrain Tiles (USGS 3DEP, SRTM, GEBCO and others).

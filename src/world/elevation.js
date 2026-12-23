@@ -1,4 +1,5 @@
 import { worldTile } from '../data/world-tile-cache.js';
+import { LOCAL, localHeights } from '../data/localmap.js';
 import { fetchStarterMap, starterMapBase } from '../data/starter-map.js';
 // Real elevation anywhere, streamed from AWS Terrain Tiles (Terrarium PNGs: USGS 3DEP in the US, SRTM / GEBCO elsewhere).
 // Three zooms: z12 (~30 m pixels) close to the hero, z9 (~240 m) out to the horizon rings, z6 (~2 km) for the far ring.
@@ -116,6 +117,7 @@ export class ElevationStream {
 let _canvas = null;
 async function defaultLoader(z,x,y,signal) {
   const base=starterMapBase();
+  if(LOCAL)return localHeights(z,x,y,base);
   const ctl=new AbortController(),abort=()=>ctl.abort();
   if(signal?.aborted)abort();
   else signal?.addEventListener('abort',abort,{once:true});

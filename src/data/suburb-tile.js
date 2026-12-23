@@ -13,14 +13,14 @@ export function boxesOf(buf, x, y, z, origin, cap = 9000) {
   const L = buf?.length ? new VectorTile(new PbfReader(buf)).layers.building : null, rows = []; if (L) {
     const at = mapper(x, y, z, origin), E = L.extent;
     for (let i = 0; i < L.length; i++) {
-      const ft = L.feature(i), p = ft.properties; if (ft.type !== 3 || p.is_underground === true || p.has_parts === 'x') continue; const osm = /OpenStreetMap/i.test(String(p['@geometry_source'] || ''));
+      const ft = L.feature(i), p = ft.properties; if (ft.type !== 3 || p.is_underground === true || p.has_parts === 'x') continue; const osm = p.render_height !== undefined || /OpenStreetMap/i.test(String(p['@geometry_source'] || ''));
       for (const ring of ft.loadGeometry()) {
         let ar = 0, sx = 0, sy = 0; const n = ring.length - 1; if (n < 3) continue; for (let k = 0; k < n; k++) { ar += ring[k].x * ring[k + 1].y - ring[k + 1].x * ring[k].y; sx += ring[k].x; sy += ring[k].y; } if (ar <= 0) continue; // holes wind the other way
         const cu = sx / n / E, cv = sy / n / E; if (cu < 0 || cv < 0 || cu >= 1 || cv >= 1) continue; // the neighbouring tile has it
         const pts = ring.slice(0, n).map((q) => at(q.x / E, q.y / E)); let best = 0, ang = 0; for (let k = 0; k < n; k++) { const q = pts[(k + 1) % n], dx = q[0] - pts[k][0], dz = q[1] - pts[k][1], l = dx * dx + dz * dz; if (l > best) { best = l; ang = Math.atan2(dz, dx); } }
         const c = Math.cos(ang), s = Math.sin(ang); let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9; for (const [px, pz] of pts) { const u = px * c + pz * s, v = -px * s + pz * c; a0 = Math.min(a0, u); a1 = Math.max(a1, u); b0 = Math.min(b0, v); b1 = Math.max(b1, v); }
         let w = a1 - a0, d = b1 - b0; if (w < 2.5 || d < 2.5 || w > 900 || d > 900) continue; const um = (a0 + a1) / 2, vm = (b0 + b1) / 2, mx = um * c - vm * s, mz = um * s + vm * c, area = w * d;
-        let h = Number(p.height); if (!(h > 0)) { const f = Number(p.num_floors); h = f > 0 ? f * 3.2 + 1 : area > 2500 ? 9 : area > 600 ? 7 : 4.2 + rnd(Math.round(mx), Math.round(mz)) * 2.4; }
+        let h = Number(p.height ?? p.render_height); if (!(h > 0)) { const f = Number(p.num_floors); h = f > 0 ? f * 3.2 + 1 : area > 2500 ? 9 : area > 600 ? 7 : 4.2 + rnd(Math.round(mx), Math.round(mz)) * 2.4; }
         if (d > w) { [w, d] = [d, w]; ang += Math.PI / 2; } rows.push([mx, mz, w, d, ang, Math.min(500, h), osm && (h >= 10 || area >= 800) ? 1 : 0, area * h]);
       }
     }

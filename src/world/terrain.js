@@ -1,3 +1,4 @@
+import { LOCAL } from '../data/localmap.js';
 import { PreciseCoast } from './precise-coast.js';
 import { animateWater } from './water.js';
 // Real terrain: nested LOD rings of chunk meshes sampled from the analytic HeightField.
@@ -20,7 +21,8 @@ export function applyCurvature(material) {
 }
 
 /** Terrain material with a painted real-map image over the vertex colours: where the map is transparent the terrain colour shows. */
-export function drapeMaterial(tex) {
+export const NIGHT = { value: 0 }; // 0 day, 1 night: the ground's city lights (main.js keeps it in step with the sky)
+export function drapeMaterial(tex, glow = null) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, map: tex });
   m.onBeforeCompile = (sh) => {
     applySeason(sh);
@@ -28,17 +30,18 @@ export function drapeMaterial(tex) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <map_fragment>', 'vec4 tx_ = texture2D( map, vMapUv ); diffuseColor.rgb = mix( diffuseColor.rgb * vColor.rgb, tx_.rgb, tx_.a );')
       .replace('#include <color_fragment>', '');
+    if (glow) { sh.uniforms.uGlow = { value: glow }; sh.uniforms.uNightG = NIGHT; sh.fragmentShader = 'uniform sampler2D uGlow; uniform float uNightG;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += texture2D( uGlow, vMapUv ).rgb * uNightG * 1.15;'); }
   };
-  m.customProgramCacheKey = () => 'curv-drape';
+  m.customProgramCacheKey = () => (glow ? 'curv-drape-glow' : 'curv-drape');
   return m;
 }
 
 // Map image per level: zoom of the vector tiles painted, and image size (smaller on phones). Level 1 shows every street.
 export const DRAPE = [
-  { zoom: 14, px: LOW_POWER ? 256 : 512 },
-  { zoom: 12, px: LOW_POWER ? 512 : 1024 },
-  { zoom: 10, px: LOW_POWER ? 384 : 768 },
-  { zoom: 6, px: LOW_POWER ? 256 : 512 },
+  { zoom: 14, px: LOW_POWER ? 256 : 512, glow: 256 },
+  { zoom: 12, px: LOW_POWER ? 512 : 1024, glow: LOW_POWER ? 512 : 1024 },
+  { zoom: 10, px: LOW_POWER ? 384 : 768, glow: LOW_POWER ? 512 : 768 },
+  { zoom: LOCAL ? 7 : 6, px: LOW_POWER ? 256 : 512, glow: LOW_POWER ? 384 : 512 },
 ];
 
 const LEVELS = [
@@ -138,13 +141,15 @@ export class Terrain {
   }
   _dropDrape(key) {
     const d = this.drapes.get(key); if (!d) return;
-    d.tex?.dispose(); d.mat?.dispose(); d.bitmap?.close?.();
+    d.tex?.dispose(); d.glow?.dispose(); d.mat?.dispose(); d.bitmap?.close?.(); d.glowBitmap?.close?.();
     this.drapes.delete(key);
   }
   hasAerial(x,z){
     const S=LEVELS[0].size,k=`0:${Math.floor(x/S)}:${Math.floor(z/S)}`;
     return this.drapes.get(k)?.aerial==='ok';
   }
+  /** Settlements named on the ground images that are up: [{ name, cls, x, z }]. */
+  placeNames() { const out = []; for (const d of this.drapes.values()) if (d.places) out.push(...d.places); return out; }
   /** Map images ready for a level, for the minimap: [{ bitmap, x0, z0, S }]. */
   drapeImages(k) {
     const out = [], S = LEVELS[k].size;
@@ -166,14 +171,15 @@ export class Terrain {
       const previous=this.drapes.get(key);
       const job = { ...previous, loading: true },frame=this.frame;
       this.drapes.set(key, job); this.drapeInflight++;
-      this.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size, px: D.px, zoom: D.zoom, streetMeshes:w.k===0 })
+      this.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size, px: D.px, zoom: D.zoom, glow: D.glow, sea: w.k >= 2, streetMeshes:w.k===0 })
         .then((res) => {
-          if (this.drapes.get(key)!==job || !this.chunks.has(key)) { res.bitmap.close?.(); return; }
+          if (this.drapes.get(key)!==job || !this.chunks.has(key)) { res.bitmap.close?.(); res.glow?.close?.(); return; }
           const tex = new THREE.Texture(res.bitmap);
           tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
-          const mat = this._withSea(drapeMaterial(tex));
+          let glow = null; if (res.glow) { glow = new THREE.Texture(res.glow); glow.flipY = false; glow.colorSpace = THREE.SRGBColorSpace; glow.anisotropy = 4; glow.needsUpdate = true; }
+          const bare = drapeMaterial(tex, glow); if (glow && res.sea) bare.userData.seaMask = true; const mat = this._withSea(bare);
           this._dropDrape(key);
-          this.drapes.set(key, { tex, mat, bitmap: res.bitmap,aerial:res.aerial, retryAt: res.partial ? Date.now()+45000 : 0 }); this.chunks.get(key).material = mat; this.stats.drapes++;
+          this.drapes.set(key, { tex, glow, mat, bitmap: res.bitmap, glowBitmap: res.glow, places: res.places,aerial:res.aerial, retryAt: res.partial ? Date.now()+45000 : 0 }); this.chunks.get(key).material = mat; this.stats.drapes++;
         })
         .catch(() => { if (this.drapes.get(key)===job && this.chunks.has(key)) { this.drapes.set(key, { ...previous, retryAt: Date.now()+45000 }); this.stats.drapeFailed++; } })
         .finally(() => { if(this.frame===frame)this.drapeInflight--; });

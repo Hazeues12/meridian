@@ -253,7 +253,10 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
       ${ocean ? 'if (vWater.x > .54 && (shoreMask<0. || shoreMask>=.5 || vWater.z>.5)) { if(uSubmerged>.5){ vec2 p=vWaterPos.xz; float fines=sin(p.x*2.4+cos(p.y*2.1))*.08; float a=sin(p.x*.81+sin(p.y*.75+uWaterTime*.56)+uWaterTime*.9), b=sin(p.y*.95+cos(p.x*.61+uWaterTime*.5)-uWaterTime*.68); float caustic=pow(max(0.,a*b),5.)*exp(min(0.,vWaterPos.y)*.054); float lamp=uDiveLight.y*(1.-smoothstep(.8,max(2.,uDiveLight.z),length(cameraPosition-vWaterPos))); float contour=1.-smoothstep(.025,.12,abs(fract(vWaterPos.y*.9+.5)-.5)); vec3 sand=mix(vec3(.24,.26,.14),uMarineColor,.17); outgoingLight=sand*(.11+uDiveLight.x*(.66+caustic*.54)+fines)+lamp*(vec3(.06,.15,.15)+contour*vec3(.02,.045,.04)); } else outgoingLight = mix(outgoingLight,shadeWater(outgoingLight,vWater.z>.5?3.0:1.0),(shoreMask>=.5&&vWater.z<.5)?1.:smoothstep(.54,.96,vWater.x)); }' :
       'outgoingLight = shadeWater(outgoingLight,vWater.x);'}
       #include <opaque_fragment>`);
+    if (this.userData.seaMask) { // far ground (world/terrain.js): the mapped shoreline decides sea or land for every pixel, not for every 2 km triangle
+      shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'float seaAt_;\nvoid main() {\n seaAt_ = 1. - texture2D(uGlow, vMapUv).a;').replaceAll('vWater.x', 'seaAt_');
+    }
   };
-  material.customProgramCacheKey = () => key + (ocean ? '-animated-sea' : '-animated-water') + (lowPower ? '-low' : '') + (precise ? '-precise' : '');
+  material.customProgramCacheKey = () => key + (material.userData.seaMask ? '-mask' : '') + (ocean ? '-animated-sea' : '-animated-water') + (lowPower ? '-low' : '') + (precise ? '-precise' : '');
   return material;
 }
