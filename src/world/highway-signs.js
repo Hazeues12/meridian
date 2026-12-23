@@ -178,7 +178,12 @@ export function planHighwaySigns(T,cam,{limit=25,radius=600,ground=()=>0,water=(
     // just below a bridge which occludes the printed destination.
     for(let k=0;k<=24;k+=4){
      const t=k/24,sight=by+(y+1.65-by)*t;
-     if(risk(bx-q.hx*k,bz-q.hz*k,sight-.7,sight+.7)){obstruction=true;break;}
+     const sx=bx-q.hx*k,sz=bz-q.hz*k;
+     // Verified by the elevated Chicago interchange review: avoid a
+     // higher crossing directly over this approach even when a narrow
+     // center ray happens to pass underneath it. The sign should be
+     // visible from ordinary chase-camera and driver viewpoints.
+     if(risk(sx,sz,sight-.7,sight+.7)||risk(sx,sz,y+2.35,by+h*.5+3)){obstruction=true;break;}
     }
     if(obstruction)continue;
     placed={...q,x:q.x,z:q.z,px,pz,base,bx,bz,by,w:width,h,yaw:Math.atan2(-q.hx,-q.hz),style:guideStyle(region.id,express(T,q.p),q.turn!=='straight'),freeway,country:region.id??0};
