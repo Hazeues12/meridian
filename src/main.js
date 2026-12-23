@@ -74,6 +74,8 @@ import { Bolts } from './fx/bolts.js';
 import { Arcs } from './sim/arcs.js';
 import { Plot } from './sim/plot.js';
 import { Market } from './world/market.js';
+import { SpeedTest } from './core/speed-test.js';
+import { Voice } from './game/voice.js';
 import { loadRates } from './data/currency.js';
 import { LOCAL } from './data/localmap.js';
 import { WorldStream, mergeRoads, mergeRoadsSteps } from './world/stream.js';
@@ -396,12 +398,13 @@ export class Game {
     this.japan = new Japan(this, this.areaNet, { low: LOW_POWER, light: LIGHT && TOUCH }); // Japan's surveyed building shapes
     this.ocean = new OceanLife(this.scene, { low: LOW_POWER, light: LIGHT }); this.ocean.reset(this.frame); this.ocean.drawn = (x, z) => (this.terrain.group.visible ? this.terrain.surfaceAt(x, z) : NaN);
     this.seaCities = new SeaCities(this, { low: LOW_POWER }); // Atlantis, and the ocean hero's own city
-    this.town = new TownLife(this); // shops, signs, traffic lights, people and their days
+    this.voice = new Voice(this); this.speedTest = new SpeedTest(this); this.town = new TownLife(this); // shops, signs, traffic lights, people and their days
     this.audio = new GameAudio(this); this.streetSound = new StreetSound(this.audio); this.audio.restoreCatalog?.();
     const pushNews = (text) => { this.news.unshift({ t: this.clock.t, text }); if (this.news.length > 8) this.news.length = 8; };
     this.bus.on('incident:start', ({ incident: i }) => pushNews(i.type==='bridge' ? 'CHICAGO DISPATCH: Four people stranded on DuSable Bridge.' : i.tier && i.tier !== 3 && i.tier !== 4 ? `${i.tier <= 2 ? 'POLICE BLOTTER' : 'BREAKING'}: ${(INCIDENT_TYPES[i.type]?.label || 'trouble').toLowerCase()} ${nearPlace(i.place)}` : `BREAKING: ${i.type === 'armored' ? 'armored truck on the run' : i.type === 'villain' ? 'machine rampaging' : i.type === 'hostage' ? 'hostage situation' : i.type === 'storm' ? 'storm surge' : i.type === 'flood' ? 'water main burst' : i.type === 'crash' ? 'multi-car pileup' : i.type === 'collapse' ? 'building failing' : 'tower on fire'} ${nearPlace(i.place)}`));
     this.bus.on('incident:end', ({ headline }) => pushNews(headline));
     this.bus.on('bridge:saved', (e) => { this.rep.record({ kind: 'rescue', district: dist(e.pos[0], e.pos[2]), weight: Math.min(12, 3 + e.metres / 60), t: this.clock.t }); pushNews(`${e.name || 'Bridge'} held up by hand and welded back. Everyone walked off.`); this.heroics?.growth.add('strength', 60); });
+    this.bus.on('train:derailed', (e) => { pushNews(`A ${e.name} has come off the rails with ${e.aboard} aboard. The line is closed while crews clear it.`); this.traffic.panic(e.pos, 160); });
     this.bus.on('bridge:broken', (e) => pushNews(`${e.name || 'A bridge'} is down: ${e.metres} metres lost. Crews are on their way.`)); this.bus.on('bridge:repaired', (e) => pushNews(`${e.name || 'Bridge'} reopens after repairs.`));
     this.bus.on('incident:rep', (e) => this.rep.record({ ...e, t: this.clock.t }));
     const dist = (x, z) => { const ll = this.frame.toLL(x, z); return districtLL(ll.lat, ll.lon); };
@@ -1257,7 +1260,7 @@ export class Game {
       this._raf = requestAnimationFrame(loop);
       const dt = (t - this._last) / 1000; this._last = t;
       if(this._contextLost||document.hidden)return;
-      this.guard.run(() => this.step(dt));
+      const cpu0 = performance.now(); this.guard.run(() => this.step(dt)); if (this.speedTest.on) this.guard.run(() => this.speedTest.frame(dt, performance.now() - cpu0));
       if(!document.hidden&&this.renderer.info.render.frame>0)this.perfReport.frame(dt*1000,this.city.stats.cells>0,!this.paused&&!this.creator?.open);
       this._startSurvey?.();
       this.governor?.frame(dt * 1000);

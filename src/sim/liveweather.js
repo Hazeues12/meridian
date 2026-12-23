@@ -1,5 +1,5 @@
 // Live weather where the hero is. Open-Meteo (worldwide) first; in the US the National Weather Service's latest station
-// observation as a backup. Returns one normalised reading, or null (offline, blocked inside the Claude app, rate-limited).
+// observation, and everywhere the Norwegian Meteorological Institute's forecast for this hour, as backups. Returns one normalised reading, or null (offline, blocked inside the Claude app, rate-limited).
 // Pure apart from fetch, so tests can pass a fake.
 
 const OM = (lat, lon) => `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&current=temperature_2m,precipitation,rain,showers,snowfall,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,weather_code,snow_depth,visibility&wind_speed_unit=ms`;
@@ -48,6 +48,16 @@ export function fromNWS(p) {
   };
 }
 
+const MET = (lat, lon) => `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat.toFixed(2)}&lon=${lon.toFixed(2)}`; // two decimals, as they ask, so answers can be shared
+/** MET Norway's forecast (this hour's entry) to a reading. */
+export function fromMet(j, now = Date.now()) {
+  const L = j?.properties?.timeseries; if (!Array.isArray(L) || !L.length) return null; let e = L[0]; for (const q of L) if (Date.parse(q.time) <= now) e = q; else break;
+  const d = e.data?.instant?.details, n = e.data?.next_1_hours ?? e.data?.next_6_hours; if (!d || !Number.isFinite(d.air_temperature)) return null;
+  const s = String(n?.summary?.symbol_code || ''), mm = (n?.details?.precipitation_amount || 0) / (e.data?.next_1_hours ? 1 : 6), cloud = (d.cloud_area_fraction ?? 0) / 100;
+  const kind = /thunder/.test(s) ? 'storm' : /snow|sleet/.test(s) ? 'snow' : /rain/.test(s) ? 'rain' : /fog/.test(s) ? 'fog' : cloud > 0.9 ? 'overcast' : cloud > 0.25 ? 'cloudy' : 'clear';
+  return { kind, temp: d.air_temperature, cloud, rain: kind === 'rain' || kind === 'storm' ? Math.min(1, mm / 6 + 0.25) : 0, snow: kind === 'snow' ? Math.min(1, mm / 2 + 0.25) : 0, snowDepth: null, windSpeed: d.wind_speed ?? 0, windFrom: d.wind_from_direction ?? 0, gust: d.wind_speed_of_gust ?? 0, fog: kind === 'fog' ? 0.9 : 0, source: 'MET Norway' };
+}
+
 export class LiveWeather {
   constructor(fetchJson = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(String(r.status)); return r.json(); }) {
     this.fetchJson = fetchJson; this.reading = null; this.at = null; this.busy = false; this.lastTry = -1e12; this.failed = 0;
@@ -61,14 +71,15 @@ export class LiveWeather {
     this.busy = true; this.lastTry = now;
     try {
       let r = null;
-      try { r = fromOpenMeteo(await this.fetchJson(OM(lat, lon))); } catch { r = null; }
-      if (!r && lat > 18 && lat < 72 && lon > -170 && lon < -60) {
+      if (now >= (this.omOff ?? 0)) try { r = fromOpenMeteo(await this.fetchJson(OM(lat, lon))); } catch (e) { r = null; if (String(e?.message).includes('429')) this.omOff = now + 3600e3; } // out of free requests: leave it alone for an hour
+      if (!r && lat > 18 && lat < 72 && lon > -170 && lon < -60) try {
         const pt = await this.fetchJson(`https://api.weather.gov/points/${lat.toFixed(4)},${lon.toFixed(4)}`);
         const st = await this.fetchJson(pt.properties.observationStations);
         const id = st.features?.[0]?.properties?.stationIdentifier;
         if (id) r = fromNWS((await this.fetchJson(`https://api.weather.gov/stations/${id}/observations/latest`)).properties);
         if (r) r.station = id;
-      }
+      } catch { r = null; }
+      if (!r) r = fromMet(await this.fetchJson(MET(lat, lon)), now);
       if (!r) throw new Error('no weather');
       this.reading = r; this.at = { lat, lon, t: now }; this.failed = 0;
     } catch { this.failed++; } finally { this.busy = false; }

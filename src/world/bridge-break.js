@@ -4,6 +4,7 @@
 // and crews rebuild them from both ends (bridge-hold.js has the timing, and the moment before a long span falls, when it can still be held up).
 import * as THREE from 'three';
 import { halfWidth } from './citygeo.js';
+import { BridgeWires } from './bridge-wires.js';
 import { BridgeHold, HANG_MIN, craneGeometry, rebuilt } from './bridge-hold.js';
 
 const REACH = 620, CAP = 300, PANEL = 20, G = 9.81, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -60,7 +61,7 @@ export class BridgeBreak {
     for (const p of h.pieces) p.delay = Math.random() * 0.25 + Math.abs(p.s) / 90; this._down(q, h.info, 0);
   }
 
-  update(dt) {
+  update(dt) { (this.wires ??= new BridgeWires(this.g)).update();
     const g = this.g, fs = g.fs; if (this.hold) this._hold(Math.min(dt, 0.05)); if (this.shutFor !== g.traffic) this._shut(); if ((this.rt = (this.rt ?? 0) - dt) <= 0) { this.rt = 5; if (!g.space?.active) this._repair(); if ((this.tt = (this.tt ?? 0) + 1) % 12 === 0) this.trouble(); } if (this.pieces.length) this._fall(Math.min(dt, 0.05));
     this.t -= dt; if (this.t > 0 || g.space?.active) return; this.t = 0.8; let stamp = 0; for (const r of g.city.recs.values()) if (r.cell && Math.hypot(r.b.cx - fs.x, r.b.cz - fs.z) < REACH + r.b.r) stamp += (r.cell.stamp ??= ++this.n || (this.n = 1)) * 7 + (r.cell.detail ? 3 : 1);
     const a = this.at; if (a && a.stamp === stamp && Math.hypot(fs.x - a.x, fs.z - a.z) < 170) return; this.at = { stamp, x: fs.x, z: fs.z }; this._solids();

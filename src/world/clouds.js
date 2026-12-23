@@ -3,18 +3,13 @@
 // and the view fills with mist while you are inside. Lit by the sun (bright tops, grey bases), dark and low in storms.
 import * as THREE from 'three';
 import { LOW_POWER } from '../core/device.js';
+import PUFFS from '../data/local/puffs.js';
 
-const CLUSTERS = 110, PER = LOW_POWER ? 9 : 15, FIELD = 26000; // clusters wrap around the hero within +-FIELD metres
+const CLUSTERS = 110, PER = LOW_POWER ? 10 : 16, FIELD = 26000; // clusters wrap around the hero within +-FIELD metres
 
 function puffTexture() {
-  const S = 128, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
-  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 26; i++) { // overlapping soft blobs make a lumpy puff
-    const r = S * (0.12 + rnd() * 0.2), x = S / 2 + (rnd() - 0.5) * S * 0.42, y = S / 2 + (rnd() - 0.5) * S * 0.32;
-    const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  const t = new THREE.Texture(); t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+  if (typeof Image !== 'undefined') { const im = new Image(); im.onload = () => { t.image = im; t.needsUpdate = true; }; im.src = PUFFS; } return t;
 }
 
 export class Clouds {
@@ -31,30 +26,33 @@ export class Clouds {
     geo.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
     geo.setIndex([0, 1, 2, 0, 2, 3]);
     this.aC = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    this.aS = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage); // size, alpha
+    this.aS = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage); // size, alpha, which puff
+    this.order = Uint16Array.from({ length: n }, (_, i) => i); this.far = new Float32Array(n); this.sortT = 0;
     geo.setAttribute('aC', this.aC); geo.setAttribute('aS', this.aS); geo.instanceCount = n;
     this.u = { map: { value: puffTexture() }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uShade: { value: new THREE.Color(0.7, 0.72, 0.78) }, uFogCol: { value: new THREE.Color() }, uFogD: { value: 1 / 30000 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uBase: { value: 1600 } };
     this.mat = new THREE.ShaderMaterial({
       uniforms: this.u, transparent: true, depthWrite: false,
       vertexShader: `#include <common>
         #include <logdepthbuf_pars_vertex>
-        attribute vec3 aC; attribute vec2 aS; varying vec2 vUv; varying float vA; varying float vLit; varying float vD; varying float vS; uniform vec3 uSunDir; uniform float uBase;
+        attribute vec3 aC; attribute vec3 aS; varying vec2 vUv; varying float vA; varying float vHigh; varying float vD; varying vec3 vSun; varying vec2 vRot; varying float vFlip; varying vec2 vCell; varying float vBack; uniform vec3 uSunDir; uniform float uBase;
         void main() {
-          float id = float(gl_InstanceID), an = id * 2.399, cs = cos(an), sn = sin(an); vec2 q = position.xy; vUv = vec2(q.x * cs - q.y * sn, q.x * sn + q.y * cs) * 1.05 + 0.5; vA = aS.y; vS = fract(id * 0.618);
-          vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+          float id = aS.z, an = (fract(id * 0.618) - 0.5) * 0.7, cs = cos(an), sn = sin(an); vec2 q = position.xy; vFlip = mod(id, 2.0) < 1.0 ? 1.0 : -1.0; vec2 r = vec2(q.x * cs - q.y * sn, q.x * sn + q.y * cs); r.x *= vFlip; vUv = r + 0.5; vRot = vec2(cs, sn); vCell = vec2(mod(floor(id * 0.5), 2.0), mod(floor(id * 0.25), 2.0)); vA = aS.y;
+          vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), back = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
           vec3 wp = aC + (right * position.x + up * position.y) * aS.x;
-          float high = clamp((wp.y - uBase) / 620.0, 0.0, 1.0), side = dot(normalize(right * position.x + up * position.y + vec3(1e-4)), uSunDir) * 0.5 + 0.5; vLit = clamp(0.12 + 0.62 * smoothstep(0.0, 0.75, high) + 0.42 * side * (0.45 + 0.55 * high), 0.0, 1.0); // grey flat base, sunlit crown and sunward side
+          vHigh = clamp((wp.y - uBase) / 620.0, 0.0, 1.0); vSun = vec3(dot(right, uSunDir), dot(up, uSunDir), dot(back, uSunDir)); vBack = pow(clamp(dot(normalize(aC - cameraPosition), uSunDir), 0.0, 1.0), 6.0); // looking toward the sun: thin edges glow
           vec4 mv = viewMatrix * vec4(wp, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv;
           #include <logdepthbuf_vertex>
         }`,
       fragmentShader: `#include <common>
         #include <logdepthbuf_pars_fragment>
         uniform sampler2D map; uniform vec3 uSunCol; uniform vec3 uShade; uniform vec3 uFogCol; uniform float uFogD;
-        varying vec2 vUv; varying float vA; varying float vLit; varying float vD; varying float vS;
+        varying vec2 vUv; varying float vA; varying float vHigh; varying float vD; varying vec3 vSun; varying vec2 vRot; varying float vFlip; varying vec2 vCell; varying float vBack;
         void main() {
           #include <logdepthbuf_fragment>
-          if (vUv.x < 0. || vUv.y < 0. || vUv.x > 1. || vUv.y > 1.) discard; vec4 t = texture2D(map, vUv); float wisp = texture2D(map, fract(vUv * 2.3 + vS)).a; t.a = smoothstep(0.1, 0.78, t.a - (1.0 - t.a) * (0.65 - wisp) * 0.75); // the edges break up into billows
-          vec3 col = mix(uShade, uSunCol, clamp(vLit + (t.r * wisp - 0.55) * 0.16, 0.0, 1.0));
+          if (vUv.x < 0.004 || vUv.y < 0.004 || vUv.x > 0.996 || vUv.y > 0.996) discard; vec4 t = texture2D(map, (vUv + vCell) * 0.5); if (t.a < 0.01) discard;
+          vec2 n = t.rg * 2.0 - 1.0; n.x *= vFlip; n = vec2(n.x * vRot.x + n.y * vRot.y, -n.x * vRot.y + n.y * vRot.x); vec3 N = vec3(n, sqrt(max(0.05, 1.0 - dot(n, n))));
+          float sun = clamp(dot(normalize(N), vSun) * 0.55 + 0.5, 0.0, 1.0), lit = smoothstep(0.12, 0.95, sun) * (0.3 + 0.7 * t.b); lit = mix(lit * 0.42, 0.1 + lit * 1.02, smoothstep(0.02, 0.6, vHigh + (t.b - 0.5) * 0.25)); // billows lit by the sun, a grey flat base
+          lit += vBack * (1.0 - t.a) * 0.28 + vBack * (0.1 + 0.25 * vHigh); vec3 col = mix(uShade, uSunCol, clamp(lit, 0.0, 1.25)); t.a = smoothstep(0.03, 0.92, t.a);
           float f = 1.0 - exp(-pow(vD * uFogD, 2.0));
           float near = smoothstep(4.0, 60.0, vD); // fade out right at the camera instead of filling the screen
           gl_FragColor = vec4(mix(col, uFogCol, f * 0.8), t.a * vA * near);
@@ -109,9 +107,10 @@ export class Clouds {
     }
     const C = this.aC.array, S = this.aS.array, P = this.push, V = this.pv, H = this.home, hs = Math.hypot(hero.vx || 0, hero.vy || 0, hero.vz || 0);
     const shown = Math.round(CLUSTERS * Math.min(1, cover * 1.15)); // more cover, more clusters
-    let inside = 0;
-    for (let i = 0; i < this.n; i++) {
-      const c = (i / PER) | 0, sz = this.cl[c * 3 + 2], o = i * 3;
+    let inside = 0; const deckOn = Math.max(0, (cover - 0.55) / 0.45), soft = hero.y < this.base + 250 ? 1 - 0.88 * Math.min(1, deckOn * 1.25) : 1; // under a closed sky the heaps melt into the grey
+    if ((this.sortT -= dt) <= 0) { this.sortT = 0.3; const D = this.far; this.order.sort((a, b) => D[b] - D[a]); } // far puffs first, so near ones cover them
+    for (let j = 0; j < this.n; j++) {
+      const i = this.order[j], c = (i / PER) | 0, sz = this.cl[c * 3 + 2], o = i * 3;
       const vis = c < shown ? 1 : 0;
       // puff physics: pushed by the hero's bow wave, spring back to its place in the cluster
       const px = this.cl[c * 3] + H[o] * sz + P[o], py = this.base + H[o + 1] * sz * (1 + storm * 2.5) + P[o + 1], pz = this.cl[c * 3 + 1] + H[o + 2] * sz + P[o + 2];
@@ -119,18 +118,20 @@ export class Clouds {
       if (vis && d < R * 1.6 && hs > 5) { const f = (1 - d / (R * 1.6)) * Math.min(hs, 400) * 2.2 * dt / Math.max(d, 1); V[o] += dx * f; V[o + 1] += dy * f; V[o + 2] += dz * f; }
       for (let k = 0; k < 3; k++) { V[o + k] += (-P[o + k] * 0.08 - V[o + k] * 0.6) * dt; P[o + k] += V[o + k] * dt; }
       if (vis && d < R * 0.55) inside = Math.max(inside, 1 - d / (R * 0.55));
-      C[o] = px; C[o + 1] = py; C[o + 2] = pz;
-      S[i * 2] = R * 2; S[i * 2 + 1] = vis * (0.8 + 0.2 * cover);
+      this.far[i] = d; const w = j * 3; C[w] = px; C[w + 1] = py; C[w + 2] = pz;
+      S[w] = R * 2.35; S[w + 1] = vis * soft; S[w + 2] = i;
     }
     this.aC.needsUpdate = true; this.aS.needsUpdate = true;
     this.inside += (inside - this.inside) * (1 - Math.exp(-dt / 0.25));
     // colours: sunlit white by day, warm at dusk, dark grey in storms, dim blue-grey at night
     const night = sky.uniforms.uNight.value, dark = Math.max(storm * 0.6, w.wet * 0.35, cover > 0.85 ? (cover - 0.85) * 2 : 0);
     this.u.uSunCol.value.setRGB(1, 1, 1).lerp(sky.sun.color, 0.25).multiplyScalar((1 - night * 0.88) * (1 - dark * 0.6)).addScalar(0.03); // white, a little warm at dusk
-    this.u.uShade.value.setRGB(0.55, 0.58, 0.64).multiplyScalar((1 - night * 0.85) * (1 - dark * 0.55)).addScalar(0.02);
+    this.u.uShade.value.setRGB(0.42, 0.47, 0.56).multiplyScalar((1 - night * 0.85) * (1 - dark * 0.55)).addScalar(0.02);
+    const sy = sky.sunDir.y, glow = Math.max(0, Math.min(1, (sy + 0.13) / 0.11)) * Math.max(0, Math.min(1, (0.3 - sy) / 0.24)) * (1 - dark); // low sun, and just after it sets, reddens them from the side and below
+    if (glow > 0) { const low = Math.max(0, Math.min(1, (0.12 - sy) / 0.2)); (this._warm ??= new THREE.Color()).setRGB(1.15, 0.72 - 0.3 * low, 0.5 - 0.22 * low); this.u.uSunCol.value.lerp(this._warm, glow * 0.85); this._warm.setRGB(0.4, 0.33, 0.42).multiplyScalar(1 - 0.55 * low); this.u.uShade.value.lerp(this._warm, glow * 0.7); }
     this.u.uSunDir.value.copy(sky.sunDir); this.u.uFogCol.value.copy(scene.fog.color); this.u.uFogD.value = scene.fog.density;
     this.u.uBase.value = this.base; this.mesh.visible = shown > 0;
-    const deckCover = Math.max(0, (cover - 0.55) / 0.45);
+    const deckCover = Math.min(1, Math.max(0, (cover - 0.55) / 0.45) + storm * 0.3);
     this.deck.visible = deckCover > 0.01; this.du.uCover.value = deckCover;
     this.off.x -= wx * dt; this.off.y -= wz * dt; this.du.uOff.value.copy(this.off); // the pattern moves with the wind
     const deckY = this.base + 250; this.deck.position.set(hero.x, deckY, hero.z);

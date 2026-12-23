@@ -3,7 +3,9 @@
 import * as THREE from 'three';
 import { Rail, KIND, along, ONBRIDGE } from '../sim/rail.js';
 import { inZone } from './bridge-break.js';
+import { Box } from '../sim/rigid.js';
 import { regionAt } from '../data/world-regions.js';
+const DERAIL = 95; // m/s into the side that knocks a carriage off its wheels
 const TRACK_R = 1000, LINE_R = 2300, LIVERY = [0x2b5fa8, 0xc23b32, 0x2f8f5b, 0xd98a1f, 0x6a4fa0, 0x2aa3a8, 0xb8bcc2, 0x8c2f55, 0x37474f, 0xe4c52b];
 
 /** Parts of a vehicle 1 unit long in x (scaled to its length), real metres in y and z. tint 1: painted in the train's colour. win 1: window glass. */
@@ -39,11 +41,11 @@ function trackMaterial() {
 
 export class Trains {
   constructor(g, { low = false } = {}) {
-    this.g = g; this.low = low; this.rail = new Rail({ max: low ? 9 : 18 }); this.root = new THREE.Group(); this.root.name = 'Railway'; g.scene.add(this.root); this.mat = trainMaterial(g.sky.uniforms.uNight); this.cap = low ? 70 : 170; this.meshes = {}; this.o = new THREE.Object3D(); this.c = new THREE.Color(); this.stamp = ''; this.t = 0; this.riding = null; this.near = 1e9;
+    this.g = g; this.low = low; this.rail = new Rail({ max: low ? 9 : 18 }); this.root = new THREE.Group(); this.root.name = 'Railway'; g.scene.add(this.root); this.mat = trainMaterial(g.sky.uniforms.uNight); this.cap = low ? 70 : 170; this.meshes = {}; this.o = new THREE.Object3D(); this.c = new THREE.Color(); this.stamp = ''; this.t = 0; this.riding = null; this.near = 1e9; this.wrecks = [];
     for (const k of ['car', 'cab', 'tram', 'tramcab', 'loco', 'box', 'tank', 'flat']) { const geo = model(k), M = new THREE.InstancedMesh(geo, this.mat, this.cap); geo.setAttribute('aLivery', new THREE.InstancedBufferAttribute(new Float32Array(this.cap * 3), 3)); M.count = 0; M.frustumCulled = false; M.castShadow = !low; M.receiveShadow = true; this.meshes[k] = M; this.root.add(M); }
     this.track = new THREE.Mesh(new THREE.BufferGeometry(), trackMaterial()); this.track.frustumCulled = false; this.track.receiveShadow = true; this.root.add(this.track); this.plat = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true })); this.plat.castShadow = !low; this.plat.receiveShadow = true; this.plat.frustumCulled = false; this.root.add(this.plat); this.signs = [];
   }
-  reset() { this.rail.lines = []; this.rail.trains = []; this.stamp = ''; this.leave(true); this.track.geometry.dispose(); this.track.geometry = new THREE.BufferGeometry(); this.plat.geometry.dispose(); this.plat.geometry = new THREE.BufferGeometry(); this._signs([]); for (const k in this.meshes) this.meshes[k].count = 0; }
+  reset() { for (const w of this.wrecks) this.g.debris?.world.remove(w.box); this.wrecks = []; this.rail.lines = []; this.rail.trains = []; this.stamp = ''; this.leave(true); this.track.geometry.dispose(); this.track.geometry = new THREE.BufferGeometry(); this.plat.geometry.dispose(); this.plat.geometry = new THREE.BufferGeometry(); this._signs([]); for (const k in this.meshes) this.meshes[k].count = 0; }
 
   /** Read the loaded tiles' tracks, thick enough with points to follow the ground. */
   _load() {
@@ -74,17 +76,18 @@ export class Trains {
   }
 
   /** First thing wrong with the track ahead: a fallen bridge. */
-  _blocked = (l, s, dir) => { const Z = this.g.bridges?.zones ?? []; if (l.kind === 4) for (let d = 3; d < 26; d += 4) { const a = along(l, s + dir * d); for (const c of this.g.traffic.cars) if (!c.gone && Math.abs(c.x - a[0]) < 2.3 && Math.abs(c.z - a[2]) < 2.3 && Math.abs(c.y - a[1]) < 3) return d + 9; } if (!Z.length) return null; for (let d = 0; d < 500; d += 12) { const a = along(l, s + dir * d); if (Z.some((q) => inZone(q, a[0], a[2], a[1], 4))) return d; if (s + dir * d < 0 || s + dir * d > l.L) break; } return null; };
+  _blocked = (l, s, dir) => { const Z = this.g.bridges?.zones ?? []; if (this.wrecks.length) for (let d = 4; d < 320; d += 8) { const a = along(l, s + dir * d); for (const w of this.wrecks) if (Math.hypot(w.box.p[0] - a[0], w.box.p[2] - a[2]) < w.len / 2 + 2 && Math.abs(w.box.p[1] - a[1]) < 5) return d; } if (l.kind === 4) for (let d = 3; d < 26; d += 4) { const a = along(l, s + dir * d); for (const c of this.g.traffic.cars) if (!c.gone && Math.abs(c.x - a[0]) < 2.3 && Math.abs(c.z - a[2]) < 2.3 && Math.abs(c.y - a[1]) < 3) return d + 9; } if (!Z.length) return null; for (let d = 0; d < 500; d += 12) { const a = along(l, s + dir * d); if (Z.some((q) => inZone(q, a[0], a[2], a[1], 4))) return d; if (s + dir * d < 0 || s + dir * d > l.L) break; } return null; };
   update(dt) {
-    const g = this.g, fs = g.fs, on = !g.space?.active && !g.underwater?.active; this.root.visible = on && g.camera.position.y < 9000; if (!on) return; if ((this.t -= dt) <= 0) { this.t = 1.2; if (Math.hypot(fs.vx || 0, fs.vz || 0) < 900) this._load(); this._trouble(); }
-    if (!this.rail.trains.length && !this.rail.lines.length) return; this._heroes(dt); this.rail.update(dt, { hour: g.clock.civilHour, blocked: this._blocked }); if ((this.xt = (this.xt ?? 0) - dt) <= 0) { this.xt = 0.25; this._crossings(); } this._draw(); this._ride(dt);
+    const g = this.g, fs = g.fs, on = !g.space?.active && !g.underwater?.active; this.root.visible = on && g.camera.position.y < 9000; if (!on) return; if ((this.t -= dt) <= 0) { this.t = 1.2; if (Math.hypot(fs.vx || 0, fs.vz || 0) < 900) this._load(); this._trouble(); if (this.wrecks.length) this._clear(1.2); }
+    if (!this.rail.trains.length && !this.rail.lines.length && !this.wrecks.length) return; this._heroes(dt); this.rail.update(dt, { hour: g.clock.civilHour, blocked: this._blocked }); if ((this.xt = (this.xt ?? 0) - dt) <= 0) { this.xt = 0.25; this._crossings(); } if (this.wrecks.length) this._sink(Math.min(dt, 0.1)); this._draw(); this._ride(dt);
   }
   _draw() {
     const cam = this.g.camera.position, n = {}, o = this.o, at = []; for (const k in this.meshes) n[k] = 0; this.near = 1e9;
-    for (const t of this.rail.trains) { const K = KIND[t.kind], col = this.c.setHex(t.kind === 7 ? 0xffffff : LIVERY[t.livery % LIVERY.length]); const base = [col.r, col.g, col.b]; for (let i = 0; i < t.n; i++) { if (!this.rail.car(t, i, at)) continue; const d = Math.hypot(at[0] - cam.x, at[1] - cam.y, at[2] - cam.z); this.near = Math.min(this.near, d); if (d > 3200) continue;
-        const end = i === 0 || i === t.n - 1, k = t.kind === 7 ? (i < 2 ? 'loco' : ['box', 'tank', 'flat', 'box', 'flat'][Math.floor(Math.abs(Math.sin(t.livery + i * 1.7)) * 5)]) : t.kind === 4 ? (end ? 'tramcab' : 'tram') : end ? 'cab' : 'car', M = this.meshes[k], j = n[k]; if (j >= this.cap) continue; n[k]++;
-        let c = base; if (t.kind === 7) { this.c.setHex(i < 2 ? LIVERY[t.livery % LIVERY.length] : [0x8a4b32, 0x5d6b73, 0xa8552b, 0x3f6b57, 0xb9b4a8, 0x35507a][Math.floor(Math.abs(Math.sin(t.livery * 0.3 + i * 5.1)) * 6)]); c = [this.c.r, this.c.g, this.c.b]; } M.geometry.attributes.aLivery.setXYZ(j, ...c);
+    for (const t of this.rail.trains) { const K = KIND[t.kind]; for (let i = 0; i < t.n; i++) { if (!this.rail.car(t, i, at)) continue; const d = Math.hypot(at[0] - cam.x, at[1] - cam.y, at[2] - cam.z); this.near = Math.min(this.near, d); if (d > 3200) continue;
+        const end = i === 0 || i === t.n - 1, k = this._look(t, i, end), M = this.meshes[k], j = n[k]; if (j >= this.cap) continue; n[k]++;
+        const c = this._paint(t, i); M.geometry.attributes.aLivery.setXYZ(j, ...c);
         o.position.set(at[0], at[1] + 0.02, at[2]); o.rotation.order = 'YZX'; o.rotation.set(0, at[3] + (i === t.n - 1 && t.n > 1 && t.kind !== 7 ? Math.PI : 0), at[4] * (i === t.n - 1 && t.n > 1 && t.kind !== 7 ? -1 : 1)); o.scale.set(K.len, 1, K.w / 2.84); o.updateMatrix(); M.setMatrixAt(j, o.matrix); } }
+    for (const w of this.wrecks) { const M = this.meshes[w.k], j = n[w.k]; if (!M || j >= this.cap) continue; n[w.k]++; M.geometry.attributes.aLivery.setXYZ(j, ...w.c); const b = w.box; if (!b.asleep) this.g.debris._crushBodies?.(b); o.quaternion.set(b.q[0], b.q[1], b.q[2], b.q[3]); o.position.set(0, -w.H, 0).applyQuaternion(o.quaternion); o.position.x += b.p[0]; o.position.y += b.p[1]; o.position.z += b.p[2]; o.scale.set(w.len * (w.flip ? -1 : 1), 1, w.w * (w.flip ? -1 : 1)); o.updateMatrix(); M.setMatrixAt(j, o.matrix); }
     for (const k in this.meshes) { const M = this.meshes[k]; M.count = n[k]; if (n[k]) { M.instanceMatrix.needsUpdate = true; M.geometry.attributes.aLivery.needsUpdate = true; } }
   }
   /** Cars wait where a train is about to cross the road. */
@@ -93,6 +96,7 @@ export class Trains {
   _heroes(dt) {
     this._solid(dt);
     const g = this.g, fs = g.fs; if (this.riding || fs.phasing > 0) return; for (const t of this.rail.trains) { const K = KIND[t.kind], f = along(t.line, t.s), dx = fs.x - f[0], dz = fs.z - f[2], lon = (dx * f[3] + dz * f[4]) * t.dir, lat = Math.abs(dx * -f[4] + dz * f[3]); if (lat > K.w / 2 + 0.9 || fs.y > f[1] + 4.3 || fs.y < f[1] - 1.5 || lon < -3 || lon > 2.6 || t.v < 0.2) continue; t.push = t.kind === 7 ? 3.2 : 6.5; const v = t.v * t.dir; fs.x += f[3] * ((2 - lon) * t.dir * 0.5 + v * dt); fs.z += f[4] * ((2 - lon) * t.dir * 0.5 + v * dt); fs.vx = fs.vz = 0; g.fx.emit('spark', [f[0], f[1] + 0.3, f[2]], 5, [f[3] * v * 0.3, 2, f[4] * v * 0.3], 2); if (!t.told) { t.told = true; g.ui?.toast?.(t.runaway ? 'Dig in. It is slowing.' : `You are stopping the ${K.name}.`, 3); } }
+    for (const t of [...this.rail.trains]) if (t.runaway && t.v > 8) { const d = this._blocked(t.line, t.s, t.dir); if (d != null && d < 8) this.derail(t, 0, [0, 0, 0], 'runaway'); } // nobody stopped it, and the line ahead is gone
     for (const t of this.rail.trains) if (t.saved) { t.saved = false; g.ui?.toast?.('The train is stopped. Everyone aboard is safe.', 5); const p = along(t.line, t.s); g.bus.emit('train:saved', { pos: [p[0], p[1], p[2]] }); }
   }
   /** Carriages are solid: fly into the side and you stop (and at speed the driver brakes hard); come down on the roof and you ride along. */
@@ -108,11 +112,31 @@ export class Trains {
           if (Math.abs(u) > K.len / 2 + 0.2 || Math.abs(v) > hw || y - 1 > at[1] + top || y + 0.85 < at[1]) continue;
           if (y - 1 > at[1] + top - 0.9 && (fs.vy ?? 0) <= 0.5) { const f = along(t.line, t.s), w = t.v * t.dir * dt; fs.x += f[3] * w; fs.z += f[4] * w; fs.y = at[1] + top + 1; fs.vy = 0; fs.grounded = true; this._was = null; return; } // on the roof
           const side = v < 0 ? -1 : 1, nx = s * side, nz = c * side, out = hw - Math.abs(v) + 0.02, vn = -(fs.vx * nx + fs.vz * nz); fs.x = x + nx * out; fs.y = y; fs.z = z + nz * out; this._was = null; if (vn > 0) { fs.vx += nx * vn; fs.vz += nz * vn; }
+          if (vn > DERAIL && this.derail(t, i, [-nx * vn, 0, -nz * vn], 'hero')) return;
           if (vn > 25 && !(t.jolt > 0)) { t.jolt = 4; g.fx?.emit?.('spark', [fs.x, fs.y, fs.z], 18, [nx * 6, 3, nz * 6], 3); g.audio?.sfx?.('impact'); g.ui?.toast?.(`You hit the ${K.name}. The driver is braking hard.`, 4); g.bus?.emit?.('train:hit', { v: vn }); } return;
         }
       }
     }
   }
+  /** Carriages leave the rails and become loose steel with real mass: the one that was hit is thrown, its neighbours are dragged off, the rest pile up behind. */
+  derail(t, hit, push, by = 'hero') {
+    const g = this.g, K = KIND[t.kind], at = [], f = along(t.line, t.s), v = t.v * t.dir, W = g.debris?.world; if (!W || !this.rail.trains.includes(t)) return 0; if (this.riding?.t === t) this.leave(true); let n = 0;
+    for (let i = 0; i < t.n; i++) {
+      if (!this.rail.car(t, i, at)) continue; const far = Math.abs(i - hit), k = Math.exp(-far * 0.75) * 0.32, H = 1.95, cy = Math.cos(at[3] / 2), sy = Math.sin(at[3] / 2), cz = Math.cos(at[4] / 2), sz = Math.sin(at[4] / 2), side = far % 2 ? 1 : -1;
+      const box = new Box({ p: [at[0], at[1] + H + 0.1, at[2]], q: [sy * sz, sy * cz, cy * sz, cy * cz], v: [f[3] * v * (1 - k * 0.5) + push[0] * k, 1.2 + 9 * k, f[4] * v * (1 - k * 0.5) + push[2] * k], w: [push[2] * k * 0.018 * (1 + 0.4 * side), (0.5 - k) * 0.28 * side + 0.9 * k * side, -push[0] * k * 0.018], half: [K.len / 2, H, K.w / 2], mass: (t.kind === 7 ? 75 : t.kind === 4 ? 1.6 : 1.9) * 1000 * (t.kind === 7 ? 1 : K.len), data: { wreck: true } });
+      W.add(box); const end = i === 0 || i === t.n - 1, last = i === t.n - 1 && t.n > 1 && t.kind !== 7; this.wrecks.push({ box, len: K.len, w: K.w / 2.84, H, flip: last, k: this._look(t, i, end), c: this._paint(t, i), t: 0 }); n++;
+    }
+    this.rail.trains = this.rail.trains.filter((q) => q !== t); t.gone = true; const w = [f[0], f[1], f[2]], aboard = t.kind === 7 ? 2 : t.n * 22; if (this.run === t) this.run = null;
+    g.fx?.emit?.('dust', w, 40, [0, 4, 0], 10); g.fx?.emit?.('spark', w, 30, [f[3] * v * 0.4, 5, f[4] * v * 0.4], 5); g.audio?.sfx?.('impact'); g.ui?.toast?.(`The ${K.name} is off the rails with ${aboard} people aboard.`, 6); g.bus?.emit?.('train:derailed', { by, pos: w, aboard, name: K.name });
+    g.bus?.emit?.('collateral', { by, pos: w, weight: Math.min(8, 2 + aboard / 30), civilians: Math.round(aboard * 0.1) }); return n;
+  }
+  _look(t, i, end) { return t.kind === 7 ? (i < 2 ? 'loco' : ['box', 'tank', 'flat', 'box', 'flat'][Math.floor(Math.abs(Math.sin(t.livery + i * 1.7)) * 5)]) : t.kind === 4 ? (end ? 'tramcab' : 'tram') : end ? 'cab' : 'car'; }
+  _paint(t, i) { this.c.setHex(t.kind === 7 ? (i < 2 ? LIVERY[t.livery % LIVERY.length] : [0x8a4b32, 0x5d6b73, 0xa8552b, 0x3f6b57, 0xb9b4a8, 0x35507a][Math.floor(Math.abs(Math.sin(t.livery * 0.3 + i * 5.1)) * 6)]) : LIVERY[t.livery % LIVERY.length]); return [this.c.r, this.c.g, this.c.b]; }
+  /** A carriage in the water settles, fills and goes down to the bed. */
+  _sink(dt) { const g = this.g; for (const w of this.wrecks) { const b = w.box; if (!w.under) { if (b.p[1] > 9) continue; const c = g.env?.waterColumn?.(b.p[0], b.p[2]); if (!c || c.surface - c.bed < 2.5 || b.p[1] - 2.4 > c.surface) continue; w.under = c; b.kinematic = true; w.dive = 0; g.fx?.emit?.('spray', [b.p[0], c.surface, b.p[2]], 30, [0, 9, 0], 7); }
+      const c = w.under, floor = c.bed + 1.6; if (b.p[1] <= floor) continue; w.dive += dt; const v = w.dive < 6 ? 0.18 : Math.min(1.8, (w.dive - 6) * 0.3 + 0.2); b.v = [b.v[0] * (1 - dt * 0.8), 0, b.v[2] * (1 - dt * 0.8)]; b.p[0] += b.v[0] * dt; b.p[2] += b.v[2] * dt; b.p[1] = Math.max(floor, Math.min(b.p[1], c.surface + 0.4) - v * dt); if (Math.random() < dt * 5) g.fx?.emit?.('bubble', [b.p[0], b.p[1], b.p[2]], 3, [0, 1.5, 0], 2); } }
+  /** Wrecks stay until crews have had a few minutes and you are not looking. */
+  _clear(dt) { const g = this.g, W = g.debris?.world; for (const w of this.wrecks) w.t += dt; const keep = this.wrecks.filter((w) => W.boxes.includes(w.box) && (w.t < 240 || Math.hypot(w.box.p[0] - g.fs.x, w.box.p[2] - g.fs.z) < 350) && w.t < 1500 && w.box.p[1] > -400); if (keep.length !== this.wrecks.length) { for (const w of this.wrecks) if (!keep.includes(w)) W.remove(w.box); this.wrecks = keep; } }
   /** Rarely, a train loses its brakes near you. force: tests and rehearsal. */
   _trouble(force = false) { const g = this.g, fs = g.fs; if (this.run) { const t = this.run; if (!t.runaway) this.run = null; else if (t.gone || !this.rail.trains.includes(t)) { this.run = null; g.ui?.toast?.('The runaway left the tracks further down the line.', 5); g.bus.emit('train:lost', {}); } return false; } if (!force && (this.riding || g.director?.active?.length || Math.random() > 0.0016)) return false;
     let best = null; for (const t of this.rail.trains) { if (t.kind === 7 || t.kind === 4 || t.v < 2) continue; const f = along(t.line, t.s), left = t.dir > 0 ? t.line.L - t.s : t.s; if (left > 600 && Math.hypot(f[0] - fs.x, f[2] - fs.z) < 1300 && (!best || left > best[1])) best = [t, left]; } if (!best) return false; best[0].runaway = true; best[0].done = null; this.run = best[0]; g.ui?.toast?.(`Runaway ${KIND[best[0].kind].name} near you. Get in front of it and push back.`, 7); return true; }

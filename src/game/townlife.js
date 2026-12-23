@@ -70,7 +70,7 @@ export class TownLife {
     const g = this.g, fs = g.fs; if (fs.mode === 'fly' || g.driving || g.interior.active) return false; let best = null, bd = 2.8;
     for (const a of g.traffic.peds) { if (a.dead || a.rag || a.keep || a.detached || a.panicT > 0) continue; const d = Math.hypot(a.x - fs.x, a.z - fs.z); if (d < bd && Math.abs(a.y - fs.y) < 3) { bd = d; best = a; } }
     if (!best) return false; for (const i of g.director.active()) { const zone = g.director.rescueAt(i, fs); if (zone?.atAltitude && i.status === 'open' && zone.distance < 60) return false; }
-    const p = best.citizen || this.people.bind(best); if (!p) return false; best.talkT = 4; const w = this.people.chat(p, g.clock.civilHour, g.clock.t / 86400, (g.state.met ??= {})); this.last = w;
+    const p = best.citizen || this.people.bind(best); if (!p) return false; best.talkT = 4; const w = this.people.chat(p, g.clock.civilHour, g.clock.t / 86400, (g.state.met ??= {})); this.last = w; g.voice?.say('greet');
     g.ui?.toast(`${w.name}, ${w.age}, ${w.role}. “${w.line}”${w.to ? ` Off to ${w.to}.` : ''}`, 6); return true;
   }
 }

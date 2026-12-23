@@ -50,6 +50,7 @@ const W = [
 ];
 export const SURVEYS = [
   { id: 'nyc', name: 'New York City', type: 'pack', by: 'NYC Office of Technology and Innovation, 3-D Building Model', lic: 'NYC Open Data' },
+  { id: 'miami', name: 'Miami-Dade County', type: 'pack', by: 'Miami-Dade County GIS, BuildingModel3D (2015)', lic: 'provided as is, not a survey' },
   { id: 'wien', name: 'Vienna', type: 'pack', by: 'Stadt Wien, data.wien.gv.at', lic: 'CC BY 4.0' },
   { id: 'riga', name: 'Riga', type: 'pack', by: 'Rīgas valstspilsētas pašvaldība', lic: 'CC BY 4.0' },
   {"id": "washington-dc", "name": "Washington DC", "type": "i3s", "url": "https://services.arcgis.com/neT9SoYxizqTHZPH/arcgis/rest/services/3D_Buildings_2024_Maximum_Height_Web_Scene_WSL1/SceneServer/layers/0", "box": [-77.115, 38.803, -76.91, 38.996], "by": "DC Office of the Chief Technology Officer", "lic": "CC BY 4.0"},

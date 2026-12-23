@@ -90,7 +90,7 @@ export class Signs {
   near(stream, x, z, r) { const out = []; for (const rec of stream.near(x, z, r)) for (const s of this._tile(rec).shops) { const d = Math.hypot(s.x - x, s.z - z); if (d < r) out.push([d, s, rec]); } return out.sort((a, b) => a[0] - b[0]); }
 
   _place(s, c, B, asia) {
-    const f = facadeOf(B, s.x, s.z); s.at = null; s.blade=null; if (!f) return; const ground = B.base[f.i], room = B.top[f.i] - ground, key = f.i + ':' + f.e, slots = c.slots.get(key) || c.slots.set(key, []).get(key);
+    this.placed = (this.placed || 0) + 1; const f = facadeOf(B, s.x, s.z); s.at = null; s.blade=null; if (!f) return; const ground = B.base[f.i], room = B.top[f.i] - ground, key = f.i + ':' + f.e, slots = c.slots.get(key) || c.slots.set(key, []).get(key);
     const len = Array.from(s.name).length, wide = CJK.test(s.name) ? 0.62 : 0.36, big = f.len > 9 ? 1.35 : 1, w = Math.min(9, f.len * 0.94, Math.max(2.4, 0.9 + len * wide) * big), h = Math.min(1.45, w / 3.6), mid = Math.min(f.len - w / 2, Math.max(w / 2, f.t * f.len));
     for (let row = 0; row < 7; row++) { // along the shopfront, then one floor up, and so on
       const y = 3.3 + row * 1.75; if (y + h / 2 > room - 0.3 && row) break; let at = null;

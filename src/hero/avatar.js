@@ -6,6 +6,13 @@ import { LOW_POWER } from '../core/device.js';
 import { sculpt, HEAD } from './body-shape.js';
 
 // Which cloth, skin or paint covers each point, decided in the shader from the point's place on the resting body, so every edge is crisp.
+// The face moves in the vertex shader: uFace = blink, jaw, smile, brow (each about -1..1).
+const FACE_MOVE = `
+ { float ax = abs(position.x), y = position.y, fr = smoothstep(.015, -.045, position.z);
+   float jaw = smoothstep(-.0683, -.0718, y) * smoothstep(-.15, -.112, y) * fr; transformed.y -= uFace.y * .0125 * jaw; transformed.z += uFace.y * .004 * jaw;
+   float corner = exp(-(ax - .021) * (ax - .021) / 1.1e-4 - (y + .069) * (y + .069) / 1.5e-4) * fr; transformed.y += uFace.z * .0052 * corner; transformed.x += sign(position.x) * max(0., uFace.z) * .0034 * corner;
+   float cheek = exp(-(ax - .044) * (ax - .044) / 3e-4 - (y + .028) * (y + .028) / 3e-4) * fr; transformed.z -= max(0., uFace.z) * .003 * cheek; transformed.y += max(0., uFace.z) * .002 * cheek;
+   float br = exp(-(y - .021) * (y - .021) / 7e-5) * step(ax, .06) * fr; transformed.y += br * uFace.w * (uFace.w < 0. ? .0052 * smoothstep(.045, .008, ax) : .0045); }`;
 const PAINT = {
   torso: `float up_ = vRest.y - .6; float neck_ = (1. - smoothstep(.0845, .0865, length(vRest.xz - vec2(0., .02)))) * step(.0, up_); float tw_ = 0.;
     if (uCut > .5 && uCut < 1.5) tw_ = smoothstep(.0015, 0., .118 + .22 * abs(vRest.y - .16) - ax_);
@@ -26,10 +33,11 @@ const PAINT = {
   face: `col_ = uSkin; rough_ = .52; float front_ = step(vRest.z, -.03);
     col_ *= mix(vec3(1.), vec3(1.05, .9, .87), (1. - smoothstep(.012, .034, length(vec2(ax_ - .043, vRest.y + .026)))) * front_ * .5);
     vec2 l_ = vec2(ax_, vRest.y + .069); float lip_ = (1. - smoothstep(.75, 1.05, length(l_ / vec2(.0225, .0115 - .1 * ax_)))) * front_; col_ = mix(col_, col_ * mix(vec3(.84, .56, .54), vec3(.95, .42, .42), uBodyB), lip_ * .8);
+    { float gap_ = smoothstep(.0215, .0185, ax_ + .004 * (1. - uFace.y)) * front_, in_ = smoothstep(-.0676, -.0688, vRest.y) * smoothstep(-.0728, -.0716, vRest.y); in_ *= gap_ * smoothstep(.06, .2, uFace.y); float teeth_ = smoothstep(-.0702, -.0698, vRest.y) * step(ax_, .0155); col_ = mix(col_, mix(vec3(.045, .012, .012), vec3(.72, .7, .66), teeth_), in_); rough_ = mix(rough_, .35, in_); }
     float bx_ = clamp((ax_ - .011) / .036, 0., 1.), by_ = .0195 + .0065 * sin(bx_ * 2.3) + .002 * uBodyB; float brow_ = (1. - smoothstep(.0022, .0042 - .001 * uBodyB, abs(vRest.y - by_) + .0016 * bx_ + .0007 * uBodyB)) * step(.011, ax_) * step(ax_, .048) * front_; col_ = mix(col_, uHair * .8, brow_ * .92);
     vec3 e_ = vec3(ax_ - .0305, vRest.y, vRest.z + .0675); float eye_ = step(length(e_), .0134) * step(vRest.z, -.07);
     float lid_ = max(smoothstep(.0040, .0054, vRest.y + .16 * max(0., .03 - ax_)), smoothstep(-.0052, -.0062, vRest.y) * .5);
-    if (eye_ > .5) { float r_ = length(e_.xy); vec3 iris_ = mix(uEye, uEye * .35, smoothstep(.0035, .0058, r_)); col_ = mix(vec3(.74, .72, .7), iris_, 1. - smoothstep(.0057, .0064, r_)); col_ = mix(col_, vec3(.012), 1. - smoothstep(.0021, .0027, r_)); col_ = mix(col_, vec3(1.), 1. - smoothstep(.0008, .0014, length(e_.xy - vec2(-.0022, .0026)))); col_ = mix(col_, uHair * .25, lid_); rough_ = .12; }
+    if (eye_ > .5) { e_.xy -= vec2(uGaze.x * sign(vRest.x), uGaze.y); float r_ = length(e_.xy); vec3 iris_ = mix(uEye, uEye * .35, smoothstep(.0035, .0058, r_)); col_ = mix(vec3(.74, .72, .7), iris_, 1. - smoothstep(.0057, .0064, r_)); col_ = mix(col_, vec3(.012), 1. - smoothstep(.0021, .0027, r_)); col_ = mix(col_, vec3(1.), 1. - smoothstep(.0008, .0014, length(e_.xy - vec2(-.0022, .0026)))); col_ = mix(col_, uHair * .25, lid_); rough_ = .12; float shut_ = mix(.0056, -.0072, uFace.x); if (uFace.x > .03 && vRest.y > shut_) { col_ = mix(uHair * .25, uSkin * .86, step(shut_ + .0015, vRest.y)); rough_ = .5; } }
     else col_ *= 1. - (.45 + .2 * uBodyB) * (1. - smoothstep(.0135, .019, length(e_))) * front_;
     if (uMask > .5) { // 1 cowl, 2 living shadow, 3 helmet with a visor, 4 full mask with lenses, 5 eye mask, 6 scarf over nose and mouth
       float on_ = uMask > 5.5 ? step(vRest.y, -.021 - .1 * max(0., ax_ - .03)) : uMask > 4.5 ? front_ * smoothstep(.0165, .0155, abs(vRest.y - .004 - .25 * max(0., ax_ - .03))) * step(ax_, .066) : uMask < 1.5 ? step(-.024 - .35 * max(0., .02 - ax_) - .9 * max(0., ax_ - .038), vRest.y) : 1.;
@@ -39,7 +47,7 @@ const PAINT = {
       else if (uMask < 2.5) { rough_ = .8; if (front_ > .5 && length(q_ / vec2(.015, .0065)) < 1.) { col_ = uAccent; glow_ = 2.2; } }
       else if (uMask < 3.5) { metal_ = 1.; rough_ = .3; col_ = uSuit; float v_ = abs(vRest.y - .001 + .1 * ax_); if (front_ > .5 && ax_ < .058) { col_ = mix(col_, uSuit * .12, step(v_, .0125)); if (v_ < .0072) { col_ = uAccent; glow_ = 2.; metal_ = 0.; } } col_ *= 1. - .5 * step(abs(vRest.y + .052 + .2 * ax_), .0012) * front_; }
       else if (front_ > .5 && lens_ < 1.16) { col_ = lens_ < 1. ? uAccent : vec3(.012); rough_ = .12; glow_ = lens_ < 1. ? .12 : 0.; } }`,
-  hair: `col_ = uHair * (.82 + .3 * sin(vRest.x * 420. + vRest.z * 90.) * sin(vRest.x * 130. - vRest.z * 60.)); rough_ = .42;`,
+  hair: `col_ = uHair * (.82 + .3 * sin(vRest.x * 420. + vRest.z * 90.) * sin(vRest.x * 130. - vRest.z * 60.)); rough_ = .62;`,
 };
 // Emblems: distance in metres to an original mark, negative inside. One for each hero type.
 const EMBLEM = `float dsk(vec2 p, float r) { return length(p) - r; }
@@ -87,14 +95,14 @@ export class Avatar {
     this.root = new THREE.Group(); this.root.rotation.order = 'YXZ'; // yaw, then pitch
     this.bank = new THREE.Group(); this.root.add(this.bank);        // roll about the body axis
     this.mats = new Map(); // costume colour → the uniforms that hold it, so the hero can change into civilian clothes
-    const U = this.paint = { uSuit: { value: new THREE.Color(HERO.suit) }, uAccent: { value: new THREE.Color(HERO.accent) }, uBoots: { value: new THREE.Color(HERO.boots) }, uSkin: { value: new THREE.Color(HERO.skin) }, uHair: { value: new THREE.Color(HERO.hair) }, uEye: { value: new THREE.Color(0x4f86b8) }, uEmblem: { value: 0 }, uTwo: { value: new THREE.Color(0x2c4690) }, uLegs: { value: new THREE.Color(HERO.suit) }, uCut: { value: 0 }, uMask: { value: 0 }, uMetal: { value: 0 }, uGlow: { value: 0 }, uCiv: { value: 0 }, uBodyB: { value: 0 } };
+    const U = this.paint = { uSuit: { value: new THREE.Color(HERO.suit) }, uAccent: { value: new THREE.Color(HERO.accent) }, uBoots: { value: new THREE.Color(HERO.boots) }, uSkin: { value: new THREE.Color(HERO.skin) }, uHair: { value: new THREE.Color(HERO.hair) }, uEye: { value: new THREE.Color(0x4f86b8) }, uEmblem: { value: 0 }, uTwo: { value: new THREE.Color(0x2c4690) }, uLegs: { value: new THREE.Color(HERO.suit) }, uCut: { value: 0 }, uMask: { value: 0 }, uMetal: { value: 0 }, uGlow: { value: 0 }, uCiv: { value: 0 }, uBodyB: { value: 0 }, uFace: { value: new THREE.Vector4() }, uGaze: { value: new THREE.Vector2() } }; this.face = { blink: 0, jaw: 0, smile: 0, brow: 0, next: 2, look: 1, talk: 0, mood: null, moodT: 0, t: 0 };
     for (const [c, u] of [[HERO.suit, U.uSuit], [HERO.accent, U.uAccent], [HERO.boots, U.uBoots], [HERO.skin, U.uSkin], [HERO.hair, U.uHair]]) this.mats.set(c, [{ color: u.value }]);
     const body = this._body = (name, parent, at = [0, 0, 0], skin = null, left = false) => {
       const paint = name.replace(/B$/, '').replace(/^(crop|long|spiky)$/, 'hair'), mat = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0 });
       mat.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, U, { uSide: { value: left ? -1 : 1 } });
-        sh.vertexShader = 'varying vec3 vRest;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRest = position;');
-        sh.fragmentShader = 'varying vec3 vRest; uniform vec3 uSuit, uAccent, uBoots, uSkin, uHair, uEye, uTwo, uLegs; uniform float uEmblem, uCut, uMask, uMetal, uGlow, uCiv, uBodyB, uSide;\n' + EMBLEM + '\n' + sh.fragmentShader
+        sh.vertexShader = 'varying vec3 vRest; uniform vec4 uFace;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRest = position;' + (paint === 'face' ? FACE_MOVE : ''));
+        sh.fragmentShader = 'varying vec3 vRest; uniform vec3 uSuit, uAccent, uBoots, uSkin, uHair, uEye, uTwo, uLegs; uniform vec4 uFace; uniform vec2 uGaze; uniform float uEmblem, uCut, uMask, uMetal, uGlow, uCiv, uBodyB, uSide;\n' + EMBLEM + '\n' + sh.fragmentShader
           .replace('#include <color_fragment>', `vec3 col_ = uSuit; float rough_ = .6, cloth_ = 0., metal_ = 0., glow_ = 0., ax_ = abs(vRest.x); { ${PAINT[paint]} } float near_ = 1. - smoothstep(.6, 3., length(vViewPosition)); col_ *= 1. - cloth_ * near_ * .16 * step(.5, fract((vRest.x + vRest.y) * 180.)) * step(.5, fract((vRest.y - vRest.x) * 180.)); diffuseColor.rgb = col_;`)
           .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(rough_, .3, metal_);')
           .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal_ * .55;')
@@ -312,7 +320,22 @@ export class Avatar {
     }
   }
 
+  /** Move the mouth for some seconds, with a mood: smile, sad, stern. */
+  speak(secs, mood = null) { this.face.talk = secs; if (mood) this.feel(mood, secs + 1.6); }
+  feel(mood, secs = 2) { this.face.mood = mood; this.face.moodT = secs; }
+  /** Blinks, glances, talking and feelings; squints into the wind at speed. */
+  _face(dt, s) {
+    const F = this.face, U = this.paint, k = 1 - Math.exp(-dt * 11), sp = Math.hypot(s.vx || 0, s.vy || 0, s.vz || 0); F.t += dt; F.talk = Math.max(0, F.talk - dt); if ((F.moodT -= dt) <= 0) F.mood = null;
+    if ((F.next -= dt) <= 0) { F.shut = 0.15; F.next = Math.random() < 0.15 ? 0.25 : 1.8 + Math.random() * 3.8; } F.shut = Math.max(0, (F.shut || 0) - dt);
+    const wind = Math.min(0.42, Math.max(0, (sp - 60) / 500)), wince = F.mood === 'wince', want = Math.max(F.shut > 0 ? 1 : 0, wince ? 0.9 : wind, F.mood === 'smile' ? 0.14 : 0, F.mood === 'stern' ? 0.18 : 0); F.blink += (want - F.blink) * (1 - Math.exp(-dt * 38));
+    const syl = F.talk > 0 ? Math.max(0, Math.sin(F.t * 17.3) * 0.55 + Math.sin(F.t * 10.7 + 1) * 0.35 + 0.28) : 0; F.jaw += ((wince ? 0.35 : Math.min(1, syl)) - F.jaw) * (1 - Math.exp(-dt * 26));
+    F.smile += (({ smile: 1, sad: -0.9, stern: -0.35, wince: -0.7 }[F.mood] ?? 0.08) - F.smile) * k; F.brow += (({ smile: 0.35, sad: 0.6, stern: -1, wince: -1 }[F.mood] ?? (wind > 0.1 ? -0.6 : 0)) - F.brow) * k;
+    if ((F.look -= dt) <= 0) { F.look = 0.7 + Math.random() * 2.4; const away = Math.random() < 0.45; F.gx = away ? (Math.random() - 0.5) * 0.0062 : 0; F.gy = away ? (Math.random() - 0.5) * 0.0026 : 0; }
+    U.uGaze.value.x += ((F.gx || 0) - U.uGaze.value.x) * (1 - Math.exp(-dt * 30)); U.uGaze.value.y += ((F.gy || 0) - U.uGaze.value.y) * (1 - Math.exp(-dt * 30)); U.uFace.value.set(F.blink, F.jaw, F.smile, F.brow);
+  }
+
   update(dt, s) {
+    this._face(dt, s);
     if (this.aura) { const k = 0.14 + Math.sin(performance.now() / 70) * 0.04 + (s?.mode === 'fly' ? 0.08 : 0); this.aura.material.opacity = k; this.aura.scale.set(0.8 + Math.random() * 0.04, 1.3 + Math.random() * 0.06, 0.8); }
     if (this.wings) { const f = Math.sin(performance.now() / 120) * 0.5; this.wings[0].rotation.z = 0.15 + f; this.wings[1].rotation.z = -0.15 - f; }
     if (this._ghostWas !== !!this.ghost) { this._ghostWas = !!this.ghost; this.root.traverse((o) => { if (o.material && o.material.blending !== THREE.AdditiveBlending) { o.material.transparent = this.ghost || o.material.userData?.wasT; o.material.opacity = this.ghost ? 0.35 : 1; o.material.needsUpdate = true; } }); } // phased: half there

@@ -542,7 +542,7 @@ export class City {
       const rg = rparts.length === 1 ? rparts[0] : { ...joinIndexed(rparts), deck: joinIndexed(rparts.map((r) => r.deck)) };
       cell.piers=rparts.flatMap((r)=>r.piers); if(rg.idx.length)cell.roads=mesh(rg,this.matRoad,true);
       if(rg.deck.idx.length)cell.bridgeWalls=mesh(rg.deck,this.matF,true);
-      if (rec.known?.length && rec.bridges?.length) { const w = tileWorks(rec, this.groundAt, this.bridgeBedAt, (p) => halfWidth(a, p), detail === 0); cell.works = w.sites; cell.solids = w.solids; if (w.idx.length) { const m = cell.worksMesh = mesh(w, this.matF, true); m.geometry.boundingSphere.radius += 1200; m.castShadow = detail === 0; } }
+      if (rec.known?.length && rec.bridges?.length) { const w = tileWorks(rec, this.groundAt, this.bridgeBedAt, (p) => halfWidth(a, p), detail === 0); cell.works = w.sites; cell.solids = w.solids; cell.wires = w.wires; if (w.idx.length) { const m = cell.worksMesh = mesh(w, this.matF, true); m.geometry.boundingSphere.radius += 1200; m.castShadow = detail === 0; } }
     }
     yield {phase:'roads',cell};
     const all2 = (prefix) => { const n = a[prefix + '_poly'].length - 1, o = []; for (let k = 0; k < n; k++) o.push(k); return o; };
