@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { flora, blossom } from '../data/flora.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RigidWorld, qaxis, qrot } from '../sim/rigid.js';
-import { PLANT, foliageContact, plantHit, plantKind, shockAt, vehicleWeight } from '../sim/breakables.js';
+import { PLANT, foliageContact, plantHit, shockAt, vehicleWeight } from '../sim/breakables.js';
 import { axlesOf } from './cars.js';
 import { photoStreetTrees } from '../data/photo-street-trees.js';
 import { sceneryRoadClear, buildingClearForTree, sceneryMapKey } from './scenery-clearance.js';
@@ -39,9 +40,18 @@ function limb(a,b,r0,r1){
  const from=new THREE.Vector3(...a),to=new THREE.Vector3(...b),d=to.clone().sub(from);
  return new THREE.CylinderGeometry(r1,r0,d.length(),6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(unit,d.clone().normalize())).translate(...from.lerp(to,.5).toArray());
 }
+/** Shapes that belong to a region: a flat-topped crown, a dark spire, a tall pale gum, an armed cactus. */
+function regional(kind,ico){
+ const wood=[],leaf=[],T=Math.PI*2;
+ if(kind==='umbrella'){wood.push(limb([0,0,0],[.03,.5,0],.04,.026));for(let i=0;i<6;i++){const a=i*T/6+.4,x=Math.cos(a),z=Math.sin(a);wood.push(limb([.03,.48,0],[x*.33,.84,z*.33],.018,.006));leaf.push(ico(x*.31,.87+(i%2)*.03,z*.31,.25,.075,.25,i));}leaf.push(ico(0,.91,0,.32,.08,.32,9));}
+ else if(kind==='column'){wood.push(limb([0,0,0],[0,.3,0],.03,.02));for(let i=0;i<5;i++)leaf.push(ico(.012*(i%2?1:-1),.2+i*.165,.01*(i%3-1),[.095,.115,.105,.08,.045][i],.15,[.095,.115,.105,.08,.045][i],i));}
+ else if(kind==='gum'){wood.push(limb([0,0,0],[.05,.45,.02],.04,.028),limb([.05,.45,.02],[-.02,.88,.05],.027,.008));for(let i=0;i<6;i++){const a=i*2.4,h=.56+i*.065,x=Math.cos(a)*.2,z=Math.sin(a)*.2;wood.push(limb([.03,h-.16,.03],[x,h,z],.015,.005));leaf.push(ico(x*1.15,h+.03,z*1.15,.15,.085,.14,i),ico(x*.8,h+.1,z*1.25,.1,.06,.11,i+20,0));}}
+ else{wood.push(limb([0,0,0],[0,.05,0],.03,.03));const arm=(a,b,r)=>{leaf.push(limb(a,b,r,r*.92),ico(...b,r*.92,r*.92,r*.92,3,1));};arm([0,0,0],[0,.95,0],.075);arm([0,.42,0],[.2,.46,0],.045);arm([.2,.46,0],[.21,.76,0],.045);arm([0,.52,0],[-.17,.55,.04],.042);arm([-.17,.55,.04],[-.18,.8,.04],.042);}
+ return [wood,leaf];
+}
 export function botany(kind){
- const brush=kind==='brush',pine=kind==='pine',palm=kind==='palm';
- const wood=[limb([0,0,0],[.018,brush?.59:palm?.94:.84,0],brush?.033:.058,.012)], leaf=[];
+ const brush=kind==='brush',pine=kind==='pine',palm=kind==='palm',local=['umbrella','column','gum','cactus'].includes(kind);
+ let wood=[limb([0,0,0],[.018,brush?.59:palm?.94:.84,0],brush?.033:.058,.012)];let leaf=[];
  const ico=(x,y,z,sx,sy,sz,seed=0,detail=1)=>{
   const geo=new THREE.IcosahedronGeometry(1,detail),p=geo.attributes.position;
   for(let i=0;i<p.count;i++){
@@ -51,7 +61,8 @@ export function botany(kind){
   // Keep the sphere's smooth radial normals instead of faceting the crown into rocks.
   return posed(geo,x,y,z,sx,sy,sz);
  };
- if(pine){
+ if(local)[wood,leaf]=regional(kind,ico);
+ else if(pine){
   for(let i=0;i<5;i++){
    const width=.29-i*.046,y=.42+i*.12;
    // Interpenetrating, asymmetric bough masses instead of disconnected cones.
@@ -139,6 +150,7 @@ export class Breakables{
   p.y=this.g.terrain.surfaceAt(x,z);return p;
  }
  refresh(fs,lat){
+  const lon=this.g.state.hero.lon;
   if(this.t<(this.next??0))return;this.next=this.t+.55;
   const x0=Math.round(fs.x/28),z0=Math.round(fs.z/28),near=this.g.stream.near(fs.x,fs.z,180);
   const signature=x0+':'+z0+':'+sceneryMapKey(near)+':'+(this.g.town?.street.version??0)+':'+(this.g.suburbs?.cover.version??0);
@@ -159,7 +171,7 @@ export class Breakables{
    const y=this.g.env.groundAt(x,z);
    if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))continue;
    if(Math.max(Math.abs(this.g.env.groundAt(x+3,z)-y),Math.abs(this.g.env.groundAt(x,z+3)-y))>3)continue;
-   const kind=plantKind(lat,p.kind,hash(i,j,6)),h=kind==='brush'?.8+hash(i,j,5)*1.3:4.5+hash(i,j,5)*(kind==='pine'?9:7.8);
+   const r6=hash(i,j,6),kind=r6<.25?'brush':flora(lat,lon,hash(i,j,9)),h=kind==='brush'?.8+hash(i,j,5)*1.3:kind==='cactus'?2+hash(i,j,5)*4:4.5+hash(i,j,5)*(kind==='pine'||kind==='gum'||kind==='column'?9:7.8);
    const margin=kind==='brush'?Math.max(.6,h*.40):Math.max(.8,h*.075);
    if(!sceneryRoadClear(near,x,z,margin)||!buildingClearForTree(this.g.buildings,x,y,z,h,kind==='brush'))continue;
    out.push(this._plant(i+','+j,x,z,kind,h));
@@ -167,7 +179,7 @@ export class Breakables{
   // Street trees at their real mapped positions, where the city has mapped them.
   if(this.g.town){const real=this.g.town.street.near('trees',fs.x,fs.z,reach);
    for(const [x,z] of real){if(out.length>=(this.low?230:440))break;const y=this.g.terrain.surfaceAt(x,z);if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))continue;
-    const r=hash(Math.round(x),Math.round(z),8);let kind=plantKind(lat,1,r);if(kind==='brush')kind='broadleaf';const h=5+r*5.5;
+    const r=hash(Math.round(x),Math.round(z),8);const kind=flora(lat,lon,r,true),h=5+r*5.5;
     // The trunk must stay clear of the rendered carriageway even when a
     // mapped tree point is snapped inaccurately by the source.
     if(!sceneryRoadClear(near,x,z,.38)||!buildingClearForTree(this.g.buildings,x,y,z,h))continue;
@@ -303,7 +315,7 @@ export class Breakables{
   if(hot)this.queue([a.x,y+1,a.z],24,19,a);
  }
  update(dt,fs,lat,wind,season=0){
-  this.t+=dt;this.refresh(fs,lat);
+  this.t+=dt;this.bloom=blossom(lat,this.g.clock?.dayOfYear??0);this.refresh(fs,lat);
   if(this.yard?.at!=null&&this.yard.at<=this.t){
    const a=this.yard;a.at=null;const pt=[a.x,this.g.env.groundAt(a.x,a.z-11)+.7,a.z-11];
    this.g.fx.emit('boom',pt,3,[0,3,0],1.6);
@@ -341,8 +353,8 @@ export class Breakables{
    v.position.set(p.x,p.y,p.z);v.rotation.set(clamp(-p.dz,-.45,.45),rot,clamp(p.dx,-.45,.45),'YXZ');
    v.scale.setScalar(p.broken?.0001:p.h);
    v.updateMatrix();b.setMatrixAt(i,v.matrix);l.setMatrixAt(i,v.matrix);
-   const fade=p.kind==='palm'||p.kind==='pine'?0:clamp(season,0,1);
-   const colors={palm:[.17,.43,.13],pine:[.10,.27,.14],broadleaf:[.18,.36,.12],brush:[.29,.43,.13]};
+   const fade=p.kind==='broadleaf'||p.kind==='brush'||p.kind==='cherry'?clamp(season,0,1)*(1-this.bloom):0;
+   const colors={palm:[.17,.43,.13],pine:[.10,.27,.14],broadleaf:[.18,.36,.12],brush:[.29,.43,.13],umbrella:[.27,.36,.13],column:[.09,.21,.11],gum:[.30,.38,.24],cactus:[.20,.36,.17],cherry:[.22+.62*this.bloom,.38+.18*this.bloom,.14+.52*this.bloom]};
    const [r,g,blue]=colors[p.kind];const variation=.78+.39*hash(p.x,p.z,1);
    this.color.setRGB((r+.34*fade)*variation,(g-.15*fade)*variation,blue*variation);l.setColorAt(i,this.color);
   }

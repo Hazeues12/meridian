@@ -35,6 +35,7 @@ import { loadPacks } from './data/loader.js';
 import { HeightField } from './world/heightfield.js';
 import { Trains } from './world/trains.js';
 import { Tunnels } from './world/tunnels.js';
+import { Metro } from './world/metro.js';
 import { Parking } from './world/parking.js';
 import { Transit } from './world/transit.js';
 import { StreetSound } from './ui/street-sound.js';
@@ -115,7 +116,7 @@ import { CrashWatch } from './core/crashwatch.js';
 import { Space } from './space/space.js';
 import { Landmarks } from './world/landmarks.js';
 import { Secrets } from './sim/secrets.js';
-import { SeaState } from './sim/seastate.js';
+import { SeaState, flowVector } from './sim/seastate.js';
 import { Nav } from './sim/nav.js';
 import { Training } from './sim/training.js';
 import { TouchControls } from './ui/touch.js';
@@ -264,7 +265,7 @@ export class Game {
         if(nominalRiver!=null)return {...mapped,surface:nominalRiver,bed:nominalRiver-(mapped.surface-mapped.bed)};
         return mapped;
       },
-      waterDrift: () => [this.weather?.wind.x*.048||0,this.weather?.wind.z*.048||0],
+      waterDrift: () => { const c=this.seaState?.now?.current,q=c?flowVector(c.v,c.to):[0,0]; return [(this.weather?.wind.x*.048||0)+q[0],(this.weather?.wind.z*.048||0)+q[1]]; }, // the wind, and the real current where the sea has one
       groundAt: (x, z) => this.tunnels?.floorAt(x, z) ?? this.tunnels?.cutAt(x, z) ?? this.terrain.groundAt(x, z), heroDeckAt:(...p)=>this.tunnels?.inside?null:rescueDeckAt(this._bridgeSite,...p)??dusableWalkAt(this.dusable?.layout,...p)??riverwalkFloor(this.riverwalk?.rows,...p)??this._deck(...p), roadDeckAt: (...p) => this.tunnels?.inside ? null : this.traffic?.deckAt(...p), buildings: this.buildings, get buildingsActive() { return !self.tunnels?.inside; },
       wallResist: (i) => wallResistance(this.buildings.top[i] - this.buildings.base[i], footprintArea(this.buildings, i)),
       holeAt: (x, y, z) => this.city.holeAt(x, y, z), // a hole you already made: fly back through it freely
@@ -381,7 +382,7 @@ export class Game {
     addEventListener('pagehide', () => this.save());
     this.heroics = new Heroics(this); this.systems.push(this.heroics); // the crime ladder, villains, wellbeing, restraint, solar power, story
     this.space = new Space(this); // past the atmosphere: the real solar system (space/)
-    this.streetKit.painted = false; this.lampLight = new LampLight(this); this.facadeKit = new FacadeKit(this, { low: LOW_POWER }); this.trains = new Trains(this, { low: LOW_POWER }); this.tunnels = new Tunnels(this, { low: LOW_POWER }); this.parking = new Parking(this, { low: LOW_POWER }); this.transit = new Transit(this, { low: LOW_POWER }); this.bus.on('train:saved', (e) => { this.rep.record({ kind: 'rescue', district: dist(e.pos[0], e.pos[2]), weight: 7, t: this.clock.t }); pushNews('Runaway train stopped by hand. Nobody hurt.'); this.heroics?.growth.add('strength', 70); }); this.bus.on('train:lost', () => { this.rep.record({ kind: 'miss', district: dist(this.fs.x, this.fs.z), weight: 3, t: this.clock.t }); pushNews('A runaway train has derailed outside the station.'); });
+    this.streetKit.painted = false; this.lampLight = new LampLight(this); this.facadeKit = new FacadeKit(this, { low: LOW_POWER }); this.trains = new Trains(this, { low: LOW_POWER }); this.tunnels = new Tunnels(this, { low: LOW_POWER }); this.metro = new Metro(this, { low: LOW_POWER }); this.parking = new Parking(this, { low: LOW_POWER }); this.transit = new Transit(this, { low: LOW_POWER }); this.bus.on('train:saved', (e) => { this.rep.record({ kind: 'rescue', district: dist(e.pos[0], e.pos[2]), weight: 7, t: this.clock.t }); pushNews('Runaway train stopped by hand. Nobody hurt.'); this.heroics?.growth.add('strength', 70); }); this.bus.on('train:lost', () => { this.rep.record({ kind: 'miss', district: dist(this.fs.x, this.fs.z), weight: 3, t: this.clock.t }); pushNews('A runaway train has derailed outside the station.'); });
     this.bridges = new BridgeBreak(this); this.landmarks = new Landmarks(this); this.airportTerminals=new AirportTerminals(this); // famous landmarks you can break (world/landmarks.js)
     this.training = new Training(this); // each hero's guided first outing (sim/training.js)
     this.plot = new Plot(this); this.market = new Market(this, { low: LOW_POWER });
@@ -426,7 +427,7 @@ export class Game {
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.parking?.reset();this.transit?.reset();this.market?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
+    this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.metro?.reset();this.parking?.reset();this.transit?.reset();this.market?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.chase.reset();
@@ -627,7 +628,7 @@ export class Game {
     const inp = this.input.snapshot(dt);
     if (this.photo?.active) { this.photo.step(dt, inp); return; } // photo mode: the world holds still while you frame the shot
     if (this.heroics?.hitStop > 0) { this.heroics.hitStop -= dt; dt *= 0.15; } // a big hit lands with a beat of slow motion
-    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.airportTerminals?.update(dt); this.bridges?.update(dt); this.trains?.update(dt); this.tunnels?.update(dt); this.parking?.update(dt); this.transit?.update(dt); this.market?.update(dt); this.secrets?.update(dt); this.training?.update(dt); this.arcs?.update(dt); this.plot?.update(dt);
+    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.airportTerminals?.update(dt); this.bridges?.update(dt); this.trains?.update(dt); this.tunnels?.update(dt); this.metro?.update(dt); this.parking?.update(dt); this.transit?.update(dt); this.market?.update(dt); this.secrets?.update(dt); this.training?.update(dt); this.arcs?.update(dt); this.plot?.update(dt);
     if (this.creator?.open) { for (const k in inp) inp[k] = typeof inp[k] === 'number' ? 0 : typeof inp[k] === 'boolean' ? false : inp[k]; Object.assign(this.fs, { vx: 0, vy: 0, vz: 0 }); } // the character creator: the world keeps loading, the hero holds still
     const slowF = this.kits ? this.kits.slowFactor(inp) : 1; dt *= slowF; // the speedster's bullet time: the world slows, the hero doesn't
     if(this.marine?.active){
@@ -648,6 +649,7 @@ export class Game {
       if (r === 'missed') this.ui?.toast('You walked out mid-shift. Miss three and a fixed-hours job lets you go.', 4);
       if (r === 'fired') this.ui?.toast('Fired for vanishing mid-shift.', 4);
     }
+    this.metro.doze = !!inp.boost; if (inp.interact && !this.interior.active && !this.driving && !this.armor.driving && !this.space?.active && this.metro.use()) inp.interact = false; // the stairs down to the underground, its trains, and back up
     if (inp.interact && !this.interior.active && !this.driving && !this.armor.driving && !this.fs.depth && !this.space?.active && this.trains?.use()) inp.interact = false; // E beside a standing train gets on it, and off it
     if (inp.interact && !this.interior.active && !this.driving) { // E: out of a commandeered vehicle, or into one whose crew bailed
       if (this.armor.driving) { const u = this.armor.driving; this.armor.driving = null; this.fs.x = u.x + Math.cos(u.yaw) * 5; this.fs.z = u.z + Math.sin(u.yaw) * 5; this.fs.y = this.terrain.groundAt(this.fs.x, this.fs.z) + 1; this.fs.mode = 'ground'; if (this.avatar.root) this.avatar.root.visible = true; this.ui?.toast('Out of the vehicle', 1.5); inp.interact = false; }
@@ -733,7 +735,7 @@ export class Game {
     if((diver||fs.depth>.075)&&!inCar&&!this.interior.active&&this.camera.near!==.075){
       this._near0??=this.camera.near;this.camera.near=.075;this.camera.updateProjectionMatrix();
     }
-    if (!diver && fs.depth<=.075 && !inCar && !this.interior.active && this._near0 != null && this.camera.near !== this._near0) { this.camera.near = this._near0; this.camera.updateProjectionMatrix(); }
+    if (!diver && fs.depth<=.075 && !inCar && !this.interior.active && !this.metro?.active && this._near0 != null && this.camera.near !== this._near0) { this.camera.near = this._near0; this.camera.updateProjectionMatrix(); }
     if(this.avatar.root){
       if(diver){this._diveHidHero=true;this.avatar.setVisible(false);}
       else if(this._diveHidHero){

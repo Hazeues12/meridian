@@ -2,15 +2,25 @@
 // game reads it, so the road, the pavement, walls, cars and people near a lamp are lit by it, walls most on the side that faces it. On wet ground the
 // same map gives each lamp its reflection. One texture instead of hundreds of lights. Real lamp positions where they are mapped, else evenly along the streets.
 import * as THREE from 'three';
+import { LOW_POWER, LIGHT } from '../core/device.js';
+export const BEAMS = LIGHT ? 2 : LOW_POWER ? 3 : 8; // cars near you whose headlights light the road
 export const MAP_N = 256, MAP_M = 448, HGT = 64, POLE = 5.7;
 class SharedTexture extends THREE.DataTexture { clone() { return this; } } // materials copy their uniforms: they must all keep this one
 const tex = new SharedTexture(new Uint8Array(MAP_N * MAP_N * 4), MAP_N, MAP_N, THREE.RGBAFormat); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
-export const LAMP = { map: { value: tex }, rect: { value: { x: 0, y: 0, z: 1 / MAP_M, w: 0 } }, k: { value: { x: 0, y: 0 } } }; // rect: corner x z, 1/size, height of zero; k: strength, wetness
-for (const id of ['lambert', 'phong', 'standard', 'physical', 'toon']) { const u = THREE.ShaderLib[id].uniforms; u.uLampMap = LAMP.map; u.uLampRect = LAMP.rect; u.uLampK = LAMP.k; }
+export const LAMP = { map: { value: tex }, rect: { value: { x: 0, y: 0, z: 1 / MAP_M, w: 0 } }, k: { value: { x: 0, y: 0 } }, beam: { value: Array.from({ length: BEAMS }, () => new THREE.Vector4()) }, beamY: { value: new Float32Array(BEAMS).fill(-1e6) } }; // rect: corner x z, 1/size, height of zero; k: strength, wetness
+for (const id of ['lambert', 'phong', 'standard', 'physical', 'toon']) { const u = THREE.ShaderLib[id].uniforms; u.uLampMap = LAMP.map; u.uLampRect = LAMP.rect; u.uLampK = LAMP.k; u.uBeam = LAMP.beam; u.uBeamY = LAMP.beamY; }
 const DECL = `
 #ifndef LAMP_LIGHT
 #define LAMP_LIGHT
 uniform sampler2D uLampMap; uniform vec4 uLampRect; uniform vec2 uLampK;
+uniform vec4 uBeam[${BEAMS}]; uniform float uBeamY[${BEAMS}];
+vec3 beamLight(vec3 vp, vec3 vn) { // headlights: a pool that widens ahead of each car, and falls on whatever faces it
+  if (uLampK.x < .01) return vec3(0.);
+  vec3 wp = cameraPosition - (vec4(vp, 0.) * viewMatrix).xyz, n = inverseTransformDirection(vn, viewMatrix); float s = 0.;
+  for (int i = 0; i < ${BEAMS}; i++) { float dy = wp.y - uBeamY[i]; if (dy > 4. || dy < -4.) continue; vec2 d = wp.xz - uBeam[i].xy; float a = dot(d, uBeam[i].zw); if (a < .1 || a > 46.) continue; float l = d.y * uBeam[i].z - d.x * uBeam[i].w, w = .85 + a * .16, two = abs(l) - .5 * (1. - smoothstep(3., 12., a));
+    s += exp(-two * two / (w * w * .55)) * smoothstep(.1, 3.5, a) * (1. - smoothstep(12., 46., a)) * (n.y > .6 ? .62 : max(0., -dot(n.xz, uBeam[i].zw)) * .85) * (1. - smoothstep(.9, 3.2, dy)); }
+  return vec3(1., .92, .76) * min(s, 1.6) * uLampK.x;
+}
 vec3 lampLight(vec3 vp, vec3 vn) {
   if (uLampK.x < .01) return vec3(0.);
   vec3 wp = cameraPosition - (vec4(vp, 0.) * viewMatrix).xyz, n = inverseTransformDirection(vn, viewMatrix); vec2 uv = (wp.xz - uLampRect.xy) * uLampRect.z, e = min(uv, 1. - uv); float m = min(e.x, e.y); if (m <= 0.) return vec3(0.);
@@ -27,7 +37,7 @@ vec3 lampGloss(vec3 vp, vec3 vn) { // the lamp heads mirrored in standing water
 #endif
 `;
 THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin + DECL;
-THREE.ShaderChunk.lights_fragment_end += '\n reflectedLight.directDiffuse += diffuseColor.rgb * lampLight(vViewPosition, normal); totalEmissiveRadiance += lampGloss(vViewPosition, normal);\n';
+THREE.ShaderChunk.lights_fragment_end += '\n reflectedLight.directDiffuse += diffuseColor.rgb * (lampLight(vViewPosition, normal) + beamLight(vViewPosition, normal)); totalEmissiveRadiance += lampGloss(vViewPosition, normal);\n';
 
 /** Adds one lamp's pool of light to the map. out: Float32Array RGB + height. Pure, for tests. */
 export function splat(out, N, u, v, r, col, y) { const x0 = Math.max(0, Math.floor(u - r)), x1 = Math.min(N - 1, Math.ceil(u + r)), y0 = Math.max(0, Math.floor(v - r)), y1 = Math.min(N - 1, Math.ceil(v + r)); for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) { const d = Math.hypot(i + 0.5 - u, j + 0.5 - v) / r; if (d >= 1) continue; const f = (1 - d * d) ** 2 / (1 + d * d * 9), o = (j * N + i) * 4; out[o] += col[0] * f; out[o + 1] += col[1] * f; out[o + 2] += col[2] * f; if (d < 0.6 || out[o + 3] === 0) out[o + 3] = y; } }
@@ -44,8 +54,15 @@ export class LampLight {
   }
   /** What the street furniture should stand on: the same lamps that light the map. */
   near(x, z, r) { return this.list.filter((l) => Math.hypot(l[0] - x, l[1] - z) < r); }
+  /** The nearest cars' headlights, yours first. */
+  _beams(cam) {
+    const g = this.g, B = LAMP.beam.value, Y = LAMP.beamY.value, own = g.driving, list = []; let n = 0; const add = (x, y, z, hx, hz, L) => { if (n >= BEAMS) return; B[n].set(x + hx * L, z + hz * L, hx, hz); Y[n++] = y; };
+    if (own) { const [hx, hz] = own.veh.heading; add(own.veh.x, own.veh.y, own.veh.z, hx, hz, (own.agent.car?.model?.L ?? 4.6) / 2); }
+    for (const a of g.traffic?.cars ?? []) { if (a.yard || a.dead || a.detached || a.hidden || a.gone || a === own?.agent) continue; const dx = a.x + a.hx * 12 - cam.x, dz = a.z + a.hz * 12 - cam.z, d = dx * dx + dz * dz; if (d < 8100) list.push([d, a]); } list.sort((p, q) => p[0] - q[0]);
+    for (const [, a] of list.slice(0, BEAMS)) add(a.x, a.y - 0.75, a.z, a.hx, a.hz, (a.car?.model?.L ?? 4.6) / 2); for (; n < BEAMS; n++) Y[n] = -1e6;
+  }
   update(dt, night, wet) {
-    const g = this.g, c = g.camera.position, k = THREE.MathUtils.smoothstep(night, 0.3, 0.8), low = c.y - g.terrain.groundAt(c.x, c.z) < 420 && !g.space?.active && !g.underwater?.active; LAMP.k.value.x = low ? k * 1.15 : 0; LAMP.k.value.y = Math.min(1, wet); if ((this.t -= dt) > 0) return; this.t = 0.5; if (!low) return;
+    const g = this.g, c = g.camera.position, k = THREE.MathUtils.smoothstep(night, 0.3, 0.8), low = c.y - g.terrain.groundAt(c.x, c.z) < 420 && !g.space?.active && !g.underwater?.active; LAMP.k.value.x = low ? k * 1.15 : 0; LAMP.k.value.y = Math.min(1, wet); if (low && k > 0) this._beams(c); if ((this.t -= dt) > 0) return; this.t = 0.5; if (!low) return;
     if (this.at && this.for === g.traffic && Math.hypot(c.x - this.at[0], c.z - this.at[1]) < 36 && this.fall === (g.traffic.shut?.size ?? 0) && performance.now() - this.at[2] < 9000) return; this.at = [c.x, c.z, performance.now()]; this.for = g.traffic; this.fall = g.traffic.shut?.size ?? 0;
     const R = MAP_M / 2 - 6, real = g.town?.street?.near('lamps', c.x, c.z, R) ?? []; const inferred = this._streets(c.x, c.z, R); this.list = real.length >= 6 ? real.map(([x, z]) => [x, z, g.terrain.surfaceAt(x, z), 4]) : inferred; if (real.length >= 6) for (const l of inferred) if (!real.some((q) => Math.abs(q[0] - l[0]) < 34 && Math.abs(q[1] - l[1]) < 34)) this.list.push(l); // the mapped lamps, and ours where nobody mapped any
     if (k <= 0) return; const px = MAP_M / MAP_N, x0 = Math.round((c.x - MAP_M / 2) / px) * px, z0 = Math.round((c.z - MAP_M / 2) / px) * px, y0 = g.terrain.groundAt(c.x, c.z), B = this.buf.fill(0);

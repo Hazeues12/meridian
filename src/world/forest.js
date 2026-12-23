@@ -3,6 +3,7 @@
 // batches; further out one shape stands for a clump. Near trees (world/breakables.js) take over within about 150 m.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { flora } from '../data/flora.js';
 import { applySeason } from './season.js'; import { CURV } from './terrain.js';
 import { sceneryRoadClear, buildingClearForTree, sceneryMapKey, mappedSceneryCover } from './scenery-clearance.js';
 /** How likely a tree spot is taken, by land cover class (see data/suburb-tile.js). */
@@ -13,8 +14,11 @@ const SHAPES = () => [
   mergeGeometries([tint(new THREE.CylinderGeometry(0.03, 0.045, 0.4, 4, 1, true).translate(0, 0.2, 0), 0x6a5440), tint(new THREE.IcosahedronGeometry(0.36, 0).scale(1.05, 0.95, 1).translate(0, 0.62, 0), 0xffffff, 0.55), tint(new THREE.IcosahedronGeometry(0.22, 0).translate(0.2, 0.5, 0.1), 0xf0f0f0, 0.6)]),
   mergeGeometries([tint(new THREE.CylinderGeometry(0.02, 0.035, 0.22, 4, 1, true).translate(0, 0.11, 0), 0x5b4636), tint(new THREE.ConeGeometry(0.27, 0.6, 6, 1, true).translate(0, 0.42, 0), 0xffffff, 0.5), tint(new THREE.ConeGeometry(0.17, 0.45, 6, 1, true).translate(0, 0.775, 0), 0xffffff, 0.6)]),
   mergeGeometries([tint(new THREE.CylinderGeometry(0.018, 0.03, 0.85, 4, 1, true).translate(0, 0.42, 0), 0x8a7560), ...[0, 1, 2, 3, 4, 5].map((k) => tint(new THREE.PlaneGeometry(0.42, 0.11).rotateX(-Math.PI / 2).translate(0.2, 0, 0).rotateZ(-0.35).rotateY(k * 1.047).translate(0, 0.86, 0), 0xffffff, 0.8))]),
+  mergeGeometries([tint(new THREE.CylinderGeometry(0.02, 0.035, 0.75, 4, 1, true).translate(0, 0.37, 0), 0x75624a), tint(new THREE.IcosahedronGeometry(0.5, 0).scale(1, 0.2, 1).translate(0, 0.84, 0), 0xffffff, 0.6)]),
+  mergeGeometries([tint(new THREE.CylinderGeometry(0.02, 0.03, 0.2, 4, 1, true).translate(0, 0.1, 0), 0x5b4636), tint(new THREE.IcosahedronGeometry(0.5, 0).scale(0.22, 0.95, 0.22).translate(0, 0.55, 0), 0xffffff, 0.55)]),
 ];
-const GREEN = [[0x4f7a34, 0x5d8a3c, 0x466f33, 0x6d8f45], [0x2f5a3a, 0x3a6640, 0x2a4f38, 0x476f48], [0x6a9440, 0x7aa24a, 0x5d8a3a, 0x86a850]];
+const KIND = { broadleaf: 0, cherry: 0, gum: 0, pine: 1, palm: 2, umbrella: 3, cactus: 3, column: 4 }; // how each looks from afar
+const GREEN = [[0x4f7a34, 0x5d8a3c, 0x466f33, 0x6d8f45], [0x2f5a3a, 0x3a6640, 0x2a4f38, 0x476f48], [0x6a9440, 0x7aa24a, 0x5d8a3a, 0x86a850], [0x6f7f3c, 0x7d8a45, 0x66773a, 0x8a914c], [0x2c4a30, 0x35543a, 0x27432c, 0x3d5c40]];
 
 export class Forest {
   constructor(g, { low = false, light = false } = {}) {
@@ -22,7 +26,7 @@ export class Forest {
     // [from, to, spacing, size]: single trees, then clumps
     this.rings = low ? [[105, 420, 15, 1], [420, 1100, 36, 2.2]] : [[145, 620, 13, 1], [620, 1500, 27, 1.9], [1500, 3600, 58, 3.6]];
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true }); m.onBeforeCompile = (s) => { applySeason(s); s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n { vec4 w_ = modelMatrix * instanceMatrix * vec4(transformed, 1.); vec2 d_ = w_.xz - cameraPosition.xz; transformed.y -= dot(d_, d_) * ${CURV.toExponential(4)} / max(length(instanceMatrix[1].xyz), .001); }`); }; m.customProgramCacheKey = () => 'forest';
-    this.mesh = SHAPES().map((geo, k) => { const n = k === 2 ? Math.ceil(this.cap / 2) : this.cap, i = new THREE.InstancedMesh(geo, m, n); i.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); i.count = 0; i.frustumCulled = false; i.name = 'forest ' + k; this.root.add(i); return i; }); this.o = new THREE.Object3D(); this.c = new THREE.Color(); this.d = new THREE.Color();
+    this.mesh = SHAPES().map((geo, k) => { const n = k >= 2 ? Math.ceil(this.cap / 2) : this.cap, i = new THREE.InstancedMesh(geo, m, n); i.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); i.count = 0; i.frustumCulled = false; i.name = 'forest ' + k; this.root.add(i); return i; }); this.o = new THREE.Object3D(); this.c = new THREE.Color(); this.d = new THREE.Color();
   }
   reset() { this.job = null; this.at = null; this.nextCheck=0; for (const m of this.mesh) m.count = 0; }
   update(dt, cam, speed) {
@@ -30,7 +34,7 @@ export class Forest {
     this.nextCheck-=dt;const a=this.at;
     if(this.nextCheck<=0||this.mapKey==null){this.nextCheck=.85;this.mapKey=sceneryMapKey(g.stream.near(cam.x,cam.z,this.rings.at(-1)[1]+80));}
     const revision=this.mapKey+':'+(g.terrain.surfaceVersion??0),f=g.fs??cam;
-    if (!this.job && speed < 1500 && (!a || Math.hypot(cam.x - a.x, cam.z - a.z) > 70 + speed * 0.25 || a.v !== (cover?.version??0)||a.revision!==revision)) this.job = { x: cam.x, z: cam.z, fx:f.x,fz:f.z,revision, v: cover?.version??0, ring: 0, j: null, n: [0, 0, 0], out: this.mesh.map(() => []), lat: g.state.hero.lat, winter: Math.abs(g.state.hero.lat) < 27 ? 0 : g.clock.winter(g.state.hero.lat) };
+    if (!this.job && speed < 1500 && (!a || Math.hypot(cam.x - a.x, cam.z - a.z) > 70 + speed * 0.25 || a.v !== (cover?.version??0)||a.revision!==revision)) this.job = { x: cam.x, z: cam.z, fx:f.x,fz:f.z,revision, v: cover?.version??0, ring: 0, j: null, n: [], lon: g.state.hero.lon ?? 0, out: this.mesh.map(() => []), lat: g.state.hero.lat, winter: Math.abs(g.state.hero.lat) < 27 ? 0 : g.clock.winter(g.state.hero.lat) };
     if (this.job) this._work(performance.now() + (speed > 200 ? 2.4 : 1.4));
   }
   _work(until) {
@@ -45,7 +49,7 @@ export class Forest {
           if(!Number.isFinite(y)||y<.4||y>treeline)continue;
           const q=g.frame.toLL(x,z);if(g.hf.mapWater?.(q.lat,q.lon)>0)continue;
           if(Math.hypot(x-J.fx,z-J.fz)<(this.rings[0][0]+7)&&recs.some(r=>x>=r.b.x0&&x<r.b.x1&&z>=r.b.z0&&z<r.b.z1))continue;
-          const v = hash(gi, gj, 4), k = lat > 53 || y > treeline * 0.62 ? (v < 0.8 ? 1 : 0) : lat < 27 ? (c === 5 || c === 7 ? (v < 0.6 ? 2 : 0) : v < 0.12 ? 2 : 0) : v < 0.18 ? 1 : 0, H = (k === 1 ? 9 + hash(gi, gj, 5) * 10 : k === 2 ? 8 + hash(gi, gj, 5) * 7 : 7 + hash(gi, gj, 5) * 8) * (c === 2 ? 0.55 : 1) * (lat < 12 && c === 1 ? 1.7 : 1); if(!sceneryRoadClear(recs,x,z,Math.max(.7,H*size*.15))||!buildingClearForTree(B,x,y,z,H,false,size))continue; J.out[k].push(x, y - 0.2, z, H * (size > 1 ? size * 0.95 : 1), H * (size > 1 ? 1.05 : 1), v);
+          const v = hash(gi, gj, 4), k = lat > 53 || y > treeline * 0.62 ? (v < 0.8 ? 1 : 0) : KIND[flora(J.lat, J.lon, v, c === 5)] ?? 0, H = (k === 3 ? 6 + hash(gi, gj, 5) * 5 : k === 1 || k === 4 ? 9 + hash(gi, gj, 5) * 10 : k === 2 ? 8 + hash(gi, gj, 5) * 7 : 7 + hash(gi, gj, 5) * 8) * (c === 2 ? 0.55 : 1) * (lat < 12 && c === 1 ? 1.7 : 1); if(!sceneryRoadClear(recs,x,z,Math.max(.7,H*size*.15))||!buildingClearForTree(B,x,y,z,H,false,size))continue; J.out[k].push(x, y - 0.2, z, H * (size > 1 ? size * 0.95 : 1), H * (size > 1 ? 1.05 : 1), v);
         }
       }
       J.j = null;

@@ -4,6 +4,11 @@ export const PLANT = {
   broadleaf:{breakAt:1, heave:.095, damage:.8},
   pine:{breakAt:1.22, heave:.070, damage:.78},
   palm:{breakAt:1.35, heave:.14, damage:.65},
+  umbrella:{breakAt:1.1, heave:.075, damage:.8},
+  column:{breakAt:1.05, heave:.06, damage:.85},
+  gum:{breakAt:1.15, heave:.11, damage:.78},
+  cactus:{breakAt:.8, heave:.012, damage:.95},
+  cherry:{breakAt:.95, heave:.1, damage:.85},
   brush:{breakAt:.36, heave:.49, damage:1.15},
 };
 export function plantKind(lat,cover,r){return r<.25?'brush':Math.abs(lat)<25?'palm':Math.abs(lat)>51||cover===2&&r>.67?'pine':'broadleaf';}

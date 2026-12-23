@@ -7,7 +7,7 @@ import { regionAt } from '../data/world-regions.js';
 const TRACK_R = 1000, LINE_R = 2300, LIVERY = [0x2b5fa8, 0xc23b32, 0x2f8f5b, 0xd98a1f, 0x6a4fa0, 0x2aa3a8, 0xb8bcc2, 0x8c2f55, 0x37474f, 0xe4c52b];
 
 /** Parts of a vehicle 1 unit long in x (scaled to its length), real metres in y and z. tint 1: painted in the train's colour. win 1: window glass. */
-function model(kind) {
+export function model(kind) {
   const P = [], C = [], F = [], add = (g, col, tint = 0, win = 0) => { g = g.index ? g.toNonIndexed() : g; g.computeVertexNormals(); const p = g.attributes.position.array, c = new THREE.Color(col); for (let i = 0; i < p.length; i += 3) { P.push(p[i], p[i + 1], p[i + 2]); C.push(c.r, c.g, c.b); F.push(tint, win); } g.dispose(); };
   const box = (x, y, z, w, h, d, col, tint, win) => add(new THREE.BoxGeometry(w, h, d).translate(x, y, z), col, tint, win);
   const hull = (x0, x1, y0, y1, hw, col, tint, round = 0.34, nose = 0) => { // a body with rounded shoulders; nose: how far the front leans back
@@ -23,7 +23,7 @@ function model(kind) {
     if (cab) { box(0.474, y0 + 1.75, 0, 0.022, 0.95, hw * 1.7, GLASS, 0, 1); for (const z of [-0.85, 0.85]) box(0.494, y0 + 0.65, z, 0.012, 0.2, 0.34, 0xfff2c8, 0, 2); box(0.49, y0 + 0.1, 0, 0.02, 0.35, hw * 1.8, DARK); } else if (!tram) box(0.505, 2.2, 0, 0.02, 2.4, 1.5, DARK); box(0, y1 + 0.12, 0, 0.3, 0.26, 1.7, 0x8b9196); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('aPart', new THREE.Float32BufferAttribute(F, 2)); g.computeVertexNormals(); return g;
 }
-function trainMaterial(night) {
+export function trainMaterial(night) {
   const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 40, specular: 0x444a50 }); m.onBeforeCompile = (s) => { s.uniforms.uNight = night;
     s.vertexShader = 'attribute vec2 aPart; attribute vec3 aLivery; varying vec2 vPart; varying vec3 vLiv, vLoc;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPart = aPart; vLiv = aLivery; vLoc = vec3(position.x * length(instanceMatrix[0].xyz), position.y, position.z);');
     s.fragmentShader = 'uniform float uNight; varying vec2 vPart; varying vec3 vLiv, vLoc;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n if (vPart.x > .5) diffuseColor.rgb *= vLiv; float pane = 0.; if (vPart.y > .5 && vPart.y < 1.5) { float f = fract(vLoc.x / 1.55); pane = smoothstep(.05, .09, f) * (1. - smoothstep(.91, .95, f)); diffuseColor.rgb = mix(vec3(.62, .64, .66), diffuseColor.rgb, pane); }')
