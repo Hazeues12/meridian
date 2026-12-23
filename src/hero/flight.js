@@ -179,7 +179,7 @@ export function stepFlight(s, inp, dtRaw, env) {
     for (let i = 0; i < n; i++) {
       swimSubstep(s,h,env,events);
     }
-    if (s.grounded && !submerged && s.y >= 0 && (idle||lift<0&&Math.abs(thr)+Math.abs(str)<.12)&&Math.hypot(s.vx,s.vy,s.vz)<8) s.mode='ground';
+    if (s.grounded && !submerged && (s.y >= 0 || env.under?.()) && (idle||lift<0&&Math.abs(thr)+Math.abs(str)<.12)&&Math.hypot(s.vx,s.vy,s.vz)<8) s.mode='ground';
   } else {
     const kf = 1 - Math.exp(-12 * dt);
     const flood=env.coastalAt?.(s.x,s.z);

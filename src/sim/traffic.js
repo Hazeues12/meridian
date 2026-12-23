@@ -36,6 +36,7 @@ export class Traffic {
     this._id = Math.max(this._id || 0, previous._id || 0);
     const used = new Map();
     for (const a of previous.peds) {
+      if (a.wait) { this.peds.push(a); continue; } // waiting for a ride: world/transit.js looks after them
       if (a.keep && (a.detached || a.rag)) { this.peds.push(a); continue; } // people in an emergency (a thief, a victim) stay put
       if (this.peds.length >= this.maxPeds && !a.keep) break;
       if (a.dead || a.detached || a.rag) continue;
@@ -392,6 +393,7 @@ export class Traffic {
         const o=a.kind==='car'&&this.dir&&!continuous?opts[0]:opts[Math.floor(this.rng()*opts.length)];
         this._place(a,o.v,o.dir>0?0:1,o.dir);
       }else if(continuous)this._place(a,next,a.dir>0?0:1,a.dir);
+      else if(a.kind==='car'&&this.portals?.has(this._key(rv[2*endV],rv[2*endV+1]))&&!a.incident&&!a.service){a.gone=true;return;} // into the tunnel: world/tunnels.js carries on
       else if(a.kind==='car'&&this.dir?.[p]) {a.u=a.dir>0?1:0;a.speed=0;break;}
       else { if (a.kind === 'ped') a.side *= -1; this._place(a,a.v,a.dir>0?1:0,-a.dir); }
 
@@ -465,6 +467,7 @@ export class Traffic {
       if(this.flow&&this.cars.length>this.carTarget*.55&&Math.hypot(a.x-hx,a.z-hz)<65)continue;
       if(this.trucks)a.truck=this.rng()<this.trucks[v];
       if(!a.truck&&c<=2&&this.busShare)a.bus=this.rng()<this.busShare[v];
+      if(!a.truck&&!a.bus&&this.stopRoads?.has(this.segPoly[v]))a.bus=this.rng()<.12;
       if(this.speedLimit&&this.speedLimit[v]>0){a.base=this.speedLimit[v]*(.8+this.rng()*.25);a.speed=a.base*.8;a.target=a.base;}
       // Use actual heading/vertical separation, keeping ordinary moving vehicles from spawning inside each other.
       if(this.flow&&this.cars.some(o=>!o.gone&&Math.abs(o.y-a.y)<2.2&&Math.hypot(o.x-a.x,o.z-a.z)<(a.bus||o.bus?9:a.truck||o.truck?7:4.7)))continue;
@@ -476,7 +479,7 @@ export class Traffic {
       let leaving = 0;
       for (let i = this.peds.length - 1; i >= 0 && leaving < 4 && this.peds.length > this.pedTarget; i--) {
         const a = this.peds[i];
-        if (!a.rag && !a.detached && !a.keep && Math.hypot(a.x - hx, a.z - hz) > 170) { this.peds.splice(i, 1); leaving++; }
+        if (!a.rag && !a.detached && !a.keep && !a.wait && Math.hypot(a.x - hx, a.z - hz) > 170) { this.peds.splice(i, 1); leaving++; }
       }
     }
     if (this.peds.length < this.pedTarget) for (let tries = 0; tries < (this.maxPeds>360?5:3) && this.peds.length < this.pedTarget; tries++) {
@@ -523,11 +526,12 @@ export class Traffic {
         }
       }
       if (this.signals && a.target > 0 && !a.incident) a.target = Math.min(a.target, this.signals.limit(a)); // red light ahead
+      if (a.bus && a.target > 0 && this.busLimit && !a.incident) a.target = Math.min(a.target, this.busLimit(a)); // its stop
       a.speed += (a.target - a.speed) * (1 - Math.exp(-(a.target < a.speed ? 4 : 1.5) * dt));
       if (a.speed > 0.02) this._advance(a, a.speed * dt);
     }
     for (const a of this.peds) {
-      if (a.dead || a.detached || a.rag) continue; a.panicT = Math.max(0, a.panicT - dt);
+      if (a.dead || a.detached || a.rag) continue; a.panicT = Math.max(0, a.panicT - dt); if (a.wait) continue;
       const here=this.coastalAt?.(a.x,a.z), aheadWater=this.coastalAt?.(a.x+a.hx*5,a.z+a.hz*5);
       const depth=here&&here.level>a.y?here.depth:0, ahead=aheadWater&&aheadWater.level>a.y?aheadWater.depth:0;
       if(ahead>.30&&ahead>depth+.10&&this.time>(a.nextFloodTurn??0)){

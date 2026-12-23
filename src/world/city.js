@@ -1,3 +1,4 @@
+import { cutGround } from './ground-cut.js';
 import { photoDistrictsForTile } from '../data/district-materials.js';
 import {regionAt} from '../data/world-regions.js';
 import { WATER, nearestFlow } from '../data/water-types.js';
@@ -345,7 +346,7 @@ export class City {
     this.holes = { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4(0, 0, 0, 0)) }; this.holeN = 0;
     this.matB = buildingMaterial(nightUniform, this.xray, this.holes);
     this.matF = flatMaterial();
-    this.matRoad=roadMaterial();
+    this.matRoad=cutGround(roadMaterial());
     if (water) {
       this.matWater = flatMaterial();
       this.matWater.userData.water = water;

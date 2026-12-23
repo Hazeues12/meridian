@@ -38,6 +38,28 @@ export function diagonalRects(a,b,w=6.4,bar=.45){
   for(let v=-w/2;v+bar<=w/2+.01;v+=bar*2)for(let s=0;s<L-1;s+=7)out.push([pt(s,v),pt(Math.min(L,s+7),v),pt(Math.min(L,s+7),v+bar),pt(s,v+bar)]);
   return out;
 }
+/** What each inbound lane may do at a junction, from the middle of the road outwards: any of 'L', 'S', 'R'. */
+export function laneTurns(j,a,region){
+  const n=a.lanes?(a.oneway?a.lanes:Math.floor(a.lanes/2)):a.c<=1?2:a.c<=3?(a.oneway?3:2):1;if(!a.inbound||n<2||n>6)return [];
+  const hx=-a.x,hz=-a.z,go={L:false,S:false,R:false};
+  for(const o of j.arms){if(o===a||o.oneway&&o.inbound)continue;const dot=hx*o.x+hz*o.z,turn=hx*o.z-hz*o.x;if(dot<-.75)continue;go[dot>.72?'S':turn>0?'R':'L']=true;}
+  const right=(region?.side??1)!==-1,near=right?'L':'R',far=right?'R':'L',only=['S','L','R'].filter(k=>go[k]);if(!only.length)return [];
+  return Array.from({length:n},(_,i)=>{let s='';if(i===0&&go[near])s+=near;if(go.S&&!(i===0&&go[near]&&n>2))s+='S';if(i===n-1&&go[far])s+=far;return s||(go.S?'S':only[0]);});
+}
+/** One painted arrow: convex pieces in lane metres [along the way you drive, to your right]. */
+export function arrowShape(turns){
+  const out=[[[0,-.075],[2.3,-.075],[2.3,.075],[0,.075]]];
+  if(turns.includes('S'))out.push([[2.2,-.38],[3.5,0],[2.2,.38]]);else out[0]=[[0,-.075],[1.75,-.075],[1.75,.075],[0,.075]];
+  for(const [k,s] of [['L',-1],['R',1]])if(turns.includes(k))out.push([[1.6,-.075*s],[1.75,-.075*s],[1.75,.55*s],[1.6,.55*s]],[[1.25,.5*s],[2.1,.5*s],[1.675,1.15*s]]);
+  return out;
+}
+export function arrowRects(j,a,region){
+  const turns=laneTurns(j,a,region),n=turns.length;if(!n)return [];const off=(j.x-a.ox)*a.x+(j.z-a.oz)*a.z,u0=Math.max(2,off+j.r-1.6)+7.5,out=[];if(u0+4>a.length)return [];
+  const half=(a.paintHalf??a.half)-.2,side=region?.side===-1?-1:1,w=a.oneway?2*half/n:half/n;if(w<2.3)return [];
+  turns.forEach((t,i)=>{const lat=a.oneway?(side>0?-half+(i+.5)*w:half-(i+.5)*w):side*(i+.5)*w;
+    for(const piece of arrowShape(t))out.push(piece.map(([f,r])=>{const u=u0+3.6-f,v=lat+r;return [a.ox+a.x*u+a.z*v,a.oz+a.z*u-a.x*v];}));});
+  return out;
+}
 export function crossingMesh(junctions, region, ground, step, cap, ready=()=>true, scrambles=[]) {
   const pos=[];let count=0;
   for(const [x,z,r,yaw] of scrambles)for(const k of [0,1]){
@@ -52,6 +74,7 @@ export function crossingMesh(junctions, region, ground, step, cap, ready=()=>tru
     for(const r of rects) surfaceTriangles(r,step,(...pts)=>{
       for(const [x,z] of pts) pos.push(x,ground(x,z)+roadLift(a.c)+.022,z);
     });
+    for(const r of arrowRects(j,a,region))if(r.every(([x,z])=>ready(x,z)))surfaceTriangles(r,step,(...pts)=>{for(const [x,z] of pts)pos.push(x,ground(x,z)+roadLift(a.c)+.022,z);});
     count++;
   }
   return {pos:new Float32Array(pos),count};

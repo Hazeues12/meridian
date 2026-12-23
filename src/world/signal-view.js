@@ -1,5 +1,6 @@
 // Traffic light posts for sim/signals.js: posts, arms, heads and lamps in four draw calls. North America hangs the lights over the far side
 // of the junction, Japan lays them on their side, most other places put a post at the stop line.
+import { cutGround } from './ground-cut.js';
 import * as THREE from 'three';
 import { crossingMesh, SCRAMBLES } from './crosswalks.js';
 import { NEAR_SURFACE_STEP, applyCurvature } from './terrain.js';
@@ -10,7 +11,7 @@ export class SignalView {
     const steel = new THREE.MeshLambertMaterial({ color: 0x4a5157 }), box = new THREE.BoxGeometry(1, 1, 1), M = (g, m, n, name) => { const i = new THREE.InstancedMesh(g, m, n); i.name = name; i.count = 0; i.frustumCulled = false; this.root.add(i); return i; };
     this.post = M(new THREE.CylinderGeometry(0.075, 0.11, 1, 7).translate(0, 0.5, 0), steel, this.cap, 'signal posts'); this.arm = M(box, steel, this.cap, 'signal arms');
     this.head = M(box, new THREE.MeshLambertMaterial({ color: 0xffffff }), this.cap, 'signal heads'); this.lamp = M(new THREE.CircleGeometry(0.115, 12), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), this.cap * 3, 'signal lamps');
-    this.crossings = new THREE.Mesh(new THREE.BufferGeometry(), applyCurvature(new THREE.MeshLambertMaterial({color:0xd9dad4, emissive:0x242421, emissiveIntensity:.55, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-2}))); this.crossings.name='Pedestrian crossing paint'; this.root.add(this.crossings); this.crossings.visible=false;
+    this.crossings = new THREE.Mesh(new THREE.BufferGeometry(), cutGround(applyCurvature(new THREE.MeshLambertMaterial({color:0xd9dad4, emissive:0x242421, emissiveIntensity:.55, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-2})))); this.crossings.name='Pedestrian crossing paint'; this.root.add(this.crossings); this.crossings.visible=false;
     this.crossingCount=0; this.o = new THREE.Object3D(); this.c = new THREE.Color(); this.rows = []; this.t = 0;
   }
   _layout(sig, cam, ground, region) {

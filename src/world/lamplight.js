@@ -6,7 +6,7 @@ export const MAP_N = 256, MAP_M = 448, HGT = 64, POLE = 5.7;
 class SharedTexture extends THREE.DataTexture { clone() { return this; } } // materials copy their uniforms: they must all keep this one
 const tex = new SharedTexture(new Uint8Array(MAP_N * MAP_N * 4), MAP_N, MAP_N, THREE.RGBAFormat); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
 export const LAMP = { map: { value: tex }, rect: { value: { x: 0, y: 0, z: 1 / MAP_M, w: 0 } }, k: { value: { x: 0, y: 0 } } }; // rect: corner x z, 1/size, height of zero; k: strength, wetness
-for (const id of ['lambert', 'phong', 'standard', 'physical']) { const u = THREE.ShaderLib[id].uniforms; u.uLampMap = LAMP.map; u.uLampRect = LAMP.rect; u.uLampK = LAMP.k; }
+for (const id of ['lambert', 'phong', 'standard', 'physical', 'toon']) { const u = THREE.ShaderLib[id].uniforms; u.uLampMap = LAMP.map; u.uLampRect = LAMP.rect; u.uLampK = LAMP.k; }
 const DECL = `
 #ifndef LAMP_LIGHT
 #define LAMP_LIGHT

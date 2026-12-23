@@ -5,6 +5,7 @@ import { animateWater } from './water.js';
 import * as THREE from 'three';
 import { LOW_POWER, LIGHT } from '../core/device.js';
 import { applySeason } from './season.js';
+import { cutGround } from './ground-cut.js';
 
 export const CURV = 1 / (2 * 6371008.8); // Earth curvature: drop = d^2 / 2R, applied in the shader
 const CURV_GLSL = `#include <begin_vertex>
@@ -33,7 +34,7 @@ export function drapeMaterial(tex, glow = null) {
     if (glow) { sh.uniforms.uGlow = { value: glow }; sh.uniforms.uNightG = NIGHT; sh.fragmentShader = 'uniform sampler2D uGlow; uniform float uNightG;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += texture2D( uGlow, vMapUv ).rgb * uNightG * 1.15 * smoothstep( 110.0, 330.0, length( vViewPosition ) );'); }
   };
   m.customProgramCacheKey = () => (glow ? 'curv-drape-glow' : 'curv-drape');
-  return m;
+  return cutGround(m);
 }
 
 // Map image per level: zoom of the vector tiles painted, and image size (smaller on phones). Level 1 shows every street.
@@ -105,7 +106,7 @@ export class Terrain {
     this.water = water;
     this.coast = water ? new PreciseCoast(scene,water,applyCurvature) : null;
     this.coast?.setFrame(frame);
-    this.material = this._withSea(applyCurvature(new THREE.MeshLambertMaterial({ vertexColors: true })));
+    this.material = this._withSea(cutGround(applyCurvature(new THREE.MeshLambertMaterial({ vertexColors: true }))));
     this._c = new THREE.Color();
     this.budget = 2;
     this.dirty = new Set(); // chunks whose ground got finer data since they were built

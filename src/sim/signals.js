@@ -35,7 +35,7 @@ export class Signals {
         if (arms.some((m) => m.x * dx / L + m.z * dz / L > 0.94)) continue;
         const way = T.dir?.[o.p] || 0, form=T.form?.[o.p]??0, lanes=T.lanes?.[o.p]??0;
         const half=lanes?Math.min(16,(lanes*3.3+(form===1?2.4:.7))*.5):form===3?2.8:form===1&&way?6.9:(c===1?8:c===4?3.75:HALF[c]??3);
-        arms.push({ x: dx / L, z: dz / L, c, half: HALF[c] ?? 3, paintHalf:half, inbound: !way || way !== o.dir, ox:rv[2*s], oz:rv[2*s+1], length:L, walkable:!!T.foot?.[o.p] && form!==3 && (T.surface?.[o.p]??0)!==2, oneway:!!way });
+        arms.push({ x: dx / L, z: dz / L, c, half: HALF[c] ?? 3, paintHalf:half, lanes, inbound: !way || way !== o.dir, ox:rv[2*s], oz:rv[2*s+1], length:L, walkable:!!T.foot?.[o.p] && form!==3 && (T.surface?.[o.p]??0)!==2, oneway:!!way });
       }
       if (arms.length >= 3) nodes.set(key, { x, z, arms });
     }
