@@ -578,7 +578,7 @@ export class City {
 
   /** Near cells in aerial-photo coverage: fetch the photo of the cell and lay it on the roofs of its low buildings. */
   _roofPhoto(rec) {
-    const c = rec.cell; if (rec.key.endsWith(':detail') || !c?.bMesh || c.detail !== 0 || !this.roofJob || !this.aerialAt?.(rec.b.cx, rec.b.cz)) return;
+    const c = rec.cell; if (this.stabilityTier>=2 || rec.key.endsWith(':detail') || !c?.bMesh || c.detail !== 0 || !this.roofJob || !this.aerialAt?.(rec.b.cx, rec.b.cz)) return;
     const { x0, z0, x1, z1 } = rec.b, S = Math.max(x1 - x0, z1 - z0);
     this.roofJob(x0, z0, S).then((bitmap) => {
       if (!bitmap) return;
@@ -618,12 +618,13 @@ export class City {
     const work = [];
     for (const rec of this.recs.values()) {
       const d = Math.hypot(rec.b.cx - hx, rec.b.cz - hz) - rec.b.r * 0.5;
-      if (d > FAR + 1500) { if (rec.cell) this._dropCell(rec); rec.task = null; continue; }
-      if (d > FAR) continue;
-      let detail = d < NEAR ? 0 : 1;
+      if (d > (this.farRadius??FAR) + (this.stabilityTier?400:1500)) { if (rec.cell) this._dropCell(rec); rec.task = null; continue; }
+      if (d > (this.farRadius??FAR)) continue;
+      const near=this.nearRadius??NEAR, inside=this.stabilityTier&&hx>=rec.b.x0-100&&hx<=rec.b.x1+100&&hz>=rec.b.z0-100&&hz<=rec.b.z1+100;
+      let detail = inside||d<near ? 0 : 1;
       const cur = rec.cell;
       if(cur?.parks?.length){const v=!this.hasAerial?.(rec.b.cx,rec.b.cz);for(const m of cur.parks)m.visible=v;}
-      if (cur) { if (cur.detail === 0 && d < NEAR + 600) detail = 0; if (cur.detail === 1 && d > NEAR - 300) detail = 1; }
+      if(cur&&!inside){if(cur.detail===0&&d<near+(this.stabilityTier?150:600))detail=0;if(cur.detail===1&&d>near-(this.stabilityTier?100:300))detail=1;}
       // Keep an in-progress same-detail reseat alive across frame budgets.
       // Cancelling it here left streets on the old coarse terrain indefinitely.
       if (cur && cur.detail === detail && !rec.dirty && !rec.task) continue;

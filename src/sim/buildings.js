@@ -20,7 +20,7 @@ export class BuildingIndex {
     this.vUsed = 0;
     this._grow(1024, 8192);
     this.grid = new Map(); // cell key -> array of slots
-    this.free = [];        // [{start,n,vstart,vn}] freed ranges for reuse
+    this.free = [];this.freeVertices=[]; // independent reusable slot and vertex ranges
     this._stamp = 0;
     this.blocks = new Set();this.courtyards=new Map();this.architecture=new Map();this.roofPlans=new Map();this.exact=new Map();
     if (pack) this.addBlock(pack.arrays, groundAt);
@@ -39,20 +39,24 @@ export class BuildingIndex {
     if (vcap > this.vcap) { this.xz = g(Float32Array, this.xz, vcap * 2); this.vcap = vcap; }
   }
 
-  _alloc(n, vn) {
-    for (let k = 0; k < this.free.length; k++) { // first fit
-      const f = this.free[k];
-      if (f.n >= n && f.vn >= vn) {
-        const r = { start: f.start, n, vstart: f.vstart, vn };
-        if (f.n === n && f.vn === vn) this.free.splice(k, 1);
-        else { f.start += n; f.n -= n; f.vstart += vn; f.vn -= vn; if (!f.n) this.free.splice(k, 1); }
-        return r;
-      }
-    }
-    const r = { start: this.count, n, vstart: this.vUsed, vn };
-    this.count += n; this.vUsed += vn;
-    if (this.count > this.cap || this.vUsed > this.vcap) this._grow(Math.max(this.cap * 2, this.count + 1024), Math.max(this.vcap * 2, this.vUsed + 8192));
-    return r;
+  _alloc(n,vn){
+    const take=(free,length,high)=>{
+      if(!length)return [high,high];
+      for(let k=0;k<free.length;k++){const f=free[k];if(f.n<length)continue;const start=f.start;f.start+=length;f.n-=length;if(!f.n)free.splice(k,1);return [start,high];}
+      return [high,high+length];
+    };
+    const [start,count]=take(this.free,n,this.count),[vstart,vUsed]=take(this.freeVertices,vn,this.vUsed);
+    this.count=count;this.vUsed=vUsed;
+    // Growing vertices must not double all building arrays, and vice versa.
+    if(count>this.cap||vUsed>this.vcap)this._grow(count>this.cap?Math.max(this.cap*2,count+1024):this.cap,vUsed>this.vcap?Math.max(this.vcap*2,vUsed+8192):this.vcap);
+    return {start,n,vstart,vn};
+  }
+  _release(free,start,n,high){
+    if(!n)return high;
+    free.push({start,n});free.sort((a,b)=>a.start-b.start);
+    for(let k=1;k<free.length;){const a=free[k-1],b=free[k];if(a.start+a.n===b.start){a.n+=b.n;free.splice(k,1);}else k++;}
+    while(free.length&&free.at(-1).start+free.at(-1).n===high)high=free.pop().start;
+    return high;
   }
 
   _key(cx, cz) { return (cz + 0x8000) * 0x10000 + (cx + 0x8000); }
@@ -132,11 +136,11 @@ export class BuildingIndex {
       for (let cz = Math.floor(this.bb[b + 1] / CELL); cz <= Math.floor(this.bb[b + 3] / CELL); cz++) for (let cx = Math.floor(this.bb[b] / CELL); cx <= Math.floor(this.bb[b + 2] / CELL); cx++) touched.add(this._key(cx, cz));
     }
     for (const key of touched) { const l = this.grid.get(key); if (!l) continue; const f = l.filter((i) => i < blk.start || i >= blk.start + blk.n); if (f.length) this.grid.set(key, f); else this.grid.delete(key); }
-    this.free.push({ start: blk.start, n: blk.n, vstart: blk.vstart, vn: blk.vn });
+    this.count=this._release(this.free,blk.start,blk.n,this.count);this.vUsed=this._release(this.freeVertices,blk.vstart,blk.vn,this.vUsed);
   }
 
   /** Remove everything (frame change). */
-  clear() { this.grid.clear(); this.free = []; this.blocks.clear(); this.courtyards.clear(); this.architecture.clear(); this.roofPlans.clear(); this.exact.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
+  clear() { this.grid.clear(); this.free = [];this.freeVertices=[]; this.blocks.clear(); this.courtyards.clear(); this.architecture.clear(); this.roofPlans.clear(); this.exact.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
 
   kill(i) { this.alive[i] = 0; }
   revive(i) { this.alive[i] = 1; }

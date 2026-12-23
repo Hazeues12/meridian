@@ -59,7 +59,7 @@ import { Vehicle,SPECS } from './sim/vehicle.js';
 import { sweepCar,carImpact } from './sim/car-contact.js';
 import { CarInterior } from './world/carinterior.js';
 import { Sky } from './world/sky.js';
-import { City, FAR } from './world/city.js';
+import { City, FAR, NEAR } from './world/city.js';
 import { FloodView } from './world/floodview.js';
 import { XrayView } from './world/xrayview.js';
 import { FortressView } from './world/fortressview.js';
@@ -68,6 +68,7 @@ import { ArmorColumn } from './world/armor.js';
 import { inAerialCoverage } from './data/drape.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
+import {StabilityBudget, STABILITY_LEVELS, stabilityPixelRatio} from './core/stability.js';
 import { Governor, StartupGraphics } from './core/governor.js';
 import { Bolts } from './fx/bolts.js';
 import { Arcs } from './sim/arcs.js';
@@ -118,7 +119,7 @@ import { WORKPLACE } from './sim/life.js';
 import { GameAudio } from './ui/audio.js';
 import { UI } from './ui/ui.js';
 import { FrameGuard, errorText } from './core/guard.js';
-import { TOUCH, LOW_POWER, LIGHT, PC_FAST } from './core/device.js';
+import { TOUCH, LOW_POWER, LIGHT, PC_FAST, RECOVERY_LIGHT } from './core/device.js';
 import { CrashWatch } from './core/crashwatch.js';
 import { Space } from './space/space.js';
 import { Landmarks } from './world/landmarks.js';
@@ -435,6 +436,10 @@ export class Game {
     if (this.notice) setTimeout(() => this.ui?.toast(this.notice, 9), 500);
     { const n = this.crashWatch.notice(); if (n) setTimeout(() => this.ui?.toast(n, 9), 2500); }
     { const q = new URLSearchParams(location.search); if (q.has('creator') || (!this.state.character.created && !navigator.webdriver && !q.has('nocreator'))) this.creator.show(); } // first start: make your hero (skipped by automated tests)
+    const stabilityOpt=new URLSearchParams(location.search).get('stability');
+    const stableEnabled=stabilityOpt==='1'||stabilityOpt!=='0'&&!navigator.webdriver;
+    this.stability=new StabilityBudget({enabled:stableEnabled,low:stableEnabled&&LOW_POWER,recovery:stableEnabled&&RECOVERY_LIGHT});
+    if(stableEnabled)this._applyStability();
     this._resize();
     addEventListener('resize', () => this._resize());
     this._last = performance.now();
@@ -540,16 +545,38 @@ export class Game {
     return haversine(lat, lon, this.nycOrigin.lat, this.nycOrigin.lon) < 120000 ? new Frame(this.nycOrigin.lat, this.nycOrigin.lon) : new Frame(lat, lon);
   }
 
+  _resolution(scale=this._resScale??.72){
+    this._resScale=scale;
+    const ratio=stabilityPixelRatio(innerWidth,innerHeight,devicePixelRatio,this.gfx.q.ratio,scale,this.stability?.tier??0);
+    if(Math.abs(this.renderer.getPixelRatio()-ratio)>.005){this.renderer.setPixelRatio(ratio);this.gfx.resize();}
+  }
+  _applyStability(){
+    const tier=this.stability.tier,q=STABILITY_LEVELS[tier];
+    this.city.stabilityTier=tier;this.city.nearRadius=tier?Math.min(NEAR,q.near):NEAR;this.city.farRadius=tier?Math.min(FAR,q.far):FAR;
+    this.terrain.stabilityTier=tier;this.farCity.stabilityTier=tier;this.farCity.deferNew=tier>=2;
+    this.stream.radius=tier?Math.min(FAR+600,q.stream):FAR+600;this.stream.retentionMargin=q.margin;this.stream.maxInflight=tier?q.inflight:PC_FAST?3:4;this.stream.deferDetail=tier>=2;
+    this.city.meshWorker.maxPending=tier?1:2;
+    this.crowd.modelBuildBudget=tier?1:Infinity;
+    this.crowd.nearCap=Math.min(this.crowd.nearCapOriginal??=this.crowd.nearCap,tier>=2?12:tier===1?22:Infinity);
+    this.crowd.wheelDetailCap=Math.min(this.crowd.wheelCapOriginal??=this.crowd.wheelDetailCap,tier>=2?4:tier===1?8:Infinity);
+    this.town.far.setBudget?.(tier>=2?90:tier===1?220:Infinity);
+    this.town.people.max=Math.min(this.town.peopleMax??=this.town.people.max,tier>=2?300:tier===1?550:Infinity);
+    this.town.stabilityTier=tier;this.japan.stabilityTier=tier;this.debris.stabilityTier=tier;
+    this.crowdBudget.setStability(tier);this.traffic.maxPeds=this.crowdBudget.target;this.traffic.maxCars=this.crowdBudget.carTarget;this.traffic.cand.t=-1e9;
+    if(tier&&this.gfx.level>0){this.startGraphics=null;this.gfx.set(0);}
+    this._resolution(tier>=2?.45:tier===1?.64:1);
+  }
   performanceStatus(){
     const r=this.perfReport.snapshot(),info=this.renderer.info;
     if(this.gpuLabel===undefined){try{const gl=this.renderer.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info');this.gpuLabel=String(gl.getParameter(ext?.UNMASKED_RENDERER_WEBGL??gl.RENDERER));}catch{this.gpuLabel='Unavailable';}}
     const software=/swiftshader|llvmpipe|software raster/i.test(this.gpuLabel);
-    return {...r,gpu:this.gpuLabel,softwareRenderer:software,preset:PC_FAST?'Performance':'Full detail',quality:this.gfx.level,resolution:this.renderer.getPixelRatio(),triangles:info.render.triangles,drawCalls:info.render.calls,terrain:this.terrain.chunks.size,cityCells:this.city.stats.cells,cars:this.traffic.cars.length,pedestrians:this.traffic.peds.length,viewport:[innerWidth,innerHeight]};
+    return {...r,stability:STABILITY_LEVELS[this.stability?.tier??0].name,contextLost:!!this._contextLost,gpuGeometries:info.memory.geometries,gpuTextures:info.memory.textures,buildingSlots:this.buildings.count,buildingCapacity:this.buildings.cap,residentTiles:[...this.stream.recs.values()].filter(r=>r.state==='ready').length,debrisBatches:this.debris.batches.length,frameErrors:this.guard?.total??0,gpu:this.gpuLabel,softwareRenderer:software,preset:PC_FAST?'Performance':'Full detail',quality:this.gfx.level,resolution:this.renderer.getPixelRatio(),triangles:info.render.triangles,drawCalls:info.render.calls,terrain:this.terrain.chunks.size,cityCells:this.city.stats.cells,cars:this.traffic.cars.length,pedestrians:this.traffic.peds.length,viewport:[innerWidth,innerHeight]};
   }
   _storage() { try { return globalThis.localStorage ?? { getItem() { return null; }, setItem() { throw 0; } }; } catch { return { getItem() { return null; }, setItem() { throw 0; } }; } }
 
   _resize() {
     const w = innerWidth, h = innerHeight;
+    if(this.stability?.enabled)this._resolution();
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.gfx?.resize();
   }
@@ -859,7 +886,7 @@ export class Game {
     const firstGround=this.terrain.queue.some(q=>q.k===0)||this.terrain.chunks.size<12;
     const sparse=this.city.recs.size>1&&this.city.stats.cells<Math.min(3,this.city.recs.size)||firstGround;
     const slowView=dtRaw>=.075;
-    if(PC_FAST)this.terrain.timeSlice=sparse?(slowView?12:8):5;
+    if(PC_FAST||this.stability?.tier)this.terrain.timeSlice=this.stability?.tier>=2?(firstGround?5:2):this.stability?.tier===1?(sparse?6:3):sparse?(slowView?12:8):5;
     const terrainBudget=this.terrain.budget;
     if(!this._firstTerrain){this._firstTerrain=true;this.terrain.budget=Math.min(1,terrainBudget);}
     try{this.terrain.update(fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vz));}
@@ -874,7 +901,7 @@ export class Game {
     // on its geometry instead of making the player wait through dozens of
     // frames. Return to the normal smooth streaming budget immediately.
     const firstCity=this.city.stats.cells===0&&this.city.recs.size>0;
-    this.city.update(fs.x, fs.z, PC_FAST?(firstCity?9:sparse?(slowView?9:6):3):firstCity?(LOW_POWER?10:24):(LOW_POWER?4:6)); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
+    this.city.update(fs.x, fs.z, this.stability?.tier>=2?(firstCity?5:2):this.stability?.tier===1?(firstCity?7:sparse?5:3):PC_FAST?(firstCity?9:sparse?(slowView?9:6):3):firstCity?(LOW_POWER?10:24):(LOW_POWER?4:6)); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
     const elev = this.clock.sunElevation(hero.lat);
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
     this.markers.update(this.camera.position, performance.now() * 0.001);
@@ -1220,34 +1247,37 @@ export class Game {
       maxStreak: 20,
       onSoft: (e, gd) => { console.error(e); if (gd.total <= 3 || gd.total % 50 === 0) banner(`Something went wrong in the game (${errorText(e)}). It is still running.`, { ms: 8000 }); },
       onFatal: (e) => {
-        cancelAnimationFrame(this._raf);
+        cancelAnimationFrame(this._raf);this.crashWatch?.fail('repeated-frame-errors');try{this.save();}catch{}
         banner(`The game stopped after repeated errors (${errorText(e)}). Your last autosave is kept. Reload to continue.`, { reload: true });
       },
     });
     const loop = (t) => {
       this._raf = requestAnimationFrame(loop);
       const dt = (t - this._last) / 1000; this._last = t;
+      if(this._contextLost||document.hidden)return;
       this.guard.run(() => this.step(dt));
       if(!document.hidden&&this.renderer.info.render.frame>0)this.perfReport.frame(dt*1000,this.city.stats.cells>0,!this.paused&&!this.creator?.open);
       this._startSurvey?.();
       this.governor?.frame(dt * 1000);
+      if(this.stability?.frame(dt*1000,!this.paused&&!this.creator?.open&&!this._contextLost,this.terrain.queue.length<8&&!this.stream.inflight)){this._applyStability();}
       if(this.startGraphics){
-        if(this.state.flags.autoRes===false||this.gfx.level!==0||this.state.flags.quality!==this.startGraphics.target){this.startGraphics=null;}
+        if(this.stability?.tier||this.state.flags.autoRes===false||this.gfx.level!==0||this.state.flags.quality!==this.startGraphics.target){this.startGraphics=null;}
         else if(this.startGraphics.frame(dt*1000,this.terrain.queue.length<12)){
           const q=this.startGraphics.target;this.startGraphics=null;this.gfx.set(q);this.governor?.reset();
         }
       }
     };
     { // steady frame rate: lower the resolution a step when frames run long (not in automated tests, which run slowly on purpose)
-      const auto = !navigator.webdriver && (PC_FAST||this.state.flags.autoRes !== false);
-      this.governor = new Governor((k) => { this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.gfx.q.ratio) * k); this.gfx.resize(); }, { target: LOW_POWER ? 33.4 : 16.7, floor: PC_FAST?.5:LOW_POWER ? 0.7 : 0, window:PC_FAST?16:45,preferSpeed:PC_FAST });
+      const auto = (!navigator.webdriver||this.stability?.enabled) && (PC_FAST||this.state.flags.autoRes !== false);
+      this.governor = new Governor((k) => { if(this.stability?.enabled)this._resolution(k);else{this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.gfx.q.ratio) * k);this.gfx.resize();} }, { target: LOW_POWER ? 33.4 : 16.7, floor: PC_FAST?.5:LOW_POWER ? 0.7 : 0, window:PC_FAST?16:45,preferSpeed:PC_FAST });
       this.governor.enabled = auto;
       if(PC_FAST||this.startGraphics){this.governor.step=2;this.governor.hold=1200;}
+      if(this.stability?.enabled)this._resolution(this.stability.tier>=2?.45:this.stability.tier===1?.64:PC_FAST?.72:1);
       if (!navigator.webdriver) this.renderer.debug.checkShaderErrors = false; // reading shader logs stalls parallel compiling
       // build the solar system and compile its shaders while nothing is happening, so leaving Earth doesn't freeze
       if (!PC_FAST && !navigator.webdriver && window.requestIdleCallback) setTimeout(() => window.requestIdleCallback((idle) => {
         // Don't warm a second 3D world while the current one is struggling.
-        if (document.hidden || this.terrain.queue.length>8 || idle.timeRemaining()<12 || Governor.p90(this.governor.buf)>28) return;
+        if (document.hidden || this._contextLost || this.stability?.tier || this.terrain.queue.length>8 || idle.timeRemaining()<12 || Governor.p90(this.governor.buf)>28) return;
         try { this.space._build(); this.renderer.compileAsync?.(this.space.scene, this.space.cam).catch(() => {}); } catch { /* built on entry instead */ }
       }), 20000);
     }
@@ -1256,14 +1286,21 @@ export class Game {
       const warm=()=>{
         // Don't compete with the world while the player is loading or flying
         // through large new areas. Cache only the versioned launch assets.
-        if(!this.paused&&(this.terrain.queue.length>12||this._roadJob||this._trafficDataJob)){setTimeout(warm,15000);return;}
+        if(this._contextLost||this.stability?.tier>=2||!this.paused&&(this.terrain.queue.length>12||this._roadJob||this._trafficDataJob)){setTimeout(warm,15000);return;}
         const save=()=>prepareCoreCache().catch(()=>{});
         if(window.requestIdleCallback)window.requestIdleCallback(save,{timeout:10000});else save();
       };setTimeout(warm,20000);
     }
     // Things the frame loop can't see: lost graphics context and errors thrown from UI event handlers.
-    this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); try { this.save(); } catch { /* storage full */ } banner('The graphics context was lost (the GPU reset or the tab was suspended). Waiting for it to come back…'); });
-    this.canvas.addEventListener('webglcontextrestored', () => document.getElementById('mbanner')?.remove());
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();this._contextLost=true;this.crashWatch?.fail('webgl-context-lost');let saved=false;try{saved=this.save();}catch{}
+      banner('Graphics reset detected. Simulation paused. '+(saved?'Progress saved. ':'Last autosave kept. ')+'Waiting for recovery, or reload in recovery mode.',{reload:true});
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this._contextLost=false;this._last=performance.now();if(this.stability){this.stability.enabled=true;this.stability.tier=2;this._applyStability();}
+      document.getElementById('mbanner')?.remove();
+      this.ui?.toast('Graphics recovered. Recovery mode is active.',5);
+    });
     addEventListener('error', (e) => { if (!this.guard.fatal) banner(`Something went wrong (${errorText(e.error || e.message)}).`, { ms: 8000 }); });
   }
 
@@ -1305,7 +1342,7 @@ export async function boot() {
     return game;
   } catch (e) {
     console.error(e);
-    loading.remove();
+    CrashWatch.setLight(true);loading.remove();
     if(/WebGL/i.test(String(e?.message))){document.getElementById('game')?.remove();panel('<h2>Meridian needs WebGL</h2><p>Try Chrome, Edge or Firefox with hardware acceleration turned on.</p>');return null;}
     panel(`<h2 style="margin:0 0 8px">Meridian couldn't start</h2><p>${String(e && e.message || e).replace(/</g, '&lt;')}</p>`);
     return null;

@@ -68,7 +68,7 @@ export class FarCity {
   update(lat, lon, hx, hz, speed, night) {
     this.mat.userData.uNight.value = night;
     if (!this.client?.ok) return;
-    const R = FAR.r, kx = Math.max(0.05, Math.cos((lat * Math.PI) / 180)) * 111320;
+    const R = this.stabilityTier>=2?4200:this.stabilityTier===1?6200:FAR.r, kx = Math.max(0.05, Math.cos((lat * Math.PI) / 180)) * 111320;
     const x0 = lon2tx(lon - R / kx, Z), x1 = lon2tx(lon + R / kx, Z), y0 = lat2ty(lat + R / 111320, Z), y1 = lat2ty(lat - R / 111320, Z);
     const want = [];
     for (let rawX=x0;rawX<=x1;rawX++) for (let y=y0;y<=y1;y++) {
@@ -82,13 +82,13 @@ export class FarCity {
     }
     for (const r of this.recs.values()) if (Math.hypot(r.b.cx - hx, r.b.cz - hz) - r.b.r > R + 2500) { this._drop(r); if (r.state !== 'loading') this.recs.delete(r.key); }
     let n = 0; for (const key of this.dirty) { const r = this.recs.get(key); if (r?.mesh) this._fill(r); this.dirty.delete(key); if (++n >= 3) break; }
-    if (speed > 700) return;
+    if (speed > 700||this.deferNew) return;
     want.sort((a, b) => a.d - b.d);
     for (const { r, d } of want) {
       if (this.inflight >= FAR.inflight) break;
       const fid = this.frameId; r.state = 'loading'; this.inflight++;
       const farOut = d > R * 0.7; // the outer ring keeps only the bigger buildings
-      this.client.paint({ kind: 'buildings', origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x: r.x, y: r.y, minH: farOut ? 20 : 10, minArea: farOut ? 3000 : 800, cap: farOut ? FAR.cap / 3 | 0 : FAR.cap })
+      this.client.paint({ kind: 'buildings', origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x: r.x, y: r.y, minH: farOut ? 20 : 10, minArea: farOut ? 3000 : 800, cap: farOut ? (this.stabilityTier>=2?100:FAR.cap / 3 | 0) : this.stabilityTier>=2?180:FAR.cap })
         .then((res) => { if (fid !== this.frameId || this.recs.get(r.key) !== r) return; r.data = res; r.state = 'ready'; this._make(r); })
         .catch(() => { if (fid === this.frameId) { r.state = 'idle'; this.stats.failed++; } })
         .finally(() => { if(fid===this.frameId)this.inflight--; });

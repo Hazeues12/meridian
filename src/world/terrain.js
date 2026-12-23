@@ -177,7 +177,7 @@ export class Terrain {
     if(!this.previewDrape?.ok||!this.localMap)return;
     const todo=[...want.values()].filter(w=>w.k===0).sort((a,b)=>a.d-b.d);
     for(const w of todo){
-      if(this.previewJobs.size>=2)break;
+      if(this.previewJobs.size>=(this.stabilityTier>=2?1:2))break;
       const L=LEVELS[w.k],key=`${w.k}:${w.ix}:${w.iz}`,d=this.drapes.get(key);
       if(!this.chunks.has(key)||this.previewJobs.has(key)||d?.bitmap&&!d.previewLoaded||d?.aerial==='ok'||d?.vectorPreview)continue;
       const recs=this.localMap(w.ix*L.size,w.iz*L.size,L.size);
@@ -204,7 +204,7 @@ export class Terrain {
     }
     todo.sort((a, b) => a.k - b.k || a.d - b.d);
     for (const w of todo) {
-      if (this.drapeInflight >= (PC_FAST?2:LIGHT ? 1 : LOW_POWER ? 2 : 3)) break;
+      if (this.drapeInflight >= (this.stabilityTier>=1?1:PC_FAST?2:LIGHT ? 1 : LOW_POWER ? 2 : 3)) break;
       const key = w.key, L = LEVELS[w.k], D = DRAPE[w.k];
       const previous=this.drapes.get(key);
       const job = { ...previous, loading: true },frame=this.frame;

@@ -37,12 +37,14 @@ export class Renderer {
     this.level = level; this.q = q;
     if(level===0&&this.env){
       for(const m of this.envTargets){m.envMap=null;m.needsUpdate=true;}
-      this.env.dispose();this.env=null;this.envT=5;
+      this.env.dispose();this.env=null;this.envT=5;this.pmrem.dispose();this.pmrem=new THREE.PMREMGenerator(r);
     }
     r.setPixelRatio(Math.min(devicePixelRatio || 1, q.ratio));
     const shadows = q.shadows > 0;
     if (r.shadowMap.enabled !== shadows) { r.shadowMap.enabled = shadows; r.shadowMap.type = THREE.PCFShadowMap; this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); }); }
     const sun = this.sky.sun; sun.castShadow = shadows;
+    if(!shadows){sun.shadow.map?.dispose();sun.shadow.map=null;sun.shadow.mapPass?.dispose();sun.shadow.mapPass=null;}
+    if(!q.bloom&&this.composer){for(const pass of this.composer.passes)pass.dispose?.();this.composer.dispose();this.composer=null;this.bloom=null;}
     if (shadows) {
       sun.shadow.mapSize.set(q.shadows, q.shadows); sun.shadow.map?.dispose(); sun.shadow.map = null;
       const c = sun.shadow.camera; c.left = c.bottom = -q.shadowR; c.right = c.top = q.shadowR; c.near = 10; c.far = 6000; c.updateProjectionMatrix();

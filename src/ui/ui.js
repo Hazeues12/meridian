@@ -612,7 +612,7 @@ export class UI {
     const g = this.g, s = g.state;
     const perf=g.performanceStatus?.();
     if(perf)b.append(h('h3',{},'Performance on this device'),h('div',{},perf.samples?perf.fps.toFixed(1)+' FPS recently · 90th-percentile frame '+perf.p90FrameMs.toFixed(0)+' ms':'Playing a few seconds will collect frame readings.'),
-      h('div',{class:'muted'},perf.preset+' · '+Math.round(perf.resolution*100)+'% pixel ratio · '+perf.drawCalls+' draw calls'),
+      h('div',{class:'muted'},perf.preset+' · '+(perf.stability??'Standard')+' · '+Math.round(perf.resolution*100)+'% pixel ratio · '+perf.drawCalls+' draw calls'),
       h('div',{class:'muted'},'Graphics device: '+perf.gpu),
       perf.softwareRenderer?h('div',{class:'muted'},'This browser is using CPU-based graphics. Turn on hardware/graphics acceleration in Chrome or Edge settings, then restart the browser.'):null,
       h('button',{onclick:()=>{const report=JSON.stringify(g.performanceStatus(),null,2);navigator.clipboard?.writeText(report).then(()=>this.toast('Performance report copied',3),()=>this.toast(report.slice(0,300),8));}},'Copy performance report'));
@@ -766,7 +766,7 @@ export class UI {
     b.append(h('p',{class:'muted'},'Faroe elevation produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. ', h('a',{href:'https://registry.opendata.aws/copernicus-dem/',target:'_blank',rel:'noopener noreferrer'},'Source and license')));
     b.append(h('h3', {}, 'Memory'), row(h('span', {}, lightOn ? 'Lighter mode is on: a smaller area loads around you.' : 'Lighter mode is off.'), h('button', { onclick: () => { CrashWatch.setLight(!lightOn); this.toast('Restart the game for this to take effect', 4); this.renderMenu(); } }, lightOn ? 'Turn off' : 'Turn on')));
     if (crashes.length) b.append(row(h('span', { class: 'muted' }, `${crashes.length} unexpected close${crashes.length > 1 ? 's' : ''} recorded on this device.`), h('button', { onclick: () => { const t = JSON.stringify(crashes); navigator.clipboard?.writeText(t).then(() => this.toast('Copied: paste it to your developer', 3), () => this.toast(t.slice(0, 300), 10)); } }, 'Copy crash notes')));
-    if(!TOUCH)b.append(h('h3',{},'PC performance'),h('div',{class:'muted'},PC_FAST?'Fast PC mode is active: fewer distant meshes, smaller terrain and adaptive traffic. Nearby maps and gameplay remain available.':'Full-detail PC mode is active: larger rendering range and more detail. Use Performance if the game stutters.'),
+    if(!TOUCH)b.append(h('h3',{},'PC performance'),h('div',{class:'muted'},PC_FAST?'Performance mode is active. Recovery automatically reduces distant visuals and background work if the device struggles. Nearby mapped streets and gameplay remain available.':'Full-detail PC mode is active: larger rendering range and more detail. Use Performance if the game stutters.'),
       row(...[[true,'Performance (recommended)'],[false,'Full detail']].map(([fast,label])=>h('button',{class:fast===PC_FAST?'on':'',onclick:()=>{if(fast===PC_FAST)return;if(!setPcDetail(fast))return this.toast('Could not save the setting',4);g.save();const url=new URL(location.href);url.searchParams.delete('perf');location.replace(url.href);}},label))));
     b.append(h('h3', {}, 'Your hero'), row(h('b', {}, ch?.name || 'Paragon'), h('button', { onclick: () => { this.setOpen?.(null); g.creator?.show(); } }, 'Change hero type, name or colours')));
     b.append(h('h3', {}, 'Controls'),

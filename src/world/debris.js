@@ -150,8 +150,8 @@ export class Debris {
 
   clear() {
     for (const p of this.pieces) if (p.mesh) { this.group.remove(p.mesh); p.mesh.geometry.dispose(); }
-    for (const b of this.batches) { this.group.remove(b.mesh); b.mesh.geometry.dispose(); }
-    this.pieces = []; this.batches = []; this.baked = []; this.world.boxes = []; this.held = null; this.shards = []; this.glass.count = 0;
+    for (const b of this.batches) if(b.mesh){this.group.remove(b.mesh);b.mesh.geometry.dispose();}
+    this.pieces = []; this.batches = []; this.baked = []; this.world.boxes = []; this.held = null; this.shards = []; this.glass.count = 0;this.cool.clear();this.thrownWhole=false;
   }
 
   _add(box, geo, bid) {
@@ -327,7 +327,8 @@ export class Debris {
     if (!p.mesh) return;
     const g = p.mesh.geometry.index ? p.mesh.geometry.toNonIndexed() : p.mesh.geometry, M = p.mesh.matrix, N = new THREE.Matrix3().getNormalMatrix(M);
     let B = this.batches[this.batches.length - 1];
-    if (!B || B.n > 150000) { B = { pos: [], nor: [], col: [], aw: [], ao: [], n: 0, mesh: null, dirty: false }; this.batches.push(B); }
+    const batchCap=this.stabilityTier?24000:50000;
+    if(!B||B.n+g.attributes.position.count>batchCap){B={pos:[],nor:[],col:[],aw:[],ao:[],n:0,mesh:null,dirty:false,boxes:[]};this.batches.push(B);}
     const P = g.attributes.position, No = g.attributes.normal, C = g.attributes.color, W = g.attributes.aW, O = g.attributes.aOut, t = new THREE.Vector3();
     for (let k = 0; k < P.count; k++) {
       t.fromBufferAttribute(P, k).applyMatrix4(M); B.pos.push(t.x, t.y, t.z);
@@ -337,16 +338,26 @@ export class Debris {
     B.n += P.count; B.dirty = true;
     if (g !== p.mesh.geometry) g.dispose();
     this.group.remove(p.mesh); p.mesh.geometry.dispose(); p.mesh = null;
-    const b = p.box; b.invM = 0; b.invIb = [0, 0, 0]; b.kinematic = false; b.asleep = true; this.baked.push(b);
-    this.pieces.splice(this.pieces.indexOf(p), 1);
+    const b = p.box; b.invM = 0; b.invIb = [0, 0, 0]; b.kinematic = false; b.asleep = true; this.baked.push(b);B.boxes.push(b);
+    this.pieces.splice(this.pieces.indexOf(p), 1);this._trimBaked();
+  }
+  _trimBaked(){
+    const cap=this.stabilityTier>=2?90000:this.stabilityTier===1?180000:450000;
+    let total=this.batches.reduce((n,b)=>n+b.n,0);
+    while(this.batches.length>1&&total>cap){
+      const old=this.batches.shift(),boxes=new Set(old.boxes);total-=old.n;
+      if(old.mesh){this.group.remove(old.mesh);old.mesh.geometry.dispose();}
+      for(const b of boxes)this.world.remove(b);this.baked=this.baked.filter(b=>!boxes.has(b));
+    }
   }
   _flushBatch() {
+    this._trimBaked();
     for (const B of this.batches) {
       if (!B.dirty) continue; B.dirty = false;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(B.nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.col, 3));
       g.setAttribute('aW', new THREE.Float32BufferAttribute(B.aw, 3)); g.setAttribute('aOut', new THREE.Float32BufferAttribute(B.ao, 1)); g.computeBoundingSphere();
-      if (B.mesh) { B.mesh.geometry.dispose(); B.mesh.geometry = g; } else { B.mesh = new THREE.Mesh(g, this.mat); B.mesh.receiveShadow = true; B.mesh.castShadow = true; B.mesh.frustumCulled = false; this.group.add(B.mesh); }
+      if (B.mesh) { B.mesh.geometry.dispose(); B.mesh.geometry = g; } else { B.mesh = new THREE.Mesh(g, this.mat); B.mesh.receiveShadow = true; B.mesh.castShadow = true; B.mesh.frustumCulled = true; this.group.add(B.mesh); }
     }
   }
 

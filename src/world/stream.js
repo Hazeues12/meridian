@@ -84,14 +84,14 @@ export class WorldStream {
     // drop what is well out of range
     for (const r of this.recs.values()) {
       const d = Math.hypot(r.b.cx - hx, r.b.cz - hz) - r.b.r * 0.6;
-      if (d > R + 2500) { if (r.state === 'ready') this._drop(r); if (r.state !== 'loading') this.recs.delete(r.key); }
+      if (d > R + (this.retentionMargin??2500)) { if (r.state === 'ready') this._drop(r); if (r.state !== 'loading') this.recs.delete(r.key); }
     }
     this.detailFocus={x:hx,z:hz,speed};
     if (speed > 700) return;
     const target=tileKey(Z,wrapTileX(lon2tx(lon,Z),Z),lat2ty(lat,Z));
     want.sort((a,b)=>Number(b.r.key===target)-Number(a.r.key===target)||a.d-b.d);
     for (const { r } of want) { if (this.inflight >= this.maxInflight) break; this._load(r); }
-    if(speed<420){this._nearbyDetail(lon2tx(lon,Z),lat2ty(lat,Z),hx,hz);if(speed<65)this._nearbyBakedRoads(target,hx,hz);}
+    if(speed<420&&(!this.deferDetail||!this.inflight&&!want.length)){this._nearbyDetail(lon2tx(lon,Z),lat2ty(lat,Z),hx,hz);if(speed<65)this._nearbyBakedRoads(target,hx,hz);}
   }
 
   // The legacy NYC bake intentionally omitted service roads and paths. Keep the

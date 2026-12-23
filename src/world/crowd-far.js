@@ -26,6 +26,7 @@ export class FarCrowd {
     };
     this.mesh = new THREE.Mesh(g, m); this.mesh.name = 'Far crowd'; this.mesh.frustumCulled = false; this.mesh.visible = false; scene.add(this.mesh); this.col = new THREE.Color(); this.job = null; this.count = 0;
   }
+  setBudget(n){this.baseCap??=this.cap;const cap=Math.min(this.baseCap,n);if(cap===this.cap)return;this.cap=cap;this.job=null;this.at=null;this.geo.instanceCount=this.count=Math.min(this.count,cap);}
   reset() { this.at = null; this.job = null; this.geo.instanceCount = 0; this.count = 0; }
   _begin(T, hero) {
     const { rv } = T, list = []; let total = 0, real = 0, G = 128, R = this.R;

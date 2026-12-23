@@ -189,13 +189,18 @@ export class CrowdView {
     for(const cm of this.carModels)cm.n=cm.nLight=cm.nIntact=cm.nDent=cm.nFar=cm.nNear=0;
     const nearest=new Set(T.cars.filter(a=>!a.hidden&&!a.dead&&Math.hypot(a.x-hero.x,(a.y||0)-(hero.y||0),a.z-hero.z)<105)
       .map(a=>[a,Math.hypot(a.x-hero.x,a.z-hero.z)]).sort((a,b)=>a[1]-b[1]).slice(0,this.wheelDetailCap).map(a=>a[0]));
-    let lights=0,lamps=0;
+    let lights=0,lamps=0,modelsBuilt=0;
     const night=(this.night??(T.hour<6||T.hour>19?1:0))>.25;
     for(const a of T.cars){
       if(a.hidden||a.dead&&this.breakables)continue;
       this.assignCar(a);
-      const cm=a.armored?this.carById.get('armored'):this.carById.get(a.car.model.id);
-      if(!cm)continue;this._ensureModel(cm);if(cm.n>=cm.mesh.instanceMatrix.count)continue;
+      let cm=a.armored?this.carById.get('armored'):this.carById.get(a.car.model.id);
+      if(!cm)continue;
+      if(!cm.g){
+        if(a.driven||modelsBuilt<(this.modelBuildBudget??Infinity)){this._ensureModel(cm);modelsBuilt++;}
+        else{cm=this.carModels.find(q=>q.g&&q.n<q.mesh.instanceMatrix.count&&!q.m.service);if(!cm)continue;}
+      }
+      if(cm.n>=cm.mesh.instanceMatrix.count)continue;
       const last=a._visualCar,yaw=Math.atan2(a.hx||0,-(a.hz??-1)),move=last?Math.hypot(a.x-last.x,a.z-last.z):0;
       const signed=last?(a.x-last.x)*(a.hx||0)+(a.z-last.z)*(a.hz??-1):0;
       const turn=last?Math.atan2(Math.sin(yaw-last.yaw),Math.cos(yaw-last.yaw)):0,plausible=move<12&&dt>0;
