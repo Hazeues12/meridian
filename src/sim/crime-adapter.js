@@ -206,6 +206,11 @@ export function makeCrimeAdapter(game, shared = {}) {
       if (V.id === 'mire' && every('crawl', rt.phase === 3 ? 3 : rt.phase === 2 ? 5 : 7)) for (let k = 0; k < (rt.phase || 1); k++) api.minion(inc, rt, [b.x + (Math.random() - 0.5) * 8, groundAt(b.x, b.z) + 1, b.z + (Math.random() - 0.5) * 8], 90, 0x6b8a3a, 'crawler');
       if (V.id === 'halcyon' && every('sat', rt.phase === 3 ? 16 : 28)) { const a = Math.random() * 6.28, r = 150 + Math.random() * 350, x = b.x + Math.cos(a) * r, z = b.z + Math.sin(a) * r; const sat = api.minion(inc, rt, [x, groundAt(x, z) + 1800, z], 260, 0xcfd8e0, 'satellite'); if (sat) { sat.radius = 3; game.ui?.toast?.('A satellite is falling on the city: shoot it down before it hits!', 4); } }
       if (V.id === 'basalt') { if (rt.walkTo >= 0 && Math.hypot(centreOf(rt.walkTo).x - b.x, centreOf(rt.walkTo).z - b.z) < 25 && every('smash', 4)) { const i2 = rt.walkTo, c = centreOf(i2); fx.emit('dust', [c.x, B.base[i2] + 3, c.z], 40, [0, 8, 0], 14); D.collapse(i2, [c.x, B.base[i2] + 8, c.z]); bus.emit('collateral', { by: 'incident', pos: [c.x, 0, c.z], weight: 1 }); if (game.heroics) game.heroics.shake = Math.max(game.heroics.shake, 0.8); rt.walkTo = null; } if (Math.random() < dt * 8) fx.emit('fire', [b.x, b.y - b.r * 0.5, b.z], 1, [0, 3, 0], 2); }
+      if (V.guarded) { // the Surveyor: marker stones that shield her, and moments when nothing near her may move
+        if (!rt.portalsMade || (rt.phase === 2 && !rt.portals2)) { if (rt.phase === 2) rt.portals2 = true; rt.portalsMade = true; for (let k = 0; k < 3; k++) { const a = k * 2.094 + rt.clock, x = rt.home.x + Math.cos(a) * 85, z = rt.home.z + Math.sin(a) * 85, p2 = api.minion(inc, rt, [x, groundAt(x, z) + 4, z], 420, V.color, 'portal'); if (p2) p2.radius = 3; } }
+        if (every('still', rt.phase === 3 ? 9 : 14) && hyp3(f.x - b.x, f.y - b.y, f.z - b.z) < 170) { rt.hold = 1.5; game.ui?.toast?.('She holds the air still.', 1.5); }
+        if (rt.hold > 0) { rt.hold -= dt; const k = Math.exp(-14 * dt); f.vx *= k; f.vy *= k; f.vz *= k; if (Math.random() < dt * 40) fx.emit('magic', [f.x + (Math.random() - 0.5) * 6, f.y + (Math.random() - 0.5) * 6, f.z + (Math.random() - 0.5) * 6], 1, [0, 0, 0], 0.2); }
+      }
       if (V.id === 'vesper') {
         if (!rt.portalsMade || (rt.phase === 2 && !rt.portals2)) { if (rt.phase === 2) rt.portals2 = true; rt.portalsMade = true; for (let k = 0; k < 3; k++) { const a = k * 2.094 + rt.clock, p2 = api.minion(inc, rt, [rt.home.x + Math.cos(a) * 70, groundAt(rt.home.x, rt.home.z) + 12, rt.home.z + Math.sin(a) * 70], 400, 0x2a1240, 'portal'); if (p2) p2.radius = 3; } }
         if (every('shade', 8)) for (const o of rt.minions || []) if (o.mk === 'portal' && o.hp > 0) api.minion(inc, rt, [o.x, o.y, o.z], 60, 0x140a22, 'shade');
@@ -220,7 +225,7 @@ export function makeCrimeAdapter(game, shared = {}) {
       rt.phase ||= 1; if (rt.lastHp == null) rt.lastHp = b.hp;
       const lost = rt.lastHp - b.hp, guards = (rt.minions || []).some((o) => o.hp > 0 && (o.mk === 'guard' || o.mk === 'portal'));
       if (lost > 0) { // damage since last frame: shields soak it, openings double it, a flicker makes it miss
-        if (V.id === 'vesper' && (guards || b.data.phased)) b.hp += lost;
+        if ((V.id === 'vesper' || V.guarded) && (guards || b.data.phased)) b.hp += lost;
         else if (rt.phase >= 2 && guards) b.hp += lost * 0.6;
         else if (rt.vulnerable > 0) b.hp -= lost;
       }
@@ -228,7 +233,7 @@ export function makeCrimeAdapter(game, shared = {}) {
       const frac = b.hp / rt.maxThreat;
       if (rt.phase === 1 && frac < 0.66) {
         rt.phase = 2; game.ui?.toast?.(`${V.name}: ${V.phase2 || 'calls in reinforcements. Break them to get through.'}`, 5); bus.emit('villain:phase', { id: V.id, phase: 2 });
-        if (V.id !== 'vesper') for (let k = 0; k < 4; k++) api.minion(inc, rt, [b.x, b.y, b.z], 180, V.color, 'guard');
+        if (V.id !== 'vesper' && !V.guarded) for (let k = 0; k < 4; k++) api.minion(inc, rt, [b.x, b.y, b.z], 180, V.color, 'guard');
       }
       if (rt.phase === 2 && frac < 0.33) { rt.phase = 3; rt.vulnT = 6; game.ui?.toast?.(`${V.name}: ${V.phase3 || 'is desperate and faster now, but stops to gather power: hit it then.'}`, 5); bus.emit('villain:phase', { id: V.id, phase: 3 }); }
       if (rt.phase === 3) {

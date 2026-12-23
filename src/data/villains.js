@@ -52,4 +52,5 @@ export const VILLAINS = [
     taunt: 'Every shadow is a door, and I hold the keys.', defeat: 'The last door slams shut, with Vesper on this side of it.', phase2: 'Vesper opens new portals.', phase3: 'Vesper is losing her hold: she flickers in and out. Hit her when she is solid.',
   },
 ];
-export const VILLAIN = Object.fromEntries(VILLAINS.map((v) => [v.id, v]));
+import { FINALE } from './plot.js';
+export const VILLAIN = Object.fromEntries([...VILLAINS, FINALE].map((v) => [v.id, v])); // the last one belongs to the story: never on the random list

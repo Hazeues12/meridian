@@ -160,7 +160,7 @@ export class InteriorMode {
 
   /** Step in: building i at the storey nearest height y, standing at (x, z) or the nearest spot inside. */
   enter(i, x, y, z, trappedCount = 0, shop = null) {
-    this.shop = shop; this.door = [x, z]; this.buyT = 0;
+    this.shop = shop; this.door = [x, z]; this.buyT = 0; this.item = 0;
     const I = this.B; if (!I.valid[i]) return false;
     const storey = shop?.room==='airport'?0:Math.max(0, Math.min(storeysOf(I.top[i] - I.base[i]) - 1, Math.floor((y - I.base[i]) / STOREY)));
     this.building = i; this.trappedLeft = trappedCount; this._build(storey);
@@ -320,7 +320,7 @@ export class InteriorMode {
     this.byOuterWall = wallD < 1.2;
     // the counter: hold E to buy what they sell
     const C = L.counter, sell = this.shop?.items?.length && C && Math.hypot(C.at[0] - this.pos.x, C.at[1] - this.pos.z) < 2.9; this.atCounter = !!sell; this.buyT = Math.max(0, (this.buyT || 0) - dt);
-    if (sell && inp.interactHeld && nearT < 0 && !this.buyT) { if ((this.hold2 = (this.hold2 || 0) + dt) > 0.5) { this.hold2 = 0; this.buyT = 1.6; ev.push({ kind: 'buy' }); } } else if (!inp.interactHeld) this.hold2 = 0;
+    if (sell && inp.interactHeld && nearT < 0 && !this.buyT) { if ((this.hold2 = (this.hold2 || 0) + dt) > 0.5) { this.hold2 = 0; this.buyT = 1.6; ev.push({ kind: 'buy', item: this.item ?? 0 }); } } else if (!inp.interactHeld) { if (sell && this.hold2 > 0 && this.hold2 < 0.3 && this.shop.items.length > 1) { this.item = ((this.item ?? 0) + 1) % this.shop.items.length; ev.push({ kind: 'browse', item: this.item }); } this.hold2 = 0; } // a tap: the next thing on the shelf
     if (inp.interact && nearT < 0 && !sell && (this.byOuterWall||L.room==='airport') && L.storey === 0) ev.push({ kind: 'exit' });
     if (inp.toggleFly) ev.push({ kind: 'fly' });
     // light: warm room light that follows you, daylight through the windows, firelight in a burning building
@@ -332,5 +332,5 @@ export class InteriorMode {
 
   /** Camera: eye height, looking where you aim. */
   eye() { return [this.pos.x, this.L.floorY + EYE, this.pos.z]; }
-  get label() { const L = this.L; if(L?.room==='airport')return (this.shop?.airport??'Airport')+' public concourse · inferred layout · E: exit · F: fly out';return L ? `${this.shop && (L.room || L.storey === 0) ? this.shop.name : 'Inside'}${this.atCounter ? ` · hold E: ${this.shop.items[0].name}, $${this.shop.items[0].price.toFixed(2)}` : ''} · floor ${L.storey + 1} of ${L.storeys}${this.onStair ? ' · stairs: Space up, C down' : ''}${this.nearTrapped ? ' · hold E to carry them out' : ''}${this.byOuterWall && L.storey === 0 ? ' · E: go outside' : ''} · F: fly out` : ''; }
+  get label() { const L = this.L; if(L?.room==='airport')return (this.shop?.airport??'Airport')+' public concourse · inferred layout · E: exit · F: fly out';return L ? `${this.shop && (L.room || L.storey === 0) ? this.shop.name : 'Inside'}${this.atCounter ? ((it) => ` · hold E: ${it.name}, ${it.left === 0 ? 'sold out' : it.tag ?? '$' + it.price.toFixed(2)}${this.shop.items.length > 1 ? ' · tap E: next' : ''}`)(this.shop.items[this.item ?? 0] ?? this.shop.items[0]) : ''} · floor ${L.storey + 1} of ${L.storeys}${this.onStair ? ' · stairs: Space up, C down' : ''}${this.nearTrapped ? ' · hold E to carry them out' : ''}${this.byOuterWall && L.storey === 0 ? ' · E: go outside' : ''} · F: fly out` : ''; }
 }

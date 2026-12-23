@@ -63,6 +63,8 @@ import { Renderer, QUALITY } from './world/quality.js';
 import { Governor } from './core/governor.js';
 import { Bolts } from './fx/bolts.js';
 import { Arcs } from './sim/arcs.js';
+import { Plot } from './sim/plot.js';
+import { Market } from './world/market.js';
 import { WorldStream, mergeRoads } from './world/stream.js';
 import { BakedTiles } from './data/bakedtiles.js';
 import { TileClient } from './data/tileclient.js';
@@ -382,6 +384,7 @@ export class Game {
     this.streetKit.painted = false; this.lampLight = new LampLight(this); this.facadeKit = new FacadeKit(this, { low: LOW_POWER }); this.trains = new Trains(this, { low: LOW_POWER }); this.tunnels = new Tunnels(this, { low: LOW_POWER }); this.parking = new Parking(this, { low: LOW_POWER }); this.transit = new Transit(this, { low: LOW_POWER }); this.bus.on('train:saved', (e) => { this.rep.record({ kind: 'rescue', district: dist(e.pos[0], e.pos[2]), weight: 7, t: this.clock.t }); pushNews('Runaway train stopped by hand. Nobody hurt.'); this.heroics?.growth.add('strength', 70); }); this.bus.on('train:lost', () => { this.rep.record({ kind: 'miss', district: dist(this.fs.x, this.fs.z), weight: 3, t: this.clock.t }); pushNews('A runaway train has derailed outside the station.'); });
     this.bridges = new BridgeBreak(this); this.landmarks = new Landmarks(this); this.airportTerminals=new AirportTerminals(this); // famous landmarks you can break (world/landmarks.js)
     this.training = new Training(this); // each hero's guided first outing (sim/training.js)
+    this.plot = new Plot(this); this.market = new Market(this, { low: LOW_POWER });
     this.arcs = new Arcs(this); // story missions across real cities, one per villain (sim/arcs.js)
     this.nav = new Nav(this); // fly to any real place along the great circle (sim/nav.js)
     this.seaState = new SeaState(); // real wave height and direction (sim/seastate.js)
@@ -423,7 +426,7 @@ export class Game {
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.parking?.reset();this.transit?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
+    this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.parking?.reset();this.transit?.reset();this.market?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.chase.reset();
@@ -624,7 +627,7 @@ export class Game {
     const inp = this.input.snapshot(dt);
     if (this.photo?.active) { this.photo.step(dt, inp); return; } // photo mode: the world holds still while you frame the shot
     if (this.heroics?.hitStop > 0) { this.heroics.hitStop -= dt; dt *= 0.15; } // a big hit lands with a beat of slow motion
-    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.airportTerminals?.update(dt); this.bridges?.update(dt); this.trains?.update(dt); this.tunnels?.update(dt); this.parking?.update(dt); this.transit?.update(dt); this.secrets?.update(dt); this.training?.update(dt); this.arcs?.update(dt);
+    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.airportTerminals?.update(dt); this.bridges?.update(dt); this.trains?.update(dt); this.tunnels?.update(dt); this.parking?.update(dt); this.transit?.update(dt); this.market?.update(dt); this.secrets?.update(dt); this.training?.update(dt); this.arcs?.update(dt); this.plot?.update(dt);
     if (this.creator?.open) { for (const k in inp) inp[k] = typeof inp[k] === 'number' ? 0 : typeof inp[k] === 'boolean' ? false : inp[k]; Object.assign(this.fs, { vx: 0, vy: 0, vz: 0 }); } // the character creator: the world keeps loading, the hero holds still
     const slowF = this.kits ? this.kits.slowFactor(inp) : 1; dt *= slowF; // the speedster's bullet time: the world slows, the hero doesn't
     if(this.marine?.active){
@@ -1021,7 +1024,8 @@ export class Game {
         if(airport&&Math.hypot(o[0]-fs.x,o[1]-fs.z)<.1){this.ui?.toast('Move nearer the exterior wall to leave.',3);continue;}
         I.leave();fs.phasing=-1;fs.x=o[0];fs.z=o[1];fs.y=this.terrain.groundAt(fs.x,fs.z)+1;
       }
-      if (e.kind === 'buy') { const it = I.shop.items[0]; if (this.life.spend(it.price)) { this.state.hero.energy = Math.min(100, this.state.hero.energy + it.energy); this.life.life.cash = Math.round(this.life.life.cash * 100) / 100; this.ui?.toast(`${it.name}: $${it.price.toFixed(2)}${it.energy ? `, energy +${it.energy}` : ''}. $${this.life.life.cash.toFixed(2)} left.`, 3); } else this.ui?.toast('Your card was declined.', 2); }
+      if (e.kind === 'buy') this.ui?.toast(this.market.sell(I.shop, e.item) ?? 'Nothing to buy here.', 3);
+      if (e.kind === 'browse') { const it = I.shop.items[e.item]; this.ui?.toast(`${it.name} · ${it.tag ?? '$' + it.price.toFixed(2)}${it.left === 0 ? ' · sold out' : it.low ? ` · only ${it.left} left` : ''}`, 2); }
       if (e.kind === 'fly') { I.leave(); fs.mode = 'fly'; const fx = Math.sin(a.yaw), fz = -Math.cos(a.yaw); fs.vx = fx * 30; fs.vz = fz * 30; fs.vy = 4; fs.phasing = I.building; } // through the window: the normal breach code makes the hole
     }
   }

@@ -463,7 +463,9 @@ export class UI {
     if (!trackedOpen) this.trackedRescue = null;
     let best = explicit;
     const nav = !best ? g.nav?.info() : null;
-    const arc = !best && nav?.source !== 'travel' ? g.arcs?.current() : null;
+    const run = !best ? g.market?.status() : null;
+    if (run && nav?.source === 'travel') { this.objEl.style.display = 'block'; this.objTitle.textContent = run.title; this.objGoal.textContent = run.text; this.objMeta.textContent = `${Math.round(nav.km * 1000)} m ${nav.word}`; this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${nav.brg - g.aim.yaw}rad)`; return; }
+    const arc = !best && nav?.source !== 'travel' ? g.arcs?.current() ?? g.plot?.current() : null;
     const navText = n => `${n.km < 10 ? n.km.toFixed(1) : Math.round(n.km).toLocaleString('en-US')} km ${n.word}${n.speed >= 5 ? ' · about ' + timeWords(n.eta) : ' · start moving for ETA'}`;
     const point = n => { this.arrow.style.visibility = 'visible'; this.arrow.style.transform = `rotate(${n.brg - g.aim.yaw}rad)`; };
     if (arc) {
@@ -641,8 +643,18 @@ export class UI {
       h('div', { class: 'card' }, `${veh.name}: ${vstatus(r.v)} · hull ${Math.round(r.v.hp.hull)} · engine ${Math.round(r.v.hp.engine)} · turret ${Math.round(r.v.hp.turret)} · crew ${r.v.crew}/${veh.crew}`), h('pre', {}, r.log.slice(0, 8).join('\n')));
   }
 
+  /** Money you can make and own in the streets around you (world/market.js). */
+  _tMoney(b) {
+    const g = this.g, M = g.market; if (!M) return; const L = g.state.life, own = Object.entries(M.econ.s.owned), due = own.length ? M.owed() : 0, here = M.here(), run = M.run;
+    b.append(h('h3', {}, 'Money'), h('div', { class: 'card' }, h('b', {}, `$${Math.round(L.cash).toLocaleString()}`), h('div', { class: 'muted' }, `Prices around you are shown in local money; your card pays in dollars at a fixed rate. Courier runs done: ${M.econ.s.runs}.`)));
+    if (run) b.append(h('div', { class: 'card' }, h('b', {}, `Courier run to ${run.b.name}`), h('div', { class: 'muted' }, M.status().text), h('button', { onclick: () => { M.drop(); this._again(); } }, 'Give it up')));
+    else { const offers = M.offers(); b.append(h('div', { class: 'muted', style: 'margin:8px 0 2px' }, offers.length ? 'Courier runs near you. On foot, by car or by air:' : 'No courier runs here right now. Try a street with open shops.')); for (const o of offers) b.append(h('div', { class: 'card' }, h('b', {}, `${o.a.name} to ${o.b.name}`), h('div', { class: 'muted' }, `${Math.round(o.m)} m · ${Math.floor(o.time / 60)}:${String(o.time % 60).padStart(2, '0')} · pays ${o.tag}${o.rushed ? ' · urgent' : ''}`), h('button', { onclick: () => { M.take(o); this.setOpen(null); } }, 'Take it'))); }
+    if (here && M.canInvest(here)) { const q = M.econ.stake(here, M.country), n = M.econ.s.owned[M.key(here)]?.n ?? 0; b.append(h('div', { class: 'card' }, h('b', {}, here.name), h('div', { class: 'muted' }, `Buy a tenth of this shop for $${q.price.toLocaleString()}. It earns about $${q.hour.toFixed(2)} for every hour it is open, less when the shelves are empty.${n ? ` You own ${n * 10}%.` : ''}`), h('button', { onclick: () => { this.toast(M.invest(here), 4); this._again(); } }, 'Buy a share'))); }
+    else if (!here && !own.length) b.append(h('div', { class: 'muted' }, 'Stand at a shop and open this page to buy a share of it.'));
+    if (own.length) { b.append(h('div', { style: 'margin-top:8px' }, h('b', {}, 'Your shops '), due > 0 ? h('button', { onclick: () => { this.toast(`Your shops paid you $${M.collect().toLocaleString()}.`, 4); this._again(); } }, `Collect $${due.toLocaleString()}`) : h('span', { class: 'muted' }, 'nothing to collect yet'))); for (const [k, o] of own) b.append(h('div', { class: 'row' }, h('span', {}, `${o.name} · ${o.n * 10}%`), h('button', { onclick: () => { this.toast(`Sold for $${M.sellShare(k).toLocaleString()}.`, 3); this._again(); } }, 'Sell'))); }
+  }
   _tLife(b) {
-    const g = this.g, L = g.state.life, life = g.life;
+    this._tMoney(b); const g = this.g, L = g.state.life, life = g.life;
     const W = L.work, SH = 120;
     b.append(h('h3', {}, 'Secret identity'),
       h('p', { class: 'muted' }, 'Change into civilian clothes (K, or the button) to live the ordinary side. Civilians walk and have no powers. Changing where people can see you raises suspicion. Work shifts at your real workplace: two minutes there in civilian clothes pays a day\'s wages. Walk out mid-shift to answer an emergency and it counts as missed; three misses and a fixed-hours job lets you go.'),

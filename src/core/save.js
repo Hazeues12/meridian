@@ -17,6 +17,8 @@ export function defaultState() {
     stats: { saved: 0, destroyed: 0, kills: 0, distance: 0, incidentsDone: 0 },
     flags: { tutorial: 0, mute: false, radio: 0 },
     secrets: {}, // discoveries: id → when found (sim/secrets.js)
+    econ: {}, // shops: what you bought, own or broke (sim/economy.js)
+    plot: {}, // the main story (sim/plot.js)
     met: {}, // people you have talked to: [game day, times] (sim/citizens.js)
     landmarks: {}, // destroyed landmark parts and when (world/landmarks.js)
     jumpPlaces: [], // places the hero has stopped in, for the Blink's long jumps (world/jumpscar.js)

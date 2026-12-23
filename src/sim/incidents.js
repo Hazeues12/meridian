@@ -5,6 +5,7 @@ import { makeHeadline } from './news.js';
 import { districtLL } from './reputation.js';
 import { LEVEL, tierOfType } from './threats.js';
 import { VILLAINS } from '../data/villains.js';
+import { FINALE } from '../data/plot.js';
 
 export const INCIDENT_TYPES = {
   bridge: { label:'River Rescue', timer:[210,210], civ:[4,4], weak:'brace', site:'chicagoBridge', status:'live', tier:3, goal:'Follow the river to DuSable Bridge. Slow down and descend to the deck.' },
@@ -25,7 +26,7 @@ export const INCIDENT_TYPES = {
   falling:  { label: 'Worker falling',      timer: [60, 80],   civ: [1, 1],  weak: 'fall',   site: 'building', status: 'live', threat: true, goal: 'A window cleaner\'s rig is failing high on the tower. Get under them; when they fall, catch them while matching their speed (under 12 m/s), then land and set them down.' },
   villain:  { label: 'Rogue machine',       timer: [150, 210], civ: [3, 9],  weak: 'heat',   site: 'land',     status: 'live',    goal: 'Bring the rogue machine down (left mouse, or throw cars at it with Q), then hold E to evacuate.' },
 };
-for (const V of VILLAINS) INCIDENT_TYPES[`v_${V.id}`] = { label: `${V.name} attacks`, timer: [480, 600], civ: [6, 14], weak: V.weak === 'freeze' ? 'freeze' : 'heat', site: 'land', status: 'live', threat: true, villain: V.id, tier: 5, goal: V.tactic };
+for (const V of [...VILLAINS, FINALE]) INCIDENT_TYPES[`v_${V.id}`] = { label: `${V.name} attacks`, timer: [480, 600], civ: [6, 14], weak: V.weak === 'freeze' ? 'freeze' : 'heat', site: 'land', status: 'live', threat: true, villain: V.id, tier: 5, goal: V.tactic };
 for (const [id, T] of Object.entries(INCIDENT_TYPES)) T.tier ??= tierOfType(id);
 const TYPE_IDS = Object.keys(INCIDENT_TYPES).filter((id) => INCIDENT_TYPES[id].tier <= 4 && !['bridge', 'snatch', 'joyride', 'mugging', 'carjack', 'brawl', 'falling'].includes(id)); // the old random mix (no ladder)
 const RESCUE_RANGE = 45, RESCUE_SECONDS = 1.4, FREEZE_RATE = 24, BRACE_RATE = 14, RESCUE_HAZARD = 45;

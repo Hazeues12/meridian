@@ -58,9 +58,9 @@ export class TownLife {
   /** Standing at a shopfront: say what it is, once in a while. */
   _front(fs, above) {
     const g = this.g; this.here = null; if (fs.mode === 'fly' || g.driving || above > 25) return; const s = this.signs.front(fs.x, fs.z, fs.y, 5.5); if (!s) return; this.here = s; const now = performance.now(); if (now - (this.seen.get(s.name) ?? -1e9) < 90000 || (g.ui?.toastT ?? 0) > 0.5) return; this.seen.set(s.name, now); if (this.seen.size > 200) this.seen.clear();
-    const p = this.info(s); g.ui?.toast(`${p.name} · ${p.kind} · ${p.open ? 'open' : 'closed'}, ${p.hours}${p.items.length ? ` · ${p.items[0].name} $${p.items[0].price.toFixed(2)}` : ''}`, 4);
+    const p = this.info(s); g.ui?.toast(`${p.name} · ${p.kind} · ${p.repairs ? 'closed for repairs' : p.open ? 'open' : 'closed'}, ${p.hours}${p.items.length ? ` · ${p.items[0].name} ${p.items[0].left === 0 ? 'sold out' : p.items[0].tag}` : ''}`, 4);
   }
-  info(s) { return profile(s, this.region.id, this.g.clock.hour); }
+  info(s) { if (this.g.market) return this.g.market.info(s); return profile(s, this.region.id, this.g.clock.hour); }
   /** What building i is used for at the spot you walk in: a mapped business or public building, or null for homes and offices. */
   useOf(i, x, z) { const list = this.signs.shopsIn(this.g.stream, this.g.buildings, i, x, z), s = list[0]; if (!s) return null; if (Math.hypot(s.x - x, s.z - z) > 45 && !['hospital', 'school', 'museum', 'hotel', 'worship', 'library'].includes(s.cat)) return null; return { ...this.info(s), cat: s.cat, room: CATS[s.cat].room }; }
   economy() { return economyOf(this.region.id); }

@@ -5,6 +5,7 @@ import { MOVE_WORD, kitWords } from '../hero/archetypes.js';
 import { TREES, MASTERY, xpForLevel, pathsOf, PATH_LEVELS } from '../hero/skills.js';
 import { SECRETS } from '../sim/secrets.js';
 import { VILLAINS, VILLAIN } from '../data/villains.js';
+import { CHAPTERS } from '../data/plot.js';
 import { KINDS } from '../sim/catastrophe.js';
 import { ALERT_SECONDS } from '../sim/villains.js';
 import { haversine } from '../core/geo.js';
@@ -30,7 +31,10 @@ export class HeroicsUI {
   /** Story missions: one per villain, across real cities. Start one, see where it stands, or give it up. */
   _missions(b) {
     const g = this.g, h = this.h, A = g.arcs; if (!A) return;
-    const cur = A.active(); b.append(h('h3', {}, 'Story missions'), h('div', { class: 'muted' }, 'Each mission follows one villain through a real city: meet a contact, track down what the villain left behind, then stop them. Finishing one gives a skill point.'));
+    const P = g.plot; if (P) { const c = P.step, lit = P.s.on, names = CHAPTERS.map((q, i) => h('span', { style: `opacity:${i <= (c?.chapter ?? 99) ? 1 : 0.35};margin-right:8px;white-space:nowrap` }, `${i < (c?.chapter ?? 99) ? '✓' : i === c?.chapter ? '▸' : '·'} ${i <= (c?.chapter ?? 99) ? q.title : '…'}`));
+      b.append(h('h3', {}, 'Main story: The Meridian Line'), h('div', { style: 'padding:10px;border:1px solid #c9a227;border-radius:10px;margin-bottom:12px' }, h('div', {}, c ? h('b', {}, `${c.title}: `) : h('b', {}, 'Finished. '), c ? P.text() : P.calm ? 'You left the last stone standing.' : 'You let the world move.'), h('div', { class: 'muted', style: 'font-size:12px;margin:6px 0;line-height:1.7' }, ...names),
+        c ? h('div', {}, h('button', { onclick: () => { if (c.kind === 'choice' && lit) { this.ui.tab = 'phone'; this.ui.renderMenu(); return; } P.begin(); g.ui.setOpen(null); } }, lit ? (c.kind === 'choice' ? 'Answer on the phone' : 'Show me the way') : P.s.i ? 'Carry on' : 'Begin'), ' ', lit ? h('button', { onclick: () => { P.pause(); this.ui._again(); } }, 'Set aside') : null) : null)); }
+    const cur = A.active(); b.append(h('h3', {}, 'Villain missions'), h('div', { class: 'muted' }, 'Each mission follows one villain through a real city: meet a contact, track down what the villain left behind, then stop them. Finishing one gives a skill point.'));
     const confirm = (event, label, action) => {
       if (event.target.dataset.confirm !== 'yes') {
         event.target.dataset.confirm = 'yes'; event.target.textContent = label; return;

@@ -58,7 +58,7 @@ export class Heroics {
     this.applyOptions();
     // the Director now asks the ladder what comes next
     const D = game.director; D.ladder = this.ladder;
-    D.ladderCtx = () => ({ act: this.story.act, now: Date.now(), open: { ...D.openByTier(), 5: this.villains.alert ? 1 : 0, 6: this.cat.active ? 1 : 0 }, wellbeing: this.wellbeing.get(this.here()), tension: st.world.tension });
+    D.ladderCtx = () => ({ act: this.story.act, now: Date.now(), open: { ...D.openByTier(), 5: this.villains.alert ? 1 : 0, 6: this.cat.active || this.g.plot?.calm ? 1 : 0 }, wellbeing: this.wellbeing.get(this.here()), tension: st.world.tension });
     D.onBigTier = (e) => (e.tier === 5 ? this.startVillain() : this.startCatastrophe());
     this._listen();
   }
@@ -123,6 +123,7 @@ export class Heroics {
   }
   _villainEnded(i, outcome) {
     const V = VILLAIN[INCIDENT_TYPES[i.type].villain], won = outcome === 'success' || i.hazard <= 0;
+    if (V.story) return; // the main story decides what happens to her (sim/plot.js)
     const r = this.villains.finish(won ? 'defeated' : 'won');
     if (i.training) return;
     if (won) {
@@ -133,6 +134,7 @@ export class Heroics {
   }
   /** Settle a pending choice from the Phone panel. */
   choose(id, option) {
+    if (id.startsWith('plot:')) return this.g.plot?.choose(id, option) ?? null;
     if (id.startsWith('jail:')) {
       const v = id.slice(5), k = this.story.s.choices.findIndex((c) => c.id === id); if (k >= 0) this.story.s.choices.splice(k, 1);
       if (option === 'vault' && !this.g.state.fortress.parts?.includes('vault')) { this.story.offer({ id, villain: v, title: `What happens to ${VILLAIN[v].name}?`, text: 'You need a vault in your fortress first (Fortress tab). Until then:', options: [{ id: 'hand', label: 'Hand them to the authorities' }] }); return 'You have no vault yet. Build one in the Fortress tab.'; }

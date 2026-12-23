@@ -469,6 +469,7 @@ export class Traffic {
       if(this.trucks)a.truck=this.rng()<this.trucks[v];
       if(!a.truck&&c<=2&&this.busShare)a.bus=this.rng()<this.busShare[v];
       if(!a.truck&&!a.bus&&this.stopRoads?.has(this.segPoly[v]))a.bus=this.rng()<.12;
+      if(!a.bus&&!a.truck&&this.truckRoads?.has(this.segPoly[v]))a.truck=this.rng()<.09;
       if(this.speedLimit&&this.speedLimit[v]>0){a.base=this.speedLimit[v]*(.8+this.rng()*.25);a.speed=a.base*.8;a.target=a.base;}
       // Use actual heading/vertical separation, keeping ordinary moving vehicles from spawning inside each other.
       if(this.flow&&this.cars.some(o=>!o.gone&&Math.abs(o.y-a.y)<2.2&&Math.hypot(o.x-a.x,o.z-a.z)<(a.bus||o.bus?9:a.truck||o.truck?7:4.7)))continue;
@@ -528,6 +529,7 @@ export class Traffic {
       }
       if (this.signals && a.target > 0 && !a.incident) a.target = Math.min(a.target, this.signals.limit(a)); // red light ahead
       if (a.bus && a.target > 0 && this.busLimit && !a.incident) a.target = Math.min(a.target, this.busLimit(a)); // its stop
+      if (a.truck && a.target > 0 && this.truckLimit && !a.incident) a.target = Math.min(a.target, this.truckLimit(a)); // a shop to unload at
       a.speed += (a.target - a.speed) * (1 - Math.exp(-(a.target < a.speed ? 4 : 1.5) * dt));
       if (a.speed > 0.02) this._advance(a, a.speed * dt);
     }

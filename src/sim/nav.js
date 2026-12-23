@@ -18,7 +18,7 @@ export class Nav {
     this.g = game;
     const saved = game.state?.navigation;
     const old = saved?.target;
-    const story = game.arcs?.guidanceTarget?.();
+    const story = game.arcs?.guidanceTarget?.() ?? game.plot?.guidanceTarget?.();
     // Restore the actual mission's current target, not a stale saved clue.
     // Previous versions did not save a route at all: recover active story guidance.
     this.to = (old?.source === 'story' || saved === undefined && story)
