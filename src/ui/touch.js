@@ -53,7 +53,7 @@ export class TouchControls {
   setKit(a, pad, senses) {
     this.releaseAll();
     const keep = this.buttons.filter((b) => !this.pad.contains(b.el) && !this.side.contains(b.el));
-    this.buttons = keep; this.pad.replaceChildren(); this.side.replaceChildren();
+    this.buttons = keep; this._airportMode=undefined; this.pad.replaceChildren(); this.side.replaceChildren();
     for (const spec of pad) this.pad.append(this._button(spec));
     for (const spec of SIDE) if (senses || (spec[2] !== 'KeyX' && spec[2] !== 'KeyV')) this.side.append(this._button(spec));
     const hex = (n) => '#' + n.toString(16).padStart(6, '0');
@@ -62,6 +62,18 @@ export class TouchControls {
 
   /** Hide while a menu or the map is open (they have their own close buttons) and release everything held. */
   update() {
+    const airport=!!this.g.interior?.active&&this.g.interior?.L?.room==='airport';
+    if(airport!==this._airportMode){
+      this._airportMode=airport;
+      for(const b of this.buttons){
+        const exit=b.code==='KeyE';
+        b.el.textContent=airport&&exit?'Exit':airport&&b.code==='ShiftLeft'?'Run':airport&&b.code==='KeyF'?'Fly out':b.label;
+        // Inside a public hall the disabled power buttons have no action;
+        // leave the stick, look, exit, fly and run controls immediately usable.
+        const unused=airport&&(b.kind==='bit'||['KeyQ','KeyR','KeyG','Space','KeyC','KeyB'].includes(b.code));
+        b.el.style.visibility=unused?'hidden':'';
+      }
+    }
     const show = !this.g.ui?.open;
     if (show !== this._shown) { this._shown = show; this.root.style.display = show ? 'block' : 'none'; if (!show) this.releaseAll(); }
   }
@@ -73,7 +85,7 @@ export class TouchControls {
   }
 
   _button([label, kind, code, cls]) {
-    const b = { kind, code, on: false, el: el('b', cls ? { class: cls } : {}, label) };
+    const b = { kind, code, label, on: false, el: el('b', cls ? { class: cls } : {}, label) };
     const inp = this.input;
     const down = (e) => {
       e.preventDefault(); try { b.el.setPointerCapture(e.pointerId); } catch { /* optional */ }

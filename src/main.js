@@ -916,6 +916,24 @@ export class Game {
   /** People still in danger in building i (an open fire, collapse or hostage emergency there). */
   _trappedIn(i) { for (const inc of this.director.active()) if (inc.status === 'open' && this.director.rt.get(inc.id)?.buildingId === i) return { inc, left: Math.max(0, inc.civilians - inc.saved - inc.lost) }; return null; }
 
+  /** Open an inferred public concourse directly from Airport Watch. */
+  enterAirportTerminal(a) {
+    if(!a?.ops||!this.airportTerminals)return false;
+    const place=a.frame.toLL(...a.ops.door);
+    this.teleport(place.lat,place.lon,2);
+    this.aviation.watchTarget=null;this.aviation.previewMode=null;
+    this.airportTerminals.timer=0;this.airportTerminals.update(.01);
+    const entry=this.airportTerminals.entry(a.id);
+    if(!entry){this.ui?.toast('No intact mapped concourse at '+a.id,4);return false;}
+    const {i,p,info}=entry,T=this._trappedIn(i);
+    if(!this.interior.enter(i,p[0],this.buildings.base[i]+1,p[1],T?.left??0,info))return false;
+    const fs=this.fs,[x,y,z]=this.interior.eye(),ll=this.frame.toLL(x,z);
+    fs.x=x;fs.z=z;fs.y=y-.62;fs.vx=fs.vy=fs.vz=0;fs.mode='ground';fs.phasing=i;fs.grounded=true;
+    this.aim.pitch=0;this.aim.yaw=0;fs.yaw=0;Object.assign(this.state.hero,{lat:ll.lat,lon:ll.lon,alt:fs.y,yaw:0});
+    this.ui?.toast(a.id+' · Public concourse (inferred) · move to walk, interact to exit',6);
+    return true;
+  }
+
   /** On foot: E facing a wall within reach, or standing inside a building you broke into, steps you inside. */
   _tryEnterBuilding(inp) {
     const fs = this.fs; if (fs.mode === 'fly') return false;
@@ -926,10 +944,10 @@ export class Game {
       if (hit && hit.i >= 0) i = hit.i;
     }
     if (i < 0 || !this.buildings.alive[i]) return false;
-    const T = this._trappedIn(i), use = this.town?.useOf(i, fs.x, fs.z) ?? null;
+    const T = this._trappedIn(i), use = this.airportTerminals?.infoOf(i)??this.town?.useOf(i, fs.x, fs.z)??null;
     if (!this.interior.enter(i, fs.x + Math.sin(this.aim.yaw) * 1.5, fs.y, fs.z - Math.cos(this.aim.yaw) * 1.5, T?.left || 0, use)) return false;
     fs.vx = fs.vy = fs.vz = 0; fs.phasing = i; this.aim.pitch = 0;
-    this.ui?.toast(T ? `Inside. ${T.left} people trapped here: find them (X-ray helps), hold E to carry them out.` : use ? `${use.name} · ${use.kind}, ${use.open ? `open ${use.hours}` : 'closed (they let you in)'}. “${use.line}” ${use.about}` : 'Inside. WASD to walk, mouse to look, stairs at the end of the corridor.', 6);
+    this.ui?.toast(T ? `Inside. ${T.left} people trapped here: find them (X-ray helps), hold E to carry them out.` : use?.room==='airport' ? use.airport+' · Public concourse (inferred) · interact to exit' : use ? `${use.name} · ${use.kind}, ${use.open ? `open ${use.hours}` : 'closed (they let you in)'}. “${use.line}” ${use.about}` : 'Inside. WASD to walk, mouse to look, stairs at the end of the corridor.', 6);
     return true;
   }
 
@@ -966,11 +984,28 @@ export class Game {
   _walkInside(dt, inp) {
     const a = this.aim; this._look(dt, inp);
     const I = this.interior, T = this._trappedIn(I.building);
-    const ev = I.step(dt, inp, a, { night: this.sky.uniforms.uNight.value, burning: T?.inc.type === 'fire' });
+    const airport=I.shop?.airport,airportFlights=airport?this.aviation.sim.sample().filter(p=>p.from===airport||p.to===airport):[];
+    const ev = I.step(dt, inp, a, { night: this.sky.uniforms.uNight.value, burning: T?.inc.type === 'fire',airportFlights });
     const fs = this.fs, [x, y, z] = I.eye(); fs.x = x; fs.z = z; fs.y = y - 0.62; fs.vx = fs.vy = fs.vz = 0; fs.mode = 'ground'; fs.yaw = a.yaw; fs.phasing = I.building;
     for (const e of ev) {
       if (e.kind === 'rescue' && T) { this.director.rescueOne(T.inc.id); this.ui?.toast(`Carried out. ${Math.max(0, T.left - 1)} still inside.`, 3); }
-      if (e.kind === 'exit') { const c = I.L.toW(...I.L.toL(fs.x, fs.z)); I.leave(); fs.phasing = -1; const o = this._outsideOf(I.building, fs.x, fs.z); fs.x = o[0]; fs.z = o[1]; fs.y = this.terrain.groundAt(fs.x, fs.z) + 1; void c; }
+      if (e.kind === 'exit') {
+        let o=this._outsideOf(I.building,fs.x,fs.z);
+        if(airport&&Math.hypot(o[0]-fs.x,o[1]-fs.z)<.1){
+          // From a wide hall, stand outside the nearest perimeter instead of
+          // leaving the interior mode while still embedded in the building.
+          const ring=I.L.ring;let best=null;
+          for(let k=0;k<ring.length;k++){
+           const p=ring[k],q=ring[(k+1)%ring.length],dx=q[0]-p[0],dz=q[1]-p[1],len=Math.hypot(dx,dz);if(len<.1)continue;
+           const t=Math.max(0,Math.min(1,((fs.x-p[0])*dx+(fs.z-p[1])*dz)/(len*len)));
+           const x=p[0]+t*dx,z=p[1]+t*dz,d=Math.hypot(x-fs.x,z-fs.z);
+           for(const sign of [-1,1]){const qx=x+sign*dz/len*3,qz=z-sign*dx/len*3;if(this.buildings.containsAt(qx,this.terrain.groundAt(qx,qz)+1,qz)<0&&(!best||d<best.d))best={x:qx,z:qz,d};}
+          }
+          if(best)o=[best.x,best.z];
+        }
+        if(airport&&Math.hypot(o[0]-fs.x,o[1]-fs.z)<.1){this.ui?.toast('Move nearer the exterior wall to leave.',3);continue;}
+        I.leave();fs.phasing=-1;fs.x=o[0];fs.z=o[1];fs.y=this.terrain.groundAt(fs.x,fs.z)+1;
+      }
       if (e.kind === 'buy') { const it = I.shop.items[0]; if (this.life.spend(it.price)) { this.state.hero.energy = Math.min(100, this.state.hero.energy + it.energy); this.life.life.cash = Math.round(this.life.life.cash * 100) / 100; this.ui?.toast(`${it.name}: $${it.price.toFixed(2)}${it.energy ? `, energy +${it.energy}` : ''}. $${this.life.life.cash.toFixed(2)} left.`, 3); } else this.ui?.toast('Your card was declined.', 2); }
       if (e.kind === 'fly') { I.leave(); fs.mode = 'fly'; const fx = Math.sin(a.yaw), fz = -Math.cos(a.yaw); fs.vx = fx * 30; fs.vz = fz * 30; fs.vy = 4; fs.phasing = I.building; } // through the window: the normal breach code makes the hole
     }

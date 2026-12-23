@@ -5,6 +5,7 @@
 // hold E next to one to carry them out. E by the outer wall leaves on the ground floor; F (fly) leaves through a window.
 import * as THREE from 'three';
 import earcut from 'earcut';
+import {airportHallLayout,airportEntryPoint} from './airport-hall.js';
 
 export const STOREY = 3.4;
 const EYE = 1.62, BODY = 0.35, WALK = 4.2, RUN = 7.5, WALL_T = 0.14, DOOR = 1.3, CORR = 2.4;
@@ -28,6 +29,7 @@ export function layoutStorey(I, i, storey, room = null, near = null) {
   const toW = (u, v) => [mx + ux * u - uz * v, mz + uz * u + ux * v], toL = (x, z) => { const dx = x - mx, dz = z - mz; return [dx * ux + dz * uz, -dx * uz + dz * ux]; };
   let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9; for (const p of pts) { const [u, v] = toL(p[0], p[1]); a0 = Math.min(a0, u); a1 = Math.max(a1, u); b0 = Math.min(b0, v); b1 = Math.max(b1, v); }
   const inside = (u, v) => I._pip(i, ...toW(u, v));
+  if(room==='airport'){const hall=airportHallLayout({I,i,pts,toW,toL,inside,ang,a0,a1,b0,b1,near});if(hall)return hall;}
   const floorY = I.base[i] + storey * STOREY, h = I.top[i] - I.base[i];
   const office = h > 20 || (a1 - a0) * (b1 - b0) > 1500;
   const walls = [], rooms = [], seg = (ua, va, ub, vb, keep) => { if (open && !keep) return; // keep only the parts of a wall that stand inside the footprint
@@ -110,10 +112,18 @@ export function collide(x, z, walls, r = BODY) {
   return [x, z];
 }
 
-const FLOOR = { fastfood: [0.78, 0.76, 0.72], market: [0.8, 0.81, 0.8], hospital: [0.74, 0.82, 0.82], school: [0.66, 0.58, 0.44], bank: [0.6, 0.57, 0.52], garage: [0.42, 0.43, 0.44], gym: [0.25, 0.27, 0.3], museum: [0.5, 0.38, 0.27], theatre: [0.36, 0.12, 0.14], worship: [0.58, 0.54, 0.48], bar: [0.3, 0.2, 0.14], hotel: [0.5, 0.2, 0.2], clothes: [0.84, 0.82, 0.78] };
+const FLOOR = { airport:[.70,.73,.75], fastfood: [0.78, 0.76, 0.72], market: [0.8, 0.81, 0.8], hospital: [0.74, 0.82, 0.82], school: [0.66, 0.58, 0.44], bank: [0.6, 0.57, 0.52], garage: [0.42, 0.43, 0.44], gym: [0.25, 0.27, 0.3], museum: [0.5, 0.38, 0.27], theatre: [0.36, 0.12, 0.14], worship: [0.58, 0.54, 0.48], bar: [0.3, 0.2, 0.14], hotel: [0.5, 0.2, 0.2], clothes: [0.84, 0.82, 0.78] };
 const WOOD = [0.5, 0.35, 0.22], DARK = [0.13, 0.14, 0.16], STEEL = [0.62, 0.65, 0.68], WHITE = [0.9, 0.9, 0.88], hue = (t, k = 0) => [0.35 + 0.5 * Math.abs(Math.sin(t * 9 + k)), 0.3 + 0.5 * Math.abs(Math.sin(t * 17 + k * 2 + 1)), 0.3 + 0.5 * Math.abs(Math.sin(t * 29 + k * 3 + 2))];
 // b(across, up, along, width, height, depth, colour): boxes in the thing's own frame
 const FURN = {
+  airport_checkin:(t,b)=>{b(0,0,0,4.4,.95,.9,[.22,.32,.46]);b(0,.95,0,4.6,.10,1.05,WHITE);for(const x of [-1.3,1.3]){b(x,1.05,-.18,.45,.4,.08,DARK);b(x,1.0,0,.27,.06,.24,STEEL);}b(-1.9,0,.74,.45,.55,.48,DARK);},
+  airport_seating:(t,b)=>{for(let k=-3;k<=3;k++){const x=k*.60;b(x,.43,0,.55,.08,.48,[.20,.30,.40]);b(x,.49,-.24,.55,.47,.08,[.20,.30,.40]);if(k%2===0)b(x,0,0,.075,.43,.09,STEEL);}b(0,.25,0,4.42,.07,.10,STEEL);},
+  airport_info:(t,b)=>{b(0,0,0,2.6,1.05,1.05,[.18,.43,.58]);b(0,1.05,0,2.8,.08,1.15,WHITE);b(0,1.13,-.25,.55,.35,.08,DARK);},
+  airport_baggage:(t,b)=>{b(0,0,0,6.6,.42,3.0,STEEL);b(0,.42,0,6.4,.10,2.8,DARK);b(0,.52,0,3.8,.65,1.1,[.65,.70,.73]);for(let j=-2;j<=2;j++){const x=j*1.1;b(x,.52,j%2?.93:-.93,.7,.42,.38,hue(t+j*.15));}},
+  airport_kiosk:(t,b)=>{b(0,0,0,.68,1.45,.6,[.60,.67,.70]);b(0,1.02,-.32,.45,.36,.04,[.12,.40,.65]);b(0,.82,-.36,.33,.06,.10,DARK);},
+  airport_board:(t,b)=>{for(const x of [-1.35,1.35])b(x,0,0,.10,2.6,.1,STEEL);b(0,1.82,0,3.2,.92,.16,[.06,.09,.14]);},
+  airport_planter:(t,b)=>{b(0,0,0,1.2,.45,1.2,[.55,.55,.56]);for(const x of [-.25,0,.25])b(x,.45,0,.28,.68,.45,[.16,.37,.22]);},
+
   counter: (t, b) => { b(0, 0, 0, 3.2, 1.02, 0.7, [0.42, 0.3, 0.2]); b(0, 1.02, 0, 3.4, 0.06, 0.85, [0.82, 0.8, 0.76]); b(0.9, 1.08, 0, 0.42, 0.34, 0.3, DARK); b(-0.8, 1.08, 0, 0.7, 0.3, 0.4, [0.75, 0.86, 0.9]); b(0, 0, 1.5, 3.4, 2.1, 0.35, [0.32, 0.25, 0.2]); for (let k = 0; k < 4; k++) b(-1.2 + k * 0.8, 1.2, 1.3, 0.5, 0.3, 0.2, hue(k * 0.3)); },
   booth: (t, b) => { b(0, 0, 0, 1.2, 0.74, 0.75, WHITE); for (const s of [-1, 1]) { b(0, 0, s * 0.8, 1.25, 0.45, 0.5, hue(t)); b(0, 0.45, s * 1.02, 1.25, 0.6, 0.12, hue(t)); } b(0.2, 0.74, 0, 0.35, 0.04, 0.28, [0.55, 0.3, 0.22]); },
   dining: (t, b) => { b(0, 0.68, 0, 0.95, 0.05, 0.95, WOOD); b(0, 0, 0, 0.12, 0.7, 0.12, DARK); for (const [x, z] of [[-0.85, 0], [0.85, 0], [0, 0.85], [0, -0.85]]) { b(x, 0, z, 0.42, 0.45, 0.42, WOOD); b(x * 1.22, 0.45, z * 1.22, z ? 0.42 : 0.06, 0.45, z ? 0.06 : 0.42, WOOD); } b(0.15, 0.73, 0.1, 0.24, 0.03, 0.24, WHITE); },
@@ -151,20 +161,23 @@ export class InteriorMode {
   enter(i, x, y, z, trappedCount = 0, shop = null) {
     this.shop = shop; this.door = [x, z]; this.buyT = 0;
     const I = this.B; if (!I.valid[i]) return false;
-    const storey = Math.max(0, Math.min(storeysOf(I.top[i] - I.base[i]) - 1, Math.floor((y - I.base[i]) / STOREY)));
+    const storey = shop?.room==='airport'?0:Math.max(0, Math.min(storeysOf(I.top[i] - I.base[i]) - 1, Math.floor((y - I.base[i]) / STOREY)));
     this.building = i; this.trappedLeft = trappedCount; this._build(storey);
-    let p = [x, z]; if (!I._pip(i, x, z)) { const [cx, cz] = this.L.toW(...this._centreOfRoom()); p = [cx, cz]; }
+    let p = this.L.entry??[x,z]; if (!I._pip(i, p[0], p[1])) { const [cx, cz] = this.L.toW(...this._centreOfRoom()); p = [cx, cz]; }
     [this.pos.x, this.pos.z] = collide(p[0], p[1], this.L.walls); this.active = true; this.t = 0;
     return true;
   }
   leave() { this.active = false; this._clear(); this.lamp.intensity = 0; this.hemi.intensity = 0; this.fire.intensity = 0; }
 
   _centreOfRoom() { const r = this.L.rooms.find((q) => this.L.inside((q.u0 + q.u1) / 2, (q.v0 + q.v1) / 2)) || this.L.rooms[0]; return r ? [(r.u0 + r.u1) / 2, (r.v0 + r.v1) / 2] : [0, 0]; }
-  _clear() { for (const c of [...this.group.children]) if (c.isMesh) { this.group.remove(c); c.geometry.dispose(); } }
+  _clear() {
+    for (const c of [...this.group.children]) if(c.isMesh){this.group.remove(c);c.geometry.dispose();if(c.userData.airportOwned){c.material.map?.dispose();c.material.dispose();}}
+    this.airportActors=null;this.airportBoard=null;
+  }
 
   _build(storey) {
     this._clear();
-    const L = this.L = layoutStorey(this.B, this.building, storey, this.shop?.room, this.door), y = L.floorY, H = STOREY - 0.25;
+    const L = this.L = layoutStorey(this.B, this.building, storey, this.shop?.room, this.door), y = L.floorY, H = L.ceiling??STOREY - 0.25;
     const pos = [], col = [], push = (x, yy, z, c) => { pos.push(x, yy, z); col.push(...c); };
     const quad = (a, b, c, d, cl) => { for (const p of [a, b, c, a, c, d]) push(p[0], p[1], p[2], cl); };
     const box = (cx, cy, cz, sx, sy, sz, rot, cl) => { // an oriented box
@@ -174,22 +187,22 @@ export class InteriorMode {
       quad(v[4], v[5], v[6], v[7], cl); quad(v[0], v[1], v[5], v[4], sh(0.8)); quad(v[1], v[2], v[6], v[5], sh(0.7)); quad(v[2], v[3], v[7], v[6], sh(0.8)); quad(v[3], v[0], v[4], v[7], sh(0.7));
     };
     // floor and ceiling from the real footprint
-    const ring = L.ring.flat(), tri = earcut(ring, null, 2), floorC = FLOOR[L.room] ?? (L.office ? [0.55, 0.56, 0.58] : [0.62, 0.48, 0.34]), ceilC = [0.9, 0.9, 0.88];
+    const ring=L.ring.flat(),holes=[];for(const r of L.holes??[]){holes.push(ring.length/2);ring.push(...r.flat());}const tri = earcut(ring, holes, 2), floorC = FLOOR[L.room] ?? (L.office ? [0.55, 0.56, 0.58] : [0.62, 0.48, 0.34]), ceilC = [0.9, 0.9, 0.88];
     for (let t = 0; t < tri.length; t += 3) for (const [yy, c] of [[y, floorC], [y + H, ceilC]]) for (const k of [tri[t], tri[t + 1], tri[t + 2]]) push(ring[2 * k], yy, ring[2 * k + 1], c);
     // outer walls: solid below the sill and above the head, mullions between windows
-    const wallC = L.office ? [0.82, 0.83, 0.84] : [0.86, 0.8, 0.7], glassQ = [];
+    const wallC = L.office ? [0.82, 0.83, 0.84] : [0.86, 0.8, 0.7], glassQ = [];const sill=L.room==='airport'?.28:.9,head=L.room==='airport'?H-.35:2.4;
     for (let k = 0; k < L.ring.length; k++) {
       const [ax, az] = L.ring[k], [bx, bz] = L.ring[(k + 1) % L.ring.length], len = Math.hypot(bx - ax, bz - az);
-      quad([ax, y, az], [bx, y, bz], [bx, y + 0.9, bz], [ax, y + 0.9, az], wallC); quad([ax, y + 2.4, az], [bx, y + 2.4, bz], [bx, y + H, bz], [ax, y + H, az], wallC);
+      quad([ax, y, az], [bx, y, bz], [bx, y + sill, bz], [ax, y + sill, az], wallC); quad([ax, y + head, az], [bx, y + head, bz], [bx, y + H, bz], [ax, y + H, az], wallC);
       const nm = Math.max(1, Math.floor(len / 1.6));
-      for (let m = 0; m <= nm; m++) { const t = m / nm, px = ax + (bx - ax) * t, pz = az + (bz - az) * t, dx = (bx - ax) / len * 0.12, dz = (bz - az) / len * 0.12; quad([px - dx, y + 0.9, pz - dz], [px + dx, y + 0.9, pz + dz], [px + dx, y + 2.4, pz + dz], [px - dx, y + 2.4, pz - dz], wallC); }
+      for (let m = 0; m <= nm; m++) { const t = m / nm, px = ax + (bx - ax) * t, pz = az + (bz - az) * t, dx = (bx - ax) / len * 0.12, dz = (bz - az) / len * 0.12; quad([px - dx, y + sill, pz - dz], [px + dx, y + sill, pz + dz], [px + dx, y + head, pz + dz], [px - dx, y + head, pz - dz], wallC); }
       glassQ.push([ax, az, bx, bz]);
     }
     // partitions
     const partC = L.office ? [0.78, 0.8, 0.83] : [0.88, 0.84, 0.76];
     for (const [ax, az, bx, bz] of L.walls) { const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz); if (l < 0.2) continue; box((ax + bx) / 2, y, (az + bz) / 2, l, H, WALL_T, Math.atan2(dz, dx), partC); }
     // the stairwell: a flight going up (and one down, unless on the ground floor)
-    const S = L.stair, steps = 10;
+    const S = L.stair, steps = L.room==='airport'?0:10;
     for (let k = 0; k < steps; k++) { const u = S.u0 + 0.3 + (S.u1 - S.u0 - 0.6) * (k / steps), [sx, sz] = L.toW(u, (S.v0 + S.v1) / 2); box(sx, y, sz, (S.u1 - S.u0) / steps, (k + 1) * (H / steps) * 0.5, (S.v1 - S.v0) * 0.45, L.ang, [0.6, 0.6, 0.62]); }
     // furniture
     for (const f of L.furn) {
@@ -208,16 +221,74 @@ export class InteriorMode {
     const person = (x, z, yaw, shirt, cl) => { box(x, y, z, 0.32, 0.85, 0.22, yaw, [0.22, 0.24, 0.3]); box(x, y + 0.85, z, 0.42, 0.62, 0.26, yaw, cl || [0.3 + shirt * 0.6, 0.35 + (1 - shirt) * 0.4, 0.55 - shirt * 0.3]); box(x, y + 1.47, z, 0.2, 0.24, 0.22, yaw, [0.78, 0.62, 0.5]); };
     for (const p of L.people) person(p.at[0], p.at[1], p.yaw, p.shirt);
     // the trapped wait in the rooms furthest from the stairs, a few per floor until everyone is placed
-    const want = Math.min(this.trappedLeft, 6), su = (S.u0 + S.u1) / 2, sv = (S.v0 + S.v1) / 2;
+    const want = Math.min(this.trappedLeft, 6), [su,sv]=L.room==='airport'?L.toL(...L.entry):[(S.u0+S.u1)/2,(S.v0+S.v1)/2];
     const far = L.rooms.filter((r) => L.inside((r.u0 + r.u1) / 2, (r.v0 + r.v1) / 2)).sort((a, b) => Math.hypot((b.u0 + b.u1) / 2 - su, (b.v0 + b.v1) / 2 - sv) - Math.hypot((a.u0 + a.u1) / 2 - su, (a.v0 + a.v1) / 2 - sv));
     for (let k = 0; k < far.length && this.trapped.length < want; k++) { const r = far[k], [x, z] = L.toW((r.u0 + r.u1) / 2, (r.v0 + r.v1) / 2); this.trapped.push({ x, z }); }
     this._trappedMesh();
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
     const m = new THREE.Mesh(g, this.mat); m.frustumCulled = false; this.group.add(m);
-    const gp = []; for (const [ax, az, bx, bz] of glassQ) for (const p of [[ax, y + 0.9, az], [bx, y + 0.9, bz], [bx, y + 2.4, bz], [ax, y + 0.9, az], [bx, y + 2.4, bz], [ax, y + 2.4, az]]) gp.push(...p);
+    const gp = []; for (const [ax, az, bx, bz] of glassQ) for (const p of [[ax, y + sill, az], [bx, y + sill, bz], [bx, y + head, bz], [ax, y + sill, az], [bx, y + head, bz], [ax, y + head, az]]) gp.push(...p);
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3)); gg.computeVertexNormals(); const gm = new THREE.Mesh(gg, this.glass); gm.frustumCulled = false; this.group.add(gm);
-    this.walls = [...L.walls]; for (let k = 0; k < L.ring.length; k++) this.walls.push([...L.ring[k], ...L.ring[(k + 1) % L.ring.length]]);
+    this.walls = [...L.walls,...(L.obstacleWalls??[])];for(const r of [L.ring,...(L.holes??[])])for(let k=0;k<r.length;k++)this.walls.push([...r[k],...r[(k+1)%r.length]]);
+    if(L.room==='airport')this._makeAirportActors(L);
   }
+  _makeAirportActors(L){
+    const paths=L.paths??[],count=paths.length;
+    const actor=(geom,color)=>{
+      const mesh=new THREE.InstancedMesh(geom,new THREE.MeshStandardMaterial({color,roughness:.8}),count);
+      mesh.userData.airportOwned=true;mesh.frustumCulled=false;this.group.add(mesh);return mesh;
+    };
+    if(count){
+      const head=actor(new THREE.SphereGeometry(.135,10,8),0xffffff),body=actor(new THREE.BoxGeometry(.38,.54,.25),0xffffff),
+      left=actor(new THREE.BoxGeometry(.13,.68,.16),0x394653),right=actor(new THREE.BoxGeometry(.13,.68,.16),0x394653),
+      hand=actor(new THREE.BoxGeometry(.12,.48,.13),0xffffff),bag=actor(new THREE.BoxGeometry(.35,.52,.27),0x4a525d);
+      for(let i=0;i<count;i++){
+        const p=paths[i],tone=new THREE.Color().setHSL(.07+p.shirt*.04,.33+p.shirt*.12,.32+p.shirt*.36);
+        head.setColorAt(i,tone);body.setColorAt(i,new THREE.Color().setHSL(p.shirt,.32,.48));hand.setColorAt(i,tone);
+      }
+      head.instanceColor.needsUpdate=true;body.instanceColor.needsUpdate=true;hand.instanceColor.needsUpdate=true;
+      this.airportActors={paths,head,body,left,right,hand,bag,o:new THREE.Object3D()};
+      this._updateAirportActors(0);
+    }
+    const f=L.furn.find(p=>p.kind==='airport_board');
+    if(f&&typeof document!=='undefined'){
+      const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=320;const ctx=canvas.getContext('2d');
+      if(ctx){
+        const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
+        const board=new THREE.Mesh(new THREE.PlaneGeometry(3.08,.85),new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide}));
+        board.userData.airportOwned=true;board.name='Simulated flight information';
+        board.position.set(f.at[0]-Math.sin(f.rot)*.105,L.floorY+2.28,f.at[1]-Math.cos(f.rot)*.105);board.rotation.y=-f.rot;
+        this.group.add(board);this.airportBoard={canvas,ctx,tex,last:''};
+        this._updateAirportBoard([]);
+      }
+    }
+  }
+  _updateAirportActors(t){
+    const A=this.airportActors;if(!A)return;const y=this.L.floorY,O=A.o;
+    const pose=(mesh,i,x,y,z,yaw,rx=0,scale=1)=>{O.position.set(x,y,z);O.rotation.set(rx,yaw,0);O.scale.setScalar(scale);O.updateMatrix();mesh.setMatrixAt(i,O.matrix);};
+    A.paths.forEach((p,i)=>{
+      const dx=p.b[0]-p.a[0],dz=p.b[1]-p.a[1],length=Math.hypot(dx,dz)||1,cycle=(t*p.speed/length+p.offset*2)%2,u=cycle<=1?cycle:2-cycle,dir=cycle<=1?1:-1;
+      const x=p.a[0]+dx*u,z=p.a[1]+dz*u,yaw=Math.atan2(dx*dir,dz*dir),sx=Math.cos(yaw),sz=-Math.sin(yaw),phase=t*8.5+p.offset*14,swing=Math.sin(phase)*.29;
+      pose(A.head,i,x,y+1.56,z,yaw);pose(A.body,i,x,y+1.18,z,yaw);
+      pose(A.left,i,x+sx*.095,y+.37,z+sz*.095,yaw,swing);
+      pose(A.right,i,x-sx*.095,y+.37,z-sz*.095,yaw,-swing);
+      pose(A.hand,i,x+sx*.28,y+1.04,z+sz*.28,yaw,-swing*.5);
+      pose(A.bag,i,x+sx*.48,y+.32,z+sz*.48,yaw,0,p.bag?1:.001);
+    });
+    for(const m of [A.head,A.body,A.left,A.right,A.hand,A.bag])m.instanceMatrix.needsUpdate=true;
+  }
+  _updateAirportBoard(flights){
+    const B=this.airportBoard;if(!B)return;
+    const rows=flights.slice(0,2).map(p=>[p.id,p.from+' → '+p.to,p.phase,p.passengers]);
+    const key=JSON.stringify(rows);if(B.last===key)return;B.last=key;
+    const c=B.ctx;c.fillStyle='#0c1a2b';c.fillRect(0,0,1024,320);c.fillStyle='#ffd36b';c.font='bold 48px system-ui';c.fillText('MERIDIAN  ·  SIMULATED FLIGHTS',28,56);
+    c.fillStyle='#a8bad0';c.font='31px system-ui';c.fillText('FLIGHT          ROUTE            STATUS',28,112);
+    c.font='bold 38px monospace';
+    rows.forEach((r,i)=>{c.fillStyle=i%2?'#afe0cf':'#f1f4ff';c.fillText(r[0]+'   '+r[1]+'   '+r[2],28,175+i*62,970);});
+    if(!rows.length){c.fillStyle='#b9c8d8';c.font='34px system-ui';c.fillText('Flight information updates in flight mode.',28,190);}
+    B.tex.needsUpdate=true;
+  }
+
   _trappedMesh() {
     if (this.trapMesh) { this.group.remove(this.trapMesh); this.trapMesh.geometry.dispose(); }
     const pos = [], y = this.L.floorY;
@@ -230,10 +301,12 @@ export class InteriorMode {
   step(dt, inp, aim, opts = {}) {
     const ev = []; if (!this.active) return ev;
     this.t += dt; const L = this.L;
+    if(L.room==='airport'){this._updateAirportActors(this.t);this._updateAirportBoard(opts.airportFlights??[]);}
     // walk, relative to where you look
     const f = [Math.sin(aim.yaw), -Math.cos(aim.yaw)], r = [Math.cos(aim.yaw), Math.sin(aim.yaw)], sp = inp.boost || inp.run ? RUN : WALK;
     let vx = (f[0] * (inp.throttle || 0) + r[0] * (inp.strafe || 0)) * sp, vz = (f[1] * (inp.throttle || 0) + r[1] * (inp.strafe || 0)) * sp;
-    [this.pos.x, this.pos.z] = collide(this.pos.x + vx * dt, this.pos.z + vz * dt, this.walls);
+    const prior=[this.pos.x,this.pos.z];const next=collide(this.pos.x+vx*dt,this.pos.z+vz*dt,this.walls);
+    if(this.B._pip(L.i,...next))[this.pos.x,this.pos.z]=next;else [this.pos.x,this.pos.z]=prior;
     // stairs: in the stairwell, Space climbs and C goes down a storey
     const [u, v] = L.toL(this.pos.x, this.pos.z), S = L.stair, onStair = u > S.u0 && u < S.u1 && v > S.v0 - 0.5 && v < S.v1 + 0.5;
     this.onStair = onStair;
@@ -251,7 +324,7 @@ export class InteriorMode {
     // the counter: hold E to buy what they sell
     const C = L.counter, sell = this.shop?.items?.length && C && Math.hypot(C.at[0] - this.pos.x, C.at[1] - this.pos.z) < 2.9; this.atCounter = !!sell; this.buyT = Math.max(0, (this.buyT || 0) - dt);
     if (sell && inp.interactHeld && nearT < 0 && !this.buyT) { if ((this.hold2 = (this.hold2 || 0) + dt) > 0.5) { this.hold2 = 0; this.buyT = 1.6; ev.push({ kind: 'buy' }); } } else if (!inp.interactHeld) this.hold2 = 0;
-    if (inp.interact && nearT < 0 && !sell && this.byOuterWall && L.storey === 0) ev.push({ kind: 'exit' });
+    if (inp.interact && nearT < 0 && !sell && (this.byOuterWall||L.room==='airport') && L.storey === 0) ev.push({ kind: 'exit' });
     if (inp.toggleFly) ev.push({ kind: 'fly' });
     // light: warm room light that follows you, daylight through the windows, firelight in a burning building
     this.lamp.position.set(this.pos.x, L.floorY + 2.6, this.pos.z); this.lamp.intensity = 2.2;
@@ -262,5 +335,5 @@ export class InteriorMode {
 
   /** Camera: eye height, looking where you aim. */
   eye() { return [this.pos.x, this.L.floorY + EYE, this.pos.z]; }
-  get label() { const L = this.L; return L ? `${this.shop && (L.room || L.storey === 0) ? this.shop.name : 'Inside'}${this.atCounter ? ` · hold E: ${this.shop.items[0].name}, $${this.shop.items[0].price.toFixed(2)}` : ''} · floor ${L.storey + 1} of ${L.storeys}${this.onStair ? ' · stairs: Space up, C down' : ''}${this.nearTrapped ? ' · hold E to carry them out' : ''}${this.byOuterWall && L.storey === 0 ? ' · E: go outside' : ''} · F: fly out` : ''; }
+  get label() { const L = this.L; if(L?.room==='airport')return (this.shop?.airport??'Airport')+' public concourse · inferred layout · E: exit · F: fly out';return L ? `${this.shop && (L.room || L.storey === 0) ? this.shop.name : 'Inside'}${this.atCounter ? ` · hold E: ${this.shop.items[0].name}, $${this.shop.items[0].price.toFixed(2)}` : ''} · floor ${L.storey + 1} of ${L.storeys}${this.onStair ? ' · stairs: Space up, C down' : ''}${this.nearTrapped ? ' · hold E to carry them out' : ''}${this.byOuterWall && L.storey === 0 ? ' · E: go outside' : ''} · F: fly out` : ''; }
 }

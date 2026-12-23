@@ -3,6 +3,7 @@
 import data from '../data/airport-terminals.json' with {type:'json'};
 import {AIRPORTS} from '../sim/aviation.js';
 import {haversine} from '../core/geo.js';
+import {airportEntryPoint} from './airport-hall.js';
 import {validCourtyards,ringContains} from '../data/building-rings.js';
 export const TERMINAL_CREDIT=data.source;
 export const terminalRecords=id=>data.airports[id]?.footprints??[];
@@ -52,6 +53,24 @@ export function terminalTile(airport,frame){
 export class AirportTerminals{
  constructor(game){this.g=game;this.live=new Map();this.timer=0;}
  keyOf(i){for(const r of this.live.values())if(i>=r.blk.start&&i<r.blk.start+r.blk.n)return r.tile.keys[i-r.blk.start]??null;return null;}
+ infoOf(i){
+  for(const r of this.live.values())if((i>=r.blk.start&&i<r.blk.start+r.blk.n)||r.styles.has(i))
+   return {room:'airport',airport:r.airport.id,name:r.airport.name,gate:r.airport.gateRef??'Concourse',items:[]};
+  return null;
+ }
+ entry(id){
+  const r=this.live.get(id);if(!r)return null;const I=this.g.buildings,G=r.airport.frame.toLL(...r.airport.ops.door),q=this.g.frame.toLocal(G.lat,G.lon);
+  const ids=[...Array.from({length:r.blk.n},(_,j)=>r.blk.start+j),...r.styles.keys()];let best=null;
+  for(const i of ids){
+   if(!I.valid[i]||!I.alive[i])continue;const b=I.bb.subarray(i*4,i*4+4),area=(b[2]-b[0])*(b[3]-b[1]);
+   if(area<400)continue;
+   const p=airportEntryPoint(I,i,[q.x,q.z]);if(!p)continue;
+   // Prefer broad terminal halls over gate bridge fragments.
+   const score=Math.hypot(p[0]-q.x,p[1]-q.z)+Math.max(0,45-Math.min(b[2]-b[0],b[3]-b[1]))*3+Math.max(0,2500-area)/120;
+   if(!best||score<best.score)best={i,p,score,info:this.infoOf(i)};
+  }return best;
+ }
+
  update(dt){
   this.timer-=dt;if(this.timer>0)return;this.timer=.8;
   const g=this.g,h=g.state.hero,frame=g.frame,frameKey=frame.lat0+':'+frame.lon0;

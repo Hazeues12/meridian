@@ -911,6 +911,7 @@ export class UI {
       g.fs.yaw=g.aim.yaw=g.state.hero.yaw=p.yaw;g.aim.pitch=p.viewPitch??-.19;
       this.toast('Airport watch: '+p.label+' · move or look to release',4);this.setOpen(null);
     };
+    const insideTerminal=a=>{this.setOpen(null);g.enterAirportTerminal(a);};
     const terminalWatch=a=>{
       const p=terminalPreview(a);if(!p)return;
       g.aviation.watchTarget=null;g.aviation.previewMode=null;g.teleport(p.lat,p.lon,p.alt);
@@ -932,7 +933,8 @@ export class UI {
           h('div',{class:'muted'},[r.city,r.countryName].filter(Boolean).join(' · ')+(air?' · Animated airport':' · Location only')),
           h('button',{onclick:()=>go(r.lat,r.lon,r.name),'aria-label':r.code+' visit airport'},'Visit'),
           air?h('button',{style:'margin-left:6px',onclick:()=>airWatch(air,'boarding'),'aria-label':r.code+' watch airport'},'Watch boarding'):null,
-          air&&terminalRecords(air.id).length?h('button',{style:'margin-left:6px',onclick:()=>terminalWatch(air),'aria-label':r.code+' view terminal'},'View terminal'):null);
+          air&&terminalRecords(air.id).length?h('button',{style:'margin-left:6px',onclick:()=>terminalWatch(air),'aria-label':r.code+' view terminal'},'View terminal'):null,
+          air&&terminalRecords(air.id).length?h('button',{style:'margin-left:6px',onclick:()=>insideTerminal(air),'aria-label':r.code+' inside terminal'},'Inside'):null);
       }));
     };
     airportSearch.addEventListener('input',renderAirports);
@@ -946,7 +948,8 @@ export class UI {
         ...c.airports.map(a=>h('div',{style:'margin:7px 0'},h('b',{},a.id+' · '+a.name+' '),
           ...[['boarding','Boarding'],['cabin','Cabin'],['takeoff','Takeoff'],['arrival','Arrival']].map(([mode,label])=>h('button',{
             style:'margin:2px','aria-label':a.id+' '+label,onclick:()=>airWatch(a,mode)},label)),
-          terminalRecords(a.id).length?h('button',{style:'margin:2px','aria-label':a.id+' Terminal',onclick:()=>terminalWatch(a)},'Terminal'):null)))));
+          terminalRecords(a.id).length?h('button',{style:'margin:2px','aria-label':a.id+' Terminal',onclick:()=>terminalWatch(a)},'Terminal'):null,
+          terminalRecords(a.id).length?h('button',{style:'margin:2px','aria-label':a.id+' Inside',onclick:()=>insideTerminal(a)},'Inside'):null)))));
     const shipWatch=(route,port,phase)=>{
       const p=g.shipping.sim.preview(route.id,port,phase,mappedHarborWater);
       if(!p)return;
