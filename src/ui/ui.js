@@ -78,7 +78,7 @@ body.meridian-dive #mhud{display:none}body.meridian-dive #game{touch-action:none
 /* Leave menus and searchable text selectable. Gameplay gestures must not
    summon the native iOS selection or link callout over the canvas. */
 #game,#mhud,#mtouch,#mtouch *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-body>.mcap{position:fixed;left:50%;bottom:calc(19% + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:min(560px,84vw);padding:6px 12px;border-radius:10px;background:rgba(6,10,20,.62);color:#fff;font:15px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;z-index:52;opacity:0;transition:opacity .35s}.mcap b{color:#f0c24b;font-weight:600}
+body>.mcap{position:fixed;left:50%;bottom:calc(19% + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:min(560px,84vw);padding:6px 12px;border-radius:10px;background:rgba(6,10,20,.62);color:#fff;font:15px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;z-index:52;opacity:0;transition:opacity .35s}.mcap b{color:#f0c24b;font-weight:600}@media (pointer:coarse) and (orientation:portrait){body>.mcap{bottom:calc(27% + env(safe-area-inset-bottom));width:max-content}}@media (pointer:coarse) and (orientation:landscape){body>.mcap{bottom:92px;max-width:40vw;font-size:14px}}
 #mhud{position:fixed;inset:0;pointer-events:none;font:13px/1.35 system-ui,sans-serif;color:#f2f6ff;text-shadow:0 1px 3px #000c;z-index:50;transition:opacity .3s}
 #mhud.off>*:not(.toast):not(.attr){display:none!important}
 #mhud .box{position:absolute;background:rgba(8,13,24,.5);border-radius:12px;padding:8px 12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
@@ -115,7 +115,7 @@ body>.mcap{position:fixed;left:50%;bottom:calc(19% + env(safe-area-inset-bottom)
 #mhud.touch .top{top:calc(max(2px,env(safe-area-inset-top)) + 62px);right:8px;width:calc(50% - 30px);padding:6px 9px;font-size:11px}
 #mhud.touch .top .goal{display:block;line-height:1.25;overflow-wrap:break-word}
 #mhud.touch .place{position:absolute;top:33%;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
-#mhud.touch .toast{bottom:auto;top:30%;width:max-content;max-width:min(86vw,330px);padding:5px 9px;font-size:11px;background:rgba(8,13,24,.7)}
+#mhud.touch .toast{top:auto;bottom:calc(67% + 8px);width:max-content;max-width:min(86vw,330px);padding:5px 9px;font-size:11px;background:rgba(8,13,24,.7)}
 #mhud.touch .hint{top:calc(33% + 58px);margin-top:0;max-width:86vw;font-size:11px;padding:5px 10px}
 }
 .mov{position:fixed;inset:0;background:rgba(5,9,18,.97);z-index:80;display:none;color:#dfe8f8;font:14px/1.45 system-ui,sans-serif;overflow:auto}
