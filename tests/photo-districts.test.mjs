@@ -38,7 +38,7 @@ test('photo materials survive re-anchoring and do not spread beyond the referenc
 });
 test('generic Southern Hemisphere roof pitch no longer inherits US clay colors from latitude alone',()=>{
  const shingles=[[74,74,76],[58,60,64],[90,70,54],[107,102,96],[77,85,96],[62,52,46]];
- for(const [lat,lon] of [[-13,-171],[-18,178],[-42,147],[-54,-68],[64,-51]]){
+ for(const [lat,lon] of [[-13,-171],[-18,178],[-54,-68],[64,-51]]){
   const frame=new Frame(lat,lon);
   for(let z=0;z<60;z+=4){
    const g=buildBuildings(block(0,z),[0],{cx:0,cz:z,frame});

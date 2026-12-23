@@ -7,6 +7,8 @@ import { MetroNet, guessSystem, glide, hop } from '../sim/metro.js';
 import { rush } from '../sim/transit.js';
 import { styleOf, STYLES } from '../data/station-styles.js';
 import { along, project } from '../sim/rail.js';
+import { civil } from '../sim/holidays.js';
+import { LOCAL } from '../data/localmap.js';
 import data from '../data/local/metro.json' with { type: 'json' };
 const HL = 58, PW = 8.2, EDGE = 3.4, TOP = 1.05, DEPTH = 17, TRACK = 1.85, CAR = 17, CARS = 6, DWELL = 18, V = 15, TUBE = 150, WALK = 7.4;
 const LIGHT = new Set(['Los Angeles Metro Rail', 'SkyTrain', 'BART', 'Metro Bilbao', 'Metro de Málaga']); // networks the map files under light rail
@@ -94,7 +96,7 @@ export class Metro {
   }
   enter(lat, lon, name = '', door = null) {
     const g = this.g; let s = this.net.station(lat, lon, name) ?? this.net.station(lat, lon, name, 480); if (!s) { const list = [], seen = new Set(); for (const r of g.city.recs.values()) for (const q of r.tile.stations ?? []) if ((q.sub === 'subway' || q.sub === 'station') && !seen.has(q.name)) { seen.add(q.name); list.push({ name: q.name, ...g.frame.toLL(q.x, q.z) }); } const here = list.find((q) => q.name === name) ?? { name: name || 'Underground', lat, lon }; if (!list.includes(here)) list.push(here); const sys = guessSystem(list, here); if (!sys) { g.ui?.toast?.('These stairs are closed: no line is mapped here.', 3); return false; } s = { sys, i: sys.i, name: here.name, lat: here.lat, lon: here.lon }; }
-    if (!this.net.services(s.sys, s.i).length) { g.ui?.toast?.('No trains go on from here.', 3); return false; } this._build(); this.back = door ? g.frame.toLL(door.x, door.z) : { lat: s.lat, lon: s.lon }; this.clock = g.clock.hour * 3600; this._station(s); this.q = [HL - 10, TOP + 1, PW - 1.3]; g.fs.yaw = g.aim.yaw = this.yaw - Math.PI / 2 - 0.5; this._place(); g.ui?.toast?.(`${s.name} · ${s.sys.guess ? 'times are estimated here' : `${s.sys.name}, trains as in the published timetable`}`, 5); return true;
+    if (!this.net.services(s.sys, s.i).length) { g.ui?.toast?.('No trains go on from here.', 3); return false; } this._build(); this.back = door ? g.frame.toLL(door.x, door.z) : { lat: s.lat, lon: s.lon }; this._now(g, s); this._station(s); this.q = [HL - 10, TOP + 1, PW - 1.3]; g.fs.yaw = g.aim.yaw = this.yaw - Math.PI / 2 - 0.5; this._place(); g.ui?.toast?.(`${s.name} · ${s.sys.guess ? 'times are estimated here' : `${s.sys.name}, trains as in the published timetable`}`, 5); return true;
   }
   _station(s) {
     const net = this.net, svc = net.services(s.sys, s.i); this.mode = 'station'; this.st = s; this.ride = null; const ref = svc[0], ends = s.sys.P.findIndex((p) => p[2].includes(s.i)); const a = this._heading(s.sys, ref ? ref.n : ends, ref ? ref.k : 0); this.dir = a; this.yaw = Math.atan2(a[0], -a[1]); this.origin = { lat: s.lat, lon: s.lon };
@@ -104,6 +106,10 @@ export class Metro {
   _heading(sys, n, k) { const t = this.net.track(sys, n), at = (s) => this._at(t, s), m = t.at[k], a = at(Math.max(0, m - 45)), b = at(Math.min(t.len, m + 45)), x = (b[1] - a[1]) * Math.cos((a[0] * Math.PI) / 180), z = -(b[0] - a[0]), L = Math.hypot(x, z) || 1; return [x / L, z / L]; }
   _at(t, s) { let a = 0, b = t.s.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (t.s[m] <= s) a = m; else b = m; } const u = Math.max(0, Math.min(1, (s - t.s[a]) / (t.s[b] - t.s[a] || 1))); return [t.pts[a][0] + (t.pts[b][0] - t.pts[a][0]) * u, t.pts[a][1] + (t.pts[b][1] - t.pts[a][1]) * u]; }
   /** Line up the next train for one track, from the board. */
+  /** The platform clock: civil time there, and which day's timetable runs. */
+  _now(g, s) { const c = civil(g.clock, s.lat, s.lon, g.town?.region?.id); this.clock = c.now; this.net.kind = c.kinds[1]; }
+  /** The weekend trains are a file of their own, wanted only then. */
+  _weekend(g) { if (this.net.ends || this.asked > performance.now() || !g.areaNet?.base) return; const f = g.fs, ll = g.frame.toLL(f.x, f.z); if (!civil(g.clock, ll.lat, ll.lon, g.town?.region?.id).kinds[1]) { this.asked = performance.now() + 60000; return; } this.asked = performance.now() + 120000; fetch(new URL('bus/metro-weekend.json.z', g.areaNet.base)).then((r) => { if (!r.ok) throw Error(r.status); return new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).json(); }).then((d) => this.net.weekend(d)).catch(() => {}); }
   _call(e) { const from = Math.max(0, this.free[e] - this.clock); let best = null; for (const v of this.svc) { if (v.side !== e) continue; for (const w of this.net.next(v, this.clock + from, 1)) if (!best || w < best.w) best = { v, w }; } this.nextAt[e] = best ? { v: best.v, t: this.clock + from + best.w } : null; }
   _names(name) { for (const m of this.signs) { this.root.remove(m); m.geometry.dispose(); } this.signs = []; if (typeof document === 'undefined') return; this.tex?.dispose(); const c = document.createElement('canvas'); c.width = 512; c.height = 72; const x = c.getContext('2d'); x.fillStyle = '#10151b'; x.fillRect(0, 0, 512, 72); x.fillStyle = '#fff'; let f = 44; do x.font = `600 ${f}px system-ui, sans-serif`; while (x.measureText(name).width > 490 && (f -= 3) > 12); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(name, 256, 38); this.tex = new THREE.CanvasTexture(c); this.tex.colorSpace = THREE.SRGBColorSpace; const mat = (this.signMat ??= new THREE.MeshBasicMaterial()); mat.map = this.tex; mat.fog = false; mat.needsUpdate = true;
     const g = new THREE.PlaneGeometry(4.4, 0.62); for (const e of [-1, 1]) for (let u = -44; u <= 40; u += 21) { const m = new THREE.Mesh(g, mat); m.position.set(u, TOP + 1.85, e * (PW - (this.look === 'rock' || this.look === 'nordic' ? 1.1 : 0.16))); m.rotation.y = e > 0 ? Math.PI : 0; this.root.add(m); this.signs.push(m); } this._boards(); }
@@ -132,7 +138,7 @@ export class Metro {
   _seat() { const f = this.frame, [ux, uz] = this.dir; for (const p of this.folk) { const a = p.a; a.x = f.x + ux * p.u - uz * p.v; a.z = f.z + uz * p.u + ux * p.v; a.y = f.y + p.y; const c = Math.cos(p.face), s = Math.sin(p.face); a.hx = ux * c - uz * s; a.hz = uz * c + ux * s; } }
 
   // ---------- each frame ----------
-  update(dt) { this.dt = dt; if (!this.mode) return; const g = this.g; if (g.space?.active || g.driving) this.leave(true); }
+  update(dt) { this.dt = dt; if (!LOCAL) this._weekend(this.g); if (!this.mode) return; const g = this.g; if (g.space?.active || g.driving) this.leave(true); }
   /** The tunnel code asks these while you are down here (world/tunnels.js). */
   floorAt(x, z) { const f = this.frame; if (!f) return null; const [ux, uz] = this.dir, dx = x - f.x, dz = z - f.z, v = -dx * uz + dz * ux; return f.y + (this.mode === 'ride' || Math.abs(v) > EDGE - 0.05 ? TOP : 0); }
   after() {

@@ -1,3 +1,4 @@
+import {roofingAt} from '../data/roofing.js';
 import {sourceLinearColor,roofColors,facadeColors,ROOF} from '../data/building-architecture.js';
 import {roofHeightAt} from '../data/building-roofs.js';
 import {signedArea} from '../data/building-rings.js';
@@ -87,13 +88,14 @@ const SHINGLE = [[74, 74, 76], [58, 60, 64], [90, 70, 54], [107, 102, 96], [77, 
 export function styleOf(h, area) { return area > 2500 && h < 16 ? 1 : h <= 12 && area >= 35 && area <= 420 ? 2 : 0; }
 
 export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
+  const at0 = frame?.toLL(cx, cz), LOCAL_ROOFS = at0 ? roofingAt(at0.lat, at0.lon) : null;
   let maxV = 0, maxI = 0;
   for (const i of ids) {
     const n = index.vn[i];
     if (!index.alive[i] || n < 3) continue;
     const holes=index.courtyards?.get(i)??[],hn=holes.reduce((sum,r)=>sum+r.length/2,0);
     const plan=index.roofPlans?.get(i),ex=index.exact?.get(i);if(ex)for(const p of ex.parts){maxV+=p.tri.length/3;maxI+=p.tri.length/3;}
-    maxV += 4 * n + 3*hn + 12 + (plan?12*n+3*plan.triangles.length:0); maxI += 18 * n + 3 * (n - 2) + 9*hn + 6*holes.length + 24+(plan?12*n+3*plan.triangles.length:0); // room for a pitched or hipped roof
+    maxV += 4 * n + 3*hn + 12 + (plan?6*n*(plan.cuts.length-1)+3*plan.triangles.length:0); maxI += 18 * n + 3 * (n - 2) + 9*hn + 6*holes.length + 24+(plan?6*n*(plan.cuts.length-1)+3*plan.triangles.length:0); // room for a pitched or hipped roof
   }
   const pos = new Float32Array(maxV * 3), col = new Uint8Array(maxV * 3), idx = new Uint32Array(maxI), bh = new Float32Array(maxV * 3); // bh: building base y, height and style, for facades and roofs
   const ranges = new Uint32Array(ids.length * 2);
@@ -122,13 +124,13 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     // Keep the existing warm-climate exception local to southern US homes;
     // latitude alone used to assign this palette to the entire Southern Hemisphere.
     const usSouth = ll && ll.lat >= 24 && ll.lat <= 31.5 && ll.lon >= -115 && ll.lon <= -80;
-    const roofs = local?.roofs ?? (usSouth && hash(seed) < .6 ? TILE : SHINGLE);
+    const roofs = local?.roofs ?? (usSouth && hash(seed) < .6 ? TILE : LOCAL_ROOFS ?? SHINGLE);
     const roofColor = mappedRoofColor??(taggedRoof&&!plan?[137,135,130]:roofs[Math.floor(hash(seed+7)*roofs.length)]);
     const ex=index.exact?.get(i);
     if(ex){ // the surveyed shape as it is: walls in the building's colour, sloping roofs in the local roofing, flat ones left to the shader
       const wc=sourceLinearColor(arch?.[3])??(index.col[i]?paletteColor(originalId,height,index.col[i]):facadeColors[arch?.[5]]??(local?local.walls[Math.floor(hash(seed+19)*local.walls.length)]:paletteColor(originalId,height,0))),base=index.base[i],deep=Math.min(0,index.bot[i]-base);
       for(const p of ex.parts){const T=p.tri,home=p.use===1||(!p.use&&p.h<11),fs=(p.use===6?1:home?2:0)+material*.01;for(let t=0;t<T.length;t+=9){
-        const ux=T[t+3]-T[t],uy=T[t+4]-T[t+1],uz=T[t+5]-T[t+2],vx=T[t+6]-T[t],vy=T[t+7]-T[t+1],vz=T[t+8]-T[t+2],nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,up=ny/(Math.hypot(nx,ny,nz)||1),roof=up>.35,rgb=roof&&up<.985&&p.h<26?roofColor:wc;
+        const ux=T[t+3]-T[t],uy=T[t+4]-T[t+1],uz=T[t+5]-T[t+2],vx=T[t+6]-T[t],vy=T[t+7]-T[t+1],vz=T[t+8]-T[t+2],nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,up=ny/(Math.hypot(nx,ny,nz)||1),roof=up>.35,rgb=roof&&up<.985&&p.h<(LOCAL_ROOFS?40:26)?roofColor:wc;
         for(let q=0;q<9;q+=3){const v=nv++,y=T[t+q+1];pos.set([p.x+T[t+q]-cx,base+(y<.05?deep:y),p.z+T[t+q+2]-cz],v*3);col.set(rgb,v*3);bh.set([base,p.h,fs],v*3);idx[ni++]=v;}}}
       ranges[2*k]=start;ranges[2*k+1]=ni-start;continue;
     }
@@ -166,7 +168,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
         const A=[a[0],bot,a[1]],B=[b2[0],bot,b2[1]],C=[b2[0],roofHeightAt(plan,...b2)??plan.eave,b2[1]],D=[a[0],roofHeightAt(plan,...a)??plan.eave,a[1]];
         for(const p of positive?[A,C,B,A,D,C]:[A,B,C,A,C,D])V(...p,wallRgb,facadeStyle);
       };
-      for(let j=0;j<n;j++){const k=(j+1)%n,a=[outer[2*j],outer[2*j+1]],b2=[outer[2*k],outer[2*k+1]],m=[(a[0]+b2[0])/2,(a[1]+b2[1])/2];wall(a,m);wall(m,b2);}
+      for(let j=0;j<n;j++){const k=(j+1)%n,a=[outer[2*j],outer[2*j+1]],b2=[outer[2*k],outer[2*k+1]],C=plan.cuts,at=t=>[a[0]+(b2[0]-a[0])*t,a[1]+(b2[1]-a[1])*t];for(let q=1;q<C.length;q++)if(C[q]-C[q-1]>.002)wall(at(C[q-1]),at(C[q]));}
       for(const t of plan.triangles)for(let v=0;v<9;v+=3)V(t[v],t[v+1],t[v+2],roofRgb,roofStyle);
       ranges[2*k]=start;ranges[2*k+1]=ni-start;continue;
     }

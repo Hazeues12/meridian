@@ -28,3 +28,6 @@ export function makeHeadline(e, rng = Math.random, ai = null) {
   if (ai) { try { const r = ai(text, e); if (typeof r === 'string' && r.length > 3 && r.length < 200) return r; } catch { /* fall back to the authored line */ } }
   return text;
 }
+
+/** 'near Ybor City', but never 'near near Portland'. */
+export const nearPlace = (p) => (/^near /.test(p) ? p : p === 'open country' ? 'in open country' : `near ${p}`);

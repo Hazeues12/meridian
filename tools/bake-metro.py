@@ -3,7 +3,7 @@
 python3 tools/bake-metro.py catalogue.csv workdir. The catalogue is the Mobility Database's (https://mobilitydatabase.org, CC0).
 Only feeds whose licence allows reuse with credit. Keeps, for the metro lines (route type 1) on one ordinary weekday: stations, the track between
 them, seconds from stop to stop, and the minute each train sets out. Nothing else from the feeds is kept."""
-import csv, io, sys, zipfile, collections, json, os, datetime, subprocess, statistics, math
+import zlib, csv, io, sys, zipfile, collections, json, os, datetime, subprocess, statistics, math
 csv.field_size_limit(10**9)
 # catalogue id: (name shown, credit, licence, only these agencies or None)
 FEEDS = {
@@ -53,20 +53,21 @@ def feed(path, meta):
     cal = [c for c in rows(z, 'calendar.txt') or [] if c['service_id'] in bysv]; ex = collections.defaultdict(dict)
     for e in rows(z, 'calendar_dates.txt') or []:
         if e['service_id'] in bysv: ex[e['date']][e['service_id']] = e['exception_type'].strip()
-    days = sorted(set(ex) | {c['start_date'] for c in cal} | {c['end_date'] for c in cal}); d0, d1 = (datetime.datetime.strptime(x.strip(), '%Y%m%d') for x in (days[0], days[-1])); best = (0, None, None); d1 = min(d1, d0 + datetime.timedelta(days=370)); tot = collections.Counter(); d = d0; opts = []
+    days = sorted(set(ex) | {c['start_date'] for c in cal} | {c['end_date'] for c in cal}); d0, d1 = (datetime.datetime.strptime(x.strip(), '%Y%m%d') for x in (days[0], days[-1])); best = (0, None, None); d1 = min(d1, d0 + datetime.timedelta(days=370)); tot = collections.Counter(); d = d0; opts = []; ends = [[], []]
     while d <= d1:
-        if d.weekday() in (1, 2, 3):
-            k = d.strftime('%Y%m%d'); on = {c['service_id'] for c in cal if c['start_date'].strip() <= k <= c['end_date'].strip() and c[('monday', 'tuesday', 'wednesday', 'thursday', 'friday')[d.weekday()]].strip() == '1'}
+        if d.weekday() in (1, 2, 3, 5, 6):
+            k = d.strftime('%Y%m%d'); on = {c['service_id'] for c in cal if c['start_date'].strip() <= k <= c['end_date'].strip() and c[('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')[d.weekday()]].strip() == '1'}
             for s, x in ex.get(k, {}).items(): on.add(s) if x == '1' else on.discard(s)
-            opts.append((sum(bysv[s] for s in on), k, on))
+            (ends[d.weekday() - 5] if d.weekday() > 4 else opts).append((sum(bysv[s] for s in on), k, on))
         d += datetime.timedelta(days=1)
     opts = sorted((o for o in opts if o[0]), key=lambda o: o[0])
     if not opts: return None
     n, day, on = opts[int(len(opts) * 0.6)]  # an ordinary weekday, not the busiest
+    ends = [(lambda L: L[len(L) // 2][2] if L else set())(sorted((o for o in L if o[0]), key=lambda o: o[0])) for L in ends]
     freq = collections.defaultdict(list)
     for q in rows(z, 'frequencies.txt') or []:
         if q['trip_id'] in trips: freq[q['trip_id']].append((sec(q['start_time']), sec(q['end_time']), int(q['headway_secs'])))
-    live = {t for t, v in trips.items() if v[2] in on}; seq = collections.defaultdict(list)
+    live = {t for t, v in trips.items() if v[2] in on or v[2] in ends[0] or v[2] in ends[1]}; seq = collections.defaultdict(list)
     for s in rows(z, 'stop_times.txt'):
         if s['trip_id'] in live: seq[s['trip_id']].append((int(s['stop_sequence']), s['stop_id'], s.get('arrival_time') or s.get('departure_time') or '', s.get('departure_time') or s.get('arrival_time') or ''))
     want = {x[1] for v in seq.values() for x in v}; allst = {s['stop_id']: s for s in rows(z, 'stops.txt')}; S, idx = [], {}
@@ -74,13 +75,16 @@ def feed(path, meta):
         s = allst[i]; p = allst.get((s.get('parent_station') or '').strip()) or s; key = p['stop_id']
         if key not in idx: idx[key] = len(S); S.append([p['stop_name'].strip()[:48], round(float(s['stop_lat']), 5), round(float(s['stop_lon']), 5)])
         return idx[key]
-    pats = collections.defaultdict(list)
+    pats = collections.defaultdict(list); late = [collections.defaultdict(list), collections.defaultdict(list)]
     for t, v in seq.items():
         v.sort(); ids = []
         for x in v:
             q = st(x[1])
             if not ids or ids[-1] != q: ids.append(q)
-        if len(ids) > 1: pats[(trips[t][0], trips[t][1], tuple(ids))].append(t)
+        if len(ids) > 1:
+            if trips[t][2] in on: pats[(trips[t][0], trips[t][1], tuple(ids))].append(t)
+            for e, L in zip(ends, late):
+                if trips[t][2] in e: L[(trips[t][0], trips[t][1])].append((tuple(ids), t))
     shp_need, chosen = set(), []
     per = collections.defaultdict(list)
     for (r, d, ids), ts in pats.items(): per[(r, d)].append((ids, ts))
@@ -90,7 +94,12 @@ def feed(path, meta):
             host = next((u for u in used if any(tuple(u[0][i:i + len(ids)]) == ids for i in range(len(u[0]) - len(ids) + 1))), None)
             if host: host[1].extend(ts)
             elif len(used) < 4 and (not used or len(ts) >= tn * 0.12): used.append([ids, list(ts), ts])
-        for ids, ts, own in used:
+        extra = [collections.defaultdict(list), collections.defaultdict(list)] # Saturday's and Sunday's trains go with the line whose stations they call at
+        for L, X in zip(late, extra):
+            for q, t in L[(r, d)]:
+                u = next((u for u in used if any(tuple(u[0][i:i + len(q)]) == q for i in range(len(u[0]) - len(q) + 1))), None)
+                if u: X[tuple(u[0])].append(t)
+        def leaves(ts):
             c = []
             for t in ts:
                 x = seq[t][0]; at = x[3] or x[2]
@@ -98,6 +107,9 @@ def feed(path, meta):
                     for a, b, h in freq[t]:
                         for q in range(a, b, max(30, h)): c.append((q // 60) % 1440)
                 elif at: c.append((sec(at) // 60) % 1440)
+            return c
+        for ids, ts, own in used:
+            c = leaves(ts); w = [sorted(set(leaves(X[tuple(ids)]))) for X in extra]
             runs = [[] for _ in ids[1:]]
             for t in own[:60]:
                 v = seq[t]
@@ -106,12 +118,12 @@ def feed(path, meta):
                     if v[i][2] and v[i - 1][3]: runs[i - 1].append(sec(v[i][2]) - sec(v[i - 1][3]))
             k = math.cos(math.radians(S[ids[0]][1])); geo = [math.hypot((S[a][1] - S[b][1]) * 111320, (S[a][2] - S[b][2]) * 111320 * k) for a, b in zip(ids, ids[1:])]
             run = [int(max(30, min(1500, statistics.median(q) if q and statistics.median(q) > 0 else g / 11 + 25))) for q, g in zip(runs, geo)]
-            sh = trips[own[len(own) // 2]][3]; shp_need.add(sh); chosen.append([r, d, ids, run, c, sh])
+            sh = trips[own[len(own) // 2]][3]; shp_need.add(sh); chosen.append([r, d, ids, run, c, sh, w])
     shp = collections.defaultdict(list)
     for q in rows(z, 'shapes.txt') or []:
         if q['shape_id'] in shp_need: shp[q['shape_id']].append((float(q['shape_pt_sequence']), float(q['shape_pt_lat']), float(q['shape_pt_lon'])))
     ro, P = [], []; rid = {}
-    for r, d, ids, run, c, sh in chosen:
+    for r, d, ids, run, c, sh, w in chosen:
         if len(c) < 8: continue
         c = sorted(set(c))
         if r not in rid:
@@ -123,7 +135,7 @@ def feed(path, meta):
                 near = lambda s: min(range(len(pts)), key=lambda i: (pts[i][0] - s[1]) ** 2 + ((pts[i][1] - s[2]) * 0.75) ** 2); a, b = near(S[ids[0]]), near(S[ids[-1]]); path = pts[min(a, b):max(a, b) + 1]
                 if a > b: path = path[::-1]
                 if len(path) < 2 or ids[0] == ids[-1]: path = pts
-        P.append([rid[r], -1 if rev is None else rev, list(ids), run, c, enc(slim(path, 9)) if rev is None else ''])
+        P.append([rid[r], -1 if rev is None else rev, list(ids), run, c, enc(slim(path, 9)) if rev is None else '', w])
     if not P: return None
     keep = sorted({i for p in P for i in p[2]}); m = {o: n for n, o in enumerate(keep)}
     for p in P: p[2] = [m[i] for i in p[2]]
@@ -165,7 +177,7 @@ DROP = {'İzmir Metro', 'MARTA', 'Budapest Metro', 'Athens Metro'} # coordinates
 if __name__ == '__main__':
     cat = {int(r['mdb_source_id']): r for r in csv.DictReader(open(sys.argv[1], encoding='utf-8-sig'))}; W = sys.argv[2]; out = []; have = set()
     for i, meta in FEEDS.items():
-        c = f'{W}/m{i}.json'
+        c = f'{W}/w{i}.json'
         if not os.path.exists(c):
             f = f'{W}/{i}.zip'; got = False
             for u in (cat[i]['urls.latest'], cat[i]['urls.direct_download']):
@@ -176,6 +188,9 @@ if __name__ == '__main__':
             if os.path.exists(f): print(i, os.path.getsize(f) >> 20, 'MB', flush=True); os.remove(f)
         r = json.load(open(c)); print(i, meta[0], 'none' if not r else f"{len(r['S'])} stations {len(r['P'])} patterns {sum(len(p[4]) for p in r['P'])} trains {r['day']}", flush=True)
         if r and meta[0] not in have and meta[0] not in DROP: out.append(merge(r)); have.add(meta[0])
+    ends = {}
     for s in out:
+        ends[s['name']] = [[mins(v) for v in (p.pop() if len(p) > 6 else [[], []])] for p in s['P']]
         for p in s['P']: p[4] = mins(p[4])
+    open('public/bus/metro-weekend.json.z', 'wb').write(zlib.compress(json.dumps(ends, ensure_ascii=False, separators=(',', ':')).encode(), 9)) # Saturday and Sunday, fetched when needed
     json.dump({'v': 2, 'systems': out}, open('src/data/local/metro.json', 'w'), ensure_ascii=False, separators=(',', ':')); print(len(out), os.path.getsize('src/data/local/metro.json') >> 10, 'KB')

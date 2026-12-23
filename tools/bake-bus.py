@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Published bus and tram timetables (GTFS) -> public/bus/<name>.json.z, one deflated file a city, plus src/data/local/bus.json (where each city is, and credits).
 python3 tools/bake-bus.py catalogue.csv workdir [name ...]. The catalogue is the Mobility Database's (https://mobilitydatabase.org, CC0). Only feeds whose publisher allows
-reuse with credit. One ordinary weekday: for every route pattern its stops, the seconds from stop to stop and the exact minute each run sets out.
-File: { S: [names, lats, lons as steps of 1e-5 degrees], R: [[number, colour, kind]], P: [[route, towards, stops as steps, run times in 10 s, start minutes as steps]] }"""
+reuse with credit. One ordinary working day, one Saturday and one Sunday: for every route pattern its stops, the seconds from stop to stop and the exact minute each run sets out.
+File: { S: [names, lats, lons as steps of 1e-5 degrees], R: [[number, colour, kind]], P: [[route, towards, stops as steps, run times in 10 s, start minutes as steps on a working day, Saturday, Sunday]] }"""
 import csv, io, sys, zipfile, collections, json, os, datetime, statistics, math, zlib, urllib.request, traceback
 csv.field_size_limit(10**9); TR = ('3', '11', '0', '5', '700', '702', '704', '701', '703', '900', '715', '800', '705')
 C = { # name: (feeds, credit, licence, box to keep or None)
@@ -34,21 +34,23 @@ def one(z, box, S, sid, R, out):
     trips, by = {}, collections.Counter()
     for r, s, t, h, d in table(z, 'trips.txt', ['route_id', 'service_id', 'trip_id', 'trip_headsign', 'direction_id']):
         if r in rt: trips[t] = (r, s, h[:34], d); by[s] += 1
-    W = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday']; cal = [c for c in table(z, 'calendar.txt', ['service_id', 'start_date', 'end_date'] + W) if c[0] in by]; ex = collections.defaultdict(dict)
+    W = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']; cal = [c for c in table(z, 'calendar.txt', ['service_id', 'start_date', 'end_date'] + W) if c[0] in by]; ex = collections.defaultdict(dict)
     for s, d, e in table(z, 'calendar_dates.txt', ['service_id', 'date', 'exception_type']):
         if s in by: ex[d][s] = e
     days = sorted(set(ex) | {c[1] for c in cal} | {c[2] for c in cal}); days = [d for d in days if len(d) == 8]
     if not days: return
-    P = lambda k: datetime.datetime.strptime(k, '%Y%m%d'); d, d1 = P(days[0]), P(days[-1]); d = max(d, d1 - datetime.timedelta(days=500)); opts = []
+    P = lambda k: datetime.datetime.strptime(k, '%Y%m%d'); d, d1 = P(days[0]), P(days[-1]); d = max(d, d1 - datetime.timedelta(days=500)); opts = [[], [], []]
     while d <= d1:
-        if d.weekday() in (1, 2, 3):
+        if d.weekday() in (1, 2, 3, 5, 6):
             k = d.strftime('%Y%m%d'); on = {c[0] for c in cal if c[1] <= k <= c[2] and c[3 + d.weekday()] == '1'}
             for s, e in ex.get(k, {}).items(): on.add(s) if e == '1' else on.discard(s)
             n = sum(by[s] for s in on)
-            if n: opts.append((n, k, on))
+            if n: opts[max(0, d.weekday() - 4)].append((n, k, on))
         d += datetime.timedelta(days=1)
-    if not opts: return
-    opts.sort(key=lambda o: o[0]); on = opts[int(len(opts) * 0.7)][2]; live = {t for t, v in trips.items() if v[1] in on}; fq = collections.defaultdict(list)
+    if not opts[0]: return
+    ons = []
+    for L, at in zip(opts, (0.7, 0.6, 0.5)): L.sort(key=lambda o: o[0]); ons.append(L[int(len(L) * at)][2] if L else set())
+    live = {t for t, v in trips.items() if any(v[1] in on for on in ons)}; fq = collections.defaultdict(list)
     for t, a, b, h in table(z, 'frequencies.txt', ['trip_id', 'start_time', 'end_time', 'headway_secs']):
         if t in live: fq[t].append((sec(a), sec(b), int(float(h))))
     st = {i: (n[:40], float(a), float(o)) for i, n, a, o in table(z, 'stops.txt', ['stop_id', 'stop_name', 'stop_lat', 'stop_lon']) if a and o}; seq = collections.defaultdict(list)
@@ -73,21 +75,23 @@ def one(z, box, S, sid, R, out):
             for i in range(known[-1] + 1, len(q)): q[i] = q[i - 1] + 60
             times.append([b - a for a, b in zip(q, q[1:])])
         if not times: continue
-        run = [int(max(1, min(250, round(statistics.median(c) / 10)))) for c in zip(*times)]; start = []
+        run = [int(max(1, min(250, round(statistics.median(c) / 10)))) for c in zip(*times)]; start = [[], [], []]
         for t, x in L:
             if not x[0][2]: continue
             a0 = sec(x[0][2])
             if t in fq:
                 off = a0 - sec(seq[t][0][2]) if seq[t][0][2] else 0
-                for a, b, h in fq[t]: start += [(q + off) // 60 for q in range(a, b, max(60, h))]
-            else: start.append(a0 // 60)
-        start = sorted(set(s % 1440 for s in start)); si = []
+                go = [(q + off) // 60 for a, b, h in fq[t] for q in range(a, b, max(60, h))]
+            else: go = [a0 // 60]
+            for k, on in enumerate(ons):
+                if trips[t][1] in on: start[k] += go
+        start = [sorted(set(s % 1440 for s in v)) for v in start]; si = []
         for i in ids:
             if (z, i) not in sid: sid[(z, i)] = len(S); S.append(st[i])
             si.append(sid[(z, i)])
         rk = rt[r]
         if rk not in R: R[rk] = len(R)
-        head = collections.Counter(trips[t][2] for t, _ in L).most_common(1)[0][0] or st[ids[-1]][0][:34]; out.append([R[rk], head, si, run, start])
+        head = collections.Counter(trips[t][2] for t, _ in L).most_common(1)[0][0] or st[ids[-1]][0][:34]; out.append([R[rk], head, si, run, *start])
 def step(a): return [a[0]] + [y - x for x, y in zip(a, a[1:])] if a else []
 def main():
     cat = {r['mdb_source_id']: r for r in csv.DictReader(open(sys.argv[1], encoding='utf-8-sig'))}; W = sys.argv[2]; os.makedirs('public/bus', exist_ok=True); only = sys.argv[3:]
@@ -105,11 +109,11 @@ def main():
                 os.remove(p)
             if not out: print(name, 'nothing', flush=True); continue
             order = sorted(range(len(S)), key=lambda i: (round(S[i][1], 2), S[i][2])); to = {o: n for n, o in enumerate(order)}; S = [S[o] for o in order]
-            for p in out: p[2] = step([to[i] for i in p[2]]); p[4] = step(p[4])
+            for p in out: p[2] = step([to[i] for i in p[2]]); p[4:] = [step(v) for v in p[4:]]
             out.sort(key=lambda p: p[0]); d = {'S': [[s[0] for s in S], step([round(s[1] * 1e5) for s in S]), step([round(s[2] * 1e5) for s in S])], 'R': [list(k) for k in R], 'P': out}
             b = zlib.compress(json.dumps(d, separators=(',', ':'), ensure_ascii=False).encode(), 9); open(f, 'wb').write(b); la, lo = [s[1] for s in S], [s[2] for s in S]
             json.dump([name, os.path.basename(f), by, lic, [round(min(la), 3), round(min(lo), 3), round(max(la), 3), round(max(lo), 3)]], open(f'{W}/bus-{name}.meta', 'w'), ensure_ascii=False)
-            print(name, len(S), 'stops', len(R), 'routes', len(out), 'patterns', sum(len(p[4]) for p in out), 'runs', len(b) // 1024, 'KB', flush=True)
+            print(name, len(S), 'stops', len(R), 'routes', len(out), 'patterns', [sum(len(p[k]) for p in out) for k in (4, 5, 6)], 'runs', len(b) // 1024, 'KB', flush=True)
         except Exception: print(name, 'failed', traceback.format_exc()[-300:], flush=True)
     M = [json.load(open(f'{W}/{x}')) for x in sorted(os.listdir(W)) if x.startswith('bus-') and x.endswith('.meta')]; json.dump({'C': M}, open('src/data/local/bus.json', 'w'), ensure_ascii=False, separators=(',', ':')); print(len(M), 'cities')
 main()

@@ -20,7 +20,7 @@ export function readTide(level, hours) {
 /** Where no reading is to be had: the twice-daily pull of the moon and sun, a typical 0.6 m either side. ms: the time. Pure. */
 export function moonTide(ms, lon) { const h = ms / 3600000, L = (lon * Math.PI) / 90; const f = (t) => 0.44 * Math.cos((2 * Math.PI * t) / 12.4206 + L - 1.2) + 0.16 * Math.cos((2 * Math.PI * t) / 12 + L); return { level: f(h), up: f(h + 0.1) > f(h), est: true }; }
 /** What the drawn sea may do: the map's shores do not hold a spring flood, so high water is held back. Pure. */
-export const seaLevel = (level) => Math.max(-5, Math.min(2.2, level || 0));
+export const seaLevel = (level) => Math.max(-5, Math.min(8.5, level || 0));
 /** East and south parts of a flow toward a bearing, m/s. Pure. */
 export const flowVector = (v, toDeg) => { const b = (toDeg * Math.PI) / 180; return [Math.sin(b) * v, -Math.cos(b) * v]; };
 export class SeaState {

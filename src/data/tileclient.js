@@ -87,9 +87,9 @@ export class TileClient {
     return this._request(x,y,z,origin,false,{kind,cap});
   }
   _request(x,y,z,origin,detail,more){
-    const id=++this.seq,w=this.workers[this.next++%this.workers.length];
+    const id=++this.seq,w=more?.kind==='survey-list'?this.workers[0]:this.workers[this.next++%this.workers.length],wait=more?.kind?.startsWith('survey')?90000:this.timeout; // one worker keeps the directories it has read
     return new Promise((res,rej)=>{
-      const timer=setTimeout(()=>this._settle(id,new Error('Map tile request timed out')),this.timeout);
+      const timer=setTimeout(()=>this._settle(id,new Error('Map tile request timed out')),wait);
       this.pending.set(id,{res,rej,w,timer});
       try{w.postMessage({id,x,y,z,origin,base:this.base,overture:this.overture,detail,...more});}
       catch{this._drop(w);}

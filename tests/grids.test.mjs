@@ -1,0 +1,4 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { grid } from '../src/data/map-grids.js';
+const near = (a, b, e, m) => assert.ok(Math.abs(a - b) < e, `${m} ${a} ${b}`);
+test('there and back again on every grid', () => { for (const [id, la, lo] of [[4326, 10, 20], [3857, -41.3, 174.8], [2193, -41.29, 174.78], [3301, 59.437, 24.745], [3015, 57.64, 18.29], [25833, 52.5, 13.4], [32756, -33.86, 151.2], [2154, 45.76, 4.84]]) { const g = grid(id), p = g.from(...g.to(la, lo)); near(p[0], la, 1e-7, id); near(p[1], lo, 1e-7, id); } assert.equal(grid(1), null); });
+test('published check points', () => { const e = grid(25833).to(52.5162746, 13.3777041); near(e[0], 389918, 60, 'E'); near(e[1], 5819698, 60, 'N'); const t = grid(3301).to(57.5175539305556, 24); near(t[0], 500000, 0.01, 'E'); near(t[1], 6375000, 0.01, 'N'); const z = grid(2193).to(-41.2889, 174.7772); near(z[0], 1748800, 400, 'E'); near(z[1], 5427500, 700, 'N'); });

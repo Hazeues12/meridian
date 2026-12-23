@@ -228,6 +228,7 @@ export class Heroics {
     // national alert
     const al = this.villains.alert;
     if (al) {
+      if (al.engaged && !g.director.active().some((i) => i.type === `v_${al.id}` && i.status === 'open')) al.engaged = false; // you left in the middle of it: they are still there when you come back
       const r = this.villains.tick(dt, haversine(h.lat, h.lon, al.lat, al.lon) / 1000);
       if (r === 'engage') { if (this._spawnVillain(al)) this.note(`${VILLAIN[al.id].name} is here. ${VILLAIN[al.id].tactic}`, 8); }
       else if (r === 'won') { const V = VILLAIN[al.id]; this.wellbeing.apply(districtLL(V.lat, V.lon), -30, 0.5); this.note(`You didn't reach ${V.city} in time. ${V.name} got away.`, 6); this.news(`${V.name} leaves ${V.city} in ruins`); this.text('villainWon', { villain: V.name, place: V.city }, { force: true }); }

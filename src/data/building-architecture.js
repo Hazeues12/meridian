@@ -1,7 +1,7 @@
 // Source Overture buildings schema and Simple 3D Buildings (OSM).
 // Zero values stay unknown; no local style is presented as a mapped attribute.
-export const ROOF={FLAT:1,GABLED:2,HIPPED:3,PYRAMIDAL:4,SKILLION:5,MANSARD:6,GAMBREL:7,DOME:8,ROUND:9,OTHER:10};
-const shapes={flat:1,gabled:2,hipped:3,pyramidal:4,skillion:5,mansard:6,gambrel:7,dome:8,round:9,half_hipped:10,onion:10,spherical:10,saltbox:10,sawtooth:10};
+export const ROOF={FLAT:1,GABLED:2,HIPPED:3,PYRAMIDAL:4,SKILLION:5,MANSARD:6,GAMBREL:7,DOME:8,ROUND:9,OTHER:10,HALF_HIPPED:11,ONION:12,SPHERICAL:13,SALTBOX:14,SAWTOOTH:15,BUTTERFLY:16};
+const shapes={flat:1,gabled:2,hipped:3,pyramidal:4,skillion:5,mansard:6,gambrel:7,dome:8,round:9,half_hipped:11,onion:12,spherical:13,saltbox:14,sawtooth:15,butterfly:16,cone:4,conical:4,tented:4,spire:4,lean_to:5,shed:5};
 const facade={wood:1,timber_framing:1,plaster:2,stucco:2,stone:4,brick:5,glass:6,metal:7,concrete:8,cement_block:8};
 const roof={roof_tiles:1,slate:2,metal:3,copper:4,concrete:5,glass:6,grass:7,gravel:8,tar_paper:8,wood:9,thatch:10,solar_panels:11,eternit:5,plastic:6};
 const color=v=>typeof v==='string'&&/^#[\da-f]{6}$/i.test(v)?1+parseInt(v.slice(1),16):0;

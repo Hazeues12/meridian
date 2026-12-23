@@ -43,3 +43,13 @@ test('compact identity delta codec round-trips full precision IDs, negative coor
  const b={'40.75800,-73.98550,190,0':[1,0,0,0,0,0,0,0]};
  assert.deepEqual(decodeArchitecture(encodeArchitecture(a),false),a);assert.deepEqual(decodeArchitecture(encodeArchitecture(b,true),true),b);
 });
+test('the rarer mapped roofs are drawn: half-hipped, onion, ball, saltbox, sawtooth, butterfly',()=>{
+ const ring=[0,0,30,0,30,12,0,12];
+ for(const name of ['half_hipped','onion','spherical','saltbox','sawtooth','butterfly']){
+  const meta=architectureOf({roof_shape:name,roof_height:4}),plan=mappedRoofPlan(ring,meta,14,0);
+  assert.ok(plan&&plan.triangles.length>3,name);for(const t of plan.triangles){assert.ok(t.every(Number.isFinite),name);for(const y of [t[1],t[4],t[7]])assert.ok(y>=9.99&&y<=14.01,name+' '+y);}
+  assert.ok(plan.triangles.some(t=>Math.max(t[1],t[4],t[7])>13.99),name+' reaches its height');
+  let area=0;for(const t of plan.triangles)area+=((t[5]-t[2])*(t[6]-t[0])-(t[3]-t[0])*(t[8]-t[2]))/2;
+  if(!['onion','spherical'].includes(name))assert.ok(Math.abs(area-360)<.6,name+' covers the building once: '+area);
+ }
+});

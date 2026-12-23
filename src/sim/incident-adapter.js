@@ -22,12 +22,13 @@ export function makeIncidentAdapter(game) {
     }
     return best;
   }
-  function nearestBuilding(x, z, R = 380) { // a mid-rise or tower that is intact and not already burning
+  function nearestBuilding(x, z) { const i = pickBuilding(x, z, 380, 18, 180); return i >= 0 ? i : pickBuilding(x, z, 750, 6, 90); } // low towns have fires and collapses too
+  function pickBuilding(x, z, R, low, floor) { // a mid-rise or tower that is intact and not already burning
     let best = -1, bd = Infinity; const bb = B.bb;
     B.queryRadius(x, z, R, (i) => {
       if (!B.alive[i] || D.burning.has(i) || D.collapsed.has(i)) return;
       const h = B.top[i] - B.base[i], w = bb[4 * i + 2] - bb[4 * i], l = bb[4 * i + 3] - bb[4 * i + 1];
-      if (h < 18 || h > 150 || w * l < 180) return;
+      if (h < low || h > 150 || w * l < floor) return;
       const d = Math.hypot((bb[4 * i] + bb[4 * i + 2]) / 2 - x, (bb[4 * i + 1] + bb[4 * i + 3]) / 2 - z); if (d < bd) { bd = d; best = i; }
     });
     return best;

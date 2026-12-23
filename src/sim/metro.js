@@ -1,6 +1,6 @@
 // Underground railways as their operators publish them (data/local/metro.json, baked from GTFS by tools/bake-metro.py): which lines call at a station, where
 // the track runs, how long each hop takes and how many trains leave in each hour. The minute each train sets out is the published one for an ordinary
-// weekday; the calls after it follow the published running times. Where no timetable is packed, a line is guessed from the stations on the map, and says so.
+// weekday, Saturday or Sunday; the calls after it follow the published running times. Where no timetable is packed, a line is guessed from the stations on the map, and says so.
 import { rush } from './transit.js';
 const RAD = Math.PI / 180, dist = (a, b, c, d) => Math.hypot((a - c) * 111320, (b - d) * 111320 * Math.cos(a * RAD));
 /** Google's polyline text to [lat, lon] pairs. */
@@ -23,8 +23,10 @@ export class MetroNet {
   }
   /** Seconds after leaving the first station that a train is at stop k. */
   offset(p, k) { let t = 0; for (let i = 0; i < k; i++) t += p[3][i]; return t; }
-  /** The next trains at stop k of a service: seconds from `now` (seconds of the day). */
-  next(sv, now, n = 2) { if (typeof sv.p[4] === 'string') return nextRuns((sv.p.go ??= unpackMinutes(sv.p[4])), now - this.offset(sv.p, sv.k), n); const c = sv.p[4], off = this.offset(sv.p, sv.k), shift = ((sv.n * 37) % 100) / 100; return departures(c, now - off, n, shift); }
+  /** Saturday's and Sunday's trains, by system name (public/bus/metro-weekend.json.z). */
+  weekend(d) { for (const s of this.systems) d[s.name]?.forEach((v, n) => { if (s.P[n]) s.P[n].ends = v.map(unpackMinutes); }); this.ends = true; }
+  /** The next trains at stop k of a service: seconds from `now` (seconds of the day). `kind` is today's timetable: 0 working day, 1 Saturday, 2 Sunday or holiday. */
+  next(sv, now, n = 2) { if (typeof sv.p[4] === 'string') return nextRuns(this.kind && sv.p.ends?.[this.kind - 1]?.length ? sv.p.ends[this.kind - 1] : (sv.p.go ??= unpackMinutes(sv.p[4])), now - this.offset(sv.p, sv.k), n); const c = sv.p[4], off = this.offset(sv.p, sv.k), shift = ((sv.n * 37) % 100) / 100; return departures(c, now - off, n, shift); }
   /** The board for a station: the soonest trains, one entry each: { ...service, wait }. */
   board(sys, i, now, n = 6) { const out = []; for (const sv of this.services(sys, i)) for (const w of this.next(sv, now, 3)) out.push({ ...sv, wait: w }); return out.sort((a, b) => a.wait - b.wait).slice(0, n); }
 }
