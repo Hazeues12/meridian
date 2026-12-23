@@ -905,8 +905,8 @@ export class UI {
     const airWatch=(a,mode)=>{
       const p=g.aviation.preview(a.id,mode);if(!p)return;
       g.teleport(p.lat,p.lon,p.alt);
-      g.fs.yaw=g.aim.yaw=g.state.hero.yaw=p.yaw;g.aim.pitch=-.19;
-      this.toast('Airport watch: '+p.label,4);this.setOpen(null);
+      g.fs.yaw=g.aim.yaw=g.state.hero.yaw=p.yaw;g.aim.pitch=p.viewPitch??-.19;
+      this.toast('Airport watch: '+p.label+' · move or look to release',4);this.setOpen(null);
     };
     const board = g.aviation.sim.sample();
     const airportPanel = h('div',{style:'margin:8px 0'},

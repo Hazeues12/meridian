@@ -125,12 +125,17 @@ export class AirTraffic{
    else if(mode==='takeoff')t=from.t.takeoff+17;
    else if(mode==='cabin')t=from.t.push+1;
    this.offsets[idx]=t-this.time;
-   const a=from.from,r=a.runway;
-   const atGate=mode==='boarding'||mode==='cabin';
-   const point=atGate?a.ops.stand:mode==='takeoff'?lerp(r.a,r.b,.32):lerp(r.a,r.b,.17);
-   const [x,z]=point;
-   const position=atGate?a.frame.toLL(x-35,z+32):a.frame.toLL(x-104,z+76);
-   const dx=x-a.frame.toLocal(position.lat,position.lon).x, dz=z-a.frame.toLocal(position.lat,position.lon).z;
-   return {...position,yaw:Math.atan2(dx,-dz),alt:atGate?15:32,heading:mode,label:a.id+' · '+mode};
+   const a=from.from,atGate=mode==='boarding'||mode==='cabin';
+   // Place the spectator beside the actual aircraft, not an arbitrary runway
+   // fraction. The previous camera could face away from an approaching jet.
+   const flight=(mode==='arrival'?to:from).pose(t);
+   const q=a.frame.toLocal(flight.lat,flight.lon);
+   const f=[Math.sin(flight.yaw),Math.cos(flight.yaw)],left=[-f[1],f[0]];
+   const side=atGate?30:112,back=atGate?8:24,lead=atGate?5:Math.min(45,flight.speed*.55);
+   const x=q.x+left[0]*side-f[0]*back,z=q.z+left[1]*side-f[1]*back;
+   const tx=q.x+f[0]*lead,tz=q.z+f[1]*lead;
+   const alt=atGate?11:mode==='arrival'?Math.max(22,flight.altitudeMSL-a.fieldHeight+7):22;
+   const viewPitch=Math.atan2(flight.altitudeMSL-a.fieldHeight+4-alt,Math.hypot(tx-x,tz-z));
+   return {...a.frame.toLL(x,z),yaw:Math.atan2(tx-x,-(tz-z)),alt,viewPitch,heading:mode,label:a.id+' · '+mode};
  }
 }

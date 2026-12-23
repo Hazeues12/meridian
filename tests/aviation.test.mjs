@@ -140,3 +140,34 @@ test('boarding is monotonic and parked passengers descend instead of walking int
  assert.equal(j.queue[17].person.rotation.y,-Math.PI/2);
  assert.ok(j.seats.slice(0,17).every(x=>x.visible));
 });
+
+test('airport watch points toward the actual jet on every departure and approach',()=>{
+ for(const airport of AIRPORTS){
+  for(const mode of ['boarding','cabin','takeoff','arrival']){
+   const sim=new AirTraffic(),camera=sim.preview(airport.id,mode);
+   const phase={boarding:'Boarding',cabin:'Pushback',takeoff:'Takeoff roll',arrival:'On approach'}[mode];
+   const flight=sim.sample().find(p=>p.phase===phase&&(mode==='arrival'?p.to===airport.id:p.from===airport.id));
+   assert.ok(flight,airport.id+' '+mode);
+   const point=airport.frame.toLocal(camera.lat,camera.lon),jet=airport.frame.toLocal(flight.lat,flight.lon);
+   const range=Math.hypot(jet.x-point.x,jet.z-point.z);
+   assert.ok(range<135&&range>18,airport.id+' '+mode+' '+range);
+   const bearing=Math.atan2(jet.x-point.x,-(jet.z-point.z));
+   const difference=Math.atan2(Math.sin(bearing-camera.yaw),Math.cos(bearing-camera.yaw));
+   assert.ok(Math.abs(difference)<.42,'camera sees the jet instead of the empty runway');
+   assert.ok(Number.isFinite(camera.viewPitch));
+  }
+ }
+});
+
+test('airport watch tracks the selected aircraft and immediately releases on movement or look',()=>{
+ const a=AIRPORTS[0],frame=new Frame(a.lat,a.lon),v=new Aviation(new THREE.Scene(),frame);
+ const player=v.preview(a.id,'takeoff'),local=frame.toLocal(player.lat,player.lon),fs={...local,y:player.alt},aim={yaw:player.yaw,pitch:player.viewPitch};
+ assert.ok(v.watchTarget);
+ for(let i=0;i<50;i++){v.update(.04,player);v.trackCamera(.04,player,fs,aim,{});}
+ const jet=v.now.find(p=>p.id===v.watchTarget),q=frame.toLocal(jet.lat,jet.lon);
+ const error=Math.atan2(Math.sin(Math.atan2(q.x-fs.x,-(q.z-fs.z))-aim.yaw),Math.cos(Math.atan2(q.x-fs.x,-(q.z-fs.z))-aim.yaw));
+ assert.ok(Math.abs(error)<.12,'moving jet stays centered');
+ const yaw=aim.yaw;v.trackCamera(.04,player,fs,aim,{mouseMoved:true});
+ assert.equal(v.watchTarget,null);assert.equal(aim.yaw,yaw);
+ v.preview(a.id,'arrival');v.trackCamera(.04,player,fs,aim,{throttle:1});assert.equal(v.watchTarget,null);
+});

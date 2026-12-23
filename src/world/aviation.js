@@ -263,7 +263,28 @@ export class Aviation{
    this.now=[];this.nearby='';this.cullT=0;this.previewMode=null;
  }
  reset(frame){this.frame=frame;this.cullT=0;}
- preview(id,mode){this.previewMode=mode;this.previewAirport=id;return this.sim.preview(id,mode);}
+ preview(id,mode){
+   this.previewMode=mode;this.previewAirport=id;
+   const camera=this.sim.preview(id,mode);
+   const phase={boarding:'Boarding',cabin:'Pushback',takeoff:'Takeoff roll',arrival:'On approach'}[mode];
+   const target=this.sim.sample().find(p=>p.phase===phase&&(mode==='arrival'?p.to===id:p.from===id));
+   this.watchTarget=target?.id??null;
+   return camera;
+ }
+ trackCamera(dt,player,fs,aim,input){
+   if(!this.watchTarget)return;
+   if(input.throttle||input.strafe||input.lift||input.turn||input.mouseMoved||input.boost||input.toggleFly||input.jump||input.fire1||input.fire2||input.interact||input.grab||input.camera){
+     this.watchTarget=null;return;
+   }
+   const plane=this.now.find(p=>p.id===this.watchTarget);
+   if(!plane||haversine(player.lat,player.lon,plane.lat,plane.lon)>650){this.watchTarget=null;return;}
+   const q=this.frame.toLocal(plane.lat,plane.lon),dx=q.x-fs.x,dz=q.z-fs.z;
+   const yaw=Math.atan2(dx,-dz),pitch=Math.atan2(plane.altitudeMSL+4-fs.y,Math.max(1,Math.hypot(dx,dz)));
+   const k=1-Math.exp(-12*dt);
+   aim.yaw+=Math.atan2(Math.sin(yaw-aim.yaw),Math.cos(yaw-aim.yaw))*k;
+   aim.pitch+=(pitch-aim.pitch)*k;
+   aim.idle=0;
+ }
  update(dt,player,sunElevation=1){
    this.sim.update(dt);this.now=this.sim.sample();this.nearby='';
    const local=this.now.find(p=>haversine(player.lat,player.lon,p.lat,p.lon)<4700);
