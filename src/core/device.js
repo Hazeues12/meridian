@@ -1,11 +1,19 @@
-// What kind of device we are on. A phone or tablet (coarse primary pointer) gets on-screen touch controls and a lighter render.
-// Outside a browser (unit tests) both are false. Add ?touch=1 or ?touch=0 to the URL to force it either way.
+// Input type and render workload are independent. A desktop can use the
+// efficient renderer without gaining a phone's touch overlay.
 const mm = (q) => typeof matchMedia === 'function' && matchMedia(q).matches;
-const force = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('touch') : null;
-export const TOUCH = force === '1' ? true : force === '0' ? false : mm('(pointer: coarse)');
-export const LOW_POWER = TOUCH;
-// Lighter mode: switched on automatically after the game closed unexpectedly (core/crashwatch.js), or with ?light=1.
-// It loads a smaller area around the hero and keeps fewer textures and people in memory.
-const ls = (k) => { try { return typeof localStorage !== 'undefined' ? localStorage.getItem(k) : null; } catch { return null; } };
-const lightQ = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('light') : null;
-export const LIGHT = lightQ === '1' ? true : lightQ === '0' ? false : ls('meridian.light') === '1';
+const browser=typeof location!=='undefined'&&typeof document!=='undefined';
+const query=browser?new URLSearchParams(location.search):new URLSearchParams();
+const force=query.get('touch');
+export const TOUCH=force==='1'?true:force==='0'?false:mm('(pointer: coarse)');
+const ls=k=>{try{return typeof localStorage!=='undefined'?localStorage.getItem(k):null;}catch{return null;}};
+// Start fast by default on PCs. Full-detail mode is a deliberate, reversible
+// choice in Options, not inferred from a GPU name or number of processors.
+const pref=query.get('perf');
+export const PC_FAST=browser&&!TOUCH&&(pref==='1'||pref!=='0'&&ls('meridian.pcDetail')!=='full');
+export const LOW_POWER=TOUCH||PC_FAST;
+const lightQ=query.get('light');
+export const RECOVERY_LIGHT=lightQ==='1'||lightQ!=='0'&&ls('meridian.light')==='1';
+export const LIGHT=RECOVERY_LIGHT||PC_FAST;
+export function setPcDetail(fast){
+ try{localStorage.setItem('meridian.pcDetail',fast?'fast':'full');return true;}catch{return false;}
+}

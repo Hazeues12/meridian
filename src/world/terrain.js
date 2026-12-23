@@ -3,7 +3,7 @@ import { PreciseCoast } from './precise-coast.js';
 import { animateWater } from './water.js';
 // Real terrain: nested LOD rings of chunk meshes sampled from the analytic HeightField.
 import * as THREE from 'three';
-import { LOW_POWER, LIGHT } from '../core/device.js';
+import { LOW_POWER, LIGHT, PC_FAST } from '../core/device.js';
 import { applySeason } from './season.js';
 import { cutGround } from './ground-cut.js';
 
@@ -46,10 +46,10 @@ export const DRAPE = [
 ];
 
 const LEVELS = [
-  { size: 2000, n: LOW_POWER ? 80 : 160, radius: LIGHT ? 2200 : LOW_POWER ? 3000 : 3600, drop: 0 }, // phones: a quarter of the triangles close in
-  { size: 16000, n: 64, radius: 30000, drop: 6 },
-  { size: 128000, n: 64, radius: 260000, drop: 50 },
-  { size: 1024000, n: 64, radius: 2200000, drop: 400 },
+  { size: 2000, n: PC_FAST?64:LOW_POWER ? 80 : 160, radius: LIGHT ? 2200 : LOW_POWER ? 3000 : 3600, drop: 0 }, // phones: a quarter of the triangles close in
+  { size: 16000, n: PC_FAST?40:64, radius: 30000, drop: 6 },
+  { size: 128000, n: PC_FAST?32:64, radius: 260000, drop: 50 },
+  { size: 1024000, n: PC_FAST?24:64, radius: 2200000, drop: 400 },
 ];
 
 export const NEAR_SURFACE_STEP=LEVELS[0].size/LEVELS[0].n;
@@ -108,7 +108,7 @@ export class Terrain {
     this.coast?.setFrame(frame);
     this.material = this._withSea(cutGround(applyCurvature(new THREE.MeshLambertMaterial({ vertexColors: true }))));
     this._c = new THREE.Color();
-    this.budget = 2;
+    this.budget = PC_FAST?1:2;this.tasks=new Map();this.timeSlice=typeof document!=='undefined'?(PC_FAST?5:9):Infinity;
     this.dirty = new Set(); // chunks whose ground got finer data since they were built
     this.drape = null;      // DrapeClient (set by the game when map tiles can be fetched)
     this.drapes = new Map(); // chunk key -> { tex, mat, bitmap } or { failedAt }
@@ -122,13 +122,15 @@ export class Terrain {
     return animateWater(mat, true, LOW_POWER);
   }
 
+  refreshAll(){for(const k of new Set([...this.chunks.keys(),...this.tasks.keys()]))this.dirty.add(k);this.tasks.clear();}
+
   /** New elevation arrived for a lat/lon box: rebuild the chunks it touches (the old mesh stays until the new one is ready). */
   invalidate(B) {
     const a = this.frame.toLocal(B.north, B.west), b = this.frame.toLocal(B.south, B.east);
     const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), z0 = Math.min(a.z, b.z), z1 = Math.max(a.z, b.z);
-    for (const key of this.chunks.keys()) {
+    for (const key of new Set([...this.chunks.keys(),...this.tasks.keys()])) {
       const [k, ix, iz] = key.split(':').map(Number), S = LEVELS[k].size;
-      if (ix * S < x1 && (ix + 1) * S > x0 && iz * S < z1 && (iz + 1) * S > z0) this.dirty.add(key);
+      if (ix * S < x1 && (ix + 1) * S > x0 && iz * S < z1 && (iz + 1) * S > z0) {this.dirty.add(key);this.tasks.delete(key);}
     }
   }
 
@@ -137,7 +139,7 @@ export class Terrain {
   repaintDrapes() { for (const d of this.drapes.values()) if (!d.loading) d.retryAt = 1; }
   clear() {
     for (const m of this.chunks.values()) { this.group.remove(m); m.geometry.dispose(); }
-    this.chunks.clear();this.surfaceVersion++; this.queue.length = 0; this.dirty.clear();this._lodChanged=true;
+    this.chunks.clear();this.tasks.clear();this.surfaceVersion++; this.queue.length = 0; this.dirty.clear();this._lodChanged=true;
     for (const key of [...this.drapes.keys()]) this._dropDrape(key);
   }
   _dropDrape(key) {
@@ -235,12 +237,23 @@ export class Terrain {
     let built = 0;
     // Missing and stale chunks share the same proximity priority. Otherwise
     // a long horizon queue can starve the ground under an already loaded road.
-    const work=[...this.queue,...[...this.dirty].map(key=>want.get(key)).filter(Boolean)]
+    this.tasks??=new Map();
+    for(const key of this.tasks.keys())if(!want.has(key))this.tasks.delete(key);
+    for(const key of this.dirty)if(!want.has(key))this.dirty.delete(key);
+    const work=[...new Map([...this.queue,...[...this.dirty].map(key=>want.get(key)).filter(Boolean)].map(w=>[`${w.k}:${w.ix}:${w.iz}`,w])).values()]
       .sort((a,b)=>a.k-b.k||a.d-b.d);
+    const deadline=performance.now()+(this.timeSlice??Infinity);
     for(const w of work){
       if(built>=budget)break;
       const key=`${w.k}:${w.ix}:${w.iz}`;
-      this._build(w.k,w.ix,w.iz);this.dirty.delete(key);built++;
+      // First frame has real ground. Subsequent terrain builds are sliced
+      // across frames; retain the old mesh until its replacement is complete.
+      if(!this.chunks.size||!Number.isFinite(deadline)){this._build(w.k,w.ix,w.iz);this.dirty.delete(key);this.tasks.delete(key);built++;continue;}
+      let task=this.tasks.get(key);if(!task){task=this._buildSteps(w.k,w.ix,w.iz);this.tasks.set(key,task);}
+      let result;
+      do{result=task.next();}while(!result.done&&performance.now()<deadline);
+      if(result.done){this.tasks.delete(key);this.dirty.delete(key);built++;}
+      if(performance.now()>=deadline)break;
     }
     this.queue=this.queue.filter(w=>!this.chunks.has(`${w.k}:${w.ix}:${w.iz}`));
     this._clipLOD();this._requestDrapes(want);
@@ -251,12 +264,13 @@ export class Terrain {
    * chunks immediately. The normal frame budget refines the rest in place. */
   prime(hx,hz) {
     this.coast?.update(hx,hz);
-    const want=[...this._wanted(hx,hz).values()].sort((a,b)=>a.d-b.d);
+    const want=[...this._wanted(hx,hz).values()].sort((a,b)=>PC_FAST?a.k-b.k||a.d-b.d:a.d-b.d);
     // Four floor quads around the destination and up to four covering each
     // coarse ring avoid holes when the destination lies on a chunk corner.
     const counts=new Uint8Array(LEVELS.length);
+    const cap=PC_FAST?1:4;
     for(const w of want){
-      if(counts[w.k]>=4)continue;
+      if(counts[w.k]>=cap)continue;
       counts[w.k]++;
       if(!this.chunks.has(`${w.k}:${w.ix}:${w.iz}`))this._build(w.k,w.ix,w.iz);
     }
@@ -264,7 +278,7 @@ export class Terrain {
   }
 
   /** Synchronous full mesh build for test harnesses. */
-  flush(hx, hz) { const save = this.budget; this.budget = 1e9; this.update(hx, hz); this.budget = save; }
+  flush(hx, hz) { const save = this.budget,time=this.timeSlice;this.budget=1e9;this.timeSlice=Infinity;try{this.update(hx,hz);}finally{this.budget=save;this.timeSlice=time;} }
 
   _clipLOD(){
     if(!this._lodChanged)return;this._lodChanged=false;
@@ -283,19 +297,21 @@ export class Terrain {
     }
   }
 
-  _build(k, ix, iz) {
+  _build(k,ix,iz){for(const _ of this._buildSteps(k,ix,iz)){};}
+  *_buildSteps(k, ix, iz) {
     const L = LEVELS[k], n = L.n, S = L.size, N = n + 1;
     const cx = (ix + 0.5) * S, cz = (iz + 0.5) * S;
     const pos = new Float32Array(N * N * 3), col = new Float32Array(N * N * 3), uv = new Float32Array(N * N * 2);
     const hs = new Float32Array(N * N), lat = new Float32Array(N * N), lon = new Float32Array(N * N), nyb = new Float32Array(N * N);
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {if(j%4===0)yield;for (let i = 0; i < N; i++) {
       const x = cx - S / 2 + (i * S) / n, z = cz - S / 2 + (j * S) / n, q = j * N + i;
       const ll = this.frame.toLL(x, z);
       const h = this.hf.heightAt(ll.lat, ll.lon);
       hs[q] = h; lat[q] = ll.lat; lon[q] = ll.lon; nyb[q] = k < 2 ? this.hf.nycBlend(ll.lat, ll.lon) : 0;
       pos[q * 3] = x - cx; pos[q * 3 + 1] = (h > 0 ? h : 0) - L.drop; pos[q * 3 + 2] = z - cz;
       uv[q * 2] = i / n; uv[q * 2 + 1] = j / n; // map image rows run south (+z), unflipped
-    }
+    }}
+    yield;
     const idx = new Uint32Array(n * n * 6);
     let t = 0;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -310,6 +326,7 @@ export class Terrain {
       const wet = new Uint8Array(N * N * 3);
       let ocean = 0;const bed = new Float32Array(N*N);
       for (let q=0;q<hs.length;q++) {
+        if(q%512===0)yield;
         const depth=this.hf.oceanBed(lat[q],lon[q],hs[q]);
         if(depth==null){
           const inland=this.hf.bathymetry?.fresh(lat[q],lon[q],'lake');
@@ -333,9 +350,10 @@ export class Terrain {
       g.setAttribute('aWater', new THREE.BufferAttribute(wet, 3, true));
       g.setAttribute('aBed', new THREE.BufferAttribute(bed,1));
     }
-    g.computeVertexNormals();
+    yield;g.computeVertexNormals();
     const nrm = g.attributes.normal.array;
     for (let q = 0; q < N * N; q++) {
+      if(q%1024===0)yield;
       biomeColor(this._c, lat[q], lon[q], hs[q], nrm[q * 3 + 1], nyb[q]);
       col[q * 3] = this._c.r; col[q * 3 + 1] = this._c.g; col[q * 3 + 2] = this._c.b;
     }

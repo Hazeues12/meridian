@@ -14,6 +14,7 @@ const drivable = canDriveClass;
 export class Traffic {
   /** arrays: nyc pack arrays. opts: { roadY: Float32Array per vertex (optional), rng: ()=>[0,1), maxCars, maxPeds } */
   constructor(arrays, opts = {}) {
+    this.spawnBurst=opts.spawnBurst??6;
     this.cls = arrays.r_class; this.drive=arrays.r_drive; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.bank = arrays.r_bank; this.foot = arrays.r_walk ?? Uint8Array.from(this.cls, inferredWalk); this.vs = arrays.r_vstart; this.rv = arrays.r_v;
     this.layer=arrays.r_layer;this.form=arrays.r_form;this.lanes=arrays.r_lanes;this.surface=arrays.r_surface;this.tile=arrays.r_tile;this.seam=arrays.r_seam;this.names=opts.roadNames;this.roadGuide=opts.roadGuide;this.roadJunctions=opts.roadJunctions??[];
     this.roadY = opts.roadY || null; this.groundAt = opts.groundAt || null; this.rng = opts.rng || Math.random;
@@ -26,7 +27,7 @@ export class Traffic {
     // real-world data, when the game has it (see data/trafficcounts.js): veh/day, truck share and speed limit per segment, a walk weight per segment
     this.flow = null; this.trucks = null; this.speedLimit = null; this.walk = null; this.hour = 12;
     this.carTarget = this.maxCars; this.pedTarget = this.maxPeds;
-    this._build();
+    if(opts.deferBuild)this.buildJob=this._buildSteps();else this._build();
     this.cand = { x: 1e9, z: 1e9, t: -1e9, list: [] };
     this.time = 0;
   }
@@ -97,17 +98,20 @@ export class Traffic {
 
   _canDrive(p){return drivable(this.cls[p])&&(this.drive?.[p]??1)===1;}
 
-  _build() {
+  _build(){for(const _ of this._buildSteps()){};}
+  *_buildSteps() {
     const { cls, vs, rv } = this, nP = cls.length, nV = rv.length / 2;
     this.segPoly = new Uint32Array(nV);
-    for (let p = 0; p < nP; p++) for (let v = vs[p]; v < vs[p + 1]; v++) this.segPoly[v] = p;
+    for (let p = 0; p < nP; p++) {if(p%128===0)yield;for (let v = vs[p]; v < vs[p + 1]; v++) this.segPoly[v] = p;}
     this.grid = new Map(); this.pedGrid = new Map(); this.ends = new Map();this.bridgeGrid=new Map();
     const key = (x, z) => Math.round(x) + ',' + Math.round(z);
     for (let p = 0; p < nP; p++) {
+      if(p%64===0)yield;
       const car = this._canDrive(p), ped = !!this.foot[p];
       if (!car && !ped) continue;
       const a = vs[p], b = vs[p + 1] - 1; if (b <= a) continue;
       for (let v = a; v < b; v++) {
+        if(v%256===0)yield;
         if(Math.hypot(rv[2*v+2]-rv[2*v],rv[2*v+3]-rv[2*v+1])<.045)continue;
         const gx = Math.floor(((rv[2 * v] + rv[2 * v + 2]) / 2) / GRID), gz = Math.floor(((rv[2 * v + 1] + rv[2 * v + 3]) / 2) / GRID), k = gx * 65537 + gz;
         if (car) { let l = this.grid.get(k); if (!l) this.grid.set(k, (l = [])); l.push(v); }
@@ -123,6 +127,7 @@ export class Traffic {
         if (ped) { let l = this.pedGrid.get(k); if (!l) this.pedGrid.set(k, (l = [])); l.push(v); }
       }
       for(let v=a;v<=b;v++){
+        if(v%256===0)yield;
         // The older NYC bake has no direction data, so keep its endpoint graph.
         if(!this.dir && !this.tile && v!==a && v!==b)continue;
         const k=key(rv[2*v],rv[2*v+1]); let list=this.ends.get(k);
@@ -458,7 +463,7 @@ export class Traffic {
         a.gone=true;this.cars.splice(i,1);leaving++;
       }
     }
-    if(cand.length)for(let n=0;n<6&&this.cars.length<this.carTarget;n++){
+    if(cand.length)for(let n=0;n<this.spawnBurst&&this.cars.length<this.carTarget;n++){
       const v=this.flow?this._sampleCar():cand[Math.floor(this.rng()*cand.length)];
       if(v==null)break;
       if(this.shut?.has(v))continue;

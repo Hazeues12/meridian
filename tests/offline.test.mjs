@@ -14,9 +14,9 @@ test('offline worker saves a complete release, handles reload, and ignores other
    const store=cacheNames.get(k)??new Map();cacheNames.set(k,store);
    return {addAll:async list=>{if(failInstall) throw Error('disconnected'); for(const req of list){downloaded.push(req.url);store.set(req.url,'saved');}},match:async key=>store.has(key)?new Response(store.get(key)):undefined,put:async(key,response)=>store.set(key,await response.text())};
  },keys:async()=>[...cacheNames.keys()],delete:async key=>cacheNames.delete(key)};
- const self={registration:{scope:root},addEventListener:(key,fn)=>{events[key]=fn;},clients:{claim:async()=>{}},skipWaiting:async()=>{}};
- const text=readFileSync(new URL('../src/offline/sw.template.js',import.meta.url),'utf8').replace('__OFFLINE_RELEASE__','"test"').replace('__OFFLINE_FILES__',JSON.stringify(files));
- runInNewContext(text,{self,caches,URL,Request,fetch:net});
+ const self={navigator:{get onLine(){return network;}},registration:{scope:root},addEventListener:(key,fn)=>{events[key]=fn;},clients:{claim:async()=>{}},skipWaiting:async()=>{}};
+ const text=readFileSync(new URL('../src/offline/sw.template.js',import.meta.url),'utf8').replace('__OFFLINE_RELEASE__','"test"').replace('__OFFLINE_FILES__',JSON.stringify(files)).replace('__OFFLINE_CORE__',JSON.stringify(files.slice(0,2)));
+ runInNewContext(text,{self,caches,URL,Request,AbortSignal,fetch:net});
  const run=(type,extra={})=>{let output;events[type]({...extra,waitUntil:p=>{output=p;},respondWith:p=>{output=p;}});return output;};
  failInstall=true;
  await assert.rejects(run('install'));
@@ -29,6 +29,8 @@ test('offline worker saves a complete release, handles reload, and ignores other
  network=false;
  const req=(u,mode='cors',method='GET')=>({request:{url:u,mode,method,headers:new Headers()}});
  assert.equal(await (await run('fetch',req(root+'?touch=1','navigate'))).text(),'saved');
+ network=true;assert.equal(await (await run('fetch',req(root+'?perf=1','navigate'))).text(),'live');
+ network=false;assert.equal(await (await run('fetch',req(root+'?perf=1','navigate'))).text(),'saved');
  for(const f of files) assert.equal(await (await run('fetch',req(root+f))).text(),'saved');
  assert.equal(run('fetch',req('https://another.test/tiles')),undefined);
  assert.equal(run('fetch',req(root+'data/private.json')),undefined);
@@ -121,4 +123,16 @@ test('pinned map count and clear respect game URL scope and preserve shell and r
  assert.equal(stores.get(SAVED_MAP_AREAS).has(foreign),true);
  assert.equal(stores.get(CACHE_PREFIX+'vector').has(own),true);
  assert.equal(stores.get('meridian-shell').has(base),true);
+});
+
+test('automatic core install does not download whole world packs and remains separate from explicit full install',async()=>{
+ const root='https://example.test/meridian/',files=['index.html','engine.js','world.pack.z','nyc.pack.z','street/one.bin'],core=files.slice(0,3);
+ const events={},stores=new Map(),requests=[];
+ const self={location:{href:root+'sw.js?core=1'},navigator:{onLine:true},registration:{scope:root},addEventListener:(k,f)=>events[k]=f,skipWaiting:async()=>{},clients:{claim:async()=>{}}};
+ const caches={open:async k=>{let m=stores.get(k);if(!m)stores.set(k,m=new Map());return {addAll:async req=>{for(const r of req){requests.push(r.url);m.set(r.url,'ready');}},match:async url=>m.has(url)?new Response(m.get(url)):undefined};},keys:async()=>[...stores.keys()],delete:async k=>stores.delete(k)};
+ const text=readFileSync(new URL('../src/offline/sw.template.js',import.meta.url),'utf8').replace('__OFFLINE_RELEASE__','"v"').replace('__OFFLINE_FILES__',JSON.stringify(files)).replace('__OFFLINE_CORE__',JSON.stringify(core));
+ runInNewContext(text,{self,caches,URL,Request,AbortSignal,fetch:async()=>new Response('available')});
+ const run=(type,extra={})=>{let result;events[type]({...extra,waitUntil:p=>result=p,respondWith:p=>result=p});return result;};
+ await run('install');assert.deepEqual(requests,core.map(n=>root+n));assert.deepEqual([...stores.keys()],['meridian-shell-/meridian/:v:core']);
+ let status;await run('message',{data:'meridian-offline-status',ports:[{postMessage:v=>status=v}]});assert.equal(status.core,true);assert.equal(status.ready,false);assert.equal(status.missing,2);
 });

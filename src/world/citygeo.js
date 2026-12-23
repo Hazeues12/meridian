@@ -396,7 +396,9 @@ function polyOf(vs, v) { // binary search: polyline containing global vertex v
 }
 
 /** Rounded joined road surfaces. At-grade vertices follow the terrain's actual triangles. */
-export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, surfaceStep=0, bounds=null, bridgeBedAt=null, noPier=null, yellowCenter=false, countryId=0 }){
+// Reuse the same deterministic sort for every road strip of a tile.
+export function orderedRoadSegments(arrays,segs){return segs.slice().sort((a,b)=>ROAD_DRAW_ORDER.indexOf(arrays.r_class[polyOf(arrays.r_vstart,b)])-ROAD_DRAW_ORDER.indexOf(arrays.r_class[polyOf(arrays.r_vstart,a)]));}
+export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, surfaceStep=0, bounds=null, bridgeBedAt=null, noPier=null, yellowCenter=false, countryId=0,ordered=null }){
  const {r_class:cls,r_flag:flag,r_vstart:vs,r_v:rv}=arrays, pos=[],col=[],idx=[],paint=[],deckPos=[],deckCol=[],deckIdx=[];
  const at=(v)=>[rv[v*2],rv[v*2+1]], diff=(a,b)=>[b[0]-a[0],b[1]-a[1]];
  const dir=(a,b)=>{const d=diff(a,b),l=Math.hypot(...d);return l>.045?d.map(x=>x/l):null;};
@@ -448,15 +450,20 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
  const open=(x,z,y,p)=>{const X=Math.floor(x/40),Z=Math.floor(z/40);for(let i=X-1;i<=X+1;i++)for(let j=Z-1;j<=Z+1;j++)for(const r of grid.get(i+','+j)??[]){
   if(r.p===p||Math.abs(r.y-y)>1.6)continue;const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],t=Math.max(0,Math.min(1,((x-r.a[0])*dx+(z-r.a[1])*dz)/(dx*dx+dz*dz||1)));if(Math.hypot(r.a[0]+dx*t-x,r.a[1]+dz*t-z)<r.w-.35)return true;}return false;};
  const nearCrossing=(x,z)=>{for(let i=0;i<xat.length;i+=4)if(xat[i+2]>2&&Math.abs(xat[i]-x)<8&&Math.abs(xat[i+1]-z)<8)return true;return false;};
- const roadOrder=ROAD_DRAW_ORDER;
+
  // Canonical duplicate segments are drawn once. Wider roads carry their own stable
  // material and layer, so strings of tiny segments no longer flicker at the junction.
- const order=segs.slice().sort((a,b)=>roadOrder.indexOf(cls[polyOf(vs,b)])-roadOrder.indexOf(cls[polyOf(vs,a)]));
+ const order=ordered??orderedRoadSegments(arrays,segs);
  for(const v of order){
   const p=polyOf(vs,v),c=cls[p],bridge=flag[p]===1;
   if(c===8&&(arrays.r_rail?.[p]&7)===4)continue; // tram rails lie in the street: world/trains.js draws them
   if(detail>0&&!bridge)continue; // distant terrain has its own road paint, not floating vector sheets
-  const a=at(v),b=at(v+1),d=dir(a,b);if(!d)continue;
+  const a=at(v),b=at(v+1);
+  // Normal road polygons, junction discs and bounded miters cannot reach a
+  // strip more than 24 m away (max modeled half-width 16 m). Bridge joins and
+  // supports keep the entire original geometry path.
+  if(bounds&&!bridge&&(Math.max(a[0],b[0])<bounds.x0-24||Math.min(a[0],b[0])>bounds.x1+24||Math.max(a[1],b[1])<bounds.z0-24||Math.min(a[1],b[1])>bounds.z1+24))continue;
+  const d=dir(a,b);if(!d)continue;
   const ka=key(...a),kb=key(...b),sig=(ka<kb?ka+'|'+kb:kb+'|'+ka)+'/'+(bridge?1:0)+'/'+(arrays.r_layer?.[p]??0)+(bridge&&roadY?'/'+Math.round((roadY[v]+roadY[v+1])*5)/10:'');
   if(pts.has(sig))continue;pts.set(sig,true);
   const form=arrays.r_form?.[p]??0,surface=arrays.r_surface?.[p]??0,oneWay=!!arrays.r_dir?.[p];

@@ -37,9 +37,11 @@ export class GBTraffic {
     this.pending=p;return p;
   }
   /** Overlay only exact numbered-route matches near an official point. */
-  apply(T,frame){
-    const G=80,grid=new Map();
+  apply(T,frame){const g=this.applySteps(T,frame);let r;do{r=g.next();}while(!r.done);return r.value;}
+  *applySteps(T,frame){
+    const G=80,grid=new Map();let work=0;
     for(const rows of [this.seed,...this.cells.values()])for(const r of rows){
+      if(work++%128===0)yield;
       if(Math.abs(r[0]-frame.lat0)>.10||Math.abs(r[1]-frame.lon0)>.15)continue;
       const a=frame.toLocal(r[0],r[1]),k=Math.floor(a.x/G)+','+Math.floor(a.z/G);
       const list=grid.get(k)??[];list.push({a,r});grid.set(k,list);
@@ -49,6 +51,7 @@ export class GBTraffic {
       const cls=T.cls[p];if(cls<1||cls>5)continue;
       const refs=String(T.names?.[p]??'').toUpperCase().match(/\b[MAB]\s*\d+(?:\s*\(M\))?(?![A-Z0-9])/g)?.map(s=>s.replace(/\s/g,''))??[];
       for(let v=T.vs[p];v<T.vs[p+1]-1;v++){
+        if(work++%32===0)yield;
         total++;if(!refs.length)continue;
         const x=T.rv[2*v],z=T.rv[2*v+1],dx=T.rv[2*v+2]-x,dz=T.rv[2*v+3]-z,L=dx*dx+dz*dz;
         if(L<.5)continue;

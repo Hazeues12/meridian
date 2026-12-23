@@ -1,3 +1,5 @@
+import {prepareCoreCache} from './offline/install.js';
+import {PerfReport} from './core/perf-report.js';
 import {inNycLaunch} from './data/nyc-launch.js';
 import {ChicagoRiverwalk,riverwalkFloor} from './world/chicago-riverwalk.js';
 import {DuSableDetail,dusableWalkAt} from './world/dusable-detail.js';
@@ -67,7 +69,7 @@ import { Bolts } from './fx/bolts.js';
 import { Arcs } from './sim/arcs.js';
 import { Plot } from './sim/plot.js';
 import { Market } from './world/market.js';
-import { WorldStream, mergeRoads } from './world/stream.js';
+import { WorldStream, mergeRoads, mergeRoadsSteps } from './world/stream.js';
 import { BakedTiles } from './data/bakedtiles.js';
 import { TileClient } from './data/tileclient.js';
 import { loadPopulationDensity, pedestrianWeight, pedestrianNeighborhoodLimit } from './data/crowd-population.js';
@@ -112,7 +114,7 @@ import { WORKPLACE } from './sim/life.js';
 import { GameAudio } from './ui/audio.js';
 import { UI } from './ui/ui.js';
 import { FrameGuard, errorText } from './core/guard.js';
-import { TOUCH, LOW_POWER, LIGHT } from './core/device.js';
+import { TOUCH, LOW_POWER, LIGHT, PC_FAST } from './core/device.js';
 import { CrashWatch } from './core/crashwatch.js';
 import { Space } from './space/space.js';
 import { Landmarks } from './world/landmarks.js';
@@ -153,7 +155,7 @@ export class Game {
     this.canvas = canvas;
     this.notice = null;
     this.systems = []; // {name, update(dt, game)}
-    this.status = {};
+    this.status = {};this.perfReport=new PerfReport();
   }
 
   async init(onProgress = () => {}) {
@@ -183,7 +185,7 @@ export class Game {
     if(!initial)fullSurvey.then(([pop,depth])=>{
       this.populationDensity=pop;this.hf.bathymetry=depth;
       if(this._trafficAt)this._trafficAt.n=-1;
-      if(this.terrain)for(const k of this.terrain.chunks.keys())this.terrain.dirty.add(k);
+      this.terrain?.refreshAll?.();
     });
     this.elev = new ElevationStream({ onTile: (B) => { this.terrain?.invalidate(B); this.stream?.reseat(B); this.farCity?.reground(); } }); // real ground anywhere, when online
     this.hf.stream = this.elev;
@@ -208,8 +210,8 @@ export class Game {
     // once rendering has headroom. An explicit manual choice always wins.
     const fastStart=!LOW_POWER&&state.flags.autoRes!==false&&state.flags.quality>0;
     this.startGraphics=fastStart?new StartupGraphics(state.flags.quality):null;
-    this.gfx = new Renderer(this.renderer, this.scene, this.camera, this.sky, fastStart?0:state.flags.quality);
-    if(fastStart)this.renderer.setPixelRatio(Math.min(devicePixelRatio||1,1)*.72);
+    this.gfx = new Renderer(this.renderer, this.scene, this.camera, this.sky, (PC_FAST||fastStart)?0:state.flags.quality);
+    if(PC_FAST||fastStart)this.renderer.setPixelRatio(Math.min(devicePixelRatio||1,1)*.72);
     this.gfx.waterTransition=this.underwater.transition;
     this.terrain = new Terrain(this.scene, this.hf, this.frame, this.water);
     this.terrain.drape = new DrapeClient(); // paints the real map (roads, towns, land use, water) onto the ground at every distance
@@ -218,7 +220,7 @@ export class Game {
     const groundAt = (x, z) => this.terrain.groundAt(x, z);
     groundAt.geo=(x,z)=>{const {lat,lon}=this.frame.toLL(x,z);return {lon,route:miamiCauseway(lat,lon)};};
     this.buildings = new BuildingIndex();
-    this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight, this.water); this.city.frame = this.frame; // local materials use geographic positions
+    this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight, this.water); this.city.onVisibleCell=()=>this.farCity?.nearChanged();this.city.frame = this.frame; // local materials use geographic positions
     this.dusable=new DuSableDetail(this.scene,this.sky.uniforms.uNight);
     this.riverwalk=new ChicagoRiverwalk(this.scene);
     this.streetKit=new StreetKit(this.scene,this.sky.uniforms.uNight,{lowPower:LOW_POWER});
@@ -329,7 +331,7 @@ export class Game {
       carry: (target, dt) => this.debris.carry(target, dt), throw: (vel) => this.debris.throwHeld(vel), drop: () => this.debris.drop(),
     };
     this.stream = new WorldStream({
-      frame: this.frame, index: this.buildings, city: this.city, groundAt, elev: this.elev, baked: this.baked, net: this.net, destroyed: this.destroyed, radius: FAR + 600,
+      frame: this.frame, index: this.buildings, city: this.city, groundAt, elev: this.elev, baked: this.baked, net: this.net, destroyed: this.destroyed, radius: FAR + 600,maxInflight:PC_FAST?2:4,
       detailTileLimit:LIGHT?1250:LOW_POWER?2600:7000,detailResidentLimit:LIGHT?3600:LOW_POWER?9000:42000,
       onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); for(const q of [r.extra,r.est])if(q)this.damage.forget(q.blk.start,q.blk.n); this.farCity?.nearChanged();this.suburbs?.changed(r.b); },
       onLoaded: (r) => { this.farCity?.nearChanged();this.suburbs?.changed(r.b); if (r.tile.arrays.r_flag?.includes(1)) for (const d of carves(chainBridges(r.tile.arrays), this.frame, this.hf)) this.hf.addCarve(...d); this._coastTile(r); },
@@ -339,7 +341,7 @@ export class Game {
     // the street map decides where the sea is (world/water-raster.js), so low coasts are not drawn under water
     this.hf.mapWater = (lat, lon) => { const recs = this.stream.tileAt(lat, lon); if (!recs.length) return null; const p = this.frame.toLocal(lat, lon); return mapWaterAt(recs, p.x, p.z); };
     // low-detail skyline beyond the detailed city (scenery only), hidden tile by tile as the detailed city arrives
-    this.farCity = new FarCity({ scene: this.scene, client: this.terrain.drape, frame: this.frame, groundAt, nearReady: (key) => this.stream.recs.get(key)?.state === 'ready' });
+    this.farCity = new FarCity({ scene: this.scene, client: this.terrain.drape, frame: this.frame, groundAt, nearReady: (key) => !!this.city.recs.get(key)?.cell?.bMesh });
     if(this.packs.launchLater)this.packs.launchLater.then(launch=>{
       if(!launch||this.packs.nyc)return;
       this.hf.nh=launch.header;this.hf.ne=launch.elev;
@@ -351,7 +353,7 @@ export class Game {
     this.powers.hooks = this._liftHooks;
     this._trafficRng = mulberry32((state.seed ^ 0x51ed) >>> 0);
     this.liveCrowds = new LiveCrowds({seed:localCensus.rows,storage:this._storage()});
-    this.crowdBudget = new CrowdBudget({mobile:LOW_POWER,light:LIGHT});
+    this.crowdBudget = new CrowdBudget({mobile:TOUCH,light:LIGHT,performance:PC_FAST});
     this._crowdV=-1; this._gbV=-1; this.gbTraffic=new GBTraffic({storage:this._storage()}); this.counts = new TrafficCounts(); this._countsT = 0; this._countsV = -1; // real daily traffic (FHWA HPMS) for the streets around you, when online
     this.traffic = this._newTraffic(mergeRoads([], () => null));
     this.crowd = new CrowdView(this.scene, this.traffic, this.physics, this.bus, this.fx); this.crowd.env = this.env;
@@ -360,7 +362,7 @@ export class Game {
     this.env.castFoliage=(o,d,r)=>this.breakables.cast(o,d,r);
     this.env.heatFoliage=(p,q,x,z)=>this.breakables.hitPlant(p,q,x,z);
     this.bus.on('building:collapsed',e=>this.breakables.queue([e.x,e.base+1,e.z],Math.min(46,15+e.h*.35),Math.min(28,10+e.h*.23)));
-    this.gfx.envTargets.push(this.crowd.carMat,this.crowd.trimMat, this.debris.glassMat); this.gfx.envT = 1e9; // car paint reflects the sky
+    this.gfx.envTargets.push(this.crowd.carMat,this.crowd.trimMat, this.debris.glassMat); this.gfx.envT = 5; // let the first view render before baking reflections
     this._trafficAt = { x: 1e12, z: 1e12, n: -1, t: -1e9 };
     this.rng = mulberry32((state.seed ^ 0xa17c) >>> 0);
     this.rep = new Reputation(state.rep); this.news = [];
@@ -462,6 +464,7 @@ export class Game {
     this.powers.held=null;this.powers.heldBuilding=null;
     this.physics.bodies.length = 0; this.fx.age.fill(1e9); // bodies and particles live in the old frame's coordinates
     this.traffic.cars.length = 0; this.traffic.peds.length = 0;
+    if(PC_FAST){this._roadJob=null;this._trafficDataJob=null;this.traffic=this._newTraffic(mergeRoads([],()=>null));this.crowd.traffic=this.traffic;}
   }
   /** Fast travel: put the hero above (lat, lon) and load the ground there. */
   teleport(lat, lon, alt = 700) {
@@ -529,6 +532,12 @@ export class Game {
     return haversine(lat, lon, this.nycOrigin.lat, this.nycOrigin.lon) < 120000 ? new Frame(this.nycOrigin.lat, this.nycOrigin.lon) : new Frame(lat, lon);
   }
 
+  performanceStatus(){
+    const r=this.perfReport.snapshot(),info=this.renderer.info;
+    if(this.gpuLabel===undefined){try{const gl=this.renderer.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info');this.gpuLabel=String(gl.getParameter(ext?.UNMASKED_RENDERER_WEBGL??gl.RENDERER));}catch{this.gpuLabel='Unavailable';}}
+    const software=/swiftshader|llvmpipe|software raster/i.test(this.gpuLabel);
+    return {...r,gpu:this.gpuLabel,softwareRenderer:software,preset:PC_FAST?'Performance':'Full detail',quality:this.gfx.level,resolution:this.renderer.getPixelRatio(),triangles:info.render.triangles,drawCalls:info.render.calls,terrain:this.terrain.chunks.size,cityCells:this.city.stats.cells,cars:this.traffic.cars.length,pedestrians:this.traffic.peds.length,viewport:[innerWidth,innerHeight]};
+  }
   _storage() { try { return globalThis.localStorage ?? { getItem() { return null; }, setItem() { throw 0; } }; } catch { return { getItem() { return null; }, setItem() { throw 0; } }; } }
 
   _resize() {
@@ -561,11 +570,11 @@ export class Game {
     return WORLD_HUBS.some(h=>haversine(lat,lon,h.lat,h.lon)<16000);
   }
 
-  _newTraffic({ arrays, roadY,roadNames,roadGuide,roadJunctions }) {
+  _newTraffic({ arrays, roadY,roadNames,roadGuide,roadJunctions },deferBuild=false) {
     return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
       locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, roadNames,roadGuide,roadJunctions, groundAt: this.env.groundAt, surfaceAt:(x,z)=>this.tunnels?.cutAt(x,z)??this.terrain.surfaceAt(x,z), coastalAt:this.env.coastalAt,
       pedClear: (x, y, z) => this.buildings.containsAt(x, y + .8, z) < 0,
-      maxCars: this.crowdBudget.carTarget, maxPeds: this.crowdBudget.target, rng: this._trafficRng });
+      deferBuild,maxCars: this.crowdBudget.carTarget, maxPeds: this.crowdBudget.target, spawnBurst:PC_FAST?2:6, rng: this._trafficRng });
   }
   /** A tile arrived on or near a coast: redraw the ground there with the map's own shoreline, and re-seat its buildings. */
   /** The bridge deck under someone, unless that stretch has fallen. */
@@ -578,15 +587,39 @@ export class Game {
   }
 
   /** Cars and people run on the roads of the tiles around the hero; rebuild that network as the hero moves or tiles arrive. */
+  *_prepareTraffic(near){
+    const merged=yield* mergeRoadsSteps(near,r=>this.city.recs.get(r.key)?.roadY);
+    const next=this._newTraffic(merged,true);
+    yield* next.buildJob;next.buildJob=null;return next;
+  }
   _trafficRegion() {
-    const fs = this.fs, a = this._trafficAt, near = this.stream.near(fs.x, fs.z, 1600);
-    const moved = Math.hypot(fs.x - a.x, fs.z - a.z) > 1400, grew = near.length !== a.n;
-    const busy = this.traffic.cars.some((c) => c.incident); // keep a crash or chase alive until it ends
-    if (!(moved || grew) || (busy && !moved) || performance.now() - a.t < 1500) return;
+    const fs=this.fs,a=this._trafficAt;
+    if(this._roadJob){
+      const j=this._roadJob;
+      if(j.frame!==this.frame||Math.hypot(fs.x-j.x,fs.z-j.z)>1600||j.snapshot.some(r=>this.stream.recs.get(r.key)?.tile?.arrays.r_v!==r.tile.arrays.r_v)){this._roadJob=null;a.n=-1;}
+      else{
+        const until=performance.now()+3;
+        do{const r=j.gen.next();if(r.done){this._roadJob=null;this._installTraffic(r.value,j.moved,j.sameFrame);return;}}while(performance.now()<until);
+        return;
+      }
+    }
+    const near=this.stream.near(fs.x,fs.z,PC_FAST?950:1600);
+    const moved=Math.hypot(fs.x-a.x,fs.z-a.z)>(PC_FAST?900:1400),grew=near.length!==a.n;
+    const busy=this.traffic.cars.some(c=>c.incident);
+    if(!(moved||grew)||(busy&&!moved)||performance.now()-a.t<(PC_FAST?2600:1500))return;
     const sameFrame=a.frame===this.frame;
-    Object.assign(a, { x: fs.x, z: fs.z, n: near.length, t: performance.now(),frame:this.frame });
+    Object.assign(a,{x:fs.x,z:fs.z,n:near.length,t:performance.now(),frame:this.frame});
+    if(PC_FAST){
+      const snapshot=near.map(r=>({key:r.key,tile:{...r.tile,arrays:{...r.tile.arrays}},b:r.b}));
+      this._roadJob={frame:this.frame,x:fs.x,z:fs.z,moved,sameFrame,snapshot,gen:this._prepareTraffic(snapshot)};
+      return;
+    }
+    this._installTraffic(this._newTraffic(mergeRoads(near,r=>this.city.recs.get(r.key)?.roadY)),moved,sameFrame);
+  }
+  _installTraffic(next,moved,sameFrame){
+    const fs=this.fs;
     const previous = this.traffic;
-    this.traffic = this._newTraffic(mergeRoads(near, (r) => this.city.recs.get(r.key)?.roadY));
+    this.traffic=next;this.traffic.maxCars=this.crowdBudget.carTarget;this.traffic.maxPeds=this.crowdBudget.target;
     if (!moved&&sameFrame)this.traffic.carryPedestrians(previous);
     const carried=sameFrame?this.traffic.carryCars(previous,fs):null;
     for(const c of previous.cars){
@@ -597,8 +630,19 @@ export class Game {
     this.crowd.traffic = this.traffic; this.crowd.env = this.env; this._applyData(this.traffic);
   }
   /** Real vehicle counts and pedestrian weights from resident density, mapped foot access and building floor area. */
-  _applyData(T) {
-    const nv=T.rv.length/2; T.flow=new Float32Array(nv);T.trucks=new Float32Array(nv);T.busShare=new Float32Array(nv);T.speedLimit=new Float32Array(nv);T.measured=new Uint8Array(nv);T.dataInfo=null;
+  _applyData(T){
+    const gen=this._applyDataSteps(T);
+    if(PC_FAST)this._trafficDataJob={T,frame:this.frame,gen};
+    else for(const _ of gen){}
+  }
+  _advanceTrafficData(){
+    const j=this._trafficDataJob;if(!j)return;
+    if(j.T!==this.traffic||j.frame!==this.frame){this._trafficDataJob=null;return;}
+    const until=performance.now()+3;
+    do{if(j.gen.next().done){this._trafficDataJob=null;break;}}while(performance.now()<until);
+  }
+  *_applyDataSteps(T) {
+    const nv=T.rv.length/2,D=Object.create(T);Object.assign(D,{flow:new Float32Array(nv),trucks:new Float32Array(nv),busShare:new Float32Array(nv),speedLimit:new Float32Array(nv),measured:new Uint8Array(nv),dataInfo:null});
     const I = this.buildings, cache = new Map(), walk = new Float32Array(T.rv.length / 2);
     const floorArea = (x, z) => {
       const k = `${Math.floor(x / 64)},${Math.floor(z / 64)}`;
@@ -619,22 +663,25 @@ export class Game {
       }
       return densityCache.get(key);
     };
+    let processed=0;
     for (let p = 0; p < T.cls.length; p++) {
       const access = T.foot[p];
       for (let v = T.vs[p]; v + 1 < T.vs[p + 1]; v++) {
+        if(processed++%12===0)yield;
         const x = (T.rv[2 * v] + T.rv[2 * v + 2]) / 2, z = (T.rv[2 * v + 1] + T.rv[2 * v + 3]) / 2;
         const density=densityAt(x,z),c=T.cls[p];
         if(access)walk[v]=pedestrianWeight(access,floorArea(x,z),density);
         const model=estimateTraffic(c,{density,lanes:T.lanes?.[p],surface:T.surface?.[p],oneway:!!T.dir?.[p],form:T.form?.[p]});
-        T.flow[v]=model.aadt;T.trucks[v]=model.trucks;T.speedLimit[v]=model.speed;
-        if(c<=2)T.busShare[v]=.014;
+        D.flow[v]=model.aadt;D.trucks[v]=model.trucks;D.speedLimit[v]=model.speed;
+        if(c<=2)D.busShare[v]=.014;
 
       }
     }
     const region=regionAt(this.frame.lat0,this.frame.lon0).id;
-    if(region===840&&this.counts.stats.segments>0)this.counts.apply(T,this.frame);
-    else if(region===826)this.gbTraffic.apply(T,this.frame);
-    T.walk = walk;
+    yield;
+    if(region===840&&this.counts.stats.segments>0)yield* this.counts.applySteps(D,this.frame);
+    else if(region===826)yield* this.gbTraffic.applySteps(D,this.frame);
+    Object.assign(T,{flow:D.flow,trucks:D.trucks,busShare:D.busShare,speedLimit:D.speedLimit,measured:D.measured,dataInfo:D.dataInfo,walk});
     T.carAreaLimit=(x,z,arterial)=>{
       const d=[densityAt(x,z),densityAt(x+360,z),densityAt(x-360,z),densityAt(x,z+360),densityAt(x,z-360)].filter(Number.isFinite);
       return neighborhoodVehicleLimit(d.length?d.reduce((a,b)=>a+b,0)/d.length:undefined,arterial);
@@ -718,6 +765,7 @@ export class Game {
     if (this.counts.version !== this._countsV || this.liveCrowds.version !== this._crowdV || this.gbTraffic.version!==this._gbV) {
       this._countsV = this.counts.version;this._crowdV=this.liveCrowds.version;this._gbV=this.gbTraffic.version;this._applyData(this.traffic);
     }
+    this._advanceTrafficData();
     if(this.crowdBudget.update(dtRaw)){this.traffic.maxPeds=this.crowdBudget.target;this.traffic.maxCars=this.crowdBudget.carTarget;this.traffic.cand.t=-1e9;}
     this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.night=this.sky.uniforms.uNight.value;this.crowd.update(dt, fs);
     this.town.update(dt);
@@ -806,7 +854,7 @@ export class Game {
     // on its geometry instead of making the player wait through dozens of
     // frames. Return to the normal smooth streaming budget immediately.
     const firstCity=this.city.stats.cells===0&&this.city.recs.size>0;
-    this.city.update(fs.x, fs.z, firstCity?(LOW_POWER?10:24):(LOW_POWER?4:6)); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
+    this.city.update(fs.x, fs.z, PC_FAST?(firstCity?7:3):firstCity?(LOW_POWER?10:24):(LOW_POWER?4:6)); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
     const elev = this.clock.sunElevation(hero.lat);
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
     this.markers.update(this.camera.position, performance.now() * 0.001);
@@ -1160,6 +1208,7 @@ export class Game {
       this._raf = requestAnimationFrame(loop);
       const dt = (t - this._last) / 1000; this._last = t;
       this.guard.run(() => this.step(dt));
+      if(!document.hidden&&this.renderer.info.render.frame>0)this.perfReport.frame(dt*1000,this.city.stats.cells>0,!this.paused&&!this.creator?.open);
       this._startSurvey?.();
       this.governor?.frame(dt * 1000);
       if(this.startGraphics){
@@ -1170,19 +1219,28 @@ export class Game {
       }
     };
     { // steady frame rate: lower the resolution a step when frames run long (not in automated tests, which run slowly on purpose)
-      const auto = !navigator.webdriver && this.state.flags.autoRes !== false;
-      this.governor = new Governor((k) => { this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.gfx.q.ratio) * k); this.gfx.resize(); }, { target: LOW_POWER ? 33.4 : 16.7, floor: LOW_POWER ? 0.7 : 0 });
+      const auto = !navigator.webdriver && (PC_FAST||this.state.flags.autoRes !== false);
+      this.governor = new Governor((k) => { this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.gfx.q.ratio) * k); this.gfx.resize(); }, { target: LOW_POWER ? 33.4 : 16.7, floor: PC_FAST?.5:LOW_POWER ? 0.7 : 0, window:PC_FAST?16:45,preferSpeed:PC_FAST });
       this.governor.enabled = auto;
-      if(this.startGraphics){this.governor.step=2;this.governor.hold=1200;}
+      if(PC_FAST||this.startGraphics){this.governor.step=2;this.governor.hold=1200;}
       if (!navigator.webdriver) this.renderer.debug.checkShaderErrors = false; // reading shader logs stalls parallel compiling
       // build the solar system and compile its shaders while nothing is happening, so leaving Earth doesn't freeze
-      if (!navigator.webdriver && window.requestIdleCallback) setTimeout(() => window.requestIdleCallback((idle) => {
+      if (!PC_FAST && !navigator.webdriver && window.requestIdleCallback) setTimeout(() => window.requestIdleCallback((idle) => {
         // Don't warm a second 3D world while the current one is struggling.
         if (document.hidden || this.terrain.queue.length>8 || idle.timeRemaining()<12 || Governor.p90(this.governor.buf)>28) return;
         try { this.space._build(); this.renderer.compileAsync?.(this.space.scene, this.space.cam).catch(() => {}); } catch { /* built on entry instead */ }
       }), 20000);
     }
     this._raf = requestAnimationFrame(loop);
+    if(PC_FAST&&globalThis.__MERIDIAN_HOSTED__&&!navigator.webdriver){
+      const warm=()=>{
+        // Don't compete with the world while the player is loading or flying
+        // through large new areas. Cache only the versioned launch assets.
+        if(!this.paused&&(this.terrain.queue.length>12||this._roadJob||this._trafficDataJob)){setTimeout(warm,15000);return;}
+        const save=()=>prepareCoreCache().catch(()=>{});
+        if(window.requestIdleCallback)window.requestIdleCallback(save,{timeout:10000});else save();
+      };setTimeout(warm,20000);
+    }
     // Things the frame loop can't see: lost graphics context and errors thrown from UI event handlers.
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); try { this.save(); } catch { /* storage full */ } banner('The graphics context was lost (the GPU reset or the tab was suspended). Waiting for it to come back…'); });
     this.canvas.addEventListener('webglcontextrestored', () => document.getElementById('mbanner')?.remove());

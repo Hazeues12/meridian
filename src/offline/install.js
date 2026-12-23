@@ -35,3 +35,13 @@ export async function prepareOffline() {
   throw Error('Offline download did not finish');
 }
 export function canPrepareOffline() { return supported(); }
+
+// A modest cache for warm PC launches. No automatic complete map download.
+// A manually installed offline pack always takes priority and is never replaced
+// by this lightweight registration.
+export async function prepareCoreCache(){
+ if(!supported()||navigator.onLine===false)return false;
+ if(await navigator.serviceWorker.getRegistration(document.baseURI))return false;
+ await navigator.serviceWorker.register(new URL('sw.js?core=1',document.baseURI),{updateViaCache:'none'});
+ return true;
+}

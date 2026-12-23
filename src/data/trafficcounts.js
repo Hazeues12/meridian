@@ -88,12 +88,14 @@ export class TrafficCounts {
    * Give each street segment of a Traffic network its real (or estimated) daily traffic, truck share and speed.
    * Writes traffic.flow (veh/day), traffic.trucks (0..1), traffic.speedLimit (m/s, 0 = unknown), traffic.measured (1 = from HPMS).
    */
-  apply(traffic, frame) {
+  apply(traffic,frame){const g=this.applySteps(traffic,frame);let r;do{r=g.next();}while(!r.done);return r.value;}
+  *applySteps(traffic, frame) {
     const f = frame instanceof Frame ? frame : new Frame(frame.lat0, frame.lon0);
-    const G = 40, grid = new Map(), segs = [];
+    const G = 40, grid = new Map(), segs = [];let work=0;
     for (const c of this.cells.values()) if (c.state === 'ready'&&Math.abs(c.ix*CELL-f.lon0)<.3&&Math.abs(c.iy*CELL-f.lat0)<.3) for (const ft of c.feats) {
       let prev = null;
       for (const [lon, lat] of ft.path) {
+        if(work++%64===0)yield;
         const p = f.toLocal(lat, lon);
         if (prev) {
           const s = { ax: prev.x, az: prev.z, bx: p.x, bz: p.z, ft }, id = segs.push(s) - 1;
@@ -106,6 +108,7 @@ export class TrafficCounts {
     const flow = traffic.flow??new Float32Array(nV), trucks = traffic.trucks??new Float32Array(nV), speed = traffic.speedLimit??new Float32Array(nV), measured = new Uint8Array(nV);
     let matched = 0;
     for (let v = 0; v + 1 < nV; v++) {
+      if(v%32===0)yield;
       const p = segPoly[v]; if (v + 1 >= traffic.vs[p + 1]) continue;
       const ax = rv[2 * v], az = rv[2 * v + 1], bx = rv[2 * v + 2], bz = rv[2 * v + 3], mx = (ax + bx) / 2, mz = (az + bz) / 2;
       const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1;

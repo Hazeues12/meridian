@@ -7,7 +7,7 @@ import { animateWater } from './water.js';
 // Tiles arrive from WorldStream (network or the baked New York pack); cells build incrementally under a per-frame time budget so flying never hitches.
 import * as THREE from 'three';
 import { applyCurvature, NEAR_SURFACE_STEP } from './terrain.js';
-import { buildBuildings, buildRibbons, buildFlatPolys, roadYFor, halfWidth } from './citygeo.js';
+import { buildBuildings, buildRibbons, orderedRoadSegments, buildFlatPolys, roadYFor, halfWidth } from './citygeo.js';
 import earcut from 'earcut';
 import { KnownBridges, knownFor, layDecks } from './bridge-deck.js';
 import { spanClear, tileWorks } from './bridge-works.js';
@@ -39,7 +39,7 @@ export function rubbleGeometry(I, i) {
   return { geo: g, cx, cz };
 }
 
-import { LOW_POWER, LIGHT } from '../core/device.js';
+import { LOW_POWER, LIGHT, PC_FAST } from '../core/device.js';
 export const NEAR = LIGHT ? 900 : LOW_POWER ? 1300 : 2200, FAR = LIGHT ? 2600 : LOW_POWER ? 4000 : 7000; // lighter mode after a crash loads far less // detail-0 radius / outer load radius (meters); phones load far less
 
 export const ROOF_TONE = { value: new THREE.Vector4(0.43, 0.42, 0.4, 0) }; // rgb: the local roofing, w: how common it is on low flat-topped buildings
@@ -48,13 +48,13 @@ export const LED = { value: 0 }; // seconds, for the lights that run on tall bui
 // slightly noisy wall direction is off by metres, and every window would shimmer.
 const WINDOWS_VERT_DECL = 'varying vec3 vWPos, vLPos; attribute vec3 aBH; flat varying vec3 vBH;';
 export const MAX_HOLES = 24;
-const WINDOWS_FRAG_DECL = `varying vec3 vWPos, vLPos; flat varying vec3 vBH; uniform float uNight, uLed; uniform vec4 uTone; uniform vec4 uXray; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
+const WINDOWS_FRAG_DECL = `varying vec3 vWPos, vLPos; flat varying vec3 vBH; uniform float uNight, uLed; uniform vec4 uTone; uniform vec4 uXray; uniform int uHoleCount; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }`;
 const WINDOWS_FRAG_BODY = `
 {
   { // holes the hero punched through walls: cut them out, scorch the rim
     float rim = 0.0;
-    for (int k = 0; k < ${MAX_HOLES}; k++) { vec4 hh = uHoles[k]; if (hh.w <= 0.0) continue; float d = length(vWPos - hh.xyz) / hh.w; if (d < 1.0) discard; rim = max(rim, 1.0 - smoothstep(1.0, 1.5, d)); }
+    for (int k = 0; k < ${MAX_HOLES}; k++) { if(k>=uHoleCount)break; vec4 hh = uHoles[k]; if (hh.w <= 0.0) continue; float d = length(vWPos - hh.xyz) / hh.w; if (d < 1.0) discard; rim = max(rim, 1.0 - smoothstep(1.0, 1.5, d)); }
     diffuseColor.rgb *= 1.0 - 0.75 * rim;
   }
   { // walls right in front of the camera fade out instead of the camera jumping around them
@@ -150,7 +150,7 @@ const WINDOWS_FRAG_BODY = `
     float isLit = mix(blockLit, step(0.52, seed), aa);
     lightCol = mix(vec3(0.85, 0.68, 0.45), lightCol, aa);
     vec3 pane = glass, glow = lightCol;
-    if (camD < 450.0 && win > 0.5 && aa > 0.97) { // rooms behind windows only when a window is big on screen; smaller, they turn to speckle
+    if (camD < ${PC_FAST?'100.0':'450.0'} && win > 0.5 && aa > 0.97) { // rooms behind windows only when a window is big on screen; smaller, they turn to speckle
       // interior mapping: trace the view ray into a box-shaped room behind this window (3.6 m wide, 3.4 m tall, 4.5 m deep)
       vec3 V = normalize(vWPos - cameraPosition);
       vec3 d = vec3(dot(V, tng) / 3.6 / 0.68, V.y / 3.4 / 0.6, dot(V, -wn) / 4.5);
@@ -220,13 +220,13 @@ const ROOF_NONE = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); ROO
 const ROOF_TEX = { value: ROOF_NONE }, ROOF_BOX = { value: new THREE.Vector4(0, 0, 1, 0) }; // box: x0, z0, size, strength (0 = none)
 ROOF_TEX.value.needsUpdate = true;
 
-function buildingMaterial(night, xray, holes) {
+function buildingMaterial(night, xray, holes, holeCount) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }); // double-sided so a hole shows the inside, not the sky
   applyCurvature(m);
   const curv = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     curv(shader, r);
-    shader.uniforms.uLed = LED; shader.uniforms.uTone = ROOF_TONE; shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes; shader.uniforms.uRoof = ROOF_TEX; shader.uniforms.uRoofBox = ROOF_BOX;
+    shader.uniforms.uLed = LED; shader.uniforms.uTone = ROOF_TONE; shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes;shader.uniforms.uHoleCount=holeCount; shader.uniforms.uRoof = ROOF_TEX; shader.uniforms.uRoofBox = ROOF_BOX;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_VERT_DECL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -242,15 +242,15 @@ function buildingMaterial(night, xray, holes) {
 }
 
 // Floor slabs inside a broken-into building: concrete on top, lighter ceiling below, cut away around the hero and the wall holes.
-function interiorMaterial(holes, hero) {
+function interiorMaterial(holes, hero, holeCount) {
   const m = new THREE.MeshLambertMaterial({ color: 0x8a847b, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.uHoles = holes; shader.uniforms.uHero = hero;
+    shader.uniforms.uHoles = holes;shader.uniforms.uHoleCount=holeCount; shader.uniforms.uHero = hero;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWPos; uniform vec3 uHero; uniform vec4 uHoles[${MAX_HOLES}];`)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWPos; uniform vec3 uHero; uniform int uHoleCount; uniform vec4 uHoles[${MAX_HOLES}];`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       if (length(vWPos - uHero) < 4.0) discard; // never a slab across the hero's face
-      for (int k = 0; k < ${MAX_HOLES}; k++) { vec4 hh = uHoles[k]; if (hh.w > 0.0 && length(vWPos - hh.xyz) < hh.w * 1.4) discard; }
+      for (int k = 0; k < ${MAX_HOLES}; k++) { if(k>=uHoleCount)break; vec4 hh = uHoles[k]; if (hh.w > 0.0 && length(vWPos - hh.xyz) < hh.w * 1.4) discard; }
       if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.86, 0.85, 0.82); // ceiling
       diffuseColor.rgb *= 0.75 + 0.25 * fract(sin(dot(floor(vWPos.xz / 1.2), vec2(12.9898, 78.233))) * 43758.5453); // floor tiles`);
   };
@@ -343,8 +343,8 @@ export class City {
     this.scene = scene; this.index = index; this.groundAt = groundAt;
     this.group = new THREE.Group(); scene.add(this.group);
     this.xray = { value: new THREE.Vector4(0, 0, 0, 0) }; // xyz = centre, w = radius (0 = off)
-    this.holes = { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4(0, 0, 0, 0)) }; this.holeN = 0;
-    this.matB = buildingMaterial(nightUniform, this.xray, this.holes);
+    this.holes = { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4(0, 0, 0, 0)) }; this.holeN = 0;this.holeCount={value:0};
+    this.matB = buildingMaterial(nightUniform, this.xray, this.holes,this.holeCount);
     this.matF = flatMaterial();
     this.matRoad=cutGround(roadMaterial());
     if (water) {
@@ -353,7 +353,7 @@ export class City {
       animateWater(this.matWater, false, water.lowPower);
     }
     this.hero = { value: new THREE.Vector3(0, -1e6, 0) };
-    this.matI = interiorMaterial(this.holes, this.hero);
+    this.matI = interiorMaterial(this.holes, this.hero,this.holeCount);
     this.interiors = new Map(); // building id -> mesh of real floor slabs (buildings the hero broke into)
     this.falling = [];          // buildings coming down right now
     this.rubble = new Map();    // building id -> rubble mound mesh
@@ -391,7 +391,7 @@ export class City {
     this.falling = this.falling.filter((f) => { const own = f.i >= r.blk.start && f.i < r.blk.start + r.blk.n; if (own && f.mesh) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); } return !own; });
     this._dropCell(r); r.task = null; this.recs.delete(key);
   }
-  clear() { for (const f of this.falling) if (f.mesh) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); } this.falling = []; for (const i of [...this.rubble.keys()]) this._dropRubble(i); for (const i of [...this.interiors.keys()]) this._dropInterior(i); for (const k of [...this.recs.keys()]) this.removeTile(k); for (const v of this.holes.value) v.set(0, 0, 0, 0); this.holeN = 0; }
+  clear() { for (const f of this.falling) if (f.mesh) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); } this.falling = []; for (const i of [...this.rubble.keys()]) this._dropRubble(i); for (const i of [...this.interiors.keys()]) this._dropInterior(i); for (const k of [...this.recs.keys()]) this.removeTile(k); for (const v of this.holes.value) v.set(0, 0, 0, 0); this.holeN = 0;this.holeCount.value=0; }
   /** Give building i real floors (one slab per 3.4 m storey), so breaking in means flying between storeys, not into an empty shell. */
   showInterior(i) {
     const I = this.index;
@@ -467,17 +467,16 @@ export class City {
 
   /** Punch a round hole (radius r) at a point on a wall. The oldest hole closes when there are more than MAX_HOLES. */
   holeAt(x, y, z) { for (const v of this.holes.value) if (v.w > 0 && (x - v.x) ** 2 + (y - v.y) ** 2 + (z - v.z) ** 2 < (v.w * 0.95) ** 2) return true; return false; }
-  addHole(p, r) { this.holes.value[this.holeN++ % MAX_HOLES].set(p[0], p[1], p[2], r); }
+  addHole(p, r) { this.holes.value[this.holeN++ % MAX_HOLES].set(p[0], p[1], p[2], r);this.holeCount.value=Math.min(MAX_HOLES,this.holeN); }
 
-  *_build(rec, detail) {
+  *_build(rec, detail, hx=rec.b.cx,hz=rec.b.cz,preview=false) {
+    preview=preview&&this.stats.cells===0;
     const { cx, cz, x0, z0, x1, z1, r } = rec.b, a = rec.tile.arrays, I = this.index; if (rec.due) this._decks(rec);
     const all = []; for (let i = rec.blk.start; i < rec.blk.start + rec.blk.n; i++) if (I.valid[i]) all.push(i);
     const ids = detail === 0 ? all : all.filter((i) => { const b = 4 * i; return I.top[i] - I.bot[i] >= 36 || (I.bb[b + 2] - I.bb[b]) * (I.bb[b + 3] - I.bb[b + 1]) >= 1500; });
     const parts = [], districts = photoDistrictsForTile(this.frame, rec.b);
-    for (let s = 0; s < ids.length; s += 350) { parts.push(buildBuildings(I, ids.slice(s, s + 350), { cx, cz, frame: this.frame, districts })); yield 'buildings'; }
-    const bgeo = parts.length ? concat(parts) : null;
-    const group = new THREE.Group();
-    const mk = (geo, mat, indexed) => {
+    if(preview)ids.sort((i,j)=>{const a=4*i,b=4*j;return Math.hypot((I.bb[a]+I.bb[a+2])*.5-hx,(I.bb[a+1]+I.bb[a+3])*.5-hz)-Math.hypot((I.bb[b]+I.bb[b+2])*.5-hx,(I.bb[b+1]+I.bb[b+3])*.5-hz)});
+    const mk = (geo, mat, indexed,group) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(geo.pos, 3));
       g.setAttribute('color', new THREE.BufferAttribute(geo.col, 3, true));
@@ -492,35 +491,47 @@ export class City {
       group.add(m);
       return m;
     };
-    const cell = { detail, group, ranges: null, slot: null, orig: null, bMesh: null };
-    if (bgeo && bgeo.idx.length) { cell.bMesh = mk(bgeo, this.matB, true); cell.ranges = bgeo.ranges; cell.slot = new Map(ids.map((id, k) => [id, k])); }
+    const buildingCell=(bgeo,list,isPreview=false)=>{
+      const group=new THREE.Group(),cell={detail,group,ranges:null,slot:null,orig:null,bMesh:null,preview:isPreview};
+      if(bgeo&&bgeo.idx.length){if(isPreview)bgeo={...bgeo,idx:bgeo.idx.slice()};cell.bMesh=mk(bgeo,this.matB,true,group);cell.ranges=bgeo.ranges;cell.slot=new Map(list.map((id,k)=>[id,k]));}
+      return cell;
+    };
+    const batch=PC_FAST?110:350;
+    for(let s=0;s<ids.length;s+=batch){
+      parts.push(buildBuildings(I,ids.slice(s,s+batch),{cx,cz,frame:this.frame,districts}));
+      if(preview&&s===0&&ids.length>batch)yield {phase:'preview',cell:buildingCell(parts[0],ids.slice(0,batch),true)};
+      else yield 'buildings';
+    }
+    const bgeo=parts.length?concat(parts):null,cell=buildingCell(bgeo,ids),group=cell.group;
+    const mesh=(geo,mat,indexed)=>mk(geo,mat,indexed,group);
     yield {phase:'mesh',cell};
     if(rec.segs.length){
       const ll=rec.b.ll??{south:rec.tile.origin?.lat??0,north:rec.tile.origin?.lat??0,west:rec.tile.origin?.lon??0,east:rec.tile.origin?.lon??0};
       const region=regionAt((ll.north+ll.south)/2,(ll.west+ll.east)/2);
       // near blocks: roads in strips, a strip per frame (each strip clips the same roads to its own slice)
-      const rStrips = detail === 0 ? 8 : 1, rw = (rec.b.x1 - rec.b.x0) / rStrips, rparts = [];
+      const rStrips = detail === 0 ? (PC_FAST?12:8) : 1, ordered=orderedRoadSegments(a,rec.segs), rw = (rec.b.x1 - rec.b.x0) / rStrips, rparts = [];
       for (let k = 0; k < rStrips; k++) {
         const bx0 = rec.b.x0 + k * rw, bounds = rStrips === 1 ? rec.b : { ...rec.b, x0: bx0, x1: k === rStrips - 1 ? rec.b.x1 : bx0 + rw };
-        rparts.push(buildRibbons(a,rec.segs,{cx,cz,countryId:region.id,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,noPier:rec.noPier,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds}));
+        rparts.push(buildRibbons(a,rec.segs,{cx,cz,countryId:region.id,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,noPier:rec.noPier,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds,ordered}));
         if (rStrips > 1) yield 'roads';
       }
       const rg = rparts.length === 1 ? rparts[0] : { ...joinIndexed(rparts), deck: joinIndexed(rparts.map((r) => r.deck)) };
-      cell.piers=rparts.flatMap((r)=>r.piers); if(rg.idx.length)cell.roads=mk(rg,this.matRoad,true);
-      if(rg.deck.idx.length)cell.bridgeWalls=mk(rg.deck,this.matF,true);
-      if (rec.known?.length && rec.bridges?.length) { const w = tileWorks(rec, this.groundAt, this.bridgeBedAt, (p) => halfWidth(a, p), detail === 0); cell.works = w.sites; cell.solids = w.solids; if (w.idx.length) { const m = cell.worksMesh = mk(w, this.matF, true); m.geometry.boundingSphere.radius += 1200; m.castShadow = detail === 0; } }
+      cell.piers=rparts.flatMap((r)=>r.piers); if(rg.idx.length)cell.roads=mesh(rg,this.matRoad,true);
+      if(rg.deck.idx.length)cell.bridgeWalls=mesh(rg.deck,this.matF,true);
+      if (rec.known?.length && rec.bridges?.length) { const w = tileWorks(rec, this.groundAt, this.bridgeBedAt, (p) => halfWidth(a, p), detail === 0); cell.works = w.sites; cell.solids = w.solids; if (w.idx.length) { const m = cell.worksMesh = mesh(w, this.matF, true); m.geometry.boundingSphere.radius += 1200; m.castShadow = detail === 0; } }
     }
     yield {phase:'roads',cell};
     const all2 = (prefix) => { const n = a[prefix + '_poly'].length - 1, o = []; for (let k = 0; k < n; k++) o.push(k); return o; };
-    const pw = detail>0 ? [] : all2('p'); // real aerial photo underneath: its own grass, trees and sand beat flat colour
+    const pw = detail>0 ? [] : all2('p'),parkParts=[]; // real aerial photo underneath: its own grass, trees and sand beat flat colour
     for(let q=0;q<pw.length;q+=8){ // a few polygons at a time, each in strips: one big park draped at once stalled a frame
       for(let k=0;k<4;k++){
         const px0=x0+k*(x1-x0)/4, px1=k===3?x1:x0+(k+1)*(x1-x0)/4;
         const pg=buildFlatPolys(a,"p",pw.slice(q,q+8),{cx,cz,x0:px0,z0,x1:px1,z1,groundAt:this.groundAt,lift:.016,flat:false,surfaceStep:NEAR_SURFACE_STEP});
-        if(pg.pos.length)(cell.parks||=([])).push(mk(pg,this.matF,false));
+        if(pg.pos.length)parkParts.push(pg);
         yield 'parks';
       }
     }
+    const parks=joinFlat(parkParts);if(parks)cell.parks=[mesh(parks,this.matF,false)];
     yield 'parks-done';
     const ww = all2('w'); // draped, not flat: lakes and rivers inland sit well above sea level
     if (ww.length) {
@@ -537,7 +548,7 @@ export class City {
         yield 'water';
       }
       const wg = joinFlat(parts);
-      if (wg) cell.waterMesh = mk(wg, this.matWater ?? this.matF, false);
+      if (wg) cell.waterMesh = mesh(wg, this.matWater ?? this.matF, false);
     }
     return cell;
   }
@@ -571,7 +582,7 @@ export class City {
   _publishCell(rec,cell){
     if(rec.cell===cell)return;
     this._dropCell(rec);rec.cell=cell;this.group.add(cell.group);
-    this.stats.cells++;this.renderVersion++;
+    this.stats.cells++;this.renderVersion++;this.onVisibleCell?.(rec);
     for(const id of cell.slot?cell.slot.keys():[])if(!this.index.alive[id]){
       this._hideIn(cell,id);
       if(!rec.quiet?.has(id)&&!this.falling.some(f=>f.i===id))this.addRubble(id);
@@ -593,7 +604,7 @@ export class City {
       // Keep an in-progress same-detail reseat alive across frame budgets.
       // Cancelling it here left streets on the old coarse terrain indefinitely.
       if (cur && cur.detail === detail && !rec.dirty && !rec.task) continue;
-      if (!rec.task || rec.task.detail !== detail || rec.dirty) { rec.task = { gen: this._build(rec, detail), detail }; rec.dirty = false; }
+      if (!rec.task || rec.task.detail !== detail || rec.dirty) { rec.task = { gen: this._build(rec, detail, hx,hz,PC_FAST&&!this.stats.cells&&!rec.cell), detail }; rec.dirty = false; }
       work.push({ rec, d });
     }
     work.sort((a, b) => a.d - b.d);
@@ -606,7 +617,7 @@ export class City {
           break;
         }
         if(r2.value?.cell){
-          if(!rec.cell && r2.value.cell.group.children.length)this._publishCell(rec,r2.value.cell);
+          if((!rec.cell||rec.cell.preview&&r2.value.phase==='mesh')&&r2.value.cell.group.children.length)this._publishCell(rec,r2.value.cell);
           if(rec.cell===r2.value.cell&&r2.value.phase==='roads'){
             delete rec.cell.stamp;this.renderVersion++;
           }

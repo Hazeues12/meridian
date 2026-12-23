@@ -11,7 +11,8 @@ import { build } from 'esbuild';
 import {readPack,writePack} from '../src/data/pack.js';
 import {encodeLaunchWorld} from '../src/data/world-launch.js';
 import {BakedTiles} from '../src/data/bakedtiles.js';
-import {makeNycLaunch} from '../src/data/nyc-launch.js';
+import {makeNycLaunch,NYC_LAUNCH} from '../src/data/nyc-launch.js';
+import {tileBounds} from '../src/core/tiles.js';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
@@ -116,9 +117,14 @@ else {
   hostedAssets=[engine,survey,worker,nycLaunchPath];
   // Decode the global map in parallel with the engine. Optional surveys start
   // after the first above-ground game frame (or immediately for a saved dive).
+  const launchBounds=tileBounds(NYC_LAUNCH.x,NYC_LAUNCH.y,NYC_LAUNCH.z);
   data=`window.__MERIDIAN_HOSTED__=true;
 window.__MERIDIAN_DATA__={world:{url:"${worldPath}"},nyc:{url:"data/nyc.pack.z",lazy:true},nycLaunch:{url:"${nycLaunchPath}",timeout:10000}};
 window.__MERIDIAN_WORLD_READY__=new Promise((resolve,reject)=>{let w,t;const done=(err,value)=>{clearTimeout(t);w?.terminate();err?reject(err):resolve(value)};try{w=new Worker("${worker}");w.onmessage=e=>done(e.data.error?Error(e.data.error):null,e.data.world);w.onerror=()=>done(Error("Launch worker unavailable"));t=setTimeout(()=>done(Error("Launch worker timed out")),20000);w.postMessage(new URL("${worldPath}",document.baseURI).href)}catch(e){done(e)}});window.__MERIDIAN_WORLD_READY__.catch(()=>{});
+try{const saved=JSON.parse(localStorage.getItem('meridian.save.v1')||'null'),h=saved?.hero||{lat:40.758,lon:-73.9855},b=${JSON.stringify(launchBounds)};
+if(h.lat>=b.south&&h.lat<=b.north&&h.lon>=b.west&&h.lon<b.east&&!saved?.world?.destroyed?.some(k=>typeof k!=='string')){
+ const r=window.__MERIDIAN_DATA__.nycLaunch;r.request=window.__MERIDIAN_WORLD_READY__.catch(()=>null).then(()=>fetch(r.url,{priority:'high',signal:AbortSignal.timeout(10000)}));r.request.catch(()=>{});
+}}catch{}
 window.__MERIDIAN_SURVEY_START__=()=>fetch("${survey}",{priority:"low"}).then(r=>r.ok?r.json():null).catch(()=>null);`;
 }
 if (!WEB) { const near = fs.readdirSync('public/street').filter(f => /^(150|151)-(191|192|193)\.bin$/.test(f)); data += 'window.__MERIDIAN_STREET__=' + JSON.stringify(Object.fromEntries(near.map(f => [f.slice(0, -4), fs.readFileSync('public/street/' + f).toString('base64')]))) + ';'; } // New York's street furniture works without a network
@@ -138,6 +144,6 @@ if(WEB) {
   const template=fs.readFileSync('src/offline/sw.template.js','utf8');
   const h=createHash('sha256').update(template);
   for(const name of files) h.update(name).update(fs.readFileSync(dir+name));
-  fs.writeFileSync(dir+'sw.js',template.replace('__OFFLINE_RELEASE__',JSON.stringify(h.digest('hex').slice(0,20))).replace('__OFFLINE_FILES__',JSON.stringify(files)));
+  fs.writeFileSync(dir+'sw.js',template.replace('__OFFLINE_RELEASE__',JSON.stringify(h.digest('hex').slice(0,20))).replace('__OFFLINE_FILES__',JSON.stringify(files)).replace('__OFFLINE_CORE__',JSON.stringify(['index.html',...hostedAssets,worldPath])));
 }
 console.log(`${out}: ${(html.length / 1e6).toFixed(1)} MB (js ${(js.length / 1e3).toFixed(0)} KB)`);

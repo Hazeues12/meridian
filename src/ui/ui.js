@@ -42,7 +42,7 @@ import { FIELD, MISSION_KM, MISSION_SECONDS } from '../sim/crises.js';
 import { SHELLS, VEHICLES, makeVehicle, fire, status as vstatus, penetration } from '../sim/military.js';
 import { PARTS } from '../sim/fortress.js';
 import { DEBT_CAP } from '../sim/life.js';
-import { TOUCH } from '../core/device.js';
+import { TOUCH,PC_FAST,setPcDetail } from '../core/device.js';
 import { haversine } from '../core/geo.js';
 import { US_STATES } from '../config/states.js';
 import { QUALITY } from '../world/quality.js';
@@ -605,6 +605,12 @@ export class UI {
 
   _tStatus(b) {
     const g = this.g, s = g.state;
+    const perf=g.performanceStatus?.();
+    if(perf)b.append(h('h3',{},'Performance on this device'),h('div',{},perf.samples?perf.fps.toFixed(1)+' FPS recently · 90th-percentile frame '+perf.p90FrameMs.toFixed(0)+' ms':'Playing a few seconds will collect frame readings.'),
+      h('div',{class:'muted'},perf.preset+' · '+Math.round(perf.resolution*100)+'% pixel ratio · '+perf.drawCalls+' draw calls'),
+      h('div',{class:'muted'},'Graphics device: '+perf.gpu),
+      perf.softwareRenderer?h('div',{class:'muted'},'This browser is using CPU-based graphics. Turn on hardware/graphics acceleration in Chrome or Edge settings, then restart the browser.'):null,
+      h('button',{onclick:()=>{const report=JSON.stringify(g.performanceStatus(),null,2);navigator.clipboard?.writeText(report).then(()=>this.toast('Performance report copied',3),()=>this.toast(report.slice(0,300),8));}},'Copy performance report'));
     b.append(h('p', { class: 'muted' }, 'What is playable now and what is reduced or missing. “Live” works; “partial” is a smaller version; “stub” is not connected.'));
     for (const st of [...STATUS].sort((a, c) => STATUS_ORDER[a.status] - STATUS_ORDER[c.status])) b.append(h('div', { class: 'row' }, h('span', { class: `tag ${st.status}` }, st.status), h('b', {}, st.name), h('span', { class: 'muted' }, st.note)));
     const census=g.liveCrowds?.lookup(s.hero.lat,s.hero.lon);
@@ -747,12 +753,14 @@ export class UI {
     b.append(h('p',{class:'muted'},'Faroe elevation produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. ', h('a',{href:'https://registry.opendata.aws/copernicus-dem/',target:'_blank',rel:'noopener noreferrer'},'Source and license')));
     b.append(h('h3', {}, 'Memory'), row(h('span', {}, lightOn ? 'Lighter mode is on: a smaller area loads around you.' : 'Lighter mode is off.'), h('button', { onclick: () => { CrashWatch.setLight(!lightOn); this.toast('Restart the game for this to take effect', 4); this.renderMenu(); } }, lightOn ? 'Turn off' : 'Turn on')));
     if (crashes.length) b.append(row(h('span', { class: 'muted' }, `${crashes.length} unexpected close${crashes.length > 1 ? 's' : ''} recorded on this device.`), h('button', { onclick: () => { const t = JSON.stringify(crashes); navigator.clipboard?.writeText(t).then(() => this.toast('Copied: paste it to your developer', 3), () => this.toast(t.slice(0, 300), 10)); } }, 'Copy crash notes')));
+    if(!TOUCH)b.append(h('h3',{},'PC performance'),h('div',{class:'muted'},PC_FAST?'Fast PC mode is active: fewer distant meshes, smaller terrain and adaptive traffic. Nearby maps and gameplay remain available.':'Full-detail PC mode is active: larger rendering range and more detail. Use Performance if the game stutters.'),
+      row(...[[true,'Performance (recommended)'],[false,'Full detail']].map(([fast,label])=>h('button',{class:fast===PC_FAST?'on':'',onclick:()=>{if(fast===PC_FAST)return;if(!setPcDetail(fast))return this.toast('Could not save the setting',4);g.save();const url=new URL(location.href);url.searchParams.delete('perf');location.replace(url.href);}},label))));
     b.append(h('h3', {}, 'Your hero'), row(h('b', {}, ch?.name || 'Paragon'), h('button', { onclick: () => { this.setOpen?.(null); g.creator?.show(); } }, 'Change hero type, name or colours')));
     b.append(h('h3', {}, 'Controls'),
       row(h('button', { class: F.invertY ? 'on' : '', onclick: () => { F.invertY = !F.invertY; this._again(); } }, F.invertY ? 'Invert vertical look: on' : 'Invert vertical look: off'), h('span', { class: 'muted' }, 'Off: moving the mouse up looks up.')),
       slider('sens', 0.3, 2.5, 0.05, 'Mouse / touch look speed'), slider('turn', 0.4, 2, 0.05, 'Arrow-key turn speed'),
-      h('h3', {}, 'Graphics'), row(...QUALITY.map((q, k) => h('button', { class: g.gfx.level === k ? 'on' : '', onclick: () => { F.quality = k; g.startGraphics=null; g.gfx.set(k); g.governor?.reset(); this._again(); } }, q.name)), h('span', { class: 'muted' }, g.startGraphics?'Fast desktop startup: Low graphics until the map and frame rate settle. Choose a quality above to override.':'Low for phones and slower PCs · Medium adds sun shadows and reflections · High adds sharper shadows and glowing windows at night.')),
-      row(h('label', {}, h('input', { type: 'checkbox', checked: F.autoRes !== false, onchange: (e) => { F.autoRes = e.target.checked; if (g.governor) { g.governor.enabled = F.autoRes; if (!F.autoRes) {g.startGraphics=null;g.gfx.set(F.quality??1);g.governor.reset();} } } }), ' Steady frame rate (lowers the resolution a little when the game falls behind)'), h('span', { class: 'muted' }, g.governor && g.governor.step ? `now at ${Math.round(100 * [1, 0.85, 0.72, 0.6, 0.5][g.governor.step])}% resolution` : '')),
+      h('h3', {}, 'Graphics'), row(...QUALITY.map((q, k) => h('button', { class: g.gfx.level === k ? 'on' : '', ...(PC_FAST&&k>0?{disabled:true,title:'Switch to Full detail first'}:{}), onclick: () => { F.quality = k; g.startGraphics=null; g.gfx.set(k); g.governor?.reset(); this._again(); } }, q.name)), h('span', { class: 'muted' }, PC_FAST?'Performance keeps Low graphics to reduce GPU load. Switch to Full detail to enable Medium or High.':g.startGraphics?'Fast desktop startup: Low graphics until the map and frame rate settle. Choose a quality above to override.':'Low for phones and slower PCs · Medium adds sun shadows and reflections · High adds sharper shadows and glowing windows at night.')),
+      row(h('label', {}, h('input', { type: 'checkbox', checked: PC_FAST||F.autoRes !== false, ...(PC_FAST?{disabled:true}:{}), onchange: (e) => { F.autoRes = e.target.checked; if (g.governor) { g.governor.enabled = F.autoRes; if (!F.autoRes) {g.startGraphics=null;g.gfx.set(PC_FAST?0:F.quality??1);g.governor.reset();} } } }), ' Steady frame rate (lowers the resolution a little when the game falls behind)'), h('span', { class: 'muted' }, g.governor && g.governor.step ? `now at ${Math.round(100 * [1, 0.85, 0.72, 0.6, 0.5][g.governor.step])}% resolution` : '')),
       h('h3', {}, 'Meridian maps'),
       h('div', { class:'muted' }, 'The world and 3D city use open map data.'),
       h('h3', {}, 'Buildings'),
@@ -1079,7 +1087,7 @@ export class UI {
       }},'Clear saved areas');
       this._offlineRow=h('div',{style:'margin:8px 0'},download,area,clear,status,offline,saved,counter);
       void refreshCount();
-      offlineStatus().then(s=>{if(s?.ready){download.textContent='Offline pack ready';download.disabled=true;offline.textContent='Offline game pack ready · '+s.files+' files verified. Other locations may need internet.';}else if(s?.missing){download.textContent='Repair offline pack';offline.textContent=s.missing+' game files missing. Reconnect and repair before playing offline.';}}).catch(()=>{});
+      offlineStatus().then(s=>{if(s?.ready){download.textContent='Offline pack ready';download.disabled=true;offline.textContent='Offline game pack ready · '+s.files+' files verified. Other locations may need internet.';}else if(s?.missing&&!s.core){download.textContent='Repair offline pack';offline.textContent=s.missing+' game files missing. Reconnect and repair before playing offline.';}}).catch(()=>{});
     } else this._offlineRow=h('div',{class:'muted'},'Standalone build: global overview and bundled city and rural map detail are already in this file.');
     this.mapIn.replaceChildren(h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'World map'), h('button', { onclick: () => this.setOpen(null) }, TOUCH ? 'Close' : 'Close (Esc)')),
       h('div',{class:'muted'},this._mapDetail()), ...(routeCard?[routeCard]:[]),

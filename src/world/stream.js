@@ -17,7 +17,7 @@ export class WorldStream {
    */
   constructor(deps) {
     Object.assign(this, deps);
-    this.radius = deps.radius ?? 7600;
+    this.radius = deps.radius ?? 7600;this.maxInflight=deps.maxInflight??MAX_INFLIGHT;
     this.recs = new Map(); this.inflight = 0; this.frameId = 0;
     this.stats = { net: 0, baked: 0, failed: 0, buildings: 0 };
     this.lastNetError = null;
@@ -90,7 +90,7 @@ export class WorldStream {
     if (speed > 700) return;
     const target=tileKey(Z,wrapTileX(lon2tx(lon,Z),Z),lat2ty(lat,Z));
     want.sort((a,b)=>Number(b.r.key===target)-Number(a.r.key===target)||a.d-b.d);
-    for (const { r } of want) { if (this.inflight >= MAX_INFLIGHT) break; this._load(r); }
+    for (const { r } of want) { if (this.inflight >= this.maxInflight) break; this._load(r); }
     if(speed<420){this._nearbyDetail(lon2tx(lon,Z),lat2ty(lat,Z),hx,hz);if(speed<65)this._nearbyBakedRoads(target,hx,hz);}
   }
 
@@ -98,7 +98,7 @@ export class WorldStream {
   // baked buildings and playable launch; replace only roads from a successful
   // detailed tile, one nearby tile at a time. Offline fallback stays intact.
   _nearbyBakedRoads(target,hx,hz){
-    if(this.roadJob||this.inflight>=MAX_INFLIGHT-1||!this.net?.getRoads)return;
+    if(this.roadJob||this.inflight>=this.maxInflight-1||!this.net?.getRoads)return;
     const eligible=r=>r?.state==='ready'&&r.tile?.baked&&!r.roadDetail&&Date.now()>=(r.roadRetry??0);
     let next=this.recs.get(target);
     if(!eligible(next))next=this.near(hx,hz,1300).filter(eligible).sort((a,b)=>Math.hypot(a.b.cx-hx,a.b.cz-hz)-Math.hypot(b.b.cx-hx,b.b.cz-hz))[0];
@@ -271,14 +271,15 @@ export class WorldStream {
 }
 
 /** Concatenate the road arrays (and per-vertex road heights) of several tiles, for one Traffic instance. */
-export function mergeRoads(recs, roadYOf) {
+export function mergeRoads(recs,roadYOf){const gen=mergeRoadsSteps(recs,roadYOf);let r;do{r=gen.next();}while(!r.done);return r.value;}
+export function* mergeRoadsSteps(recs, roadYOf) {
   let nP = 0, nV = 0;
   for (const r of recs) { nP += r.tile.arrays.r_class.length; nV += r.tile.arrays.r_v.length / 2; }
   const r_class = new Uint8Array(nP), r_dir = new Int8Array(nP), r_flag = new Uint8Array(nP), r_walk = new Uint8Array(nP), r_drive = new Uint8Array(nP), r_vstart = new Uint32Array(nP + 1), r_v = new Float32Array(nV * 2), roadY = new Float32Array(nV);
   const r_layer=new Int8Array(nP),r_form=new Uint8Array(nP),r_lanes=new Uint8Array(nP),r_surface=new Uint8Array(nP),r_tile=new Uint16Array(nP),r_seam=new Uint8Array(nV),r_bank=new Uint8Array(nP),roadNames=new Array(nP),roadGuide=new Array(nP),roadJunctions=[];
   let p0 = 0, v0 = 0, id=0;
   for (const r of recs) {
-    const a = r.tile.arrays, n = a.r_class.length, y = roadYOf(r);
+    yield;const a = r.tile.arrays, n = a.r_class.length, y = roadYOf(r);
     r_class.set(a.r_class, p0); r_flag.set(a.r_flag, p0); if(a.r_bank)r_bank.set(a.r_bank,p0); if(a.r_dir)r_dir.set(a.r_dir,p0);
     let bounds=r.b;
     if(!bounds&&r.tile.origin&&Number.isInteger(r.tile.z)){
@@ -287,6 +288,7 @@ export function mergeRoads(recs, roadYOf) {
     }
     id++;roadJunctions.push(...(r.tile.roadJunctions??[]));
     for (let k = 0; k < n; k++) {
+      if(k%256===0)yield;
       const first=a.r_vstart[k],last=a.r_vstart[k+1]-1,j=p0+k;
       r_vstart[j]=first+v0;r_walk[j]=a.r_walk?.[k]??inferredWalk(a.r_class[k]);r_drive[j]=a.r_drive?.[k]??(canDriveClass(a.r_class[k])?1:0);
       r_layer[j]=a.r_layer?.[k]??(a.r_flag[k]===1?1:0);r_form[j]=a.r_form?.[k]??0;r_lanes[j]=a.r_lanes?.[k]??0;r_surface[j]=a.r_surface?.[k]??0;r_tile[j]=id;

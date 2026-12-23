@@ -77,7 +77,13 @@ export class Renderer {
   }
 
   render(night) {
-    if (this.composer && night > 0.25) { this.bloom.strength = 0.1 + 0.3 * night; this.composer.render(); } else this.renderer.render(this.scene, this.camera);
+    // Zero-instance leaf batches must not trigger shader/program setup.
+    // Restore visibility immediately so game state and later spawns are untouched.
+    const empty=this.emptyBatches??=[];empty.length=0;
+    this.scene.traverseVisible(o=>{if(o.isInstancedMesh&&o.count===0&&!o.children.length){empty.push(o);o.visible=false;}});
+    try{
+    if (this.q.bloom && this.composer && night > 0.25) { this.bloom.strength = 0.1 + 0.3 * night; this.composer.render(); } else this.renderer.render(this.scene, this.camera);
     this.waterLens.render(this.renderer,this.camera,this.waterTransition);
+    }finally{for(const o of empty)o.visible=true;empty.length=0;}
   }
 }
