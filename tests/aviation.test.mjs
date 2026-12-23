@@ -61,3 +61,37 @@ test('airliner is life-size with actual animated-seat placeholders and viewers c
  }
  assert.ok(v.scenery[0].view.children.some(o=>o.isInstancedMesh));
 });
+
+test('solid airliner geometry has closed wings, stabilizers and fuselage, finite window transforms',()=>{
+ const j=makeAirliner(),solid=[];j.body.traverse(o=>{if(o===j.fuselage||o.name.startsWith('Solid')||o.name==='Wingtip')solid.push(o);});
+ assert.equal(solid.length,8);
+ for(const {geometry:g,name} of solid){
+  const edges=new Map();for(let i=0;i<g.index.count;i+=3){
+   const tri=[g.index.getX(i),g.index.getX(i+1),g.index.getX(i+2)];
+   for(let k=0;k<3;k++){const [a,b]=[tri[k],tri[(k+1)%3]].sort((a,b)=>a-b),key=a+':'+b;edges.set(key,(edges.get(key)??0)+1);}
+  }
+  assert.ok([...edges.values()].every(n=>n===2),name+' must have no open edge');
+  assert.ok([...g.attributes.normal.array].every(Number.isFinite));
+  const b=g.boundingBox.getSize(new THREE.Vector3());assert.ok(Math.min(b.x,b.y,b.z)>.05,name+' must be volumetric');
+ }
+ const strips=j.body.children.filter(o=>o.name==='Cabin window strip');
+ assert.equal(strips.length,2);assert.equal(strips.reduce((n,o)=>n+o.count,0),52);
+ for(const strip of strips)assert.ok([...strip.instanceMatrix.array].every(Number.isFinite));
+ const panes=j.body.children.filter(o=>o.name==='Surface conforming cockpit windscreen');
+ assert.equal(panes.length,2);
+ for(const pane of panes){assert.ok(pane.geometry.index.count>300);assert.ok([...pane.geometry.attributes.position.array].every(Number.isFinite));}
+
+});
+test('airport preview retains passengers and independently animates wheels and fans',()=>{
+ const scene=new THREE.Scene(),frame=new Frame(AIRPORTS[0].lat,AIRPORTS[0].lon),v=new Aviation(scene,frame);
+ let p=v.preview('JFK','boarding');v.update(.02,p);
+ const j=v.jets.find(j=>j?.root.visible&&j.stairs.visible);
+ assert.ok(j);assert.equal(j.queue.length,JET.passengers);assert.equal(j.seats.length,JET.passengers);
+ p=v.preview('JFK','takeoff');v.update(.02,p);v.update(.1,p);
+ const jet=v.jets.find(j=>j?.root.visible&&j.gear.visible&&j.rollAngle>0);
+ assert.ok(jet,'actual ground roll must spin wheels');assert.equal(jet.wheels.length,6);
+ assert.ok(jet.wheels.every(w=>w.rotation.x>0&&w.rotation.y===0));
+ assert.ok(jet.fans.every(f=>f.rotation.z>0));
+ p=v.preview('JFK','cabin');v.update(.02,p);
+ assert.ok(v.jets.some(j=>j?.root.visible&&j.fuselage.material.transparent),'cabin cutaway remains intact');
+});
