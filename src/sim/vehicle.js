@@ -67,7 +67,7 @@ export class Vehicle {
     // move, then check buildings along the way
     const current=flood?Math.min(.53,flood.depth*.30):0;
     const [hx, hz] = this.heading, dx = (hx * this.v - hz * this.vLat+(flood?.vx??0)*current) * dt, dz = (hz * this.v + hx * this.vLat+(flood?.vz??0)*current) * dt;
-    const bs = env.buildings, y0 = this.y + 0.8, reach=Math.max(1.6,s.wb*.82);
+    const bs = env.buildingsActive === false ? null : env.buildings, y0 = this.y + 0.8, reach=Math.max(1.6,s.wb*.82);
     const hit = bs && (dx || dz) ? bs.raycast(this.x, y0, this.z, this.x + dx + Math.sign(dx) * reach * Math.abs(hx), y0, this.z + dz + Math.sign(dz) * reach * Math.abs(hz)) : null;
     if (hit) {
       const sp = this.speed, normalSpeed=Math.max(0,-(dx*hit.nx+dz*hit.nz)/Math.max(dt,.0001)), E = 0.5 * s.mass * normalSpeed * normalSpeed;
