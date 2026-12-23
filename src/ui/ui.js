@@ -14,7 +14,8 @@ import { POP_CREDIT, POP_SOURCE } from '../data/crowd-population.js';
 import { GB_SOURCE } from '../data/gb-traffic.js';
 import { WORLDPOP_SOURCE, WORLDPOP_CREDIT } from '../data/live-crowds.js';
 import { SHIPPING_ROUTES } from '../data/shipping-routes.js';
-import { CIRCUITS } from '../sim/aviation.js';
+import { AIRPORTS, CIRCUITS } from '../sim/aviation.js';
+import {AIRPORT_DIRECTORY_COUNT,AIRPORT_COUNTRY_COUNT,searchAirports} from '../data/airport-directory.js';
 import { WORLD_HUBS,regionAt } from '../data/world-regions.js';
 import { WILDLIFE_SITES } from '../data/wildlife-sites.js';
 import japanArrivals from '../data/japan-arrivals.json' with {type:'json'};
@@ -909,8 +910,27 @@ export class UI {
       this.toast('Airport watch: '+p.label+' · move or look to release',4);this.setOpen(null);
     };
     const board = g.aviation.sim.sample();
+    const airportSearch=h('input',{type:'search',placeholder:'Airport, city or IATA code', 'aria-label':'Search world airports', style:'width:100%;box-sizing:border-box;margin:5px 0'});
+    const airportResults=h('div',{role:'status',id:'airport-directory-results'});
+    const renderAirports=()=>{
+      const query=airportSearch.value.trim();
+      const results=searchAirports(query,12);
+      if(query.length<2){airportResults.replaceChildren();return;}
+      if(!results.length){airportResults.replaceChildren(h('p',{class:'muted'},'No matching scheduled civilian airports.'));return;}
+      airportResults.replaceChildren(...results.map(r=>{
+        const air=AIRPORTS.find(a=>a.id===r.code);
+        return h('div',{style:'margin:6px 0;padding:7px;border-bottom:1px solid #526079'},
+          h('b',{},r.code+' · '+r.name),
+          h('div',{class:'muted'},[r.city,r.countryName].filter(Boolean).join(' · ')+(air?' · Animated airport':' · Location only')),
+          h('button',{onclick:()=>go(r.lat,r.lon,r.name),'aria-label':r.code+' visit airport'},'Visit'),
+          air?h('button',{style:'margin-left:6px',onclick:()=>airWatch(air,'boarding'),'aria-label':r.code+' watch airport'},'Watch boarding'):null);
+      }));
+    };
+    airportSearch.addEventListener('input',renderAirports);
     const airportPanel = h('div',{style:'margin:8px 0'},
       h('p',{class:'muted'},'Real airport pairs, with simulated jets, boarding, taxi and flight. Not live traffic.'),
+      h('details',{style:'margin:8px 0'},h('summary',{},'Find '+AIRPORT_DIRECTORY_COUNT.toLocaleString('en-US')+' civilian airports worldwide'),
+        h('p',{class:'muted'},AIRPORT_COUNTRY_COUNT+' country/territory codes · Open OurAirports data. Location-only airports use the world map; animated operations are available for the featured airports below.'),airportSearch,airportResults),
       ...CIRCUITS.map(c=>h('details',{style:'margin:7px 0',...(c.region==='United States'?{open:''}:{})},
         h('summary',{},c.region+' · '+c.ports.join(' ↔ ')),
         ...board.filter(p=>c.ports.includes(p.from)).map(p=>h('div',{class:'muted'},p.id+' '+p.from+' → '+p.to+' · '+p.phase+' · '+p.passengers+' aboard')),

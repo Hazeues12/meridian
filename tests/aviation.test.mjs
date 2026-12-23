@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {AIRPORTS,AirTraffic,JET,LEGS,LEG_SLOT} from '../src/sim/aviation.js';
+import {AIRPORTS,CIRCUITS,AirTraffic,JET,LEGS,LEG_SLOT} from '../src/sim/aviation.js';
 import {haversine,Frame} from '../src/core/geo.js';
 import {distance} from '../src/sim/aviation-path.js';
 import {Aviation,makeAirliner} from '../src/world/aviation.js';
@@ -170,4 +170,35 @@ test('airport watch tracks the selected aircraft and immediately releases on mov
  const yaw=aim.yaw;v.trackCamera(.04,player,fs,aim,{mouseMoved:true});
  assert.equal(v.watchTarget,null);assert.equal(aim.yaw,yaw);
  v.preview(a.id,'arrival');v.trackCamera(.04,player,fs,aim,{throttle:1});assert.equal(v.watchTarget,null);
+});
+
+test('new South and Southeast Asia and Gulf airports have real mapped data and uninterrupted flight phases',()=>{
+ const ids=['DEL','BOM','SIN','KUL','DXB','DOH'];
+ for(const id of ids){
+  const a=AIRPORTS.find(a=>a.id===id);assert.ok(a,id);
+  assert.ok(a.taxi.length>=100&&a.apron.length>=4&&a.gates.length>0);
+  assert.ok(a.ops.out.length>3&&a.ops.in.length>3);
+  assert.deepEqual(a.ops.out.at(-1),a.runway.a);
+  for(const r of a.runways)assert.ok(r.width>35&&distance(r.a,r.b)>2000);
+ }
+ // Every sampled leg preserves a positive distance between both simulated
+ // aircraft. This is a game simulation, not a traffic separation service.
+ for(const c of CIRCUITS.slice(-3)){
+  let min=Infinity;
+  for(let t=0;t<c.slot;t+=4){
+   const a=c.legs[0].pose(t),b=c.legs[1].pose(t);
+   min=Math.min(min,Math.hypot(haversine(a.lat,a.lon,b.lat,b.lon),a.altitudeMSL-b.altitudeMSL));
+  }
+  assert.ok(min>80,c.region+' separation '+min);
+ }
+ // Each new airport supports all four watch modes.
+ for(const id of ids){
+  const sim=new AirTraffic();
+  for(const mode of ['boarding','cabin','takeoff','arrival']){
+   const view=sim.preview(id,mode);assert.ok(view);assert.ok(Number.isFinite(view.alt));
+   const phase={boarding:'Boarding',cabin:'Pushback',takeoff:'Takeoff roll',arrival:'On approach'}[mode];
+   const v=sim.sample().find(v=>v.phase===phase&&(mode==='arrival'?v.to===id:v.from===id));
+   assert.ok(v,id+': '+mode);
+  }
+ }
 });

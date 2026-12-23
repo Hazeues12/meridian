@@ -55,6 +55,14 @@ function build(spec){
  return data;
 }
 if(process.argv.includes('--international')){
- const intl=intlSpecs.map(build).map(a=>buildInternationalOps(a)).filter(Boolean);
- fs.writeFileSync(new URL('../src/data/intl-airports.json',import.meta.url),JSON.stringify(intl)+'\n');
+ const chosen=process.argv.find(a=>a.startsWith('--ids='))?.slice(6).split(',');
+ const intl=intlSpecs.filter(a=>!chosen||chosen.includes(a.id)).map(build).map(a=>buildInternationalOps(a)).filter(Boolean);
+ const out=new URL('../src/data/intl-airports.json',import.meta.url);
+ // A targeted refresh never deletes unrelated airports or overwrites them with empty data.
+ const existing=chosen?JSON.parse(fs.readFileSync(out,'utf8')):[];
+ const replacements=new Map(intl.map(a=>[a.id,a]));
+ const result=existing.map(a=>replacements.get(a.id)??a);
+ const known=new Set(existing.map(a=>a.id));
+ for(const a of intl)if(!known.has(a.id))result.push(a);
+ fs.writeFileSync(out,JSON.stringify(result)+'\n');
 }else fs.writeFileSync(new URL('../src/data/airports.json',import.meta.url), JSON.stringify(specs.map(build))+'\n');

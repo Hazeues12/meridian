@@ -1,6 +1,18 @@
 // Precompute connected taxi paths from mapped runway thresholds to mapped public gate points.
 import {distance, lerp} from '../src/sim/aviation-path.js';
 const clean=p=>p.map(v=>Math.round(v*100)/100);
+function insideRing(p,ring){
+ let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+  const a=ring[i],b=ring[j];
+  if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])inside=!inside;
+ }return inside;
+}
+function mappedApronPush(gate,taxi,aprons){
+ // Larger terminal concourses may have a longer stand-to-taxi connection.
+ // Accept only when the inferred point and the entire push segment are inside
+ // mapped apron polygons; do not invent a route across buildings or grass.
+ return [.35,.45,.55,.65,.75,.85,.95].every(t=>aprons.some(r=>insideRing(lerp(gate,taxi,t),r)));
+}
 function graph(lines){
  const points=[],edges=[],bins=new Map();
  const id=q=>{
@@ -45,7 +57,7 @@ export function buildInternationalOps(a){
     for(let i=0;i<points.length;i++){
      if(!Number.isFinite(dist[i])||!Number.isFinite(back[i])||dist[i]<180||back[i]<180)continue;
      const gateGap=distance(gc,points[i]);
-     if(gateGap<24||gateGap>131)continue;
+     if(gateGap<24||gateGap>170||(gateGap>131&&!mappedApronPush(gc,points[i],a.apron)))continue;
      const score=gateGap*3+depGap*2+exit.gap*4+(dist[i]+back[i])*.030;
      if(best&&score>=best.score)continue;
      const trace=(prev,i)=>{const result=[];for(;i>=0;i=prev[i])result.push(points[i]);return result;};

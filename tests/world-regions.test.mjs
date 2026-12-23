@@ -41,8 +41,8 @@ test('lane placement mirrors direction, preserves one-way roads, and car interio
  assert.ok(counts('north',3)>counts('europe',3)*2);
 });
 
-test('five non-US air circuits have mapped ground paths and run all phases independently',()=>{
- assert.equal(AIRPORTS.length,12);assert.equal(CIRCUITS.length,6);
+test('eight non-US air circuits have mapped ground paths and run all phases independently',()=>{
+ assert.equal(AIRPORTS.length,18);assert.equal(CIRCUITS.length,9);
  const a=new AirTraffic();a.update(.07);const baseline=a.sample().filter(x=>x.id.startsWith('ML'));
  for(const c of CIRCUITS.slice(1)){
   assert.ok(c.airports.every(p=>p.runways.length>=1&&p.taxi.length>=40&&p.gates.length>=1&&p.apron.length>=4));

@@ -1,3 +1,4 @@
+import {airportSurfaceAt} from './airport-surface.js';
 import {faroeElevation} from '../data/local/faroe-elevation.js';
 import {chicagoRiverLevel} from './chicago-water.js';
 import {WATER} from '../data/water-types.js';
@@ -92,6 +93,12 @@ export class HeightField {
     return low < h && this.mapWater?.(lat, lon) > 0 ? low : h;
   }
   _height(lat, lon) {
+    const airport=airportSurfaceAt(lat,lon);
+    if(airport?.weight>=.999)return airport.height;
+    const natural=this._naturalHeight(lat,lon);
+    return airport?natural+(airport.height-natural)*airport.weight:natural;
+  }
+  _naturalHeight(lat, lon) {
     const river=chicagoRiverLevel(lat,lon);
     if(river!=null&&this.mapWater?.(lat,lon)===WATER.RIVER)return river-.19;
     // Coarse global elevation can place positive-height land in narrow coastal
