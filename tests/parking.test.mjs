@@ -16,3 +16,24 @@ test('lane arrows only point where a road goes', () => {
   assert.deepEqual(laneTurns(j, S, { side: 1 }), ['S', 'SR']); assert.deepEqual(laneTurns(j, N, { side: 1 }), ['LS', 'S']); assert.deepEqual(laneTurns({ ...j, arms: [S, E] }, S, { side: 1 }), ['R', 'R']); assert.deepEqual(laneTurns({ ...j, arms: [S, N, { ...E, oneway: true, inbound: true }] }, S, {}), ['S', 'S']);
   const r = arrowRects(j, S, { side: 1 }).flat(); assert.ok(r.every(([x, z]) => x > 0 && x < 7 && z > 10 && z < 25), 'on the driving side, before the line'); assert.ok(arrowRects(j, S, { side: -1 }).flat().every(([x]) => x < 0));
 });
+
+test('parking footprints preserve the whole travel lane and the pedestrian path', async()=>{
+  const {parkingPoints,parkingOverlap}=await import('../src/sim/parking.js');
+  const T=net(), cars=kerbSpaces(T,0,0,200,1);
+  for(const q of cars.filter(q=>Math.abs(q.hx)>.5)){
+    for(const [x,z] of parkingPoints(q,6,2.7))assert.ok(Math.abs(z)>=3+2.1);
+  }
+  assert.ok(cars.every((q,i)=>cars.slice(0,i).every(p=>!parkingOverlap(p,q))));
+  const rejected=kerbSpaces(T,0,0,200,1,1,400,(x,z,q)=>parkingPoints(q).every(([a,b])=>a>30));
+  assert.ok(rejected.length>0&&rejected.every(q=>parkingPoints(q).every(([a])=>a>30)));
+});
+test('empty lots have a fixed cap and unique paint boundaries; diagonal overlapping bays are rejected',async()=>{
+  const {parkingOverlap}=await import('../src/sim/parking.js');
+  const aisles=[[{x:0,z:0},{x:120,z:0}],[{x:0,z:11},{x:120,z:11}]];
+  const empty=lotSpaces(aisles,40,0,200,0,()=>true,20),full=lotSpaces(aisles,40,0,200,1,()=>true,20);
+  assert.equal(empty.bays.length,20);assert.equal(empty.spaces.length,0);
+  assert.deepEqual(empty.lines,full.lines);assert.ok(full.bays.every((q,i)=>full.bays.slice(0,i).every(p=>!parkingOverlap(q,p))));
+  const keys=full.lines.map(l=>[l.slice(0,2).map(v=>Math.round(v*10)).join(','),l.slice(2).map(v=>Math.round(v*10)).join(',')].sort().join('|'));
+  assert.equal(new Set(keys).size,keys.length);
+  assert.ok(parkingOverlap({x:0,z:0,hx:1,hz:0},{x:2.9,z:2,hx:0,hz:1}));
+});
