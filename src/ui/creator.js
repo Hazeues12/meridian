@@ -27,7 +27,7 @@ const CSS = `
 #mcreate .go{position:fixed;right:22px;bottom:20px;width:min(396px,calc(100% - 44px));padding:15px;border:none;border-radius:14px;background:#f0c24b;color:#141414;font:700 16px system-ui,sans-serif;cursor:pointer;pointer-events:auto;box-shadow:0 6px 24px #0008}
 #mcreate .panel::after{content:'';position:fixed;right:0;bottom:0;width:min(440px,100%);height:96px;background:linear-gradient(180deg,rgba(6,10,20,0),rgba(6,10,20,.96) 45%);pointer-events:none}
 #mcreate .note{font-size:11px;opacity:.55;margin-top:14px}
-@media (max-width:620px){#mcreate .panel{background:linear-gradient(180deg,rgba(6,10,20,0) 0,rgba(6,10,20,.88) 34%);padding-top:38vh}
+@media (max-width:620px){#mcreate .panel{align-self:flex-end;height:63%;background:linear-gradient(180deg,rgba(6,10,20,0) 0,rgba(6,10,20,.8) 28px,rgba(6,10,20,.92) 40%);padding-top:26px}
 #mcreate .grid{grid-template-columns:1fr 1fr 1fr}#mcreate .card span{display:none}#mcreate .card{min-height:0;padding:9px 6px;text-align:center}}
 `;
 
@@ -46,9 +46,10 @@ export class Creator {
   }
 
   _render() {
+    const top = this.el.querySelector('.panel')?.scrollTop ?? 0; queueMicrotask(() => { const p = this.el.querySelector('.panel'); if (p) p.scrollTop = top; }); // stay where you were in the list
     const d = this.draft, a = ARCHETYPE[d.archetype];
     this.el.innerHTML = `<div class="panel"><h1>Create your hero</h1><p class="sub">Choose what kind of hero you are. You can change this later from Menu → Options. ${TOUCH?'After starting, use the left stick and drag the open screen to look around. Open Map to travel, or Menu → Controls for training.':'After starting, use WASD or arrow keys to move. Open M for the map or Tab → Controls for training.'}</p>
-      <div class="about"><b>${a.name}: ${a.kind}</b><br>${a.blurb}<div class="k">${a.controls}</div></div>
+      <div class="about"><b>${a.name}: ${a.kind}</b><br>${a.blurb}${TOUCH ? '' : `<div class="k">${a.controls}</div>`}</div>
       <div class="grid">${ARCHETYPES.map((x) => `<button class="card${x.id === d.archetype ? ' on' : ''}" data-id="${x.id}"><b><i class="sw" style="background:${hex(x.colors.suit)}"></i>${x.name}</b><span>${x.kind}</span></button>`).join('')}</div>
       <label for="mcname">Hero name</label><input id="mcname" type="text" maxlength="24" value="${escapeHTML(d.name)}">
       <label>Colours</label><div class="cols"><div><input type="color" data-c="suit" value="${hex(d.colors.suit)}">Suit</div><div><input type="color" data-c="accent" value="${hex(d.colors.accent)}">Trim</div><div><input type="color" data-c="cape" value="${hex(d.colors.cape)}">Cape</div></div>
@@ -58,7 +59,7 @@ export class Creator {
       <label>Body</label><div class="cols">${pick('body', [['a', 'Broad'], ['b', 'Curved']], d.body)}</div>
       <label>Build</label><div class="cols">${['slim', 'athletic', 'heavy'].map((b) => `<div><button class="build" data-build="${b}" style="width:100%;padding:9px 0;border-radius:10px;border:1.5px solid ${d.build === b ? '#f0c24b' : 'rgba(255,255,255,.2)'};background:rgba(255,255,255,.05);color:#fff;font:inherit">${b[0].toUpperCase() + b.slice(1)}</button></div>`).join('')}</div>
       <label for="mcheight">Height: <span id="mchv">${Math.round(1.88 * d.height * 100)} cm</span></label><input id="mcheight" type="range" min="0.88" max="1.12" step="0.01" value="${d.height}" style="width:100%">
-      <p class="note">Every hero here is an original character. More hero types are on the way.</p></div>
+      <p class="note">Every hero here is an original character.</p></div>
       <button class="go">Start as ${escapeHTML(d.name)}</button>`;
     this.el.querySelectorAll('.card').forEach((b) => b.onclick = () => { // a new type brings its own default name and colours
       const keepName = d.name !== ARCHETYPE[d.archetype].name;

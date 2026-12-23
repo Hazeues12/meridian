@@ -98,7 +98,7 @@ export class Avatar {
           .replace('#include <color_fragment>', `vec3 col_ = uSuit; float rough_ = .6, cloth_ = 0., metal_ = 0., glow_ = 0., ax_ = abs(vRest.x); { ${PAINT[paint]} } float near_ = 1. - smoothstep(.6, 3., length(vViewPosition)); col_ *= 1. - cloth_ * near_ * .16 * step(.5, fract((vRest.x + vRest.y) * 180.)) * step(.5, fract((vRest.y - vRest.x) * 180.)); diffuseColor.rgb = col_;`)
           .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(rough_, .3, metal_);')
           .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal_ * .55;')
-          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += col_ * glow_ + (col_ * .09 + .004) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.5);'); // cloth catches light at its edge
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += col_ * glow_ + col_ * .2 + vec3(.010, .012, .015) + (col_ * .12 + .006) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.5);'); // cloth catches light at its edge
       };
       mat.customProgramCacheKey = () => 'hero-' + paint;
       const m = skin ? new THREE.SkinnedMesh(partGeometry(name, left), mat) : new THREE.Mesh(partGeometry(name), mat); m.position.set(...at); m.frustumCulled = false; m.castShadow = true; parent.add(m);

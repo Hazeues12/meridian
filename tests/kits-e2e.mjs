@@ -57,7 +57,7 @@ try {
 
   // tidecaller swims fast
   await page.evaluate(() => { window.__as('tidecaller'); const g = window.__meridian, p = g.frame.toLocal(40.70, -74.03); Object.assign(g.fs, { x: p.x, z: p.z, y: -5, vx: 0, vy: 0, vz: 0, mode: 'fly', tier: 4 }); g.aim.yaw = 0; g.aim.pitch = 0; window.__inp = { throttle: 1 }; });
-  await step(90); f = await fs(); assert.ok(f.h > 200, 'swim ' + f.h); log(`tidecaller swims ${Math.round(f.h)} m/s`);
+  await step(40); f = await fs(); assert.ok(f.h > 200, 'swim ' + f.h); log(`tidecaller swims ${Math.round(f.h)} m/s`);
 
   // paragon unchanged
   await page.evaluate(() => { window.__as('paragon'); window.__flat(); window.__inp = { toggleFly: true }; }); await step(1); await page.evaluate(() => { window.__inp = { throttle: 1 }; }); await step(30);
