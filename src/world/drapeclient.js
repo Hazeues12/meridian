@@ -19,9 +19,10 @@ export class DrapeClient {
       const w=this.w;
       w.onmessage=e=>{
         if(answerWorker(w,e.data))return;
-        if(w!==this.w){e.data.bitmap?.close?.();return;}
+        if(w!==this.w){e.data.bitmap?.close?.();e.data.glow?.close?.();return;}
         const p=this.pending.get(e.data.id);
-        if(!p){e.data.bitmap?.close?.();return;}
+        if(!p){e.data.bitmap?.close?.();e.data.glow?.close?.();return;}
+        if(e.data.preview){if(p.preview)p.preview(e.data);else e.data.bitmap?.close?.();return;}
         this.pending.delete(e.data.id);clearTimeout(p.timer);
         if(e.data.aerial&&e.data.aerial!=='none')this.aerialState=e.data.aerial;
         e.data.error?p.rej(new Error(e.data.error)):p.res(e.data);
@@ -39,7 +40,7 @@ export class DrapeClient {
   recenter(){
     this._stop(new Error('Map frame changed'));this.aerialState='none';this._start();
   }
-  paint(job){
+  paint(job,preview=null){
     if(!this.ok)return Promise.reject(new Error('no drape worker'));
     const id=++this.seq;
     return new Promise((res,rej)=>{
@@ -49,7 +50,7 @@ export class DrapeClient {
           this._stop(new Error('Map painting timed out'));this._start();
         }
       },this.timeout);
-      this.pending.set(id,{res,rej,timer});
+      this.pending.set(id,{res,rej,timer,preview});
       try{this.w.postMessage({id,aerial:this.aerial,...job,base:starterMapBase()});}
       catch(e){this._stop(e);}
     });

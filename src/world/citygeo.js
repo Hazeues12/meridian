@@ -100,7 +100,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
   let nv = 0, ni = 0;
   const ring = [];
   for (let k = 0; k < ids.length; k++) {
-    const i = ids[k];
+    const i = ids[k],originalId=(index.slotBase??0)+i;
     const o = index.vo[i], n = index.vn[i];
     if (!index.alive[i] || n < 3) continue;
     const start = ni;
@@ -118,7 +118,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const taggedRoof=!!(arch?.[0]||mappedRoofColor),paintRoof=taggedRoof||!!local?.flatRoofs;
     const ll = frame && (local || style === 2) ? frame.toLL(xMid,zMid) : null;
     // Geographic seed, not the index slot (which changes on tile reload).
-    const seed = ll ? Math.round(ll.lat*1e5)*31 + Math.round(ll.lon*1e5)*17 : i;
+    const seed = ll ? Math.round(ll.lat*1e5)*31 + Math.round(ll.lon*1e5)*17 : originalId;
     // Keep the existing warm-climate exception local to southern US homes;
     // latitude alone used to assign this palette to the entire Southern Hemisphere.
     const usSouth = ll && ll.lat >= 24 && ll.lat <= 31.5 && ll.lon >= -115 && ll.lon <= -80;
@@ -149,7 +149,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
       }
     }
     const wallTop = gable ? top-gable.rh : hip?top-hip.rh:top;
-    const [r, g, b] = sourceLinearColor(arch?.[3])??(index.col[i]?paletteColor(i,height,index.col[i]):facadeColors[arch?.[5]]??(local?local.walls[Math.floor(hash(seed+19)*local.walls.length)]:paletteColor(i,height,0)));
+    const [r, g, b] = sourceLinearColor(arch?.[3])??(index.col[i]?paletteColor(originalId,height,index.col[i]):facadeColors[arch?.[5]]??(local?local.walls[Math.floor(hash(seed+19)*local.walls.length)]:paletteColor(originalId,height,0)));
     if(plan){
       const roofRgb=mappedRoofColor??roofColor,wallRgb=[r,g,b];
       const V=(x,y,z,rgb,styleCode)=>{const v=nv++;pos.set([x-cx,y,z-cz],v*3);col.set(rgb,v*3);bh.set([bot,height,styleCode],v*3);idx[ni++]=v;};

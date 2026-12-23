@@ -194,9 +194,14 @@ export class WorldStream {
     const fid = this.frameId, origin = { lat: this.frame.lat0, lon: this.frame.lon0 };
     r.state = 'loading'; this.inflight++;
     try {
+      // Start the exact height request concurrently with the vector request.
+      // Baked NYC already owns the correct grid, so don't wait on remote DEM.
+      const ownBake=this.baked?.full(r.x,r.y)||this._launchFor(r);
+      const heightWait=!ownBake&&this.elev?.cancelPending?this.elev.ready(r.b.ll):null;
+      heightWait?.catch(()=>{});
       const tile = await this._fetch(r, origin);
       if(fid!==this.frameId||this.recs.get(r.key)!==r)return; // do not start old-city elevation after travel
-      if (!tile.baked && this.elev) await this.elev.ready(r.b.ll); // real ground before buildings get their bases
+      if (!tile.baked && this.elev) await (heightWait??this.elev.ready(r.b.ll)); // real ground before buildings get their bases
       if (fid !== this.frameId || this.recs.get(r.key) !== r) return; // frame changed or dropped while loading
       this._integrate(r, tile);
     } catch {

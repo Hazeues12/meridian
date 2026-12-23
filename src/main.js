@@ -214,7 +214,7 @@ export class Game {
     if(PC_FAST||fastStart)this.renderer.setPixelRatio(Math.min(devicePixelRatio||1,1)*.72);
     this.gfx.waterTransition=this.underwater.transition;
     this.terrain = new Terrain(this.scene, this.hf, this.frame, this.water);
-    this.terrain.drape = new DrapeClient(); // paints the real map (roads, towns, land use, water) onto the ground at every distance
+    this.terrain.drape = new DrapeClient();if(PC_FAST)this.terrain.previewDrape=new DrapeClient(); // paints the real map (roads, towns, land use, water) onto the ground at every distance
     this.terrain.drape.aerial = state.flags.aerial !== false; // US aerial photos underneath, unless switched off in Options
     onProgress('Preparing the map…');
     const groundAt = (x, z) => this.terrain.groundAt(x, z);
@@ -232,7 +232,7 @@ export class Game {
       if(roofPending >= (LOW_POWER?1:2)) return null; // keep decorative roof work from queuing behind a long flight
       roofPending++;
       try{return (await this.terrain.drape.paint({origin:{lat:this.frame.lat0,lon:this.frame.lon0},
-        x0,z0,S,px:LOW_POWER?512:2048,zoom:14,photoOnly:true})).bitmap;}
+        x0,z0,S,px:LOW_POWER?512:2048,zoom:14,photoOnly:true,fast:PC_FAST})).bitmap;}
       finally{roofPending--;}
     };
     this.city.aerialAt = (x, z) => { const d = this.terrain.drape; if (!d?.aerial || d.aerialState === 'fail') return false; const ll = this.frame.toLL(x, z); return inAerialCoverage({ north: ll.lat, south: ll.lat, west: ll.lon, east: ll.lon }); };
@@ -331,7 +331,7 @@ export class Game {
       carry: (target, dt) => this.debris.carry(target, dt), throw: (vel) => this.debris.throwHeld(vel), drop: () => this.debris.drop(),
     };
     this.stream = new WorldStream({
-      frame: this.frame, index: this.buildings, city: this.city, groundAt, elev: this.elev, baked: this.baked, net: this.net, destroyed: this.destroyed, radius: FAR + 600,maxInflight:PC_FAST?2:4,
+      frame: this.frame, index: this.buildings, city: this.city, groundAt, elev: this.elev, baked: this.baked, net: this.net, destroyed: this.destroyed, radius: FAR + 600,maxInflight:PC_FAST?3:4,
       detailTileLimit:LIGHT?1250:LOW_POWER?2600:7000,detailResidentLimit:LIGHT?3600:LOW_POWER?9000:42000,
       onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); for(const q of [r.extra,r.est])if(q)this.damage.forget(q.blk.start,q.blk.n); this.farCity?.nearChanged();this.suburbs?.changed(r.b); },
       onLoaded: (r) => { this.farCity?.nearChanged();this.suburbs?.changed(r.b); if (r.tile.arrays.r_flag?.includes(1)) for (const d of carves(chainBridges(r.tile.arrays), this.frame, this.hf)) this.hf.addCarve(...d); this._coastTile(r); },
@@ -339,6 +339,7 @@ export class Game {
       bakedBox: this.packs.nycLater ? { minLat: 40.65, maxLat: 40.88, minLon: -74.05, maxLon: -73.88 } : null, // hold New York tiles until its pack arrives, so keys stay consistent
     });
     // the street map decides where the sea is (world/water-raster.js), so low coasts are not drawn under water
+    if(PC_FAST)this.terrain.localMap=(x0,z0,S)=>this.stream.near(x0+S/2,z0+S/2,S/2).filter(r=>r.b.x0<x0+S&&r.b.x1>x0&&r.b.z0<z0+S&&r.b.z1>z0);
     this.hf.mapWater = (lat, lon) => { const recs = this.stream.tileAt(lat, lon); if (!recs.length) return null; const p = this.frame.toLocal(lat, lon); return mapWaterAt(recs, p.x, p.z); };
     // low-detail skyline beyond the detailed city (scenery only), hidden tile by tile as the detailed city arrives
     this.farCity = new FarCity({ scene: this.scene, client: this.terrain.drape, frame: this.frame, groundAt, nearReady: (key) => !!this.city.recs.get(key)?.cell?.bMesh });
@@ -840,6 +841,13 @@ export class Game {
     this._saveT += dt; if (this._saveT > 20) { this._saveT = 0; this.save(); }
     this.elev.update(hero.lat, hero.lon);
     this.stream.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0));
+    // Larger upload/build slices only while the view actually needs them.
+    // A 5 ms slice at 5 fps is just 25 ms of work per second: keep world
+    // loading moving without throwing full unbounded work onto one frame.
+    const firstGround=this.terrain.queue.some(q=>q.k===0)||this.terrain.chunks.size<12;
+    const sparse=this.city.recs.size>1&&this.city.stats.cells<Math.min(3,this.city.recs.size)||firstGround;
+    const slowView=dtRaw>=.075;
+    if(PC_FAST)this.terrain.timeSlice=sparse?(slowView?12:8):5;
     const terrainBudget=this.terrain.budget;
     if(!this._firstTerrain){this._firstTerrain=true;this.terrain.budget=Math.min(1,terrainBudget);}
     try{this.terrain.update(fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vz));}
@@ -854,7 +862,7 @@ export class Game {
     // on its geometry instead of making the player wait through dozens of
     // frames. Return to the normal smooth streaming budget immediately.
     const firstCity=this.city.stats.cells===0&&this.city.recs.size>0;
-    this.city.update(fs.x, fs.z, PC_FAST?(firstCity?7:3):firstCity?(LOW_POWER?10:24):(LOW_POWER?4:6)); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
+    this.city.update(fs.x, fs.z, PC_FAST?(firstCity?9:sparse?(slowView?9:6):3):firstCity?(LOW_POWER?10:24):(LOW_POWER?4:6)); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
     const elev = this.clock.sunElevation(hero.lat);
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
     this.markers.update(this.camera.position, performance.now() * 0.001);

@@ -1,3 +1,4 @@
+import {decodedPaintRecords} from '../data/decoded-map-paint.js';
 import { LOCAL } from '../data/localmap.js';
 import { PreciseCoast } from './precise-coast.js';
 import { animateWater } from './water.js';
@@ -108,11 +109,11 @@ export class Terrain {
     this.coast?.setFrame(frame);
     this.material = this._withSea(cutGround(applyCurvature(new THREE.MeshLambertMaterial({ vertexColors: true }))));
     this._c = new THREE.Color();
-    this.budget = PC_FAST?1:2;this.tasks=new Map();this.timeSlice=typeof document!=='undefined'?(PC_FAST?5:9):Infinity;
+    this.budget = 2;this.tasks=new Map();this.revisions=new Map();this.timeSlice=typeof document!=='undefined'?(PC_FAST?5:9):Infinity;
     this.dirty = new Set(); // chunks whose ground got finer data since they were built
     this.drape = null;      // DrapeClient (set by the game when map tiles can be fetched)
     this.drapes = new Map(); // chunk key -> { tex, mat, bitmap } or { failedAt }
-    this.drapeInflight = 0;
+    this.drapeInflight = 0;this.previewJobs=new Map();this.previewKeys=new Map();
     this.stats = { drapes: 0, drapeFailed: 0 };
   }
 
@@ -130,16 +131,16 @@ export class Terrain {
     const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), z0 = Math.min(a.z, b.z), z1 = Math.max(a.z, b.z);
     for (const key of new Set([...this.chunks.keys(),...this.tasks.keys()])) {
       const [k, ix, iz] = key.split(':').map(Number), S = LEVELS[k].size;
-      if (ix * S < x1 && (ix + 1) * S > x0 && iz * S < z1 && (iz + 1) * S > z0) {this.dirty.add(key);this.tasks.delete(key);}
+      if (ix * S < x1 && (ix + 1) * S > x0 && iz * S < z1 && (iz + 1) * S > z0) {this.dirty.add(key);this.revisions.set(key,(this.revisions.get(key)??0)+1);}
     }
   }
 
-  setFrame(frame) { this.frame = frame; this.clear();this.drapeInflight=0;this.drape?.recenter?.(); this.coast?.setFrame(frame); }
+  setFrame(frame) { this.frame = frame; this.clear();this.drapeInflight=0;this.drape?.recenter?.();this.previewDrape?.recenter?.();this.previewJobs.clear();this.previewKeys.clear(); this.coast?.setFrame(frame); }
   /** Paint every ground image again (after switching aerial photos on or off). The old image stays until the new one is ready. */
   repaintDrapes() { for (const d of this.drapes.values()) if (!d.loading) d.retryAt = 1; }
   clear() {
     for (const m of this.chunks.values()) { this.group.remove(m); m.geometry.dispose(); }
-    this.chunks.clear();this.tasks.clear();this.surfaceVersion++; this.queue.length = 0; this.dirty.clear();this._lodChanged=true;
+    this.chunks.clear();this.tasks.clear();this.revisions.clear();this.surfaceVersion++; this.queue.length = 0; this.dirty.clear();this._lodChanged=true;
     for (const key of [...this.drapes.keys()]) this._dropDrape(key);
   }
   _dropDrape(key) {
@@ -159,7 +160,41 @@ export class Terrain {
     for (const [key, d] of this.drapes) { if (!d.bitmap) continue; const [kk, ix, iz] = key.split(':').map(Number); if (kk === k) out.push({ bitmap: d.bitmap, x0: ix * S, z0: iz * S, S }); }
     return out;
   }
+  _applyPreview(key,res,job=null){
+    const d=this.drapes.get(key);
+    if(!this.chunks.has(key)||job&&d!==job||!job&&d?.bitmap&&!d.previewLoaded){
+      res.bitmap?.close?.();res.glow?.close?.();return;
+    }
+    const target=d??{};
+    target.tex?.dispose();target.mat?.dispose();target.bitmap?.close?.();target.glow?.dispose();target.glowBitmap?.close?.();
+    const tex=new THREE.Texture(res.bitmap);tex.flipY=false;tex.colorSpace=THREE.SRGBColorSpace;tex.needsUpdate=true;
+    const mat=this._withSea(drapeMaterial(tex));
+    Object.assign(target,{tex,mat,bitmap:res.bitmap,glow:null,glowBitmap:null,aerial:res.aerial??'none',previewLoaded:true,retryAt:1});
+    this.drapes.set(key,target);this.chunks.get(key).material=mat;
+    this.stats.previews=(this.stats.previews??0)+1;
+  }
+  _requestLocalPreviews(want){
+    if(!this.previewDrape?.ok||!this.localMap)return;
+    const todo=[...want.values()].filter(w=>w.k===0).sort((a,b)=>a.d-b.d);
+    for(const w of todo){
+      if(this.previewJobs.size>=2)break;
+      const L=LEVELS[w.k],key=`${w.k}:${w.ix}:${w.iz}`,d=this.drapes.get(key);
+      if(!this.chunks.has(key)||this.previewJobs.has(key)||d?.bitmap&&!d.previewLoaded||d?.aerial==='ok'||d?.vectorPreview)continue;
+      const recs=this.localMap(w.ix*L.size,w.iz*L.size,L.size);
+      if(!recs.length)continue;
+      const stamp=recs.map(r=>r.key+':'+r.tile.arrays.r_v.length).sort().join('|');
+      if(this.previewKeys.get(key)===stamp)continue;
+      const token={frame:this.frame,stamp};this.previewKeys.set(key,stamp);this.previewJobs.set(key,token);
+      this.previewDrape.paint({kind:'decoded',x0:w.ix*L.size,z0:w.iz*L.size,S:L.size,px:DRAPE[0].px,records:decodedPaintRecords(recs)})
+        .then(res=>{if(this.previewJobs.get(key)!==token||this.frame!==token.frame){res.bitmap?.close?.();return;}
+          if(this.drapes.get(key)?.vectorPreview){res.bitmap?.close?.();return;}
+          this._applyPreview(key,res);
+        }).catch(()=>{if(this.previewJobs.get(key)===token)this.previewKeys.delete(key);})
+        .finally(()=>{if(this.previewJobs.get(key)===token)this.previewJobs.delete(key);});
+    }
+  }
   _requestDrapes(want) {
+    if(PC_FAST)this._requestLocalPreviews(want);
     if (!this.drape?.ok) return;
     const todo = [];
     for (const w of want.values()) {
@@ -169,12 +204,15 @@ export class Terrain {
     }
     todo.sort((a, b) => a.k - b.k || a.d - b.d);
     for (const w of todo) {
-      if (this.drapeInflight >= (LIGHT ? 1 : LOW_POWER ? 2 : 3)) break;
+      if (this.drapeInflight >= (PC_FAST?2:LIGHT ? 1 : LOW_POWER ? 2 : 3)) break;
       const key = w.key, L = LEVELS[w.k], D = DRAPE[w.k];
       const previous=this.drapes.get(key);
       const job = { ...previous, loading: true },frame=this.frame;
       this.drapes.set(key, job); this.drapeInflight++;
-      this.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size, px: D.px, zoom: D.zoom, glow: D.glow, sea: w.k >= 2, streetMeshes:w.k===0 })
+      this.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size, px: D.px, zoom: D.zoom, glow: D.glow, sea: w.k >= 2, streetMeshes:w.k===0,progressive:PC_FAST,fast:PC_FAST },PC_FAST?res=>{
+          if(this.drapes.get(key)!==job||frame!==this.frame){res.bitmap?.close?.();return;}
+          this._applyPreview(key,res,job);job.vectorPreview=true;
+        }:null)
         .then((res) => {
           if (this.drapes.get(key)!==job || !this.chunks.has(key)) { res.bitmap.close?.(); res.glow?.close?.(); return; }
           const tex = new THREE.Texture(res.bitmap);
@@ -184,7 +222,7 @@ export class Terrain {
           this._dropDrape(key);
           this.drapes.set(key, { tex, glow, mat, bitmap: res.bitmap, glowBitmap: res.glow, places: res.places,aerial:res.aerial, retryAt: res.partial ? Date.now()+45000 : 0 }); this.chunks.get(key).material = mat; this.stats.drapes++;
         })
-        .catch(() => { if (this.drapes.get(key)===job && this.chunks.has(key)) { this.drapes.set(key, { ...previous, retryAt: Date.now()+45000 }); this.stats.drapeFailed++; } })
+        .catch(() => { if (this.drapes.get(key)===job && this.chunks.has(key)) { const {loading,...kept}=job;this.drapes.set(key,{...kept,retryAt:Date.now()+(PC_FAST?12000:45000)});this.stats.drapeFailed++; } })
         .finally(() => { if(this.frame===frame)this.drapeInflight--; });
     }
   }
@@ -232,16 +270,28 @@ export class Terrain {
     this.minLevel = above > 60000 ? 2 : above > 6000 ? 1 : 0;
     const budget = speed > 900 ? 1 : this.budget; // fast travel builds one chunk a frame so the frame rate holds
     const want = this._wanted(hx, hz);
-    for (const [key, m] of this.chunks) if (!want.has(key)) { this.group.remove(m); m.geometry.dispose(); this.chunks.delete(key);if(key.startsWith('0:')||key.startsWith('1:'))this.surfaceVersion++; this._lodChanged=true;this.dirty.delete(key); this._dropDrape(key); }
+    for (const [key, m] of this.chunks) if (!want.has(key)) { this.group.remove(m); m.geometry.dispose(); this.chunks.delete(key);if(key.startsWith('0:')||key.startsWith('1:'))this.surfaceVersion++; this._lodChanged=true;this.dirty.delete(key);this.revisions?.delete(key);this.previewKeys.delete(key);this.previewJobs.delete(key); this._dropDrape(key); }
     this.queue = [...want.values()].filter((w) => !this.chunks.has(`${w.k}:${w.ix}:${w.iz}`)).sort((a, b) => a.k - b.k || a.d - b.d);
     let built = 0;
     // Missing and stale chunks share the same proximity priority. Otherwise
     // a long horizon queue can starve the ground under an already loaded road.
     this.tasks??=new Map();
-    for(const key of this.tasks.keys())if(!want.has(key))this.tasks.delete(key);
+    for(const key of this.tasks.keys())if(!want.has(key)){this.tasks.delete(key);this.revisions?.delete(key);}
     for(const key of this.dirty)if(!want.has(key))this.dirty.delete(key);
-    const work=[...new Map([...this.queue,...[...this.dirty].map(key=>want.get(key)).filter(Boolean)].map(w=>[`${w.k}:${w.ix}:${w.iz}`,w])).values()]
-      .sort((a,b)=>a.k-b.k||a.d-b.d);
+    const work=[...new Map([...this.queue,...[...this.dirty].map(key=>want.get(key)).filter(Boolean)].map(w=>[`${w.k}:${w.ix}:${w.iz}`,w])).values()];
+    // Missing ground around the player and the handful of enclosing horizon
+    // tiles must not wait behind repeated elevation refinements of old meshes.
+    const priority=w=>{
+      if(!PC_FAST)return 0;
+      const k=`${w.k}:${w.ix}:${w.iz}`,missing=!this.chunks.has(k),L=LEVELS[w.k];
+      const contains=w.ix===Math.floor(hx/L.size)&&w.iz===Math.floor(hz/L.size);
+      if(missing&&contains)return 0;
+      if(missing&&w.k===0)return 1;
+      if(!missing&&w.k===0&&contains)return 2;
+      if(missing)return 3;
+      return 4;
+    };
+    work.sort((a,b)=>priority(a)-priority(b)||a.k-b.k||a.d-b.d);
     const deadline=performance.now()+(this.timeSlice??Infinity);
     for(const w of work){
       if(built>=budget)break;
@@ -249,10 +299,10 @@ export class Terrain {
       // First frame has real ground. Subsequent terrain builds are sliced
       // across frames; retain the old mesh until its replacement is complete.
       if(!this.chunks.size||!Number.isFinite(deadline)){this._build(w.k,w.ix,w.iz);this.dirty.delete(key);this.tasks.delete(key);built++;continue;}
-      let task=this.tasks.get(key);if(!task){task=this._buildSteps(w.k,w.ix,w.iz);this.tasks.set(key,task);}
+      let task=this.tasks.get(key);if(!task){task={gen:this._buildSteps(w.k,w.ix,w.iz),revision:this.revisions.get(key)??0};this.tasks.set(key,task);}
       let result;
-      do{result=task.next();}while(!result.done&&performance.now()<deadline);
-      if(result.done){this.tasks.delete(key);this.dirty.delete(key);built++;}
+      do{result=task.gen.next();}while(!result.done&&performance.now()<deadline);
+      if(result.done){this.tasks.delete(key);if(task.revision===(this.revisions.get(key)??0)){this.dirty.delete(key);this.revisions.delete(key);}built++;}
       if(performance.now()>=deadline)break;
     }
     this.queue=this.queue.filter(w=>!this.chunks.has(`${w.k}:${w.ix}:${w.iz}`));

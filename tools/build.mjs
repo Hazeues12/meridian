@@ -113,12 +113,15 @@ else {
   fs.writeFileSync(dir+engine,js);fs.writeFileSync(dir+survey,surveyText);
   const lw=await build({entryPoints:['src/data/launch-worker.js'],bundle:true,format:'iife',minify:true,write:false,target:'es2022',legalComments:'none'});
   const worker='launch.'+hash(lw.outputFiles[0].text)+'.js';
+  const cw=await build({entryPoints:['src/world/city-mesh-worker.js'],bundle:true,format:'iife',minify:true,write:false,target:'es2022',legalComments:'none'});
+  const cityWorker='citymesh.'+hash(cw.outputFiles[0].text)+'.js';
+  fs.writeFileSync(dir+cityWorker,cw.outputFiles[0].contents);
   fs.writeFileSync(dir+worker,lw.outputFiles[0].contents);
-  hostedAssets=[engine,survey,worker,nycLaunchPath];
+  hostedAssets=[engine,survey,worker,nycLaunchPath,cityWorker];
   // Decode the global map in parallel with the engine. Optional surveys start
   // after the first above-ground game frame (or immediately for a saved dive).
   const launchBounds=tileBounds(NYC_LAUNCH.x,NYC_LAUNCH.y,NYC_LAUNCH.z);
-  data=`window.__MERIDIAN_HOSTED__=true;
+  data=`window.__MERIDIAN_HOSTED__=true;window.__MERIDIAN_CITY_WORKER_URL__="${cityWorker}";
 window.__MERIDIAN_DATA__={world:{url:"${worldPath}"},nyc:{url:"data/nyc.pack.z",lazy:true},nycLaunch:{url:"${nycLaunchPath}",timeout:10000}};
 window.__MERIDIAN_WORLD_READY__=new Promise((resolve,reject)=>{let w,t;const done=(err,value)=>{clearTimeout(t);w?.terminate();err?reject(err):resolve(value)};try{w=new Worker("${worker}");w.onmessage=e=>done(e.data.error?Error(e.data.error):null,e.data.world);w.onerror=()=>done(Error("Launch worker unavailable"));t=setTimeout(()=>done(Error("Launch worker timed out")),20000);w.postMessage(new URL("${worldPath}",document.baseURI).href)}catch(e){done(e)}});window.__MERIDIAN_WORLD_READY__.catch(()=>{});
 try{const saved=JSON.parse(localStorage.getItem('meridian.save.v1')||'null'),h=saved?.hero||{lat:40.758,lon:-73.9855},b=${JSON.stringify(launchBounds)};

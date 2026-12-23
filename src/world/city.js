@@ -1,3 +1,4 @@
+import {CityMeshClient} from './city-mesh-client.js';
 import { cutGround } from './ground-cut.js';
 import { photoDistrictsForTile } from '../data/district-materials.js';
 import {regionAt} from '../data/world-regions.js';
@@ -359,7 +360,7 @@ export class City {
     this.rubble = new Map();    // building id -> rubble mound mesh
     this.matR = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     this.recs = new Map();  // tile key -> {key, tile, blk, b:{x0,z0,x1,z1,cx,cz,r}, segs, roadY, cell, task}
-    this.active = true;
+    this.active = true;this.meshWorker=new CityMeshClient();
     this.stats = { cells: 0, tris: 0 }; this.renderVersion=0;
   }
 
@@ -391,7 +392,7 @@ export class City {
     this.falling = this.falling.filter((f) => { const own = f.i >= r.blk.start && f.i < r.blk.start + r.blk.n; if (own && f.mesh) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); } return !own; });
     this._dropCell(r); r.task = null; this.recs.delete(key);
   }
-  clear() { for (const f of this.falling) if (f.mesh) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); } this.falling = []; for (const i of [...this.rubble.keys()]) this._dropRubble(i); for (const i of [...this.interiors.keys()]) this._dropInterior(i); for (const k of [...this.recs.keys()]) this.removeTile(k); for (const v of this.holes.value) v.set(0, 0, 0, 0); this.holeN = 0;this.holeCount.value=0; }
+  clear() { this.meshWorker?.reset();for (const f of this.falling) if (f.mesh) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); } this.falling = []; for (const i of [...this.rubble.keys()]) this._dropRubble(i); for (const i of [...this.interiors.keys()]) this._dropInterior(i); for (const k of [...this.recs.keys()]) this.removeTile(k); for (const v of this.holes.value) v.set(0, 0, 0, 0); this.holeN = 0;this.holeCount.value=0; }
   /** Give building i real floors (one slab per 3.4 m storey), so breaking in means flying between storeys, not into an empty shell. */
   showInterior(i) {
     const I = this.index;
@@ -471,7 +472,7 @@ export class City {
 
   *_build(rec, detail, hx=rec.b.cx,hz=rec.b.cz,preview=false) {
     preview=preview&&this.stats.cells===0;
-    const { cx, cz, x0, z0, x1, z1, r } = rec.b, a = rec.tile.arrays, I = this.index; if (rec.due) this._decks(rec);
+    const { cx, cz, x0, z0, x1, z1, r } = rec.b, a = rec.tile.arrays, I = this.index;
     const all = []; for (let i = rec.blk.start; i < rec.blk.start + rec.blk.n; i++) if (I.valid[i]) all.push(i);
     const ids = detail === 0 ? all : all.filter((i) => { const b = 4 * i; return I.top[i] - I.bot[i] >= 36 || (I.bb[b + 2] - I.bb[b]) * (I.bb[b + 3] - I.bb[b + 1]) >= 1500; });
     const parts = [], districts = photoDistrictsForTile(this.frame, rec.b);
@@ -496,25 +497,47 @@ export class City {
       if(bgeo&&bgeo.idx.length){if(isPreview)bgeo={...bgeo,idx:bgeo.idx.slice()};cell.bMesh=mk(bgeo,this.matB,true,group);cell.ranges=bgeo.ranges;cell.slot=new Map(list.map((id,k)=>[id,k]));}
       return cell;
     };
-    const batch=PC_FAST?110:350;
-    for(let s=0;s<ids.length;s+=batch){
-      parts.push(buildBuildings(I,ids.slice(s,s+batch),{cx,cz,frame:this.frame,districts}));
-      if(preview&&s===0&&ids.length>batch)yield {phase:'preview',cell:buildingCell(parts[0],ids.slice(0,batch),true)};
-      else yield 'buildings';
+    const batch=PC_FAST?160:350,opts={cx,cz,frame:this.frame,districts};
+    let bgeo=null,ticket=null,first=0;
+    // Launch exact building geometry on another CPU core while the renderer
+    // continues streaming roads and terrain. Small test/standalone cells
+    // retain the original synchronous generator.
+    if(!this.forceLocal&&ids.length>=160&&this.meshWorker?.ok){
+      while(this.meshWorker.ok&&!this.meshWorker.available)yield {wait:true};
+      if(this.meshWorker.ok){ticket=this.meshWorker.build(I,rec.blk,ids,opts);if(rec.task)rec.task.workerTicket=ticket;}
     }
-    const bgeo=parts.length?concat(parts):null,cell=buildingCell(bgeo,ids),group=cell.group;
+    if(preview&&ids.length>batch){
+      const p=buildBuildings(I,ids.slice(0,batch),opts);parts.push(p);first=batch;
+      yield {phase:'preview',cell:buildingCell(p,ids.slice(0,batch),true)};
+    }
+    if(ticket){while(!ticket.done)yield {wait:true};if(!ticket.error)bgeo=ticket.geo;}
+    if(!bgeo){for(let s=first;s<ids.length;s+=batch){parts.push(buildBuildings(I,ids.slice(s,s+batch),opts));yield 'buildings';}
+      bgeo=parts.length?concat(parts):null;}
+    const cell=buildingCell(bgeo,ids),group=cell.group;
     const mesh=(geo,mat,indexed)=>mk(geo,mat,indexed,group);
     yield {phase:'mesh',cell};
     if(rec.segs.length){
+      if(rec.due)this._decks(rec);
       const ll=rec.b.ll??{south:rec.tile.origin?.lat??0,north:rec.tile.origin?.lat??0,west:rec.tile.origin?.lon??0,east:rec.tile.origin?.lon??0};
       const region=regionAt((ll.north+ll.south)/2,(ll.west+ll.east)/2);
       // near blocks: roads in strips, a strip per frame (each strip clips the same roads to its own slice)
-      const rStrips = detail === 0 ? (PC_FAST?12:8) : 1, ordered=orderedRoadSegments(a,rec.segs), rw = (rec.b.x1 - rec.b.x0) / rStrips, rparts = [];
-      for (let k = 0; k < rStrips; k++) {
+      const rStrips = detail === 0 ? (PC_FAST?12:8) : 1, ordered=orderedRoadSegments(a,rec.segs), rw = (rec.b.x1 - rec.b.x0) / rStrips, rparts = new Array(rStrips),temp=[];
+      const strips=Array.from({length:rStrips},(_,k)=>k);
+      if(PC_FAST)strips.sort((i,j)=>Math.abs(rec.b.x0+(i+.5)*rw-hx)-Math.abs(rec.b.x0+(j+.5)*rw-hx));
+      for (const k of strips) {
         const bx0 = rec.b.x0 + k * rw, bounds = rStrips === 1 ? rec.b : { ...rec.b, x0: bx0, x1: k === rStrips - 1 ? rec.b.x1 : bx0 + rw };
-        rparts.push(buildRibbons(a,rec.segs,{cx,cz,countryId:region.id,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,noPier:rec.noPier,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds,ordered}));
+        const part=rparts[k]=buildRibbons(a,rec.segs,{cx,cz,countryId:region.id,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,noPier:rec.noPier,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds,ordered});
+        // Publish the real road strips close to the hero immediately rather
+        // than holding every street until the final merge. The final merged
+        // mesh replaces these temporary visuals, not the collision data.
+        if(PC_FAST&&rStrips>1&&rec.cell===cell){
+          if(part.idx.length)temp.push(mesh(part,this.matRoad,true));
+          if(part.deck.idx.length)temp.push(mesh(part.deck,this.matF,true));
+          cell.roadPreview=true;
+        }
         if (rStrips > 1) yield 'roads';
       }
+      for(const m of temp){group.remove(m);m.geometry.dispose();}cell.roadPreview=false;
       const rg = rparts.length === 1 ? rparts[0] : { ...joinIndexed(rparts), deck: joinIndexed(rparts.map((r) => r.deck)) };
       cell.piers=rparts.flatMap((r)=>r.piers); if(rg.idx.length)cell.roads=mesh(rg,this.matRoad,true);
       if(rg.deck.idx.length)cell.bridgeWalls=mesh(rg.deck,this.matF,true);
@@ -604,10 +627,12 @@ export class City {
       // Keep an in-progress same-detail reseat alive across frame budgets.
       // Cancelling it here left streets on the old coarse terrain indefinitely.
       if (cur && cur.detail === detail && !rec.dirty && !rec.task) continue;
-      if (!rec.task || rec.task.detail !== detail || rec.dirty) { rec.task = { gen: this._build(rec, detail, hx,hz,PC_FAST&&!this.stats.cells&&!rec.cell), detail }; rec.dirty = false; }
-      work.push({ rec, d });
+      if (!rec.task || rec.task.detail !== detail) { rec.task = { gen: this._build(rec, detail, hx,hz,PC_FAST&&!this.stats.cells&&!rec.cell), detail }; rec.dirty = false; }
+      const playerCell=hx>=rec.b.x0&&hx<=rec.b.x1&&hz>=rec.b.z0&&hz<=rec.b.z1;
+      const rank=PC_FAST?(playerCell&&(!cur?.bMesh||cur.preview||!cur.roads&&!cur.roadPreview)?0:!cur?.bMesh||cur.preview?1:!cur.roads?2:rec.task?3:4):0;
+      work.push({rec,d,rank});
     }
-    work.sort((a, b) => a.d - b.d);
+    work.sort((a,b)=>a.rank-b.rank||a.d-b.d);
     for (const { rec } of work) {
       for (;;) {
         const r2 = rec.task.gen.next();
@@ -616,6 +641,7 @@ export class City {
           delete rec.cell.stamp;this.onCell?.(rec);this.renderVersion++;rec.task=null;this._roofPhoto(rec);
           break;
         }
+        if(r2.value?.wait)break;
         if(r2.value?.cell){
           if((!rec.cell||rec.cell.preview&&r2.value.phase==='mesh')&&r2.value.cell.group.children.length)this._publishCell(rec,r2.value.cell);
           if(rec.cell===r2.value.cell&&r2.value.phase==='roads'){
@@ -630,7 +656,12 @@ export class City {
   }
 
   /** Build everything near (hx,hz) now (teleport / tests). */
-  flush(hx, hz) { let n = 1, g = 0; while (n && g++ < 400) n = this.update(hx, hz, 1e9); }
+  flush(hx,hz){
+    this.forceLocal=true;
+    try{for(const rec of this.recs.values())if(rec.task?.workerTicket&&!rec.task.workerTicket.done){rec.task=null;rec.dirty=true;}
+      let n=1,g=0;while(n&&g++<400)n=this.update(hx,hz,1e9);
+    }finally{this.forceLocal=false;}
+  }
 
   /** Detail props must not render ahead of their supporting city mesh. */
   renderedBuilding(i) { return !!this._recOf(i)?.cell?.slot?.has(i); }

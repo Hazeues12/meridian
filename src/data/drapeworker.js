@@ -1,3 +1,4 @@
+import {paintDecodedMap} from './decoded-map-paint.js';
 import { aerialBatch, paintBitmap,usablePhotoSample } from './aerial-batch.js';
 import { drapeCoverage } from './drape-coverage.js';
 import {unwrapNear} from '../core/tiles.js';
@@ -13,7 +14,7 @@ import { paintPatch, tilesFor, tileXY2LL, inAerialCoverage, aerialZoom, tileCorn
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
 let template = null, templateP = null;
 const cache = new Map(); // "z/x/y" -> Promise<VectorTile|null>, oldest first
-const MAX_CACHE = 260;
+const MAX_CACHE = 260;const vectorSlot=aerialBatch(5);
 
 async function urlFor(z, x, y) {
   if (!template) { templateP ??= fetch(TILEJSON,{signal:AbortSignal.timeout(6000)}).then((r) => r.json()).then((j) => (template = j.tiles[0])).catch((e) => { templateP = null; throw e; }); await templateP; }
@@ -25,7 +26,7 @@ function getTile(z, x, y, base) {
   if (p) { cache.delete(key); cache.set(key, p); return p; }
   p = (async () => {
     if (LOCAL) { const b = await localVector(z, x, y, base); return b ? new VectorTile(new PbfReader(b)) : null; }
-    const r = await fetchStarterMap('vector', z, x, y, base) ?? await worldTile('vector',z,x,y,base,async()=>{if(globalThis.navigator?.onLine===false)throw Error('offline');return fetch(await urlFor(z,x,y),{signal:AbortSignal.timeout(12000)});});
+    const r = await fetchStarterMap('vector', z, x, y, base) ?? await worldTile('vector',z,x,y,base,async()=>{if(globalThis.navigator?.onLine===false)throw Error('offline');return vectorSlot(async()=>fetch(await urlFor(z,x,y),{signal:AbortSignal.timeout(8000),priority:'low'}));});
     if (r.status === 204) return null;
     if (!r.ok) throw new Error(`tile ${r.status}`);
     return new VectorTile(new PbfReader(new Uint8Array(await r.arrayBuffer())));
@@ -150,7 +151,7 @@ async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64, base = n
   if (src.max > 14 && z < 15) { src = { url: SAT_URL, max: 14 }; z = aerialZoom(B, S / px, maxTiles, 14); } // zoomed out: one consistent satellite mosaic everywhere (no colour seams between US photos and the rest)
   const k = px / S, list = tilesFor(z, B);
   const got=await Promise.all(list.map(t=>aerialSlot(()=>paintBitmap(async()=>{
-    const r=await fetch(src.url(z,t.x,t.y),{signal:AbortSignal.timeout(10000)});
+    const r=await fetch(src.url(z,t.x,t.y),{signal:AbortSignal.timeout(10000),priority:'low'});
     if(!r.ok)return null;
     return createImageBitmap(await r.blob());
   },bmp=>{
@@ -178,6 +179,10 @@ function placesOf(tiles, frame, x0, z0, S) {
 self.onmessage = async (e) => {
   if(e.data.wmReply)return; // answered in localmap.js
   if(e.data.inlineStarter){ setInlineStarterMap(e.data.inlineStarter); return; }
+  if(e.data.kind==='decoded'){
+    try{const {id,px,records}=e.data,c=new OffscreenCanvas(px,px);paintDecodedMap(c.getContext('2d'),records,e.data);const bitmap=c.transferToImageBitmap();self.postMessage({id,bitmap,aerial:'none',decoded:true},[bitmap]);}
+    catch(err){self.postMessage({id:e.data.id,error:String(err?.message??err)});}return;
+  }
   if (e.data.kind === 'buildings') { try { await farBuildings(e.data); } catch (err) { self.postMessage({ id: e.data.id, error: String((err && err.message) || err) }); } return; }
   const { id, origin, x0, z0, S, px, zoom, base } = e.data;
   try {
@@ -187,19 +192,28 @@ self.onmessage = async (e) => {
     const B={north:Math.max(...c.map(q=>q.lat)),south:Math.min(...c.map(q=>q.lat)),west:Math.min(...lons),east:Math.max(...lons)};
     if (e.data.photoOnly && LOCAL) throw Error('no roof photos in this copy'); if (e.data.photoOnly) { // roof photos: the aerial picture alone, no map drawn over it
       const canvas = new OffscreenCanvas(px, px), ctx = canvas.getContext('2d');
-      const aerial = inAerialCoverage(B) ? await paintAerial(ctx, B, frame, x0, z0, S, px, 160, base) : 'none';
+      const aerial = inAerialCoverage(B) ? await paintAerial(ctx, B, frame, x0, z0, S, px, e.data.fast?16:160, base) : 'none';
       if (aerial !== 'ok') throw Error('no aerial photo here');
       const bitmap = canvas.transferToImageBitmap(); self.postMessage({ id, bitmap, aerial }, [bitmap]); return;
     }
     const want = tilesFor(zoom, B).slice(0, 81);
     const {tiles, missing}=await drapeCoverage(zoom,want,(z,x,y)=>getTile(z,x,y,base),(z,x,y)=>cachedTile(z,x,y,base));
     if(missing && !tiles.length && missing===want.length) throw Error('map tiles unreachable');
+    if(e.data.progressive&&tiles.length){
+      const first=new OffscreenCanvas(px,px),fctx=first.getContext('2d');
+      paintPatch(fctx,tiles,{frame,x0,z0,S,px,streetMeshes:!!e.data.streetMeshes,aerial:false,layer:()=>new OffscreenCanvas(px,px)});
+      const bitmap=first.transferToImageBitmap();self.postMessage({id,preview:true,bitmap,aerial:'none',partial:missing>0},[bitmap]);
+    }
     const canvas = new OffscreenCanvas(px, px), ctx = canvas.getContext('2d');
-    const aerial = e.data.aerial ? await paintAerial(ctx, B, frame, x0, z0, S, px, 64, base) : 'none'; // real photos of the ground everywhere on Earth
+    const aerial = e.data.aerial ? await paintAerial(ctx, B, frame, x0, z0, S, px, e.data.fast?24:64, base) : 'none'; // real photos of the ground everywhere on Earth
     if (S / px > 24 && (aerial === 'ok' || aerial === 'partial')) { // haze eats contrast from high up: put it back into the picture itself
       const copy = new OffscreenCanvas(px, px); copy.getContext('2d').drawImage(canvas, 0, 0); ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.55; ctx.drawImage(copy, 0, 0); ctx.restore();
     }
     const drawn = paintPatch(ctx, tiles, { frame, x0, z0, S, px, streetMeshes: !!e.data.streetMeshes, aerial: aerial === 'ok' || aerial === 'partial', layer: () => new OffscreenCanvas(px, px) });
+    if(e.data.progressive&&(aerial==='ok'||aerial==='partial')){
+      const copy=new OffscreenCanvas(px,px);copy.getContext('2d').drawImage(canvas,0,0);const bitmap=copy.transferToImageBitmap();
+      self.postMessage({id,preview:true,bitmap,aerial,partial:missing>0||aerial==='partial'},[bitmap]);
+    }
     let glow = e.data.glow ? await paintGlow(tiles, B, frame, x0, z0, S, e.data.glow, base).catch(() => null) : null;
     const sea = !!e.data.sea && tiles.length > 0 && !missing; if (sea) glow = seaMask(glow, tiles, want, zoom, frame, x0, z0, S, e.data.glow);
     const bitmap = canvas.transferToImageBitmap();
