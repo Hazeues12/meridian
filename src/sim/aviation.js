@@ -95,7 +95,7 @@ function leg(from,to,index){
    }else{
      phase='Parked';local(to,to.ops.stand,yawOf(norm(to.ops.push,to.ops.stand)));gateProgress=1-clamp((time-t.park)/25);
    }
-   return {...geo,altitudeMSL,airport,speed,pitch,bank,phase,passengers:Math.floor(JET.passengers*gateProgress+1e-6),from:from.id,to:to.id};
+   return {...geo,altitudeMSL,airport,speed,pitch,bank,phase,gateProgress,passengers:Math.floor(JET.passengers*gateProgress+1e-6),from:from.id,to:to.id};
  }
  return {from,to,t,pose,airKm:air.length/1000};
 }

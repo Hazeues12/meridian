@@ -663,7 +663,7 @@ export class Game {
     this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.night=this.sky.uniforms.uNight.value;this.crowd.update(dt, fs);
     this.town.update(dt);
     this.breakables.update(dt,fs,hero.lat,this.weather.wind,this.clock.winter(hero.lat));
-    this.wildlife.update(dt, hero); this.aviation.update(dt, hero);
+    this.wildlife.update(dt, hero); this.aviation.update(dt, hero, this.clock.sunElevation(hero.lat));
     const quietDispatch=this._tickChicagoRun(dt);
     this.director.update(dt, fs, inp,{quiet:quietDispatch}); this.rep.tick(dt); this.crises.tick(dt);
     for (const c of this.crises.missionTick(dt, this.state.hero.lat, this.state.hero.lon, this.state.hero.alt ?? this.fs.y)) { this.ui?.toast(`Done in ${c.a}. ${c.resolved ? 'The crisis is defused.' : `Tension there is down to ${Math.round(c.tension)}.`}`, 5); this.news?.unshift?.({ t: this.clock.t, text: `${c.a} / ${c.b}: the hero stepped in` }); }

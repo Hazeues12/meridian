@@ -95,3 +95,48 @@ test('airport preview retains passengers and independently animates wheels and f
  p=v.preview('JFK','cabin');v.update(.02,p);
  assert.ok(v.jets.some(j=>j?.root.visible&&j.fuselage.material.transparent),'cabin cutaway remains intact');
 });
+
+test('airport night lights use bounded, colored instancing and follow local sunlight at every circuit',()=>{
+ for(const a of AIRPORTS){
+  const scene=new THREE.Scene(),frame=new Frame(a.lat,a.lon),v=new Aviation(scene,frame);
+  const player=v.preview(a.id,'boarding');assert.ok(player);
+  v.update(.02,player,-.6);
+  const view=v.scenery.find(r=>r.a.id===a.id).view;
+  assert.ok(view,a.id+' airport geometry is loaded');
+  const lamps=view.getObjectByName('Generated airport night lights');
+  assert.ok(lamps.visible,a.id);
+  assert.ok(lamps.children.length>=1&&lamps.children.length<=3);
+  for(const batch of lamps.children){
+   assert.ok(batch.isInstancedMesh&&batch.count>0&&batch.count<=5000);
+   assert.ok([...batch.instanceMatrix.array].every(Number.isFinite));
+  }
+  assert.ok(lamps.children.some(b=>b.name==='Airport runway lights'));
+  v.update(.8,player,.7);
+  assert.equal(lamps.visible,false,a.id+' daylight lights turn off');
+ }
+});
+
+test('boarding is monotonic and parked passengers descend instead of walking into the aircraft',()=>{
+ const a=AIRPORTS[0],v=new Aviation(new THREE.Scene(),new Frame(a.lat,a.lon));
+ const player=v.preview(a.id,'boarding');
+ v.update(0,player);
+ let j=v.jets.find(j=>j?.root.visible&&j.stairs.visible);
+ assert.ok(j); const start=j.queue[0].person.position.clone();
+ // Stay within first passenger's boarding interval.
+ v.sim.time+=.25;v.update(0,player);
+ assert.ok(j.queue[0].person.position.x>start.x);
+ assert.ok(j.queue[0].person.position.y>=start.y);
+ const from=LEGS.find(l=>l.to.id===a.id),index=LEGS.indexOf(from);
+ v.sim.time=0;
+ v.sim.offsets[0]=from.t.park+.2;
+ v.update(.02,player);
+ j=v.jets[index];
+ assert.ok(j?.stairs.visible);
+ const p0=j.queue[17].person.position.clone();
+ assert.ok(j.queue[17].person.visible);
+ v.sim.time+=.3;v.update(0,player);
+ assert.ok(j.queue[17].person.position.x<p0.x);
+ assert.ok(j.queue[17].person.position.y<=p0.y);
+ assert.equal(j.queue[17].person.rotation.y,-Math.PI/2);
+ assert.ok(j.seats.slice(0,17).every(x=>x.visible));
+});

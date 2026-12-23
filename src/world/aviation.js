@@ -14,6 +14,8 @@ const materials={
 };
 for(const m of [materials.white,materials.blue,materials.accent,materials.asphalt,materials.apron,materials.taxi,materials.paint,materials.yellow])m.side=THREE.DoubleSide;
 const cube=new THREE.BoxGeometry(),ball=new THREE.SphereGeometry(1,12,8),cone=new THREE.CylinderGeometry(.9,1,1,16);
+const airportLightGeo=new THREE.BoxGeometry(1,1,1);
+const airportLightMats={runway:new THREE.MeshBasicMaterial({color:0xf9f5db}),taxi:new THREE.MeshBasicMaterial({color:0x47a5ff}),center:new THREE.MeshBasicMaterial({color:0x61ff9d})};
 const part=(p,g,m,s,pos)=>{
  const o=new THREE.Mesh(g,m);o.scale.set(...s);o.position.set(...pos);p.add(o);return o;
 };
@@ -131,6 +133,13 @@ export function makeAirliner(colors){
  const gateDoor=part(body,cube,blue,[.09,1.16,.70],[-1.93,3.90,11.8]);
  const stairs=pivot(body);
  for(let i=0;i<10;i++)part(stairs,cube,materials.metal,[.43,.18,1.10],[-2.2-i*.41,3.35-i*.34,11.8]);
+ // Rails follow the actual stair slope and are not attached to the walking character.
+ for(const side of [-1,1]){
+   const z=11.8+side*.61;
+   for(let i of [0,3,6,9])part(stairs,cube,materials.metal,[.06,.82,.06],[-2.2-i*.41,3.35-i*.34+.47,z]);
+   const rail=part(stairs,cube,materials.metal,[Math.hypot(3.69,3.06),.07,.07],[-4.045,3.35-1.53+.89,z]);
+   rail.rotation.z=Math.atan2(3.06,3.69);
+ }
  const queue=[],seats=[];
  for(let i=0;i<JET.passengers;i++){
    const person=pivot(body);
@@ -161,19 +170,30 @@ function jetPose(j,p,frame,t,cabin){
  const boarding=p.phase==='Boarding'||p.phase==='Parked';
  j.stairs.visible=boarding;j.gateDoor.visible=!boarding;
  for(let i=0;i<JET.passengers;i++){
-   const {person,legs}=j.queue[i],active=i>=p.passengers;
-   j.seats[i].visible=i<p.passengers;
-   person.visible=boarding&&active;
+   const {person,legs}=j.queue[i];
+   // Use the flight's boarding clock, not an unrelated looping sine. A passenger
+   // travels all the way upstairs once, and travels down on arrival.
+   const departing=p.phase==='Boarding', count=clamp(p.gateProgress??0)*JET.passengers;
+   const movingIndex=departing?Math.floor(count):Math.ceil(count)-1;
+   const offset=i-(boarding?movingIndex:p.passengers);
+   j.seats[i].visible=i<(boarding?movingIndex:p.passengers);
+   person.visible=boarding&&offset>=0;
    if(!person.visible)continue;
-   const offset=i-p.passengers,u=offset===0?((t*(p.phase==='Parked'?.72:.65))%1):0;
-   person.position.set(-7+4.7*u-offset*.78,Math.max(0,3.35*u-.04),11.8+(offset%2)*.44);
-   person.rotation.y=Math.PI/2;
-   legs.forEach((l,k)=>l.rotation.x=offset===0?Math.sin(t*9+k*Math.PI)*.43:0);
+   const moving=offset===0&&(departing?count<JET.passengers:count>0);
+   const fraction=departing?count-Math.floor(count):Math.ceil(count)-count;
+   const u=moving?(departing?fraction:1-fraction):0;
+   const x=-6.8+4.6*u;
+   const stairY=Math.max(0,Math.min(3.44,.38+(x+5.89)*.34/.41));
+   // A staggered ground queue stays off the narrow stair treads.
+   person.position.set(x-offset*.79, moving?stairY:0,11.8+(moving?0:(offset%2)*.52));
+   person.rotation.y=departing?Math.PI/2:-Math.PI/2;
+   legs.forEach((l,k)=>l.rotation.x=moving?Math.sin(fraction*8*Math.PI+k*Math.PI)*.36:0);
  }
 }
 function airportScene(a){
  const root=new THREE.Group();root.name='Airport '+a.id;
- const ribbons=new Map();
+ const ribbons=new Map(),lights=new Map(Object.keys(airportLightMats).map(k=>[k,[]]));
+ const addLight=(kind,x,z)=>{const points=lights.get(kind);if(points.length<5000)points.push([x,z]);};
  const ribbon=(_group,a,b,w,y,mat)=>{
    const l=distance(a,b);if(l<.2)return;
    if(!ribbons.has(mat))ribbons.set(mat,[]);
@@ -184,16 +204,43 @@ function airportScene(a){
    const geo=new THREE.ShapeGeometry(shape), mesh=new THREE.Mesh(geo,materials.apron);
    mesh.rotation.x=Math.PI/2;mesh.position.y=-.07;root.add(mesh);
  }
- for(const path of a.taxi)for(let i=0;i+1<path.length;i++){
+ for(const path of a.taxi){
+  let nextLamp=12;
+  for(let i=0;i+1<path.length;i++){
    ribbon(root,path[i],path[i+1],18,0,materials.taxi);
    ribbon(root,path[i],path[i+1],.27,.036,materials.yellow);
+   const [a,b]=[path[i],path[i+1]],len=distance(a,b);
+   if(len>1){const dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len;
+    // Approximate lamp layout on the mapped centerlines, not surveyed fixtures.
+    for(;nextLamp<len;nextLamp+=36){
+     const d=nextLamp;
+     const x=a[0]+dx*d,z=a[1]+dz*d;
+     addLight('center',x,z);
+     for(const side of [-1,1])addLight('taxi',x+side*dz*8.5,z-side*dx*8.5);
+    }
+   }
+   nextLamp=Math.max(0,nextLamp-len);
+  }
  }
  for(const r of a.runways){
    ribbon(root,r.a,r.b,r.width,.015,materials.asphalt);
    const len=distance(r.a,r.b), n=[(r.b[0]-r.a[0])/len,(r.b[1]-r.a[1])/len],p=(s,h)=>[r.a[0]+n[0]*s+n[1]*h,r.a[1]+n[1]*s-n[0]*h];
    for(const side of [-1,1])ribbon(root,p(0,side*(r.width/2-1)),p(len,side*(r.width/2-1)),.45,.047,materials.paint);
    for(let x=63;x<len-54;x+=67)ribbon(root,p(x,0),p(x+31,0),.72,.047,materials.paint);
+   for(let x=12;x<len-12;x+=55)for(const side of [-1,1]){
+    const [lx,lz]=p(x,side*(r.width/2-.65));addLight('runway',lx,lz);
+   }
    for(const base of [8,len-42])for(let k=-3;k<=3;k++)if(k)ribbon(root,p(base,k*r.width/11),p(base+34,k*r.width/11),2.5,.049,materials.paint);
+ }
+ // Three instanced batches per airport keep nighttime detail cheap.
+ const lamps=pivot(root);lamps.name='Generated airport night lights';lamps.visible=false;
+ const lampPose=new THREE.Object3D();
+ for(const [kind,points] of lights){
+  if(!points.length)continue;
+  const mesh=new THREE.InstancedMesh(airportLightGeo,airportLightMats[kind],points.length);mesh.name='Airport '+kind+' lights';
+  const size=kind==='center'?.28:kind==='taxi'?.42:.55;
+  points.forEach(([x,z],i)=>{lampPose.position.set(x,.10,z);lampPose.scale.set(size,.13,size);lampPose.updateMatrix();mesh.setMatrixAt(i,lampPose.matrix);});
+  mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();lamps.add(mesh);
  }
  const shape=new THREE.Object3D();
  for(const [mat,parts] of ribbons){
@@ -217,7 +264,7 @@ export class Aviation{
  }
  reset(frame){this.frame=frame;this.cullT=0;}
  preview(id,mode){this.previewMode=mode;this.previewAirport=id;return this.sim.preview(id,mode);}
- update(dt,player){
+ update(dt,player,sunElevation=1){
    this.sim.update(dt);this.now=this.sim.sample();this.nearby='';
    const local=this.now.find(p=>haversine(player.lat,player.lon,p.lat,p.lon)<4700);
    if(local)this.nearby=local.id+' '+local.from+' → '+local.to+' · '+local.phase+' · '+local.passengers+' aboard';
@@ -236,7 +283,7 @@ export class Aviation{
      if(!rec.view&&near){rec.view=airportScene(a);this.root.add(rec.view);}
      if(!rec.view)continue;
      rec.view.visible=near;
-     if(near){const q=this.frame.toLocal(a.lat,a.lon);rec.view.position.set(q.x,a.fieldHeight,q.z);}
+     if(near){const q=this.frame.toLocal(a.lat,a.lon);rec.view.position.set(q.x,a.fieldHeight,q.z);rec.view.getObjectByName('Generated airport night lights').visible=sunElevation<.06;}
    }
  }
 }
