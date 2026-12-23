@@ -36,8 +36,20 @@ export class WorldStream {
   /** A slow baked-city download must not leave its roads waiting behind
    * failed/stalled live tile requests from the startup fallback. Keep
    * already integrated tiles (and saved destruction) intact. */
+  installLaunch(tile){
+    this.launchTile=tile;
+    const key=tileKey(Z,tile.x,tile.y),r=this.recs.get(key);
+    if(r?.state==='loading'){
+      r.superseded=true;this.inflight=Math.max(0,this.inflight-1);
+      this.recs.set(key,{key,x:r.x,y:r.y,b:r.b,state:'idle',at:0});
+    }else if(r?.state==='failed'){r.state='idle';r.at=0;}
+  }
+  _launchFor(r){
+    const t=this.launchTile;
+    return t&&t.x===r.x&&t.y===r.y&&Math.abs(this.frame.lat0-t.origin.lat)<1e-9&&Math.abs(this.frame.lon0-t.origin.lon)<1e-9?t:null;
+  }
   installBaked(baked){
-    this.baked=baked;this.bakedBox=null;
+    this.baked=baked;this.bakedBox=null;this.launchTile=null;
     for(const r of this.recs.values()){
       if(r.state==='ready'||!baked.any(r.x,r.y))continue;
       if(r.state==='loading'&&baked.full(r.x,r.y)){
@@ -66,7 +78,7 @@ export class WorldStream {
       if (!r) { r = { key, x, y, state: 'idle', at: 0, b: this._bounds(x, y) }; this.recs.set(key, r); }
       const d = Math.hypot(r.b.cx - hx, r.b.cz - hz) - r.b.r * 0.6;
       if (d > R) continue;
-      if (this.bakedBox && this._inBox(r.b.ll)) continue; // waiting for the baked pack that covers this tile
+      if (this.bakedBox && this._inBox(r.b.ll) && !this._launchFor(r)) continue; // waiting for the baked pack that covers this tile
       if (r.state === 'idle' || (r.state === 'failed' && Date.now() - r.at > RETRY_MS)) want.push({ r, d });
     }
     // drop what is well out of range
@@ -170,6 +182,7 @@ export class WorldStream {
   async _fetch(r, origin) {
     const { baked, net } = this; const fid=this.frameId;
     if (baked?.full(r.x, r.y)) { this.stats.baked++; return baked.get(r.x, r.y, origin); }
+    const launch=this._launchFor(r);if(launch){this.stats.baked++;return launch;}
     if (net?.ok) {
       try { const t = await net.get(r.x, r.y, Z, origin); if(fid!==this.frameId||this.recs.get(r.key)!==r)throw Error('Old map request');r.vecOnline=true; this.stats.net++; return t; } catch (e) { if(fid!==this.frameId||this.recs.get(r.key)!==r)throw e;this.lastNetError = e.message; }
     }

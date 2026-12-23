@@ -123,3 +123,14 @@ test('late baked New York immediately replaces stale stalled startup requests wi
  assert.equal(s.recs.get(key),loaded);assert.ok(s.inflight>=0);
  assert.equal(city.tiles.get(key),loaded.tile);
 });
+
+test('exact launch tile unblocks starting Manhattan without waiting for the full city; late bake keeps it intact',async()=>{
+ const frame=new Frame(nyc.header.origin.lat,nyc.header.origin.lon),index=new BuildingIndex(),city=fakeCity();
+ const {lat,lon}=nyc.header.origin,p=frame.toLocal(lat,lon),x=lon2tx(lon,14),y=lat2ty(lat,14),key=tileKey(14,x,y);
+ const s=new WorldStream({frame,index,city,groundAt:()=>0,baked:null,bakedBox:nyc.header.bbox,net:null,elev:null,radius:2800});
+ s.update(lat,lon,p.x,p.z);assert.equal(s.recs.get(key).state,'idle');
+ const tile=baked.get(x,y,nyc.header.origin);s.installLaunch(tile);s.update(lat,lon,p.x,p.z);await settle();
+ const rec=s.recs.get(key);assert.equal(rec.state,'ready');assert.equal(rec.tile,tile);assert.ok(rec.blk.n>4000);
+ s.installBaked(baked);s.update(lat,lon,p.x,p.z);await settle();
+ assert.equal(s.recs.get(key),rec);assert.equal(city.tiles.get(key),tile);assert.equal(s.launchTile,null);
+});

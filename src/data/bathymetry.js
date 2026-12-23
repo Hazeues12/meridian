@@ -1,6 +1,6 @@
 // The data pack stores a depth below the source water datum, not a water elevation.
 // A sample from a gridded survey compilation is not a point sounding or a forecast.
-import {inflate} from './pack.js';
+import {inflate,bytesFromBase64} from './pack.js';
 
 export function sampleDepthGrid(g,lat,lon){
  if(!Number.isFinite(lat+lon))return null;
@@ -36,7 +36,7 @@ export class Bathymetry {
 }
 export async function loadBathymetry(entries=globalThis.__MERIDIAN_DEPTH__??[]){
  const grids=await Promise.all(entries.map(async g=>{
-  const bytes=Uint8Array.from(atob(g.data),c=>c.charCodeAt(0));
+  const bytes=bytesFromBase64(g.data);
   const raw=await inflate(bytes);
   if(raw.length!==2*g.w*g.h)throw Error('Invalid depth grid '+g.id);
   const binary=new DataView(raw.buffer,raw.byteOffset,raw.byteLength),depths=new Uint16Array(g.w*g.h);

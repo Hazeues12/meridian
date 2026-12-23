@@ -68,3 +68,15 @@ test('each civilian model has model-specific driving numbers and cockpit seats a
  assert.ok(c.wheel.position.x>0);
  assert.ok(c.needles.every(n=>Number.isFinite(n.rotation.z)));
 });
+
+test('empty streets allocate no car geometry; first model enters and disappears without losing its actual mesh',()=>{
+ const scene=new THREE.Scene(),traffic={hour:12,peds:[],cars:[],cls:[5],segPoly:[0]},physics={bodies:[]},bus={on(){}};
+ const c=new CrowdView(scene,traffic,physics,bus,{});const cm=c.carById.get('sedan');
+ assert.ok(c.carModels.every(r=>!r.g));assert.ok(c.group.every(m=>!m.visible));
+ traffic.cars=[{id:1,car:{model:sedan,paint:0x240808},x:0,y:.75,z:0,hx:0,hz:-1,speed:8,target:8}];
+ c._draw(.016,{x:0,y:1,z:0});assert.ok(cm.g&&cm.mesh.visible&&cm.wheelUnit.visible);assert.ok(!cm.dent.visible);
+ assert.equal(c.carModels.filter(r=>r.g).length,1);
+ c.setVisible(false);c._draw(.016,{x:0,y:1,z:0});assert.ok(!cm.mesh.visible);
+ c.setVisible(true);assert.ok(cm.mesh.visible);
+ const g=cm.g;traffic.cars=[];c._draw(.016);assert.ok(!cm.mesh.visible&&cm.g===g);
+});

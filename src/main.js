@@ -1,3 +1,4 @@
+import {inNycLaunch} from './data/nyc-launch.js';
 import {ChicagoRiverwalk,riverwalkFloor} from './world/chicago-riverwalk.js';
 import {DuSableDetail,dusableWalkAt} from './world/dusable-detail.js';
 import {chicagoRiverLevel} from './world/chicago-water.js';
@@ -124,13 +125,6 @@ import { mapWaterAt } from './world/water-raster.js';
 import { Kits } from './hero/kits.js';
 import { Creator } from './ui/creator.js';
 
-function webglOk() {
-  try {
-    const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') || c.getContext('webgl'));
-  } catch { return false; }
-}
-
 function panel(html) {
   const d = document.createElement('div');
   d.id = 'mpanel';
@@ -165,17 +159,22 @@ export class Game {
   async init(onProgress = () => {}) {
     const { state, notice } = loadFromStorage(this._storage());
     this.state = state; this.notice = notice;
-    // The hosted launcher starts survey and world downloads while the
-    // engine downloads. Standalone/offline files keep their inline sources.
-    const survey=globalThis.__MERIDIAN_SURVEY_REQUEST__ ?? Promise.resolve(null);
+    // The hosted launcher decodes the map while the engine downloads.
+    // Standalone files keep their inline sources.
+    const startSurvey=globalThis.__MERIDIAN_SURVEY_START__;
+    // Optional oceans and census surveys do not compete with the initial
+    // engine download or first rendered frame. A saved dive still waits.
+    const deferSurvey=!!startSurvey&&state.hero.alt>=0;
+    const survey=deferSurvey?new Promise(resolve=>{this._startSurvey=()=>{this._startSurvey=null;resolve(startSurvey());};}):
+      startSurvey?startSurvey():globalThis.__MERIDIAN_SURVEY_REQUEST__??Promise.resolve(null);
     const bathymetry = survey.then(d=>loadBathymetry(d?.depth??globalThis.__MERIDIAN_DEPTH__??[])).catch(err=>{console.warn('Survey depths unavailable',err);return new Bathymetry()});
     const population = survey.then(d=>loadPopulationDensity(d?.population??globalThis.__MERIDIAN_POPULATION__)).catch((err) => { console.warn('Population data unavailable', err); return null; });
-    this.packs = await loadPacks(undefined, onProgress,{prefetchNyc:haversine(state.hero.lat,state.hero.lon,40.758,-73.9855)<120000});
+    this.packs = await loadPacks(undefined, onProgress,{prefetchNyc:haversine(state.hero.lat,state.hero.lon,40.758,-73.9855)<120000||state.world.destroyed?.some(k=>typeof k!=='string'),launchNyc:inNycLaunch(state.hero.lat,state.hero.lon)&&!state.world.destroyed?.some(k=>typeof k!=='string')});
     const fullSurvey=Promise.all([population,bathymetry]);
     // If a slow connection has not delivered optional datasets, an above-
     // ground player need not wait on them. Saved underwater sessions retain
     // their surveyed depth before the first simulation frame.
-    const initial=globalThis.__MERIDIAN_HOSTED__&&state.hero.alt>=0
+    const initial=deferSurvey?null:globalThis.__MERIDIAN_HOSTED__&&state.hero.alt>=0
       ?await Promise.race([fullSurvey,new Promise(r=>setTimeout(()=>r(null),180))])
       :await fullSurvey;
     this.populationDensity=initial?.[0]??null;
@@ -341,8 +340,13 @@ export class Game {
     this.hf.mapWater = (lat, lon) => { const recs = this.stream.tileAt(lat, lon); if (!recs.length) return null; const p = this.frame.toLocal(lat, lon); return mapWaterAt(recs, p.x, p.z); };
     // low-detail skyline beyond the detailed city (scenery only), hidden tile by tile as the detailed city arrives
     this.farCity = new FarCity({ scene: this.scene, client: this.terrain.drape, frame: this.frame, groundAt, nearReady: (key) => this.stream.recs.get(key)?.state === 'ready' });
-    if (this.packs.nycLater) this.packs.nycLater.then((nyc) => this._nycArrived(nyc)).catch(() => { this.stream.bakedBox = null; }); // no pack: stream New York like anywhere else
-    if (this.packs.nycLater) setTimeout(() => { this.stream.bakedBox = null; }, 8000); // slow connection: don't leave New York empty, stream it meanwhile
+    if(this.packs.launchLater)this.packs.launchLater.then(launch=>{
+      if(!launch||this.packs.nyc)return;
+      this.hf.nh=launch.header;this.hf.ne=launch.elev;
+      const b=launch.header.bbox;this.terrain.invalidate({north:b.maxLat,south:b.minLat,west:b.minLon,east:b.maxLon});
+      this.stream.installLaunch(launch.tile);
+    }).catch(()=>{});
+    if(this.packs.nycLater)this._requestNyc();
     this.powers = new Powers({ state, buildings: this.buildings, damage: this.damage, physics: this.physics, fx: this.fx, beam: this.beam, bus: this.bus, groundAt: this.env.groundAt, env: this.env });
     this.powers.hooks = this._liftHooks;
     this._trafficRng = mulberry32((state.seed ^ 0x51ed) >>> 0);
@@ -441,6 +445,7 @@ export class Game {
     else if (!nyc && dNyc < 100000) next = new Frame(this.nycOrigin.lat, this.nycOrigin.lon);
     else if (!nyc && far) next = new Frame(h.lat, h.lon);
     if (next) this._applyFrame(next);
+    if(dNyc<120000&&!this.packs.nyc)this._requestNyc();
   }
   /** Switch to a new local frame and carry the hero across. Everything stored in old-frame coordinates is dropped. */
   _applyFrame(next) {
@@ -469,6 +474,7 @@ export class Game {
     h.lat = lat; h.lon = lon; h.alt = ground + alt;
     this.fs.y = h.alt; this.fs.depth=0; this.fs.vx = this.fs.vy = this.fs.vz = 0; this.fs.mode = 'fly';
     this._applyFrame(this._anchorFrame(lat, lon));
+    if(this._nearNyc())this._requestNyc();
     if(this.ui){this.ui.placeT=0;this.ui._wxT=0;}
     this.elev.update(lat, lon); this.terrain.prime(this.fs.x, this.fs.z); // fill detail within the normal per-frame budget
     this.save(); return true;
@@ -529,6 +535,15 @@ export class Game {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.gfx?.resize();
+  }
+
+  _requestNyc(){
+    if(this.packs.nyc||this._nycRequested||!this.packs.startNyc)return;
+    this._nycRequested=true;
+    const request=this.packs.nycLater??=this.packs.startNyc();
+    this.stream.bakedBox={minLat:40.65,maxLat:40.88,minLon:-74.05,maxLon:-73.88};
+    request.then(nyc=>this._nycArrived(nyc)).catch(()=>{this.stream.bakedBox=null;});
+    setTimeout(()=>{this.stream.bakedBox=null;},8000);
   }
 
   /** Web build: the baked New York pack finished downloading in the background. */
@@ -777,7 +792,10 @@ export class Game {
     this._saveT += dt; if (this._saveT > 20) { this._saveT = 0; this.save(); }
     this.elev.update(hero.lat, hero.lon);
     this.stream.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0));
-    this.terrain.update(fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vz));
+    const terrainBudget=this.terrain.budget;
+    if(!this._firstTerrain){this._firstTerrain=true;this.terrain.budget=Math.min(1,terrainBudget);}
+    try{this.terrain.update(fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vz));}
+    finally{this.terrain.budget=terrainBudget;}
     this.debris.update(dt, fs);
     { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0); if (sp > 90 && !this.driving && !fs.depth) this._flyby(fs, sp); }
     NIGHT.value = this.sky.uniforms.uNight.value;
@@ -1142,6 +1160,7 @@ export class Game {
       this._raf = requestAnimationFrame(loop);
       const dt = (t - this._last) / 1000; this._last = t;
       this.guard.run(() => this.step(dt));
+      this._startSurvey?.();
       this.governor?.frame(dt * 1000);
       if(this.startGraphics){
         if(this.state.flags.autoRes===false||this.gfx.level!==0||this.state.flags.quality!==this.startGraphics.target){this.startGraphics=null;}
@@ -1197,11 +1216,6 @@ export async function boot() {
   document.getElementById('mboot')?.remove();
   const loading = panel('<h2 style="margin:0 0 8px">Meridian</h2><div id="mload">Loading…</div>');
   const setMsg = (m) => { const el = document.getElementById('mload'); if (el) el.textContent = m; };
-  if (!webglOk()) {
-    loading.remove();
-    panel('<h2 style="margin:0 0 8px">Meridian needs WebGL</h2><p>This browser or device can\'t create a WebGL context, so the 3D world can\'t be drawn. Try Chrome, Edge or Firefox with hardware acceleration turned on.</p>');
-    return null;
-  }
   try {
     const canvas = document.createElement('canvas');
     canvas.id = 'game'; canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block';
@@ -1214,6 +1228,7 @@ export async function boot() {
   } catch (e) {
     console.error(e);
     loading.remove();
+    if(/WebGL/i.test(String(e?.message))){panel('<h2>Meridian needs WebGL</h2><p>Try Chrome, Edge or Firefox with hardware acceleration turned on.</p>');return null;}
     panel(`<h2 style="margin:0 0 8px">Meridian couldn't start</h2><p>${String(e && e.message || e).replace(/</g, '&lt;')}</p>`);
     return null;
   }

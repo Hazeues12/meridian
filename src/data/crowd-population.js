@@ -1,5 +1,5 @@
 // Quantized 2020 resident density. It anchors crowd *scale*, not a measured footfall or live location.
-import { inflate } from './pack.js';
+import { inflate,bytesFromBase64 } from './pack.js';
 
 export const POP_CREDIT = 'Population: European Commission, Joint Research Centre, GHS-POP R2023A (2020), CC BY 4.0; Meridian aggregation';
 export const POP_SOURCE = 'https://human-settlement.emergency.copernicus.eu/ghs_pop2023.php';
@@ -20,7 +20,7 @@ export function populationPoint(lat, lon) {
 
 export async function loadPopulationDensity(grid = globalThis.__MERIDIAN_POPULATION__) {
   if (!grid) return null;
-  const bytes = await inflate(Uint8Array.from(atob(grid.data), c => c.charCodeAt(0)));
+  const bytes = await inflate(bytesFromBase64(grid.data));
   if (bytes.length !== grid.width * grid.height) throw new Error('Invalid population grid dimensions');
   return (lat, lon) => {
     const p = populationPoint(lat, lon);

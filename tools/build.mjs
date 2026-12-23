@@ -10,6 +10,8 @@ import linzMurchison from '../src/data/local/linz-murchison.json' with {type:'js
 import { build } from 'esbuild';
 import {readPack,writePack} from '../src/data/pack.js';
 import {encodeLaunchWorld} from '../src/data/world-launch.js';
+import {BakedTiles} from '../src/data/bakedtiles.js';
+import {makeNycLaunch} from '../src/data/nyc-launch.js';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
@@ -50,7 +52,7 @@ const r = await build({ entryPoints: ['src/main.js'], bundle: true, plugins:[com
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const pack = (f) => zlib.deflateSync(fs.readFileSync(f), { level: 9 }).toString('base64');
 const tileFile = k => k + (k.startsWith('terrain/') ? '.png' : '.pbf');
-let data,hostedAssets=[],worldPath;
+let data,hostedAssets=[],worldPath,nycLaunchPath;
 if (WEB) {
   const dir = out.replace(/[^/]+$/, '');
   fs.mkdirSync(dir + 'data', { recursive: true });
@@ -80,7 +82,12 @@ if (WEB) {
   // Legacy cached HTML may still request the old pack name. Never serve
   // the new encoding to an old decoder that does not know it.
   fs.writeFileSync(dir+'data/world.pack.z',zlib.deflateSync(fs.readFileSync('data/world.pack'),{level:9}));
-  fs.writeFileSync(dir+'data/nyc.pack.z',zlib.deflateSync(fs.readFileSync('data/nyc.pack'),{level:9}));
+  const nycRaw=fs.readFileSync('data/nyc.pack'),nyc=readPack(nycRaw);
+  fs.writeFileSync(dir+'data/nyc.pack.z',zlib.deflateSync(nycRaw,{level:9}));
+  const launch=makeNycLaunch(nyc,new BakedTiles(nyc));
+  const launchNycBytes=zlib.deflateSync(writePack(launch.header,launch.arrays),{level:9});
+  nycLaunchPath='data/nyc-launch.'+createHash('sha256').update(launchNycBytes).digest('hex').slice(0,16)+'.pack.z';
+  fs.writeFileSync(dir+nycLaunchPath,launchNycBytes);
 } else {
   // Claude's smaller copy includes the four LINZ town tiles and matching
   // elevation; other large starter packs remain hosted/full-download only.
@@ -103,10 +110,16 @@ else {
   const hash=s=>createHash('sha256').update(s).digest('hex').slice(0,16);
   const engine='engine.'+hash(js)+'.js',surveyText=JSON.stringify({depth:depthPacks,population:JSON.parse(population)}),survey='data/survey.'+hash(surveyText)+'.json';
   fs.writeFileSync(dir+engine,js);fs.writeFileSync(dir+survey,surveyText);
-  hostedAssets=[engine,survey];
-  // Launch the map request before the engine evaluates. The survey fetch
-  // is shared by depth/population codecs, and the old inline copy is gone.
-  data=`window.__MERIDIAN_HOSTED__=true;window.__MERIDIAN_DATA__={world:{url:"${worldPath}",request:fetch("${worldPath}",{priority:"high"})},nyc:{url:"data/nyc.pack.z",lazy:true}};window.__MERIDIAN_DATA__.world.request.catch(()=>{});window.__MERIDIAN_SURVEY_REQUEST__=fetch("${survey}",{priority:"low"}).then(r=>r.ok?r.json():null).catch(()=>null);`;
+  const lw=await build({entryPoints:['src/data/launch-worker.js'],bundle:true,format:'iife',minify:true,write:false,target:'es2022',legalComments:'none'});
+  const worker='launch.'+hash(lw.outputFiles[0].text)+'.js';
+  fs.writeFileSync(dir+worker,lw.outputFiles[0].contents);
+  hostedAssets=[engine,survey,worker,nycLaunchPath];
+  // Decode the global map in parallel with the engine. Optional surveys start
+  // after the first above-ground game frame (or immediately for a saved dive).
+  data=`window.__MERIDIAN_HOSTED__=true;
+window.__MERIDIAN_DATA__={world:{url:"${worldPath}"},nyc:{url:"data/nyc.pack.z",lazy:true},nycLaunch:{url:"${nycLaunchPath}",timeout:10000}};
+window.__MERIDIAN_WORLD_READY__=new Promise((resolve,reject)=>{let w,t;const done=(err,value)=>{clearTimeout(t);w?.terminate();err?reject(err):resolve(value)};try{w=new Worker("${worker}");w.onmessage=e=>done(e.data.error?Error(e.data.error):null,e.data.world);w.onerror=()=>done(Error("Launch worker unavailable"));t=setTimeout(()=>done(Error("Launch worker timed out")),20000);w.postMessage(new URL("${worldPath}",document.baseURI).href)}catch(e){done(e)}});window.__MERIDIAN_WORLD_READY__.catch(()=>{});
+window.__MERIDIAN_SURVEY_START__=()=>fetch("${survey}",{priority:"low"}).then(r=>r.ok?r.json():null).catch(()=>null);`;
 }
 if (!WEB) { const near = fs.readdirSync('public/street').filter(f => /^(150|151)-(191|192|193)\.bin$/.test(f)); data += 'window.__MERIDIAN_STREET__=' + JSON.stringify(Object.fromEntries(near.map(f => [f.slice(0, -4), fs.readFileSync('public/street/' + f).toString('base64')]))) + ';'; } // New York's street furniture works without a network
 const notices=['allweather','weeds','watery'].map(id=>fs.readFileSync(`src/vendor/${id}/LICENSE`,'utf8')).join('\n');

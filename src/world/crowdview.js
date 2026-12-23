@@ -22,22 +22,17 @@ function crumpledFront(geometry,model){
 export class CrowdView {
   constructor(scene, traffic, physics, bus, fx, maxCars = 320, maxPeds = 620) {
     this.traffic = traffic; this.physics = physics; this.bus = bus; this.fx = fx; this.maxCars = maxCars; this.maxPeds = maxPeds;
-    const lam = () => new THREE.MeshLambertMaterial({ color: 0xffffff });
+    this.scene=scene;this.visible=true;
     // one instanced mesh per car model (own brands, see cars.js); paint comes from the instance colour
     // glossy paint and glass that reflect the sky (the renderer keeps carMat.envMap current); tyres and rims stay matte
     const mats = carMaterials(); this.carMat = mats.shell;
-    const wheelMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
+    this.wheelMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
     // Glass, rims, fascia and lamps use neutral materials rather than inheriting body paint.
     this.trimMat = mats.trim;
     this.wheelDetailCap=LIGHT?10:LOW_POWER?24:48;
-    this.carModels = [...CAR_MODELS, ARMORED, POLICE, RELIEF].map((m) => {
-      const g=buildCarGeometry(m),cap=m.service||m.id==='armored'?24:maxCars;
-      return {m,g,mesh:new THREE.InstancedMesh(g.shell,this.carMat,cap),dent:new THREE.InstancedMesh(crumpledFront(g.shell,m),this.carMat,cap),
-        trim:new THREE.InstancedMesh(g.trim,this.trimMat,cap),dentTrim:new THREE.InstancedMesh(crumpledFront(g.trim,m),this.trimMat,cap),
-        far:new THREE.InstancedMesh(g.shellFar,this.carMat,cap),farTrim:new THREE.InstancedMesh(g.trimFar,this.trimMat,cap), // light copies further down the road
-        wheels:new THREE.InstancedMesh(g.wheels,wheelMat,cap), wheelUnit:new THREE.InstancedMesh(g.wheelUnit,wheelMat,this.wheelDetailCap*4),
-        n:0,nIntact:0,nDent:0,nLight:0,nFar:0,nNear:0};
-    });
+    // Model definitions are immediately available, but a fresh world has no
+    // traffic yet. Allocate its real meshes only when a model actually appears.
+    this.carModels=[...CAR_MODELS,ARMORED,POLICE,RELIEF].map(m=>({m,n:0,nIntact:0,nDent:0,nLight:0,nFar:0,nNear:0}));
     this.carById = new Map(this.carModels.map((c) => [c.m.id, c]));
     // people: one jointed body in a detailed mesh close by and a light one further off; separate pieces only for those knocked limp
     const ppl = peopleMaterials(); this.nearCap = LIGHT ? 26 : LOW_POWER ? 60 : 190; this.people = [new PeopleMesh(this.nearCap, 0, ppl), new PeopleMesh(maxPeds, 1, ppl)]; for (const q of this.people) scene.add(q.mesh);
@@ -45,7 +40,7 @@ export class CrowdView {
     const P = this.person = buildPersonParts(), pm = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
     this.pedParts = { body: new THREE.InstancedMesh(P.body, pm, maxRag), head: new THREE.InstancedMesh(P.head, pm, maxRag), armL: new THREE.InstancedMesh(P.arm, pm, maxRag), armR: new THREE.InstancedMesh(P.arm, pm, maxRag), legL: new THREE.InstancedMesh(P.leg, pm, maxRag), legR: new THREE.InstancedMesh(P.leg, pm, maxRag) };
     this.pedMesh = { get count() { return this.of.people[0].mesh.count + this.of.people[1].mesh.count + this.of.pedParts.body.count; }, of: this }; // how many are drawn
-    for (const m of [...this.carModels.flatMap((c) => [c.mesh,c.dent,c.trim,c.dentTrim,c.far,c.farTrim,c.wheels,c.wheelUnit]), ...Object.values(this.pedParts)]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.castShadow = !this.carModels.some(c=>c.trim===m||c.dentTrim===m||c.wheelUnit===m); scene.add(m); }
+    for (const m of Object.values(this.pedParts)) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.castShadow = true; scene.add(m); }
     const thG = new THREE.BoxGeometry(1, 1, 1); this.threatMesh = new THREE.InstancedMesh(thG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x330808 }), 40);
     this.threatMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.threatMesh.frustumCulled = false; this.threatMesh.count = 0; scene.add(this.threatMesh);
     const dbG = new THREE.DodecahedronGeometry(1, 0); this.debrisMesh = new THREE.InstancedMesh(dbG, new THREE.MeshLambertMaterial({ color: 0xbdb7ac, emissive: 0x2e2b27, flatShading: true }), 160); // concrete chunks
@@ -54,7 +49,8 @@ export class CrowdView {
     this.signalMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.signalMesh.frustumCulled=false;this.signalMesh.count=0;scene.add(this.signalMesh);
     this.carLampMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({color:0xffffff}),this.wheelDetailCap*8);
     this.carLampMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.carLampMesh.frustumCulled=false;this.carLampMesh.count=0;scene.add(this.carLampMesh);
-    this.group = [...this.carModels.flatMap((c) => [c.mesh,c.dent,c.trim,c.dentTrim,c.far,c.farTrim,c.wheels,c.wheelUnit]), ...Object.values(this.pedParts), ...this.people.map((q) => q.mesh), this.threatMesh, this.debrisMesh, this.signalMesh,this.carLampMesh];
+    this.group = [...Object.values(this.pedParts), ...this.people.map((q) => q.mesh), this.threatMesh, this.debrisMesh, this.signalMesh,this.carLampMesh];
+    this._syncVisibility();
     this._j = new THREE.Matrix4(); this._r = new THREE.Matrix4();this._wr=new THREE.Matrix4();this._wl=new THREE.Matrix4();this._ws=new THREE.Vector3();
     this._anchor=new THREE.Vector3(); this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(0, 0, 0, 'YXZ'); this._s = new THREE.Vector3(1, 1, 1); this._p = new THREE.Vector3(); this._c = new THREE.Color();
     this.bodies = new Map(); // agent -> physics body
@@ -68,7 +64,21 @@ export class CrowdView {
     bus.on('body:frozen', ({ body }) => { const a = body.data?.agent; if (a && !a.detached) a.frozenT = 8; });
   }
 
-  setVisible(v) { for (const m of this.group) m.visible = v; }
+  _ensureModel(cm){
+    if(cm.g)return;
+    const m=cm.m,g=buildCarGeometry(m),cap=m.service||m.id==='armored'?24:this.maxCars;
+    Object.assign(cm,{g,mesh:new THREE.InstancedMesh(g.shell,this.carMat,cap),dent:new THREE.InstancedMesh(crumpledFront(g.shell,m),this.carMat,cap),
+      trim:new THREE.InstancedMesh(g.trim,this.trimMat,cap),dentTrim:new THREE.InstancedMesh(crumpledFront(g.trim,m),this.trimMat,cap),
+      far:new THREE.InstancedMesh(g.shellFar,this.carMat,cap),farTrim:new THREE.InstancedMesh(g.trimFar,this.trimMat,cap),
+      wheels:new THREE.InstancedMesh(g.wheels,this.wheelMat,cap),wheelUnit:new THREE.InstancedMesh(g.wheelUnit,this.wheelMat,this.wheelDetailCap*4)});
+    for(const mesh of [cm.mesh,cm.dent,cm.trim,cm.dentTrim,cm.far,cm.farTrim,cm.wheels,cm.wheelUnit]){
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;mesh.visible=false;
+      mesh.castShadow=mesh!==cm.trim&&mesh!==cm.dentTrim&&mesh!==cm.wheelUnit;
+      this.scene.add(mesh);this.group.push(mesh);
+    }
+  }
+  _syncVisibility(){for(const m of this.group)m.visible=this.visible&&m.count>0;}
+  setVisible(v) { this.visible=!!v;this._syncVisibility(); }
 
   assignCar(a) {
     const T=this.traffic;
@@ -185,7 +195,7 @@ export class CrowdView {
       if(a.hidden||a.dead&&this.breakables)continue;
       this.assignCar(a);
       const cm=a.armored?this.carById.get('armored'):this.carById.get(a.car.model.id);
-      if(!cm||cm.n>=cm.mesh.instanceMatrix.count)continue;
+      if(!cm)continue;this._ensureModel(cm);if(cm.n>=cm.mesh.instanceMatrix.count)continue;
       const last=a._visualCar,yaw=Math.atan2(a.hx||0,-(a.hz??-1)),move=last?Math.hypot(a.x-last.x,a.z-last.z):0;
       const signed=last?(a.x-last.x)*(a.hx||0)+(a.z-last.z)*(a.hz??-1):0;
       const turn=last?Math.atan2(Math.sin(yaw-last.yaw),Math.cos(yaw-last.yaw)):0,plausible=move<12&&dt>0;
@@ -228,6 +238,7 @@ export class CrowdView {
       }
     }
     for(const cm of this.carModels){
+      if(!cm.g)continue;
       cm.mesh.count=cm.trim.count=cm.nIntact;cm.dent.count=cm.dentTrim.count=cm.nDent;cm.far.count=cm.farTrim.count=cm.nLight;
       cm.wheels.count=cm.nFar;cm.wheelUnit.count=cm.nNear;
       for(const m of [cm.mesh,cm.dent,cm.trim,cm.dentTrim,cm.far,cm.farTrim,cm.wheels,cm.wheelUnit]){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;}
@@ -265,5 +276,6 @@ export class CrowdView {
     for (let i = this.physics.bodies.length - 1; i >= 0; i--) if (this.physics.bodies[i].dead && this.physics.bodies[i].kind === 'debris') this.physics.remove(this.physics.bodies[i]);
     this.debrisMesh.count = db; this.debrisMesh.instanceMatrix.needsUpdate = true;
     this.threatMesh.count = th; this.threatMesh.instanceMatrix.needsUpdate = true; if (this.threatMesh.instanceColor) this.threatMesh.instanceColor.needsUpdate = true;
+    this._syncVisibility();
   }
 }
