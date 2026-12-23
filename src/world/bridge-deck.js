@@ -3,6 +3,7 @@
 import DATA from '../data/local/bridges.json' with { type: 'json' };
 import { chainBridges, bridgeProfile } from './citygeo.js';
 import { fall } from '../data/bridge-prep.js';
+import { seamAt,oppositeSeams } from '../data/road-detail.js';
 
 /** Real bridges (Wikidata, CC0): position, kind, length, main span, height above water, clearance, name. */
 export class KnownBridges {
@@ -45,15 +46,18 @@ export function deckProfile(chain, ground, { cross = [], open = [false, false], 
 
 /** Chains of one tile with everything known about them. ctx: { b: tile box, known: real bridges in local metres }. */
 export function tileBridges(arrays, ground, ctx = {}) {
-  const chains = chainBridges(arrays), P = arrays.r_class, vs = arrays.r_vstart, rv = arrays.r_v, q = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2), plain = new Set(), b = ctx.b;
-  for (let p = 0; p < P.length; p++) if (arrays.r_flag[p] !== 1 || arrays.r_bank?.[p]) for (const v of [vs[p], vs[p + 1] - 1]) plain.add(q(rv[2 * v], rv[2 * v + 1]));
+  const chains = chainBridges(arrays), P = arrays.r_class, vs = arrays.r_vstart, rv = arrays.r_v, q = (x,z) => arrays.r_layer?Math.round(x*10)+','+Math.round(z*10):Math.round(x*2)+','+Math.round(z*2), plain = new Map(), b = ctx.b;
+  const grade=p=>arrays.r_layer?.[p]??0,mode=p=>P[p]===8?'rail':P[p]===9?'foot':'road';
+  const point=(x,z,p)=>q(x,z)+':'+mode(p), joinKey=(x,z,p)=>point(x,z,p)+':'+grade(p);
+  const groundJoin=(x,z,p)=> (plain.get(point(x,z,p))??[]).some(other=>!arrays.r_layer||Math.abs(grade(p)-grade(other))<=1);
+  for (let p = 0; p < P.length; p++) if (arrays.r_flag[p] !== 1 || arrays.r_bank?.[p]) for (const v of [vs[p], vs[p + 1] - 1]) {const k=point(rv[2*v],rv[2*v+1],p);(plain.get(k)??plain.set(k,[]).get(k)).push(p);}
   const polyAt = new Int32Array(rv.length / 2); for (let p = 0; p < P.length; p++) polyAt.fill(p, vs[p], vs[p + 1]);
   const xs = new Map(), xa = arrays.x_at ?? []; for (let i = 0; i < xa.length; i += 4) (xs.get(xa[i + 3]) ?? xs.set(xa[i + 3], []).get(xa[i + 3])).push([xa[i], xa[i + 1], xa[i + 2]]);
-  const joins = new Map(); for (let p = 0; p < P.length; p++) if (arrays.r_flag[p] === 1 && !arrays.r_bank?.[p]) for (let v = vs[p]; v < vs[p + 1]; v++) { const k = q(rv[2 * v], rv[2 * v + 1]); joins.set(k, (joins.get(k) ?? 0) + 1); }
+  const joins = new Map(); for (let p = 0; p < P.length; p++) if (arrays.r_flag[p] === 1 && !arrays.r_bank?.[p]) for (let v = vs[p]; v < vs[p + 1]; v++) { const k = joinKey(rv[2 * v], rv[2 * v + 1],p); joins.set(k, (joins.get(k) ?? 0) + 1); }
   for (const c of chains) {
-    const n = c.ids.length; c.polys = [...new Set(Array.from(c.ids, (v) => polyAt[v]))]; const main = c.polys; c.cls = P[main[0]]; c.poly = main[0];
-    c.open = [0, n - 1].map((k) => { if (!b) return false; const x = c.xz[2 * k], z = c.xz[2 * k + 1], e = Math.min(x - b.x0, b.x1 - x, z - b.z0, b.z1 - z); return e < (arrays.r_lanes ? 1.5 : 90) && !plain.has(q(x, z)); });
-    c.mid = [0, n - 1].map((k, e) => { const key = q(c.xz[2 * k], c.xz[2 * k + 1]); return !c.open[e] && !plain.has(key) && joins.get(key) > 1 ? key : null; }); // joins other bridges up in the air
+    const n = c.ids.length; c.polys = [...new Set(Array.from(c.ids, (v) => polyAt[v]))]; const main = c.polys; c.cls = P[main[0]]; c.poly = main[0];c.grade=grade(c.poly);c.mode=mode(c.poly);
+    c.open = [0, n - 1].map((k) => { if (!b) return false; const x = c.xz[2 * k], z = c.xz[2 * k + 1], e = Math.min(x - b.x0, b.x1 - x, z - b.z0, b.z1 - z); return e < (arrays.r_lanes ? 1.5 : 90) && !groundJoin(x,z,c.poly); });
+    c.mid = [0, n - 1].map((k, e) => { const x=c.xz[2*k],z=c.xz[2*k+1],key=joinKey(x,z,c.poly); return !c.open[e] && !groundJoin(x,z,c.poly) && joins.get(key) > 1 ? key : null; }); // joins other bridges up in the air
     c.known = (ctx.known ?? []).filter((r) => { let m = 1e9; for (let k = 0; k < n; k++) m = Math.min(m, Math.hypot(c.xz[2 * k] - r.x, c.xz[2 * k + 1] - r.z));
       for (const e of [0, 1]) if (c.open[e]) { const k = e ? n - 1 : 0, j = e ? n - 2 : 1, ux = c.xz[2 * k] - c.xz[2 * j], uz = c.xz[2 * k + 1] - c.xz[2 * j + 1], l = Math.hypot(ux, uz) || 1, px = r.x - c.xz[2 * k], pz = r.z - c.xz[2 * k + 1], t = (px * ux + pz * uz) / l; if (t > 0 && t < r.len / 2 + r.reach) m = Math.min(m, Math.abs(px * uz - pz * ux) / l); } // it carries on into the next tile
       return m < r.reach && (c.len > r.len * 0.3 || c.open[0] || c.open[1] || c.mid[0] || c.mid[1]) && fits(r, c, arrays); });
@@ -99,8 +103,26 @@ export function layDecks(rec, recs, ground, known) {
   const chains = tileBridges(a, ground, { b: rec.b, known }), moved = new Set(); rec.bridges = chains; rec.roadY = roadY; if (a.r_bank) for (let v = 0; v < nV; v++) roadY[v] += chains.raise[v]; for (const c of chains) { c.rec = rec; c.ids.forEach((v, k) => { roadY[v] = c.y[k]; }); }
   const next = (c, e) => { // the piece on the other side of the tile edge: [chain, does it start here]
     if (!c.open[e]) return null; const n = c.ids.length, k = e ? n - 1 : 0, x = c.xz[2 * k], z = c.xz[2 * k + 1], slop = c.rec.tile.arrays.r_lanes ? 1.2 : 0.3;
-    for (const r of recs) { if (r === c.rec || r.due || !r.bridges || x < r.b.x0 - 99 || x > r.b.x1 + 99 || z < r.b.z0 - 99 || z > r.b.z1 + 99) continue; for (const d of r.bridges) for (const f of [0, 1]) { if (!d.open[f] && c.rec.tile.arrays.r_lanes) continue; const j = f ? d.ids.length - 1 : 0; if (d.cls === c.cls && Math.hypot(d.xz[2 * j] - x, d.xz[2 * j + 1] - z) < slop) return [d, f === 0]; } }
-    return null; };
+    const modern=!!c.rec.tile.arrays.r_layer;
+    const outward=(a,end)=>{const n=a.ids.length,k=end?n-1:0,j=end?n-2:1,dx=a.xz[2*k]-a.xz[2*j],dz=a.xz[2*k+1]-a.xz[2*j+1],l=Math.hypot(dx,dz)||1;return [dx/l,dz/l];};
+    const u=outward(c,e),cSeam=seamAt(x,z,c.rec.b,1.5);let best=null,score=Infinity;
+    for(const r of recs){
+      if(r===c.rec||r.due||!r.bridges||x<r.b.x0-99||x>r.b.x1+99||z<r.b.z0-99||z>r.b.z1+99)continue;
+      for(const d of r.bridges)for(const f of [0,1]){
+        if(!d.open[f]&&c.rec.tile.arrays.r_lanes)continue;
+        const j=f?d.ids.length-1:0,X=d.xz[2*j],Z=d.xz[2*j+1],gap=Math.hypot(X-x,Z-z);
+        if(d.cls!==c.cls||gap>=slop)continue;
+        let dot=-1;
+        if(modern||r.tile.arrays.r_layer){
+          if(c.grade!==d.grade||c.mode!==d.mode||!oppositeSeams(cSeam,seamAt(X,Z,r.b,1.5)))continue;
+          const v=outward(d,f);dot=u[0]*v[0]+u[1]*v[1];
+          if(dot>-(gap>.12?.75:.35))continue;
+        }
+        const weight=gap+(dot+1)*.6;if(weight<score){score=weight;best=[d,f===0];}
+      }
+    }
+    return best; };
+
   const done = new Set();
   for (const c of chains) { if (done.has(c) || !(c.open[0] || c.open[1])) continue; const list = [[c, true]], used = new Set([c]); // [chain, forwards]
     for (let i = 0; i < 9; i++) { const [d, f] = list.at(-1), q = next(d, f ? 1 : 0); if (!q || used.has(q[0])) break; used.add(q[0]); list.push(q); }
@@ -125,7 +147,7 @@ const CELL = 48;
 /** Every deck and ramp of a tile as something to stand on: a grid of [ax, az, bx, bz, ya, yb, half width]. */
 function floorGrid(rec, widthOf) {
   const a = rec.tile.arrays, g = new Map(), rv = a.r_v, y = rec.roadY; for (let p = 0; p < a.r_class.length; p++) { if (a.r_flag[p] !== 1) continue; const w = widthOf(a, p);
-    for (let v = a.r_vstart[p]; v + 1 < a.r_vstart[p + 1]; v++) { const s = [rv[2 * v], rv[2 * v + 1], rv[2 * v + 2], rv[2 * v + 3], y[v], y[v + 1], w]; for (let i = Math.floor((Math.min(s[0], s[2]) - w) / CELL); i <= Math.floor((Math.max(s[0], s[2]) + w) / CELL); i++) for (let j = Math.floor((Math.min(s[1], s[3]) - w) / CELL); j <= Math.floor((Math.max(s[1], s[3]) + w) / CELL); j++) { const k = i * 65537 + j; (g.get(k) ?? g.set(k, []).get(k)).push(s); } } }
+    for (let v = a.r_vstart[p]; v + 1 < a.r_vstart[p + 1]; v++) { const s = [rv[2 * v], rv[2 * v + 1], rv[2 * v + 2], rv[2 * v + 3], y[v], y[v + 1], w]; if(Math.hypot(s[2]-s[0],s[3]-s[1])<.045)continue; for (let i = Math.floor((Math.min(s[0], s[2]) - w) / CELL); i <= Math.floor((Math.max(s[0], s[2]) + w) / CELL); i++) for (let j = Math.floor((Math.min(s[1], s[3]) - w) / CELL); j <= Math.floor((Math.max(s[1], s[3]) + w) / CELL); j++) { const k = i * 65537 + j; (g.get(k) ?? g.set(k, []).get(k)).push(s); } } }
   return g;
 }
 /** The deck under someone coming down from fromY to toY (body centre, r above the feet), or null. Coming up from below passes through. */

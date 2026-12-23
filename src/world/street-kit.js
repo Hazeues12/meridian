@@ -217,13 +217,23 @@ export class StreetKit{
    for(const q of cached.rows){
     const d=Math.hypot(q.x-camera.x,q.z-camera.z);
     if(d>this.radius||q.type!=='lamp'&&d>this.radius*.67)continue;
-    choices.push({...q,d});
+    // A late detailed building, elevation or shoreline tile may now
+    // occupy a previously free prop slot. Do not keep stale placements.
+    const level=ground(q.x,q.z);
+    if(!Number.isFinite(level)||water(q.x,q.z)||!open(q.x,level,q.z,RADIUS[q.type]??.25))continue;
+    choices.push({...q,y:level,d});
    }
   }
-  const mapped=lamps?.(camera.x,camera.z,this.radius)??[];
-  if(mapped.length>=6){ // real lamp positions are known here: use those instead of the inferred ones
+  const mapped=lamps?.(camera.x,camera.z,this.radius)??[],validMapped=[];
+  for(const [x,z] of mapped){const y=ground(x,z);
+   if(!Number.isFinite(y)||water(x,z)||!open(x,y,z,.23)||validMapped.some(q=>Math.hypot(q.x-x,q.z-z)<1.6))continue;
+   validMapped.push({type:'lamp',x,z,y,yaw:towardRoad(x,z),warm:true,d:Math.hypot(x-camera.x,z-camera.z)});
+  }
+  if(validMapped.length>=6){ // enough clear mapped lights to replace estimates
    for(let i=choices.length-1;i>=0;i--)if(choices[i].type==='lamp')choices.splice(i,1);
-   for(const [x,z] of mapped)choices.push({type:'lamp',x,z,y:ground(x,z),yaw:towardRoad(x,z),warm:true,d:Math.hypot(x-camera.x,z-camera.z)});
+   choices.push(...validMapped);
+  }else for(const q of validMapped){
+   if(!choices.some(r=>r.type==='lamp'&&Math.hypot(r.x-q.x,r.z-q.z)<2))choices.push(q);
   }
   choices.sort((a,b)=>a.d-b.d);
   this.rows=choices.slice(0,this.limit);

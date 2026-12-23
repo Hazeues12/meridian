@@ -268,13 +268,24 @@ const keyOf = (ix, iz) => `${ix},${iz}`;
 export function chainBridges(arrays) {
   const { r_flag: flag, r_vstart: vs, r_v: rv, r_bank: bank } = arrays;
   const P = flag.length;
-  const q = (x, z) => `${Math.round(x * 2)},${Math.round(z * 2)}`;
+  const modern=!!arrays.r_layer;
+  const mode=p=>arrays.r_class?.[p]===8?'rail':arrays.r_class?.[p]===9?'foot':'road';
+  const level=p=>modern?arrays.r_layer[p]:0, group=p=>modern?level(p)+':'+mode(p)+':':'';
+  const q = (x,z,p) => group(p)+`${Math.round(x * 2)},${Math.round(z * 2)}`;
   const ends = new Map(); // key -> [poly ids]
   const bridges = [];
   for (let p = 0; p < P; p++) {
     if (flag[p] !== 1 || bank?.[p]) continue; // ramps are not decks
     bridges.push(p);
-    for (const v of [vs[p], vs[p + 1] - 1]) { const k = q(rv[2 * v], rv[2 * v + 1]); (ends.get(k) ?? ends.set(k, []).get(k)).push(p); }
+    for (const v of [vs[p], vs[p + 1] - 1]) { const k = q(rv[2 * v], rv[2 * v + 1],p); (ends.get(k) ?? ends.set(k, []).get(k)).push({p,v}); }
+  }
+  function matches(p,v){
+    const x=rv[2*v],z=rv[2*v+1],rows=[];
+    const ix=Math.round(x*2),iz=Math.round(z*2),keys=modern?[-1,0,1].flatMap(i=>[-1,0,1].map(j=>group(p)+(ix+i)+','+(iz+j))):[q(x,z,p)];
+    for(const k of keys)for(const o of ends.get(k)??[]){
+      if(modern&&Math.hypot(rv[2*o.v]-x,rv[2*o.v+1]-z)>.12)continue;
+      if(!rows.some(r=>r.p===o.p&&r.v===o.v))rows.push(o);
+    }return rows;
   }
   const seen = new Set();
   const chains = [];
@@ -293,12 +304,10 @@ export function chainBridges(arrays) {
         ids.push(v); s.push(acc);
       }
       const endV = order[order.length - 1];
-      const here = ends.get(q(rv[2 * endV], rv[2 * endV + 1])) || []; if (here.length > 2) break; // a junction in the air: every arm is a bridge of its own
-      const nexts = here.filter((c) => c !== p && !seen.has(c));
+      const here = matches(p,endV); if (here.length > 2) break; // a junction in the air: every arm is a bridge of its own
+      const nexts = here.filter(o=>o.p!==p&&!seen.has(o.p));
       if (nexts.length !== 1) break;
-      const c = nexts[0];
-      forward = q(rv[2 * vs[c]], rv[2 * vs[c] + 1]) === q(rv[2 * endV], rv[2 * endV + 1]);
-      p = c;
+      const c=nexts[0];forward=c.v===vs[c.p];p=c.p;
     }
     const xz = new Float32Array(ids.length * 2);
     ids.forEach((v, k) => { xz[2 * k] = rv[2 * v]; xz[2 * k + 1] = rv[2 * v + 1]; });
@@ -306,9 +315,8 @@ export function chainBridges(arrays) {
   };
   for (const p of bridges) { // chain ends first
     if (seen.has(p)) continue;
-    const kA = q(rv[2 * vs[p]], rv[2 * vs[p] + 1]), kB = q(rv[2 * (vs[p + 1] - 1)], rv[2 * (vs[p + 1] - 1) + 1]);
-    if (ends.get(kA).length !== 2) walk(p, true);
-    else if (ends.get(kB).length !== 2) walk(p, false);
+    if(matches(p,vs[p]).length!==2)walk(p,true);
+    else if(matches(p,vs[p+1]-1).length!==2)walk(p,false);
   }
   for (const p of bridges) if (!seen.has(p)) walk(p, true); // loops / junctions
   return chains;

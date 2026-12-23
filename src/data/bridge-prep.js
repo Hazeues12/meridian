@@ -22,11 +22,22 @@ export function prepBridges(road, { water = null, line = null } = {}) {
   const hit = (ax, az, bx, bz, k) => { // where segment a-b crosses bridge segment k, away from both its own ends
     const cx = v[2 * k], cz = v[2 * k + 1], ux = bx - ax, uz = bz - az, wx = v[2 * k + 2] - cx, wz = v[2 * k + 3] - cz, D = ux * wz - uz * wx; if (Math.abs(D) < 1e-6) return null;
     const t = ((cx - ax) * wz - (cz - az) * wx) / D, u = ((cx - ax) * uz - (cz - az) * ux) / D; return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [ax + ux * t, az + uz * t] : null; };
+  // Vertically stacked mapped decks can be collinear in plan view:
+  // the usual intersection determinant is zero. Find their shared
+  // interval only for explicitly distinct elevated levels.
+  const stackedHit=(ax,az,bx,bz,k)=>{
+    const cx=v[2*k],cz=v[2*k+1],ex=v[2*k+2],ez=v[2*k+3],dx=bx-ax,dz=bz-az,L=Math.hypot(dx,dz);
+    if(L<.1)return null;const ux=dx/L,uz=dz/L;
+    if(Math.abs((cx-ax)*uz-(cz-az)*ux)>.18||Math.abs((ex-ax)*uz-(ez-az)*ux)>.18)return null;
+    const t=(cx-ax)*ux+(cz-az)*uz,u=(ex-ax)*ux+(ez-az)*uz,lo=Math.max(0,Math.min(t,u)),hi=Math.min(L,Math.max(t,u));
+    if(hi-lo<1)return null;const mid=(lo+hi)*.5;return[ax+ux*mid,az+uz*mid];
+  };
   for (let p = 0; p < P; p++) for (let k = vs[p]; k + 1 < vs[p + 1]; k++) cellsOf(k, k + 1, (c) => {
     const l = grid.get(c); if (!l) return;
     for (let i = 0; i < l.length; i += 2) { const b = l[i], s = l[i + 1]; if (b === p) continue; const up = lay(b) - lay(p); if (up <= 0 && flag[p]) continue; const id = b * 65536 + p; if (seen.has(id)) continue;
-      const h = hit(v[2 * k], v[2 * k + 1], v[2 * k + 2], v[2 * k + 3], s); if (!h) continue; // meeting at an end is a junction, not a crossing
-      let near = false; for (const e of [vs[b], vs[b + 1] - 1]) for (const f of [vs[p], vs[p + 1] - 1]) if (q(e) === q(f)) near = true; for (const e of [vs[b], vs[b + 1] - 1]) if (Math.hypot(v[2 * e] - h[0], v[2 * e + 1] - h[1]) < 1.6) near = true; if (near) continue;
+      const separated=flag[p]===1&&up>0;
+      const h = hit(v[2*k],v[2*k+1],v[2*k+2],v[2*k+3],s)||(separated?stackedHit(v[2*k],v[2*k+1],v[2*k+2],v[2*k+3],s):null); if(!h)continue; // meeting at an end is a junction, not a crossing
+      let near = false; for (const e of [vs[b], vs[b + 1] - 1]) for (const f of [vs[p], vs[p + 1] - 1]) if (q(e) === q(f)) near = true; for (const e of [vs[b], vs[b + 1] - 1]) if (Math.hypot(v[2 * e] - h[0], v[2 * e + 1] - h[1]) < 1.6) near = true; if (near&&!separated) continue;
       seen.add(id); cross.push([h[0], h[1], clearanceOver(cls[p]) + (flag[p] ? Math.max(1, Math.min(4, lay(p))) * 6 : 0), b]); }
   });
   // water: a stream or canal line, or the middle of a mapped water area

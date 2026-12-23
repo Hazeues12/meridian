@@ -30,3 +30,13 @@ test('street kit batches real geometry, caps phones, brightens lenses and hides 
  kit.update(1,{x:165,y:800,z:109},city,options);assert.equal(kit.root.visible,false);
  kit.reset(); assert.equal(kit.stats.count,0);
 });
+
+test('a stationary player does not retain street props inside new buildings or water',()=>{
+ const kit=new StreetKit(new THREE.Scene(),{value:0},{lowPower:true}),city={recs:new Map([['a',rec]])},cam={x:165,y:9,z:109};
+ kit.update(1,cam,city,{ground:clear.y,open:()=>true,water:()=>false});
+ assert.ok(kit.stats.count>10);
+ kit.update(1,cam,city,{ground:clear.y,open:()=>false,water:()=>false,lamps:()=>[[165,100],[167,100],[170,100],[173,100],[176,100],[179,100]],towardRoad:()=>0});
+ assert.equal(kit.stats.count,0);
+ kit.update(1,cam,city,{ground:clear.y,open:()=>true,water:()=>true,lamps:()=>[[165,100]],towardRoad:()=>0});
+ assert.equal(kit.stats.count,0);
+});

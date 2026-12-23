@@ -4,15 +4,12 @@ import { RigidWorld, qaxis, qrot } from '../sim/rigid.js';
 import { PLANT, foliageContact, plantHit, plantKind, shockAt, vehicleWeight } from '../sim/breakables.js';
 import { axlesOf } from './cars.js';
 import { photoStreetTrees } from '../data/photo-street-trees.js';
+import { sceneryRoadClear, buildingClearForTree, sceneryMapKey } from './scenery-clearance.js';
 
 const clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
 const hash=(x,z,k=0)=>{const n=Math.sin(x*127.1+z*311.7+k*72.9)*43758.5453;return n-Math.floor(n);};
 const unit=new THREE.Vector3(0,1,0);
 export const BREAK_YARD={lat:40.77597,lon:-73.97267};
-function distance2(x,z,ax,az,bx,bz){
- const dx=bx-ax,dz=bz-az,t=clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1),0,1);
- return (x-ax-t*dx)**2+(z-az-t*dz)**2;
-}
 function inside(x,z,v,a,b){
  let hit=false;
  for(let i=a,j=b-1;i<b;j=i++){
@@ -36,12 +33,6 @@ function polys(a){
   }});
  }
  return out.sort((p,q)=>q.kind-p.kind);
-}
-function roadsNear(a,x,z){
- const s=a.r_vstart, v=a.r_v;if(!s||!v)return false;
- for(let i=0;i+1<s.length;i++)for(let k=s[i]+1;k<s[i+1];k++)
-  if(distance2(x,z,v[2*k-2],v[2*k-1],v[2*k],v[2*k+1])<(a.r_class[i]<3?12:6)**2)return true;
- return false;
 }
 function posed(g,x,y,z,sx,sy,sz){return g.scale(sx,sy,sz).translate(x,y,z);}
 function limb(a,b,r0,r1){
@@ -150,7 +141,7 @@ export class Breakables{
  refresh(fs,lat){
   if(this.t<(this.next??0))return;this.next=this.t+.55;
   const x0=Math.round(fs.x/28),z0=Math.round(fs.z/28),near=this.g.stream.near(fs.x,fs.z,180);
-  const signature=x0+':'+z0+':'+near.map(q=>q.key).join(',')+':'+(this.g.town?.street.version??0)+':'+(this.g.suburbs?.cover.version??0);
+  const signature=x0+':'+z0+':'+sceneryMapKey(near)+':'+(this.g.town?.street.version??0)+':'+(this.g.suburbs?.cover.version??0);
   if(signature===this.center)return;this.center=signature;
   const data=near.map(q=>({a:q.tile.arrays,b:q.b,p:polys(q.tile.arrays)})),out=[];
   const step=this.low?12:10, reach=this.low?110:150, count=this.low?215:390;
@@ -164,23 +155,31 @@ export class Breakables{
    if(!p){ // nothing drawn on the map here: go by the satellite land cover
     const c=this.g.suburbs?.cover.at(x,z)??-1,chance=COVER_TREES[c]??0;if(r<chance)p={kind:c===1||c===8?2:1};
    }
-   if(!p||r>(p.kind===2?.93:p.kind===0?.48:.34)||roadsNear(t.a,x,z))continue;
+   if(!p||r>(p.kind===2?.93:p.kind===0?.48:.34))continue;
    const y=this.g.env.groundAt(x,z);
    if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))continue;
    if(Math.max(Math.abs(this.g.env.groundAt(x+3,z)-y),Math.abs(this.g.env.groundAt(x,z+3)-y))>3)continue;
    const kind=plantKind(lat,p.kind,hash(i,j,6)),h=kind==='brush'?.8+hash(i,j,5)*1.3:4.5+hash(i,j,5)*(kind==='pine'?9:7.8);
+   const margin=kind==='brush'?Math.max(.6,h*.40):Math.max(.8,h*.075);
+   if(!sceneryRoadClear(near,x,z,margin)||!buildingClearForTree(this.g.buildings,x,y,z,h,kind==='brush'))continue;
    out.push(this._plant(i+','+j,x,z,kind,h));
   }
   // Street trees at their real mapped positions, where the city has mapped them.
   if(this.g.town){const real=this.g.town.street.near('trees',fs.x,fs.z,reach);
    for(const [x,z] of real){if(out.length>=(this.low?230:440))break;const y=this.g.terrain.surfaceAt(x,z);if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))continue;
-    const r=hash(Math.round(x),Math.round(z),8);let kind=plantKind(lat,1,r);if(kind==='brush')kind='broadleaf';out.push(this._plant('s'+Math.round(x*2)+','+Math.round(z*2),x,z,kind,5+r*5.5));}}
+    const r=hash(Math.round(x),Math.round(z),8);let kind=plantKind(lat,1,r);if(kind==='brush')kind='broadleaf';const h=5+r*5.5;
+    // The trunk must stay clear of the rendered carriageway even when a
+    // mapped tree point is snapped inaccurately by the source.
+    if(!sceneryRoadClear(near,x,z,.38)||!buildingClearForTree(this.g.buildings,x,y,z,h))continue;
+    for(let k=out.length-1;k>=0;k--)if(Math.hypot(out[k].x-x,out[k].z-z)<2.8&&!out[k].id.startsWith('s'))out.splice(k,1);
+    if(out.some(q=>Math.hypot(q.x-x,q.z-z)<1.4))continue;
+    out.push(this._plant('s'+Math.round(x*2)+','+Math.round(z*2),x,z,kind,h));}}
   // Verified greenery along a named tree-lined pedestrian corridor, using
   // mapped road alignment. Trees use the same sway/contact/destruction engine.
   for(const rec of near)for(const t of photoStreetTrees(rec.tile,rec.b,fs.x,fs.z,reach)){
    const y=this.g.terrain.surfaceAt(t.x,t.z);
    if(this.g.env.waterColumn?.(t.x,t.z)||out.some(q=>Math.hypot(q.x-t.x,q.z-t.z)<4))continue;
-   if([[-.55,0],[.55,0],[0,-.55],[0,.55],[0,0]].some(([dx,dz])=>this.g.buildings.containsAt(t.x+dx,y+1,t.z+dz)>=0))continue;
+   if(!sceneryRoadClear(near,t.x,t.z,.45)||!buildingClearForTree(this.g.buildings,t.x,y,t.z,t.h))continue;
    out.push(this._plant(t.id,t.x,t.z,t.kind,t.h));
   }
   out.sort((a,b)=>Math.hypot(a.x-fs.x,a.z-fs.z)-Math.hypot(b.x-fs.x,b.z-fs.z));

@@ -101,7 +101,7 @@ export class Terrain {
   constructor(scene, hf, frame, water = null) {
     this.scene = scene; this.hf = hf; this.frame = frame;
     this.group = new THREE.Group(); scene.add(this.group);
-    this.chunks = new Map();
+    this.chunks = new Map();this.surfaceVersion=0;
     this.queue = [];
     this.water = water;
     this.coast = water ? new PreciseCoast(scene,water,applyCurvature) : null;
@@ -137,7 +137,7 @@ export class Terrain {
   repaintDrapes() { for (const d of this.drapes.values()) if (!d.loading) d.retryAt = 1; }
   clear() {
     for (const m of this.chunks.values()) { this.group.remove(m); m.geometry.dispose(); }
-    this.chunks.clear(); this.queue.length = 0; this.dirty.clear();this._lodChanged=true;
+    this.chunks.clear();this.surfaceVersion++; this.queue.length = 0; this.dirty.clear();this._lodChanged=true;
     for (const key of [...this.drapes.keys()]) this._dropDrape(key);
   }
   _dropDrape(key) {
@@ -194,14 +194,18 @@ export class Terrain {
   }
 
   /** Ground drawn beneath nearby scenery, including the same diagonal as _build. */
-  surfaceAt(x,z){
-    const S=LEVELS[0].size,n=LEVELS[0].n,N=n+1,ix=Math.floor(x/S),iz=Math.floor(z/S);
-    const P=this.chunks.get(`0:${ix}:${iz}`)?.geometry.attributes.position.array;
-    if(!P)return this.groundAt(x,z);
-    const u=(x-ix*S)*n/S,v=(z-iz*S)*n/S,i=Math.min(n-1,Math.floor(u)),j=Math.min(n-1,Math.floor(v)),a=u-i,b=v-j,k=j*N+i;
-    const y=(o)=>P[o*3+1];
-    return a+b<=1? y(k)*(1-a-b)+y(k+1)*a+y(k+N)*b:y(k+N+1)*(a+b-1)+y(k+N)*(1-a)+y(k+1)*(1-b);
+  _meshHeight(x,z,k){
+    const S=LEVELS[k].size,n=LEVELS[k].n,N=n+1,ix=Math.floor(x/S),iz=Math.floor(z/S);
+    const P=this.chunks.get(`${k}:${ix}:${iz}`)?.geometry.attributes.position.array;
+    if(!P)return null;
+    const u=(x-ix*S)*n/S,v=(z-iz*S)*n/S,i=Math.min(n-1,Math.max(0,Math.floor(u))),j=Math.min(n-1,Math.max(0,Math.floor(v))),a=u-i,b=v-j,q=j*N+i;
+    const y=o=>P[o*3+1];
+    return a+b<=1?y(q)*(1-a-b)+y(q+1)*a+y(q+N)*b:y(q+N+1)*(a+b-1)+y(q+N)*(1-a)+y(q+1)*(1-b);
   }
+  surfaceAt(x,z){return this._meshHeight(x,z,0)??this.groundAt(x,z);}
+  /** Pure decoration follows the displayed LOD instead of floating above it.
+   * Physical movement intentionally keeps the finer ground query. */
+  scenerySurfaceAt(x,z){for(let k=0;k<LEVELS.length;k++){const y=this._meshHeight(x,z,k);if(y!=null)return y;}return this.groundAt(x,z);}
 
   _wanted(hx, hz) {
     const want = new Map(), lo = this.minLevel || 0; // high up, the finest rings are too small to see: start coarser
@@ -226,7 +230,7 @@ export class Terrain {
     this.minLevel = above > 60000 ? 2 : above > 6000 ? 1 : 0;
     const budget = speed > 900 ? 1 : this.budget; // fast travel builds one chunk a frame so the frame rate holds
     const want = this._wanted(hx, hz);
-    for (const [key, m] of this.chunks) if (!want.has(key)) { this.group.remove(m); m.geometry.dispose(); this.chunks.delete(key); this._lodChanged=true;this.dirty.delete(key); this._dropDrape(key); }
+    for (const [key, m] of this.chunks) if (!want.has(key)) { this.group.remove(m); m.geometry.dispose(); this.chunks.delete(key);if(key.startsWith('0:')||key.startsWith('1:'))this.surfaceVersion++; this._lodChanged=true;this.dirty.delete(key); this._dropDrape(key); }
     this.queue = [...want.values()].filter((w) => !this.chunks.has(`${w.k}:${w.ix}:${w.iz}`)).sort((a, b) => a.k - b.k || a.d - b.d);
     let built = 0;
     // Missing and stale chunks share the same proximity priority. Otherwise
@@ -345,6 +349,6 @@ export class Terrain {
     this.group.add(m);
     const old = this.chunks.get(key);
     if (old) { this.group.remove(old); old.geometry.dispose(); }
-    this.chunks.set(key, m);this._lodChanged=true;
+    this.chunks.set(key, m);if(k<=1)this.surfaceVersion++;this._lodChanged=true;
   }
 }
