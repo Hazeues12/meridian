@@ -12,14 +12,20 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { boxesOf, coverOf } from './suburb-tile.js';
 
 // Overture buildings (OpenStreetMap merged with Microsoft and Google machine-mapped footprints, most with heights).
-// Overture keeps about three monthly releases online, so the release is looked up in its catalog, newest first.
+// Overture keeps about three monthly releases online, so the releases are read from the store itself, newest first; its catalog (often too busy to answer) is the backup.
 const OV_CATALOG = 'https://stac.overturemaps.org/catalog.json';
 const ovUrl = (rel, theme = 'buildings') => `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${rel}/${theme}.pmtiles`;
+const OV_LIST = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/?list-type=2&prefix=tiles/&delimiter=/';
+const REL = /\d{4}-\d{2}-\d{2}\.\d+/g;
+/** Release names online now, newest first. */
+export async function ovReleases(get = (u) => fetch(u, { signal: AbortSignal.timeout(8000) })) {
+  for (const u of [OV_LIST, OV_CATALOG]) { try { const r = await get(u); if (!r.ok) continue; const l = [...new Set((await r.text()).match(REL) || [])].sort().reverse(); if (l.length) return l; } catch { /* try the other */ } }
+  return [];
+}
 let ovP = null, ovRetryAt = 0, ovRel = null, baseP = null;
 function overture() {
   if (!ovP && Date.now() >= ovRetryAt) ovP = (async () => {
-    const j = await (await fetch(OV_CATALOG, { signal: AbortSignal.timeout(8000) })).json();
-    const rels = [j.latest, ...(j.links || []).filter((l) => l.rel === 'child').map((l) => (l.href.match(/(\d{4}-\d{2}-\d{2}\.\d+)/) || [])[1]).filter(Boolean).reverse()];
+    const rels = await ovReleases();
     for (const rel of [...new Set(rels.filter(Boolean))]) { try { const pm = new PMTiles(ovUrl(rel)); await pm.getHeader(); ovRel = rel; return pm; } catch { /* that release is gone: try the one before */ } }
     throw Error('no Overture release reachable');
   })().catch((e) => { ovP = null; ovRetryAt = Date.now() + 300000; throw e; });
@@ -70,7 +76,7 @@ async function areaJob(d) {
   }
   if (LOCAL) { const g = await localCover(x, y, z, base); self.postMessage({ id, tile: g }, [g.buffer]); return; }
   if (kind === 'boxes') { let buf; if (z === 14) buf = await overtureTile(14, x, y, true, base); else { const pm = await overture(); buf = (await pm.getZxy(z, x, y, AbortSignal.timeout(15000)))?.data; } const t = boxesOf(buf ? new Uint8Array(buf) : null, x, y, z, origin, cap); self.postMessage({ id, tile: t }, [t.box.buffer, t.big.buffer]); return; }
-  await overture(); baseP ??= new PMTiles(ovUrl(ovRel, 'base')); const row = await baseP.getZxy(z, x, y, AbortSignal.timeout(15000)), g = coverOf(row?.data ? new Uint8Array(row.data) : null); self.postMessage({ id, tile: g }, [g.buffer]);
+  await overture(); if (!ovRel) throw Error('no Overture release reachable'); baseP ??= new PMTiles(ovUrl(ovRel, 'base')); const row = await baseP.getZxy(z, x, y, AbortSignal.timeout(15000)), g = coverOf(row?.data ? new Uint8Array(row.data) : null); self.postMessage({ id, tile: g }, [g.buffer]);
 }
 async function bounded(promise,ms){
  let timer;

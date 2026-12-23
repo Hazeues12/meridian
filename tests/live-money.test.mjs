@@ -18,3 +18,10 @@ test('NASA events: last position, no planned burns', () => {
   const r = parseEonet({ events: [ev('1', 'severeStorms', 'Tropical Cyclone 08P', [P(1, 1), P(-148.6, -12.5)]), ev('2', 'wildfires', 'Prescribed Fire Rx Newton, Texas', [P(1, 1)]), ev('3', 'wildfires', 'Wildfire Marsh 2, Yuma, Arizona', [P(-114.4, 32.8)]), ev('4', 'volcanoes', 'Old', [P(0, 0, '2026-01-01T00:00:00Z')]), ev('5', 'wildfires', 'x', []), null] }, now);
   assert.deepEqual(r.map((e) => [e.kind, e.lat, e.title, e.place]), [['cyclone', -12.5, 'Tropical Cyclone 08P', 'at sea'], ['wildfire', 32.8, 'Wildfire Marsh 2', 'Yuma, Arizona']]); for (const e of r) assert.ok(WAVE_OF[e.kind]);
 });
+test('map releases come from the store, or from the catalog when that fails; never "null"', async () => {
+  globalThis.self ??= { addEventListener() {}, postMessage() {} }; const { ovReleases } = await import('../src/data/tileworker.js');
+  const xml = '<Prefix>tiles/2026-11-18.0/</Prefix><Prefix>tiles/2026-12-16.0/</Prefix>', R = (t, ok = true) => ({ ok, text: async () => t });
+  assert.deepEqual(await ovReleases(async (u) => R(u.includes('list-type') ? xml : 'x')), ['2026-12-16.0', '2026-11-18.0']);
+  assert.deepEqual(await ovReleases(async (u) => (u.includes('list-type') ? R('', false) : R('{"latest":"2026-12-16.0"}'))), ['2026-12-16.0']);
+  assert.deepEqual(await ovReleases(async () => { throw 1; }), []);
+});
