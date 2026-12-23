@@ -2,9 +2,11 @@
 // building IDs used for damage. Never transfer live BuildingIndex buffers.
 export function snapshotBuildings(I,blk,ids){
  const a=blk.start,b=a+blk.n,v=blk.vstart;
- const s={slotBase:a,vo:I.vo.slice(a,b),vn:I.vn.slice(a,b),top:I.top.slice(a,b),bot:I.bot.slice(a,b),bb:I.bb.slice(4*a,4*b),col:I.col.slice(a,b),alive:I.alive.slice(a,b),xz:I.xz.slice(2*v,2*(v+blk.vn)),courtyards:new Map(),architecture:new Map(),roofPlans:new Map()};
+ const s={slotBase:a,vo:I.vo.slice(a,b),vn:I.vn.slice(a,b),top:I.top.slice(a,b),bot:I.bot.slice(a,b),bb:I.bb.slice(4*a,4*b),col:I.col.slice(a,b),alive:I.alive.slice(a,b),xz:I.xz.slice(2*v,2*(v+blk.vn)),base:I.base?.slice(a,b),exact:new Map(),courtyards:new Map(),architecture:new Map(),roofPlans:new Map()};
  for(let i=0;i<s.vo.length;i++)s.vo[i]-=v;
  for(const id of ids)for(const key of ['courtyards','architecture','roofPlans'])if(I[key]?.has(id))s[key].set(id-a,I[key].get(id));
+ // surveyed shapes (sim/exact.js): the triangles are copied, their height grids stay with the live index
+ for(const id of ids){const e=I.exact?.get(id);if(e)s.exact.set(id-a,{parts:e.parts.map(({x,z,h,tri,use})=>({x,z,h,tri,use}))});}
  return {index:s,ids:ids.map(i=>i-a),transfers:Object.values(s).filter(ArrayBuffer.isView).map(x=>x.buffer)};
 }
 export class CityMeshClient{

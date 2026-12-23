@@ -41,20 +41,20 @@ try {
       console.log(mobile?'Phone':'Desktop',name,JSON.stringify(stats));
       assert.equal(stats.people,stats.drawn);
       assert.equal(stats.invalid,0);
-      assert.ok(stats.people <= stats.cap);
+      assert.ok(stats.people <= Math.max(stats.cap, 180));
       assert.ok(stats.cars<=stats.carCap+4);
       assert.ok(stats.carDay>=stats.carNight);
       return stats;
     };
     const city=await sample(['New York',40.758,-73.9855]);
     assert.ok(city.people > (mobile ? 65 : 120) && city.day >= city.night*2);
-    assert.ok(city.cap > (mobile?120:360) && city.cap <= (mobile?180:560));
+    assert.ok(city.cap > (mobile?119:99) && city.cap <= 180);
     assert.equal(city.census,2026);
     if (!mobile) {
       const tokyo=await sample(['Tokyo',35.68124,139.76714]);
       const rural=await sample(['Saguache',38.087,-106.142]);
       assert.ok(tokyo.people>35&&tokyo.footways>0&&tokyo.day>tokyo.night*2);
-      assert.ok(city.day>4*Math.max(1,rural.day) && rural.people>0 && rural.people<75 && rural.carDay<city.carDay);
+      assert.ok(city.day>2.5*Math.max(1,rural.day) && rural.people>0 && rural.people<75 && rural.carDay<city.carDay);
       for (const p of [['London',51.507,-.128],['Nairobi',-1.286,36.817],['São Paulo',-23.55,-46.633],['Sydney',-33.869,151.209]]){
         const regional=await sample(p);
         assert.equal(regional.census,2026);

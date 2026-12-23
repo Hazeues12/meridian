@@ -126,7 +126,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const roofColor = mappedRoofColor??(taggedRoof&&!plan?[137,135,130]:roofs[Math.floor(hash(seed+7)*roofs.length)]);
     const ex=index.exact?.get(i);
     if(ex){ // the surveyed shape as it is: walls in the building's colour, sloping roofs in the local roofing, flat ones left to the shader
-      const wc=sourceLinearColor(arch?.[3])??(index.col[i]?paletteColor(i,height,index.col[i]):facadeColors[arch?.[5]]??(local?local.walls[Math.floor(hash(seed+19)*local.walls.length)]:paletteColor(i,height,0))),base=index.base[i],deep=Math.min(0,index.bot[i]-base);
+      const wc=sourceLinearColor(arch?.[3])??(index.col[i]?paletteColor(originalId,height,index.col[i]):facadeColors[arch?.[5]]??(local?local.walls[Math.floor(hash(seed+19)*local.walls.length)]:paletteColor(originalId,height,0))),base=index.base[i],deep=Math.min(0,index.bot[i]-base);
       for(const p of ex.parts){const T=p.tri,home=p.use===1||(!p.use&&p.h<11),fs=(p.use===6?1:home?2:0)+material*.01;for(let t=0;t<T.length;t+=9){
         const ux=T[t+3]-T[t],uy=T[t+4]-T[t+1],uz=T[t+5]-T[t+2],vx=T[t+6]-T[t],vy=T[t+7]-T[t+1],vz=T[t+8]-T[t+2],nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,up=ny/(Math.hypot(nx,ny,nz)||1),roof=up>.35,rgb=roof&&up<.985&&p.h<26?roofColor:wc;
         for(let q=0;q<9;q+=3){const v=nv++,y=T[t+q+1];pos.set([p.x+T[t+q]-cx,base+(y<.05?deep:y),p.z+T[t+q+2]-cz],v*3);col.set(rgb,v*3);bh.set([base,p.h,fs],v*3);idx[ni++]=v;}}}

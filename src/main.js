@@ -387,7 +387,7 @@ export class Game {
     this.armor = new ArmorColumn({ scene: this.scene, physics: this.physics, buildings: this.buildings, damage: this.damage, fx: this.fx, bus: this.bus, groundAt }); // runaway armor columns
     this.areaNet = new TileClient(1); this.suburbs = new Suburbs(this, this.areaNet, { low: LOW_POWER, light: LIGHT }); this.forest = new Forest(this, { low: LOW_POWER, light: LIGHT }); // the land between the cities
     Object.assign(this.stream, { detailReach: LIGHT ? 325 : LOW_POWER ? 1100 : 2600, detailParallel: LOW_POWER ? 1 : 2, onDetail: (r) => { this.suburbs.changed(r.b); this.japan.changed(); } });
-    this.japan = new Japan(this, this.areaNet, { low: LOW_POWER, light: LIGHT }); // Japan's surveyed building shapes
+    this.japan = new Japan(this, this.areaNet, { low: LOW_POWER, light: LIGHT && TOUCH }); // Japan's surveyed building shapes
     this.ocean = new OceanLife(this.scene, { low: LOW_POWER, light: LIGHT }); this.ocean.reset(this.frame); this.ocean.drawn = (x, z) => (this.terrain.group.visible ? this.terrain.surfaceAt(x, z) : NaN);
     this.seaCities = new SeaCities(this, { low: LOW_POWER }); // Atlantis, and the ocean hero's own city
     this.town = new TownLife(this); // shops, signs, traffic lights, people and their days
@@ -1303,7 +1303,7 @@ export async function boot() {
   } catch (e) {
     console.error(e);
     loading.remove();
-    if(/WebGL/i.test(String(e?.message))){panel('<h2>Meridian needs WebGL</h2><p>Try Chrome, Edge or Firefox with hardware acceleration turned on.</p>');return null;}
+    if(/WebGL/i.test(String(e?.message))){document.getElementById('game')?.remove();panel('<h2>Meridian needs WebGL</h2><p>Try Chrome, Edge or Firefox with hardware acceleration turned on.</p>');return null;}
     panel(`<h2 style="margin:0 0 8px">Meridian couldn't start</h2><p>${String(e && e.message || e).replace(/</g, '&lt;')}</p>`);
     return null;
   }
