@@ -70,6 +70,7 @@ async function urlFor(z, x, y) {
 }
 
 self.onmessage = async (e) => {
+  if(e.data.wmReply)return; // answered in localmap.js
   if(e.data.inlineStarter){ setInlineStarterMap(e.data.inlineStarter); return; }
   if (e.data.kind) { try { await areaJob(e.data); } catch (err) { self.postMessage({ id: e.data.id, error: String(err?.message || err) }); } return; }
   const { id, x, y, z, origin, base, overture: wantOverture = true, detail = false, roadsOnly=false } = e.data;

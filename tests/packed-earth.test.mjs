@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import zlib from 'node:zlib';
 import { VectorTile } from '@mapbox/vector-tile'; import { PbfReader } from 'pbf';
-import { writeTile } from '../src/data/mvt-write.js'; import { synthTile, zoomIn } from '../src/data/synth-tile.js'; import { heights, readIndex } from '../src/data/localmap.js';
+import { writeTile } from '../src/data/mvt-write.js'; import { synthTile, zoomIn, fillHouses } from '../src/data/synth-tile.js'; import { heights, readIndex } from '../src/data/localmap.js';
 import { decodeTile } from '../src/data/tiledecode.js'; import { coverClass } from '../src/data/local-cover.js'; import { COVER } from '../src/data/suburb-tile.js';
 import { labelReach, pickLabels } from '../src/ui/placelabels.js'; import { slim } from '../tools/slim-tile.mjs';
 const open = (b) => new VectorTile(new PbfReader(b)).layers, at = { lat: 40, lon: -74.5 }, z = 9, X = 150, Y = 192;
@@ -33,7 +33,7 @@ test('packed heights: one-metre steps by the sea, coarser on mountains', async (
 });
 test('the index finds tiles and their place in a pack', () => {
   const u = Buffer.alloc(2 + 6 + 20); u.writeUInt16LE(1, 0); u[2] = 3; u[3] = 9; u.writeUInt32LE(2, 4); [[150, 192, 7, 500], [151, 192, 7, 90]].forEach(([x, y, p, n], i) => { const o = 8 + i * 10; u.writeUInt16LE(x, o); u.writeUInt16LE(y, o + 2); u.writeUInt16LE(p, o + 4); u.writeUInt32LE(n, o + 6); });
-  const I = readIndex(new Uint8Array(u)); assert.deepEqual(I.get('vector/9').get(192 * 512 + 151), [7, 500, 90]);
+  const I = readIndex(new Uint8Array(u)); assert.deepEqual(I.get('vector/9').get(192 * 512 + 151), [7, 504, 90]);
 });
 test('ground cover from colour and population', () => { assert.equal(coverClass(30, 45, 28, 5), COVER.forest); assert.equal(coverClass(30, 45, 28, 5000), COVER.urban); assert.equal(coverClass(12, 25, 45, 0), COVER.none); assert.equal(coverClass(240, 244, 250, 0), COVER.snow); });
 test('place names: none at street level, only cities from space, never on top of each other', () => {
@@ -41,3 +41,8 @@ test('place names: none at street level, only cities from space, never on top of
   const p = pickLabels([{ x: 100, y: 100, rank: 1, pop: 0, d: 5, w: 60 }, { x: 120, y: 105, rank: 0, pop: 1, d: 9, w: 60 }, { x: 300, y: 100, rank: 3, pop: 0, d: 1, w: 60 }], 5); assert.deepEqual(p.map((q) => q.rank), [0, 3]);
 });
 test('the slimmer keeps roads and drops translations', () => { const b = writeTile({ transportation: [{ type: 2, props: { class: 'primary', 'name:de': 'x', layer: 1 }, geom: [[{ x: 0, y: 0 }, { x: 50, y: 50 }]] }], housenumber: [{ type: 1, props: { housenumber: '1' }, geom: [[{ x: 1, y: 1 }]] }] }), L = open(slim(b, 14)); assert.deepEqual(Object.keys(L), ['transportation']); assert.deepEqual({ ...L.transportation.feature(0).properties }, { class: 'primary', layer: 1 }); });
+test('real streets without mapped houses get estimated ones, a mapped town is left alone', () => {
+  const street = [], homes = []; for (let k = 1; k < 20; k++) { street.push([{ x: 0, y: k * 200 }, { x: 4096, y: k * 200 }]); for (let i = 1; i < 60; i++) homes.push({ type: 3, props: { render_height: 6 }, geom: [[{ x: i * 66, y: k * 200 + 50 }, { x: i * 66 + 24, y: k * 200 + 50 }, { x: i * 66 + 24, y: k * 200 + 74 }, { x: i * 66, y: k * 200 + 74 }]] }); }
+  const bare = writeTile({ transportation: [{ type: 2, props: { class: 'minor' }, geom: street }] }), full = writeTile({ transportation: [{ type: 2, props: { class: 'minor' }, geom: street }], building: homes });
+  const T = decodeTile(fillHouses(bare, 14, tx, ty, () => 2000), tx, ty, 14, at); assert.ok(T.keys.length > 900, `${T.keys.length}`); assert.equal(T.arrays.r_class.length, 19); assert.ok(fillHouses(full, 14, tx, ty, () => 800) === full); assert.ok(fillHouses(bare, 14, tx, ty, () => 0) === bare);
+});

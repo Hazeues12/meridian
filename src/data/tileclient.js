@@ -1,3 +1,4 @@
+import { answerWorker } from './localmap.js';
 import { decodeTile } from './tiledecode.js';
 import {decodeRoadTile} from './road-tile.js';
 import { starterMapBase, getInlineStarterMap, fetchStarterMap } from './starter-map.js';
@@ -23,7 +24,7 @@ export class TileClient {
         let w;
         try{
           w=new Worker(url);
-          w.onmessage=({data})=>this._settle(data.id,data.error?new Error(data.error):null,data.tile);
+          w.onmessage=({data})=>answerWorker(w,data)||this._settle(data.id,data.error?new Error(data.error):null,data.tile);
           w.onerror=w.onmessageerror=()=>this._drop(w);
           if(this.inline)w.postMessage({inlineStarter:this.inline});
           this.workers.push(w);

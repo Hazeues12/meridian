@@ -176,6 +176,7 @@ function placesOf(tiles, frame, x0, z0, S) {
 }
 
 self.onmessage = async (e) => {
+  if(e.data.wmReply)return; // answered in localmap.js
   if(e.data.inlineStarter){ setInlineStarterMap(e.data.inlineStarter); return; }
   if (e.data.kind === 'buildings') { try { await farBuildings(e.data); } catch (err) { self.postMessage({ id: e.data.id, error: String((err && err.message) || err) }); } return; }
   const { id, origin, x0, z0, S, px, zoom, base } = e.data;

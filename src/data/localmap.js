@@ -6,16 +6,23 @@
 /* global __LOCAL_MAP__ */
 export const KINDS = ['sat', 'night', 'ter', 'vector', 'pop'];
 export const LOCAL = typeof __LOCAL_MAP__ !== 'undefined' ? __LOCAL_MAP__ : false;
-let idx = null, idxP = null, idxRetry = 0; const packs = new Map(), KEEP = 26;
+let idx = null, idxP = null, idxRetry = 0; const packs = new Map(), KEEP = 9;
 const inflate = async (u8) => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-const get = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(45000) }); if (!r.ok) throw Error(`packed map ${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
+const WORKER = typeof document === 'undefined' && typeof self !== 'undefined' && typeof self.postMessage === 'function'; let viaPage = false, asks = 0; const asked = new Map();
+if (WORKER && LOCAL) self.addEventListener('message', (e) => { const w = e.data?.wmReply; if (w) { const a = asked.get(w.id); asked.delete(w.id); w.bytes ? a?.[0](new Uint8Array(w.bytes)) : a?.[1](Error('packed map not reachable')); } });
+const askPage = (url) => new Promise((res, rej) => { const id = ++asks; asked.set(id, [res, rej]); self.postMessage({ wmAsk: { id, url: String(url) } }); });
+/** Main thread: read a packed file for a worker that may not. Returns true when the message was such a request. */
+export function answerWorker(w, data) { const a = data?.wmAsk; if (!a) return false; direct(a.url).then((u) => w.postMessage({ wmReply: { id: a.id, bytes: u.buffer } }, [u.buffer]), () => w.postMessage({ wmReply: { id: a.id } })); return true; }
+/** Workers read the files themselves; where the host only lets the page do it, the page reads for them. */
+const get = async (url) => { if (viaPage) return askPage(url); try { return await direct(url); } catch (e) { if (!WORKER) throw e; const u = await askPage(url); viaPage = true; return u; } };
+const direct = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(45000) }); if (!r.ok) throw Error(`packed map ${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
 
 /** Index bytes -> Map 'kind/z' -> Map(y * 2^z + x -> [pack, offset, length]) */
 export function readIndex(u8) {
   const v = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), out = new Map(); let o = 0; const n = v.getUint16(o, true); o += 2;
   for (let i = 0; i < n; i++) {
-    const kind = KINDS[v.getUint8(o)], z = v.getUint8(o + 1), c = v.getUint32(o + 2, true), m = new Map(); o += 6; let pack = 0, off = 0;
-    for (let k = 0; k < c; k++) { const x = v.getUint16(o, true), y = v.getUint16(o + 2, true), p = v.getUint16(o + 4, true), len = v.getUint32(o + 6, true); o += 10; if (p !== pack) { pack = p; off = 0; } m.set(y * 2 ** z + x, [p, off, len]); off += len; }
+    const kind = KINDS[v.getUint8(o)], z = v.getUint8(o + 1), c = v.getUint32(o + 2, true), m = new Map(); o += 6; let pack = -1, off = 4; // every pack starts with 'WMAP'
+    for (let k = 0; k < c; k++) { const x = v.getUint16(o, true), y = v.getUint16(o + 2, true), p = v.getUint16(o + 4, true), len = v.getUint32(o + 6, true); o += 10; if (p !== pack) { pack = p; off = 4; } m.set(y * 2 ** z + x, [p, off, len]); off += len; }
     out.set(kind + '/' + z, m);
   }
   return out;

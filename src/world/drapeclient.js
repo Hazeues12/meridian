@@ -1,3 +1,4 @@
+import { answerWorker } from '../data/localmap.js';
 import { starterMapBase, getInlineStarterMap } from '../data/starter-map.js';
 // Main-thread side of the map-painting worker. Disconnected or abandoned
 // requests must not starve the new city of ground textures or skyline.
@@ -17,6 +18,7 @@ export class DrapeClient {
       try{this.w=new Worker(url);}finally{URL.revokeObjectURL(url);}
       const w=this.w;
       w.onmessage=e=>{
+        if(answerWorker(w,e.data))return;
         if(w!==this.w){e.data.bitmap?.close?.();return;}
         const p=this.pending.get(e.data.id);
         if(!p){e.data.bitmap?.close?.();return;}
