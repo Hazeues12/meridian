@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import earcut from 'earcut';
 import {airportHallLayout,airportEntryPoint} from './airport-hall.js';
+import {PeopleMesh,lookOf} from './people.js';
 
 export const STOREY = 3.4;
 const EYE = 1.62, BODY = 0.35, WALK = 4.2, RUN = 7.5, WALL_T = 0.14, DOOR = 1.3, CORR = 2.4;
@@ -171,7 +172,7 @@ export class InteriorMode {
 
   _centreOfRoom() { const r = this.L.rooms.find((q) => this.L.inside((q.u0 + q.u1) / 2, (q.v0 + q.v1) / 2)) || this.L.rooms[0]; return r ? [(r.u0 + r.u1) / 2, (r.v0 + r.v1) / 2] : [0, 0]; }
   _clear() {
-    for (const c of [...this.group.children]) if(c.isMesh){this.group.remove(c);c.geometry.dispose();if(c.userData.airportOwned){c.material.map?.dispose();c.material.dispose();}}
+    for (const c of [...this.group.children]) if(c.isMesh){this.group.remove(c);c.geometry.dispose();if(c.userData.airportOwned){c.material.map?.dispose();c.material.dispose();c.customDepthMaterial?.dispose();}}
     this.airportActors=null;this.airportBoard=null;
   }
 
@@ -239,15 +240,12 @@ export class InteriorMode {
       mesh.userData.airportOwned=true;mesh.frustumCulled=false;this.group.add(mesh);return mesh;
     };
     if(count){
-      const head=actor(new THREE.SphereGeometry(.135,10,8),0xffffff),body=actor(new THREE.BoxGeometry(.38,.54,.25),0xffffff),
-      left=actor(new THREE.BoxGeometry(.13,.68,.16),0x394653),right=actor(new THREE.BoxGeometry(.13,.68,.16),0x394653),
-      hand=actor(new THREE.BoxGeometry(.12,.48,.13),0xffffff),bag=actor(new THREE.BoxGeometry(.35,.52,.27),0x4a525d);
-      for(let i=0;i<count;i++){
-        const p=paths[i],tone=new THREE.Color().setHSL(.07+p.shirt*.04,.33+p.shirt*.12,.32+p.shirt*.36);
-        head.setColorAt(i,tone);body.setColorAt(i,new THREE.Color().setHSL(p.shirt,.32,.48));hand.setColorAt(i,tone);
-      }
-      head.instanceColor.needsUpdate=true;body.instanceColor.needsUpdate=true;hand.instanceColor.needsUpdate=true;
-      this.airportActors={paths,head,body,left,right,hand,bag,o:new THREE.Object3D()};
+      const people=new PeopleMesh(count,0),bag=actor(new THREE.BoxGeometry(.35,.52,.27),0x4a525d);
+      people.mesh.userData.airportOwned=true;people.mesh.castShadow=false;people.mesh.name='Airport passengers';
+      this.group.add(people.mesh);
+      const airportSeed=String(this.shop?.airport??'AP').split('').reduce((v,c)=>v*31+c.charCodeAt(0),0);
+      const looks=paths.map((p,i)=>{const l=lookOf(Math.abs(airportSeed)*.01+i*31+7);l.flags&=~32;return l;});
+      this.airportActors={paths,people,looks,head:people.mesh,bag,o:new THREE.Object3D()};
       this._updateAirportActors(0);
     }
     const f=L.furn.find(p=>p.kind==='airport_board');
@@ -268,14 +266,13 @@ export class InteriorMode {
     const pose=(mesh,i,x,y,z,yaw,rx=0,scale=1)=>{O.position.set(x,y,z);O.rotation.set(rx,yaw,0);O.scale.setScalar(scale);O.updateMatrix();mesh.setMatrixAt(i,O.matrix);};
     A.paths.forEach((p,i)=>{
       const dx=p.b[0]-p.a[0],dz=p.b[1]-p.a[1],length=Math.hypot(dx,dz)||1,cycle=(t*p.speed/length+p.offset*2)%2,u=cycle<=1?cycle:2-cycle,dir=cycle<=1?1:-1;
-      const x=p.a[0]+dx*u,z=p.a[1]+dz*u,yaw=Math.atan2(dx*dir,dz*dir),sx=Math.cos(yaw),sz=-Math.sin(yaw),phase=t*8.5+p.offset*14,swing=Math.sin(phase)*.29;
-      pose(A.head,i,x,y+1.56,z,yaw);pose(A.body,i,x,y+1.18,z,yaw);
-      pose(A.left,i,x+sx*.095,y+.37,z+sz*.095,yaw,swing);
-      pose(A.right,i,x-sx*.095,y+.37,z-sz*.095,yaw,-swing);
-      pose(A.hand,i,x+sx*.28,y+1.04,z+sz*.28,yaw,-swing*.5);
-      pose(A.bag,i,x+sx*.48,y+.32,z+sz*.48,yaw,0,p.bag?1:.001);
+      const x=p.a[0]+dx*u,z=p.a[1]+dz*u,yaw=Math.atan2(-dx*dir,-dz*dir),sx=Math.cos(yaw),sz=-Math.sin(yaw),phase=t*8.5+p.offset*14;
+      const look=A.looks[i];
+      O.position.set(x,y,z);O.rotation.set(0,yaw,0);O.scale.setScalar(look.scale);O.updateMatrix();
+      A.people.put(i,O.matrix,look,phase,.74,0);
+      pose(A.bag,i,x+sx*.43,y+.31,z+sz*.43,yaw,0,p.bag?1:.001);
     });
-    for(const m of [A.head,A.body,A.left,A.right,A.hand,A.bag])m.instanceMatrix.needsUpdate=true;
+    A.people.done(A.paths.length);A.bag.instanceMatrix.needsUpdate=true;
   }
   _updateAirportBoard(flights){
     const B=this.airportBoard;if(!B)return;

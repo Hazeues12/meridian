@@ -2,6 +2,7 @@
 // Knees and elbows bend on the graphics card, so hundreds of walkers cost two draw calls. The same body cut at the joints serves people knocked limp.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { addDetailedFace, FACE_MATERIAL as FM } from './person-face.js';
 
 const hash = (n) => { const s = Math.sin(n * 91.7 + 17.3) * 43758.5453; return s - Math.floor(s); };
 const pick = (list, r) => list[Math.floor(r * list.length) % list.length];
@@ -34,20 +35,17 @@ export function buildPeople(detail = 0) {
   D.tube([[0.8, 0.12, 0.09, 0.005], [0.88, 0.16, 0.112, 0.012], [0.97, 0.158, 0.104, 0.006]], M.bottom, LIMB.none, 0, { cap: 1, sq: 0.12 });
   D.tube(pick2([[0.93, 0.165, 0.112, 0.008], [1.02, 0.15, 0.1, 0.002], [1.12, 0.152, 0.102, -0.002], [1.24, 0.172, 0.116, -0.004], [1.33, 0.184, 0.112, 0], [1.392, 0.176, 0.09, 0.006], [1.432, 0.118, 0.074, 0.012], [1.475, 0.062, 0.058, 0.012]]), M.top, LIMB.none, 0, { cap: 2, sq: 0.14 });
   D.tube([[1.44, 0.05, 0.052, 0.012], [1.545, 0.047, 0.052, 0.006]], M.skin, LIMB.head, 0, { cap: 0, seg: few });
-  // head: jaw, cheeks, brow, crown
-  D.tube(pick2([[1.502, 0.026, 0.03, -0.034], [1.514, 0.044, 0.054, -0.022], [1.545, 0.06, 0.08, -0.008], [1.585, 0.069, 0.09, 0], [1.625, 0.073, 0.095, 0.002], [1.665, 0.073, 0.094, 0.004], [1.7, 0.063, 0.08, 0.006], [1.726, 0.04, 0.052, 0.008], [1.738, 0.012, 0.016, 0.008]]), M.skin, LIMB.head, 0, { sq: 0.06 });
-  if (near) {
-    const F = (x, y, z, w, h, d, mat) => D.tube([[y - h, w * 0.6, d], [y, w, d], [y + h, w * 0.6, d]], mat, LIMB.head, 0, { seg: 5, x, cap: 3 }) && shift(D, z); const shift = (Q, z) => { for (let k = Q.p.length / 3 - (5 * 3 + 2); k < Q.p.length / 3; k++) Q.p[3 * k + 2] += z; return true; };
-    for (const s of [-1, 1]) { F(s * 0.029, 1.628, -0.086, 0.0125, 0.007, 0.006, M.eye); F(s * 0.03, 1.648, -0.0885, 0.018, 0.0035, 0.005, M.hair); F(s * 0.074, 1.61, 0.012, 0.009, 0.026, 0.016, M.skin); }
-    F(0, 1.602, -0.096, 0.0115, 0.02, 0.014, M.skin); F(0, 1.562, -0.0855, 0.024, 0.0048, 0.006, M.lip);
-  }
+  // Near pedestrians get a sculpted anatomical facial mesh. The distant
+  // copy keeps its original inexpensive silhouette.
+  if (near) addDetailedFace(D,M,LIMB);
+  else D.tube(pick2([[1.502, 0.026, 0.03, -0.034], [1.514, 0.044, 0.054, -0.022], [1.545, 0.06, 0.08, -0.008], [1.585, 0.069, 0.09, 0], [1.625, 0.073, 0.095, 0.002], [1.665, 0.073, 0.094, 0.004], [1.7, 0.063, 0.08, 0.006], [1.726, 0.04, 0.052, 0.008], [1.738, 0.012, 0.016, 0.008]]), M.skin, LIMB.head, 0, { sq: 0.06 });
   // hair
-  const crown = [[1.668, 0.083, 0.1, 0.012], [1.7, 0.075, 0.092, 0.012], [1.73, 0.053, 0.066, 0.012], [1.752, 0.014, 0.018, 0.012]], back = { from: -0.36, to: 0.36, cap: 0 };
+  const crown = [[1.663, 0.086, 0.109, 0.008], [1.7, 0.079, 0.099, 0.009], [1.73, 0.053, 0.071, 0.010], [1.752, 0.014, 0.018, 0.012]], back = { from: -0.36, to: 0.36, cap: 0 };
   D.tube(pick2(crown), M.hair, LIMB.head, near ? VAR.short : 0, { cap: 2, seg: near ? 10 : 6 }); if (near) { D.tube([[1.55, 0.066, 0.086, 0.012], [1.6, 0.08, 0.1, 0.01], [1.668, 0.083, 0.1, 0.012]], M.hair, LIMB.head, VAR.short, { ...back, from: -0.27, to: 0.27, seg: 7 });
     D.tube(crown, M.hair, LIMB.head, VAR.long, { cap: 2, seg: 10 }); D.tube([[1.36, 0.098, 0.05, 0.062], [1.45, 0.1, 0.075, 0.045], [1.54, 0.088, 0.098, 0.018], [1.62, 0.086, 0.103, 0.01], [1.668, 0.083, 0.1, 0.012]], M.hair, LIMB.head, VAR.long, { ...back, from: -0.31, to: 0.31, seg: 9 });
     D.tube(crown, M.hair, LIMB.head, VAR.bun, { cap: 2, seg: 10 }); D.tube([[1.57, 0.06, 0.08, 0.016], [1.62, 0.08, 0.1, 0.01], [1.668, 0.083, 0.1, 0.012]], M.hair, LIMB.head, VAR.bun, { ...back, from: -0.26, to: 0.26, seg: 7 }); D.tube([[1.66, 0.02, 0.02, 0.118], [1.685, 0.042, 0.04, 0.118], [1.72, 0.036, 0.035, 0.116], [1.738, 0.012, 0.012, 0.114]], M.hair, LIMB.head, VAR.bun, { seg: 7 });
     D.tube([[1.56, 0.07, 0.07, 0.04], [1.61, 0.106, 0.118, 0.022], [1.67, 0.118, 0.132, 0.014], [1.73, 0.105, 0.118, 0.014], [1.775, 0.066, 0.075, 0.014], [1.79, 0.02, 0.022, 0.014]], M.hair, LIMB.head, VAR.curls, { cap: 2, from: -0.3, to: 0.3, seg: 9 }); D.tube([[1.678, 0.092, 0.104, 0.012], [1.73, 0.102, 0.114, 0.014], [1.775, 0.066, 0.075, 0.014], [1.79, 0.02, 0.022, 0.014]], M.hair, LIMB.head, VAR.curls, { cap: 2, seg: 10 });
-    D.tube([[1.656, 0.083, 0.101, 0.008], [1.7, 0.08, 0.097, 0.01], [1.742, 0.054, 0.064, 0.012], [1.753, 0.012, 0.014, 0.012]], M.bag, LIMB.head, VAR.cap, { cap: 2, seg: 10 }); D.tube([[1.654, 0.062, 0.06, -0.094], [1.664, 0.062, 0.06, -0.09]], M.bag, LIMB.head, VAR.cap, { seg: 8 }); D.tube([[1.57, 0.06, 0.08, 0.016], [1.62, 0.079, 0.099, 0.01], [1.66, 0.08, 0.1, 0.01]], M.hair, LIMB.head, VAR.cap, { ...back, from: -0.25, to: 0.25, seg: 6 }); }
+    D.tube([[1.652, 0.086, 0.110, 0.006], [1.7, 0.082, 0.103, 0.009], [1.742, 0.054, 0.064, 0.012], [1.753, 0.012, 0.014, 0.012]], M.bag, LIMB.head, VAR.cap, { cap: 2, seg: 10 }); D.tube([[1.654, 0.062, 0.06, -0.094], [1.664, 0.062, 0.06, -0.09]], M.bag, LIMB.head, VAR.cap, { seg: 8 }); D.tube([[1.57, 0.06, 0.08, 0.016], [1.62, 0.079, 0.099, 0.01], [1.66, 0.08, 0.1, 0.01]], M.hair, LIMB.head, VAR.cap, { ...back, from: -0.25, to: 0.25, seg: 6 }); }
   for (const [s, arm, leg] of [[-1, LIMB.armL, LIMB.legL], [1, LIMB.armR, LIMB.legR]]) {
     // arm: shoulder cap, upper arm, elbow, forearm, hand
     D.tube(pick2([[1.412, 0.018, 0.024, 0.008, s * -0.012], [1.395, 0.036, 0.044, 0.006, s * -0.006], [1.345, 0.046, 0.052, 0.004, s * 0.008], [1.26, 0.045, 0.049, 0.002, s * 0.022], [1.17, 0.04, 0.044, 0.002, s * 0.026]]), M.top, arm, 0, { seg: few, x: s * JOINT.shoulderX, cap: 1 });
@@ -70,7 +68,7 @@ export function buildPersonParts() {
   const take = (limb, tone, dx, dy) => { const p = [], n = [], c = []; for (let t = 0; t < I.length; t += 3) { const v = I[t]; if (!limb.includes(A[3 * v + 1]) || (A[3 * v + 2] !== 0 && A[3 * v + 2] !== VAR.short)) continue; for (let k = 0; k < 3; k++) { const q = I[t + k]; p.push(P[3 * q] - dx, P[3 * q + 1] - dy, P[3 * q + 2]); n.push(N[3 * q], N[3 * q + 1], N[3 * q + 2]); c.push(...(tone[A[3 * q]] ?? [1, 1, 1])); } }
     const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); o.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); return mergeVertices(o, 1e-4); };
   const dark = [0.12, 0.12, 0.13], X = JOINT.shoulderX, H = JOINT.hipX;
-  return { body: take([LIMB.none], { [M.bottom]: [0.4, 0.4, 0.46] }, 0, 0), head: take([LIMB.head], { [M.hair]: [0.16, 0.12, 0.1], [M.eye]: [0.08, 0.07, 0.07], [M.lip]: [0.8, 0.55, 0.5] }, 0, 0), arm: take([LIMB.armR], { [M.skin]: [0.95, 0.78, 0.66] }, X, JOINT.shoulder), leg: take([LIMB.legR], { [M.shoe]: dark }, H, JOINT.hip), shoulder: [X, JOINT.shoulder], hip: [H, JOINT.hip] };
+  return { body: take([LIMB.none], { [M.bottom]: [0.4, 0.4, 0.46] }, 0, 0), head: take([LIMB.head], { [M.hair]: [0.16, 0.12, 0.1], [M.eye]: [0.08, 0.07, 0.07], [M.lip]: [0.7, 0.46, 0.42], [FM.white]: [.85,.82,.75], [FM.iris]: [.24,.16,.1], [FM.pupil]: [.03,.025,.02], [FM.lid]: [.6,.42,.36], [FM.crease]: [.35,.20,.17], [FM.ear]: [.7,.45,.38], [FM.brow]: [.19,.12,.08] }, 0, 0), arm: take([LIMB.armR], { [M.skin]: [0.95, 0.78, 0.66] }, X, JOINT.shoulder), leg: take([LIMB.legR], { [M.shoe]: dark }, H, JOINT.hip), shoulder: [X, JOINT.shoulder], hip: [H, JOINT.hip] };
 }
 
 /** Deterministic look for a pedestrian: clothes, skin, hair, build. Everything follows from the id (and the age, when it is known). */
@@ -79,10 +77,10 @@ export function lookOf(id, age = 0) {
   const hair = kid ? (her ? (u < 0.6 ? VAR.long : VAR.bun) : VAR.short) : her ? (u < 0.46 ? VAR.long : u < 0.68 ? VAR.bun : u < 0.84 ? VAR.curls : u < 0.93 ? VAR.short : VAR.cap) : u < 0.66 ? VAR.short : u < 0.76 ? VAR.curls : u < 0.92 ? VAR.cap : u < 0.96 ? VAR.long : 0;
   const skirt = her && h(0.21) < 0.24, shorts = !skirt && h(0.23) < 0.14, coat = !kid && h(0.29) < 0.42, pack = h(0.37) < (kid ? 0.6 : 0.2), sleeve = coat || h(0.47) < 0.55;
   return { top: pick(TOPS, h(0)), bottom: pick(BOTTOMS, h(0.31)), skin: pick(SKIN, h(0.77)), hairColor: old ? pick([0x8d8a86, 0xd9d6cf, 0xb9b6b0], h(0.61)) : pick(HAIR.slice(0, 6), h(0.61)), coat: pick(TOPS.filter((_, i) => i !== 0), h(0.83)), bag: pick(BAGS, h(0.89)), scale: kid ? 0.6 + Math.max(0, age - 4) * 0.032 : 0.92 + h(0.13) * 0.14 - (her ? 0.02 : -0.02), kid, old, her,
-    flags: hair + (skirt ? 8 : 0) + (coat ? 16 : 0) + (pack ? 32 : 0) + (sleeve ? 64 : 0) + (shorts || skirt ? 128 : 0) };
+    face: [h(1.17),h(1.91),h(2.49),h(3.37)], flags: hair + (skirt ? 8 : 0) + (coat ? 16 : 0) + (pack ? 32 : 0) + (sleeve ? 64 : 0) + (shorts || skirt ? 128 : 0) };
 }
 
-const DECL = `attribute vec3 aKind; attribute vec4 aTone, aPose; attribute vec3 aTone2; varying vec3 vTone;
+const DECL = `attribute vec3 aKind; attribute vec4 aTone, aPose; attribute vec3 aTone2; attribute vec4 aFace; uniform float uFaceTime; varying vec3 vTone;
 vec3 tone_(float v) { return vec3(floor(v / 65536.), mod(floor(v / 256.), 256.), mod(v, 256.)) / 255.; }
 bool bit_(float f, float b) { return mod(floor(f / b), 2.) > .5; }
 void bend_(inout vec3 p, inout vec3 n, float y0, float z0, float a) { float c = cos(a), s = sin(a), y = p.y - y0, z = p.z - z0; p.y = y0 + y * c - z * s; p.z = z0 + y * s + z * c; n.yz = vec2(n.y * c - n.z * s, n.y * s + n.z * c); }
@@ -95,27 +93,48 @@ void pose_(inout vec3 p, inout vec3 n, float build) {
   if (limb > .5 && limb < 2.5) { float a = -sw * st * (run > .5 ? 1.0 : .62), e = mix(.16, .5, st) * (.75 - .35 * sw) + run * 1.25; float k = smoothstep(1.17, 1.09, p.y); bend_(p, n, ${JOINT.elbow}, 0., -e * k); bend_(p, n, ${JOINT.shoulder}, .006, a); }
   else if (limb > 2.5 && limb < 4.5) { float a = sw * st * (run > .5 ? .95 : .56) - run * .12, c = cos(ph) * side, k = max(0., -c) * st * (run > .5 ? 1.75 : 1.02) + .06 * st; float z = smoothstep(.56, .44, p.y); if (p.y < .13) bend_(p, n, .08, .0, clamp(-a * .5 + k * .3, -.45, .45) * smoothstep(.13, .07, p.y)); bend_(p, n, ${JOINT.knee}, -.004, k * z); bend_(p, n, ${JOINT.hip}, .006, -a * smoothstep(.98, .84, p.y)); }
   else if (limb > 5.5) { float k = smoothstep(.95, .55, p.y); p.z += k * st * .05 * sin(ph) * sign(p.x) * -1.; p.z *= 1. + k * st * (.45 + .45 * abs(sin(ph))); }
+  if (limb > 4.5 && limb < 5.5) {
+    // A continuous morph shared by skin, hair, eyes and lips. Jaw/chin and
+    // cheek breadth vary independently, with the neck anchored.
+    float jaw=1.-smoothstep(1.55,1.635,p.y), upper=smoothstep(1.51,1.57,p.y);
+    float sx=1.+upper*((aFace.x-.5)*.25*jaw+(aFace.y-.5)*.13*(1.-jaw));
+    float sy=1.+(aFace.y-.5)*.14;
+    p.x*=sx; p.x+=sign(p.x)*(aFace.z-.5)*.008*exp(-pow((abs(p.x)-.03)/.026,2.)-pow((p.y-1.628)/.023,2.))*smoothstep(.055,.085,-p.z); p.y=1.502+(p.y-1.502)*mix(1.,sy,upper);
+    n=normalize(vec3(n.x/sx,n.y/sy,n.z));
+    float isEye=step(10.5,aKind.x)*(1.-step(13.5,aKind.x));
+    float sleep=abs(fract(uFaceTime/(3.3+2.*aFace.w)+aFace.w)-.5);
+    float blink=smoothstep(.012,.034,sleep);
+    if(isEye>.5){float cy=1.502+(1.627-1.502)*sy;p.y=cy+(p.y-cy)*mix(.07,1.,blink);}
+    // A slight individual nose projection and an asymmetric resting mouth.
+    float nose=exp(-pow(p.x/.024,2.)-pow((p.y-(1.502+.103*sy))/.039,2.))*smoothstep(.065,.12,-p.z);
+    p.z-=(aFace.z-.5)*.016*nose;
+    if(aKind.x==9. || aKind.x==15.)p.y+=(aFace.w-.48)*.005*clamp(abs(p.x)/.022,0.,1.);
+  }
   if (run > .5 && (limb < 2.5 || limb > 4.5)) bend_(p, n, .9, 0., -.16);
   p.y += (abs(cos(ph)) - .6) * .045 * st;
 }
-vec3 wear_() { float k = aKind.x, f = aPose.w; vec3 skin = tone_(aTone.z), top = tone_(aTone.x), bot = tone_(aTone.y); return k < .5 ? skin : k < 1.5 ? (bit_(f, 16.) && aKind.y > .5 ? tone_(aTone2.x) : top) : k < 2.5 ? (bit_(f, 8.) && aKind.y > 2.5 && aKind.y < 4.5 ? skin : bot) : k < 3.5 ? tone_(aTone.w) : k < 4.5 ? mix(vec3(.05), bot * .5, .3) : k < 5.5 ? vec3(.03, .025, .02) : k < 6.5 ? tone_(aTone2.y) : k < 7.5 ? (bit_(f, 64.) ? (bit_(f, 16.) ? tone_(aTone2.x) : top) : skin) : k < 8.5 ? (bit_(f, 128.) ? skin : bot) : k < 9.5 ? skin * vec3(.78, .5, .48) : tone_(aTone2.x); }`;
+vec3 wear_() { float k = aKind.x, f = aPose.w; vec3 skin = tone_(aTone.z), top = tone_(aTone.x), bot = tone_(aTone.y); return k < .5 ? skin : k < 1.5 ? (bit_(f, 16.) && aKind.y > .5 ? tone_(aTone2.x) : top) : k < 2.5 ? (bit_(f, 8.) && aKind.y > 2.5 && aKind.y < 4.5 ? skin : bot) : k < 3.5 ? tone_(aTone.w) : k < 4.5 ? mix(vec3(.05), bot * .5, .3) : k < 5.5 ? vec3(.03, .025, .02) : k < 6.5 ? tone_(aTone2.y) : k < 7.5 ? (bit_(f, 64.) ? (bit_(f, 16.) ? tone_(aTone2.x) : top) : skin) : k < 8.5 ? (bit_(f, 128.) ? skin : bot) : k < 9.5 ? skin * vec3(.86,.66,.61) : k < 10.5 ? tone_(aTone2.x) :
+    k < 11.5 ? vec3(.86,.84,.79) : k < 12.5 ? mix(vec3(.23,.13,.07),vec3(.27,.43,.40),smoothstep(.65,.98,aFace.z)) :
+    k < 13.5 ? vec3(.035,.03,.025) : k < 14.5 ? skin*vec3(.77,.66,.62) :
+    k < 15.5 ? skin*vec3(.46,.32,.28) : k < 16.5 ? skin*vec3(.84,.63,.58) : mix(tone_(aTone.w),skin,.12); }`;
 /** Bend and dress the instanced body. Used by the drawn material and by the shadow. */
-function dress(s, shade) {
+function dress(s, shade, clock) {
+  s.uniforms.uFaceTime=clock;
   s.vertexShader = DECL + '\n' + s.vertexShader;
   if (shade) { s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 q_ = position, objectNormal = normal; pose_(q_, objectNormal, aTone2.z); { vec3 t_ = wear_(); vTone = t_ * (t_ * (t_ * .305306011 + .682171111) + .012522878); }').replace('#include <begin_vertex>', 'vec3 transformed = q_;'); s.fragmentShader = 'varying vec3 vTone;\n' + s.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= vTone;'); }
   else s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = position, m_ = vec3(0., 1., 0.); pose_(transformed, m_, aTone2.z); vTone = m_;');
 }
 export function peopleMaterials() {
-  const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }); mat.onBeforeCompile = (s) => dress(s, true); mat.customProgramCacheKey = () => 'people'; const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); depth.onBeforeCompile = (s) => dress(s, false); depth.customProgramCacheKey = () => 'peopledepth'; return { mat, depth };
+  const clock={value:0}; const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }); mat.onBeforeCompile = (s) => dress(s, true,clock); mat.customProgramCacheKey = () => 'people-face-v1'; const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); depth.onBeforeCompile = (s) => dress(s, false,clock); depth.customProgramCacheKey = () => 'peopledepth-face-v1'; return { mat, depth,clock };
 }
 /** Up to cap people in one mesh. put(k, matrix, look, phase, stride, run, tint) dresses and poses number k. */
 export class PeopleMesh {
   constructor(cap, detail, mats = peopleMaterials()) {
-    const g = buildPeople(detail); this.cap = cap; const A = (n, name) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * n), n); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, a); return a; }; this.tone = A(4, 'aTone'); this.pose = A(4, 'aPose'); this.tone2 = A(3, 'aTone2');
+    const g = buildPeople(detail); this.cap = cap; const A = (n, name) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * n), n); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, a); return a; }; this.tone = A(4, 'aTone'); this.pose = A(4, 'aPose'); this.tone2 = A(3, 'aTone2'); this.face=A(4,'aFace'); this.faceClock=mats.clock;
     this.mesh = new THREE.InstancedMesh(g, mats.mat, cap); this.mesh.customDepthMaterial = mats.depth; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.castShadow = detail === 0; this.mesh.receiveShadow = true; this.mesh.name = 'People ' + detail;
   }
-  put(k, m, L, phase, stride, run, tint = 0) { this.mesh.setMatrixAt(k, m); if (tint) { this.tone.setXYZW(k, tint, tint, tint, tint); this.tone2.setXYZ(k, tint, tint, L.her ? 1 : 0); } else { this.tone.setXYZW(k, L.top, L.bottom, L.skin, L.hairColor); this.tone2.setXYZ(k, L.coat, L.bag, L.her && !L.kid ? 1 : 0); } this.pose.setXYZW(k, phase % (Math.PI * 2), stride, run, L.flags); }
-  done(n) { this.mesh.count = n; if (n) for (const a of [this.mesh.instanceMatrix, this.tone, this.pose, this.tone2]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } }
+  put(k, m, L, phase, stride, run, tint = 0) { this.mesh.setMatrixAt(k, m); if (tint) { this.tone.setXYZW(k, tint, tint, tint, tint); this.tone2.setXYZ(k, tint, tint, L.her ? 1 : 0); } else { this.tone.setXYZW(k, L.top, L.bottom, L.skin, L.hairColor); this.tone2.setXYZ(k, L.coat, L.bag, L.her && !L.kid ? 1 : 0); } this.face.setXYZW(k,...(L.face??[.5,.5,.5,.5])); this.pose.setXYZW(k, phase % (Math.PI * 2), stride, run, L.flags); }
+  done(n) { if(this.faceClock)this.faceClock.value=(typeof performance!=='undefined'?performance.now():Date.now())*.001; this.mesh.count = n; if (n) for (const a of [this.mesh.instanceMatrix, this.tone, this.pose, this.tone2, this.face]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } }
 }
 /** The simplest walker, for whole streets seen from afar (crowd-far.js): attribute aPart = [limb, what it is made of]. */
 export function buildFarPerson() {
