@@ -1,4 +1,4 @@
-export const ROAD = {motorway:1,trunk:1,primary:2,secondary:3,tertiary:4,minor:5,service:6,rail:8,pier:10,track:7,path:9};
+export const ROAD = {motorway:1,trunk:1,primary:2,secondary:3,tertiary:4,minor:5,service:6,rail:8,transit:8,pier:10,track:7,path:9};
 export function roadClass(name){
  if(typeof name!=='string')return null;
  const kind=name.replace(/_construction$/,'').replace(/_link$/,'');
@@ -12,7 +12,7 @@ export const MAP_ONLY={tunnel:1,construction:2,dedicated:3,indoor:4};
 export function mapOnlyRoad(p){
  const kind=roadClass(p.class);
  if(!Object.hasOwn(ROAD,kind)&&!['raceway','busway','bus_guideway'].includes(kind))return 0;
- if(kind==='rail'||kind==='pier')return 0; // not a road
+ if(kind==='rail'||kind==='transit'||kind==='pier')return 0; // not a road
  if(p.brunnel==='tunnel')return MAP_ONLY.tunnel;
  if(String(p.class).endsWith('_construction'))return MAP_ONLY.construction;
  if(indoor(p))return MAP_ONLY.indoor;

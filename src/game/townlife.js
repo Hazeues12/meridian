@@ -22,6 +22,8 @@ export class TownLife {
     this.signs = new Signs(g.scene, g.sky.uniforms.uNight, o); this.signalView = new SignalView(g.scene, o); this.civic = new CivicView(g.scene, o); this.far = new FarCrowd(g.scene, o); this.people = new Citizens({ max: LIGHT ? 800 : LOW_POWER ? 1800 : 4000 });
     this.region = regionAt(g.frame.lat0, g.frame.lon0); toneFor(this.region); this.seen = new Map(); this.t = 0; this.tidy = 0;
   }
+  /** Shop fronts near a point, a step out from the wall, for the light they throw on the pavement (world/lamplight.js). */
+  fronts(x, z, r) { const out = []; for (const [, s] of this.signs.near(this.g.stream, x, z, r)) if (s.at) out.push([s.at.x + s.at.nx * 2, s.at.z + s.at.nz * 2]); return out; }
   reset(frame) { this.street.reset(frame); this.signals.reset(); this.signs.reset(); this.civic.reset(); this.far.reset(); this.people.reset(); this.at = null; this.region = regionAt(frame.lat0, frame.lon0); toneFor(this.region); }
 
   /** Who lives and works within walking distance. */
@@ -39,6 +41,7 @@ export class TownLife {
     if (hidden || fast) { this.glow = 0; this.signals.t += dt; for (const r of [this.signs.root, this.signalView.root, this.civic.root, this.far.mesh]) r.visible = false; return; }
     if (T.signals !== this.signals) { T.signals = this.signals; T.onPed = (a) => this.people.bind(a); }
     this.signals.update(dt, T, fs, this.street.version);
+    this.signalView.toLocal = (a, o) => g.frame.toLocal(a, o);
     this.signalView.update(dt, this.signals, cam, { ground, region: this.region, above, city:g.city });
     this.signs.update(dt, cam, { stream: g.stream, B: g.buildings, hour: g.clock.hour, region: this.region.id, above, hidden, traffic: T, ground, frame: g.frame, city:g.city, news: g.news?.map?.((n) => n.text ?? n.headline ?? n.title ?? (typeof n === 'string' ? n : '')).filter(Boolean) });
     this.civic.update(dt, cam, { street: this.street, stream: g.stream, signs: this.signs, B: g.buildings, ground, above, hidden });

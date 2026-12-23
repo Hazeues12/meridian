@@ -84,7 +84,7 @@ export class WorldStream {
       // No guessed omissions: a suspiciously empty replacement does not remove the baked roads.
       const prior=next.tile.arrays.r_class.length;
       if(prior>10&&snapshot.arrays.r_class.length<prior*.35){next.roadRetry=Date.now()+60000;return;}
-      Object.assign(next.tile.arrays,snapshot.arrays);next.tile.roadNames=snapshot.roadNames;next.tile.hiddenRoadNames=snapshot.hiddenRoadNames;
+      Object.assign(next.tile.arrays,snapshot.arrays);next.tile.roadNames=snapshot.roadNames;next.tile.stations=snapshot.stations;next.tile.hiddenRoadNames=snapshot.hiddenRoadNames;
       Object.assign(next.tile.stats,snapshot.stats);next.roadDetail=true;
       this.city?.replaceRoads?.(next.key);this.onRoadDetail?.(next);
     }).catch(()=>{if(fid===this.frameId)next.roadRetry=Date.now()+60000;}).finally(()=>{if(this.roadJob===next)this.roadJob=null;});

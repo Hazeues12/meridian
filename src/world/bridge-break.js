@@ -1,10 +1,12 @@
 // Bridges you can hit, stand against and bring down. Towers, piers and stretches of deck near the hero are solid entries in the building index, so
 // fists, heat, thrown cars and shells all reach them. When one gives way, the stretch it held up is cut out of the drawn bridge: those same triangles
-// become the pieces that fall, cables whip loose, and whoever was on it goes down too. Broken stretches are remembered and rebuilt after two days.
+// become the pieces that fall, cables whip loose, and whoever was on it goes down too. Broken stretches are remembered,
+// and crews rebuild them from both ends (bridge-hold.js has the timing, and the moment before a long span falls, when it can still be held up).
 import * as THREE from 'three';
 import { halfWidth } from './citygeo.js';
+import { BridgeHold, HANG_MIN, craneGeometry, rebuilt } from './bridge-hold.js';
 
-const REACH = 620, CAP = 300, PANEL = 20, REBUILD_MS = 2 * 864e5, G = 9.81, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const REACH = 620, CAP = 300, PANEL = 20, G = 9.81, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /** Is a point in a zone? A zone is a box lying along the bridge: middle x z, direction ux uz, half length hl, half width hw, heights y0 to y1. */
 export const inZone = (q, x, z, y = null, pad = 0) => { const dx = x - q.x, dz = z - q.z; return Math.abs(dx * q.ux + dz * q.uz) <= q.hl + pad && Math.abs(dz * q.ux - dx * q.uz) <= q.hw + pad && (y === null || (y >= q.y0 && y <= q.y1)); };
@@ -24,15 +26,42 @@ export class BridgeBreak {
   constructor(g) { this.g = g; this.root = new THREE.Group(); this.root.name = 'Falling bridge'; g.scene.add(this.root); this.els = new Map(); this.blk = null; this.hurt = new Map(); this.pieces = []; this.zones = []; this.t = 0; this.v = new THREE.Vector3(); this.q = new THREE.Quaternion(); g.state.bridges ||= [];
     g.city.onCell = (rec) => { for (const z of this.zones) this._cut(rec, z); };
     g.bus.on('building:collapsed', (e) => { for (const [id, s] of [['golden-gate-n', 1], ['golden-gate-s', -1]]) if (g.landmarks?.live.get(id)?.ids.has(e.id)) this._landmarkTower(s, e); }); }
-  reset() { if (this.blk && this.g.buildings.blocks.has(this.blk)) this.g.buildings.removeBlock(this.blk); this.blk = null; this.els.clear(); this.hurt.clear(); this.gate = null; this.waiting = []; for (const p of this.pieces) this._drop(p); this.pieces = []; this.at = null; this._load(); }
+  reset() { if (this.hold) { this.hold.end(); this.hold = null; } if (this.blk && this.g.buildings.blocks.has(this.blk)) this.g.buildings.removeBlock(this.blk); this.blk = null; this.els.clear(); this.hurt.clear(); this.gate = null; this.waiting = []; for (const p of this.pieces) this._drop(p); this.pieces = []; this.at = null; this._load(); }
   owns(i) { return this.els.has(i); }
-  _load() { const f = this.g.frame, now = Date.now(); this.g.state.bridges = this.g.state.bridges.filter((z) => now - z.t < REBUILD_MS); this.zones = this.g.state.bridges.map((z) => { const p = f.toLocal(z.lat, z.lon); return { ...z, x: p.x, z: p.z }; }).filter((z) => Math.hypot(z.x, z.z) < 60000); this._shut(); }
+  _load() { const f = this.g.frame, now = Date.now(); this.g.state.bridges = this.g.state.bridges.filter((z) => rebuilt(now - z.t, z.hl0 ?? z.hl) < 1); this.zones = this.g.state.bridges.map((z) => { const p = f.toLocal(z.lat, z.lon), hl0 = z.hl0 ?? z.hl; return { ...z, x: p.x, z: p.z, hl0, hl: hl0 * (1 - rebuilt(now - z.t, hl0)), save: z }; }).filter((z) => Math.hypot(z.x, z.z) < 60000); this._shut(); }
   /** Close broken stretches to traffic. */
   _shut() { const T = this.g.traffic; this.shutFor = T; if (!T) return; const s = new Set(); if (this.zones.length) for (let p = 0; p < T.cls.length; p++) { if (!T.flags?.[p]) continue; for (let v = T.vs[p]; v + 1 < T.vs[p + 1]; v++) { const x = (T.rv[2 * v] + T.rv[2 * v + 2]) / 2, z = (T.rv[2 * v + 1] + T.rv[2 * v + 3]) / 2, y = T.roadY ? (T.roadY[v] + T.roadY[v + 1]) / 2 : null; if (this.zones.some((q) => inZone(q, x, z, y, 2))) s.add(v); } } T.shut = s.size ? s : null; }
-  broken(x, z, y) { for (const q of this.zones) if (inZone(q, x, z, y)) return true; return false; }
+  broken(x, z, y) { for (const q of this.zones) if (!q.hang && inZone(q, x, z, y)) return true; return false; }
+
+  /** Crews close the gap from both ends: the broken stretch gets shorter, and the bridge there is drawn whole again. */
+  _repair() {
+    const g = this.g, now = Date.now(); let near = null, nd = 700; for (const q of [...this.zones]) { if (q.hang) continue; const hl0 = q.hl0 ?? q.hl, done = rebuilt(now - q.t, hl0), hl = hl0 * (1 - done), d = Math.hypot(q.x - g.fs.x, q.z - g.fs.z) - hl0; if (d < nd) { nd = d; near = [q, done]; }
+      if (q.hl - hl > Math.max(2.5, hl0 * 0.04) || done >= 1) { q.hl = hl; if (done >= 1) { this._forget(q); if (d < 3000) g.ui?.toast?.(`${q.name || 'The bridge'} is open again.`, 5); g.bus.emit('bridge:repaired', { name: q.name }); } this._redraw(q, hl0); this._shut(); this.at = null; } }
+    this._cranes(); if (near && now - (this.toldRepair ?? 0) > 9e4 && near[1] > 0) { this.toldRepair = now; g.ui?.toast?.(`Crews are rebuilding ${near[0].name || 'this bridge'}: ${Math.round(near[1] * 100)}%.`, 4); }
+  }
+  _forget(q) { this.zones = this.zones.filter((z) => z !== q); this.g.state.bridges = this.g.state.bridges.filter((z) => z !== q.save); }
+  _redraw(q, hl) { for (const [k, r] of this.g.city.recs) if (r.b && q.x + hl + 60 > r.b.x0 && q.x - hl - 60 < r.b.x1 && q.z + hl + 60 > r.b.z0 && q.z - hl - 60 < r.b.z1) this.g.city.markDirty(k); }
+  _cranes() {
+    const want = []; for (const q of this.zones) if (!q.hang && Date.now() - q.t > 9e4 && Math.hypot(q.x - this.g.fs.x, q.z - this.g.fs.z) < 1800) for (const e of [-1, 1]) want.push([q.x + q.ux * e * (q.hl + 7), (q.deck ?? q.y1 - 4) + 0.1, q.z + q.uz * e * (q.hl + 7), Math.atan2(-q.uz * -e, q.ux * -e)]);
+    this.craneMesh ??= (() => { const m = new THREE.InstancedMesh(craneGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), 24); m.frustumCulled = false; m.name = 'Repair cranes'; this.root.add(m); return m; })(); const o = this.o ??= new THREE.Object3D(); want.length = Math.min(24, want.length); want.forEach((w, i) => { o.position.set(w[0], w[1], w[2]); o.rotation.set(0, w[3], 0); o.updateMatrix(); this.craneMesh.setMatrixAt(i, o.matrix); }); this.craneMesh.count = want.length; this.craneMesh.instanceMatrix.needsUpdate = true;
+  }
+  /** Now and then a ship, a lorry fire or plain old age gets a real bridge near you. Rare on purpose; force for tests and the rehearsal button. */
+  trouble(force = false) {
+    const g = this.g; if (this.hold || g.space?.active || g.underwater?.active || g.interior?.active || (!force && (g.director?.active?.length || Math.random() > 0.035))) return false; let best = null, bd = 900;
+    for (const e of this.els.values()) { if (e.role === 'tower' || !g.buildings.alive[e.i]) continue; const f = failure(e); if (f.hl < HANG_MIN + 6 || f.hl > 330) continue; const d = Math.hypot(e.x - g.fs.x, e.z - g.fs.z); if (d > 40 && d < bd) { bd = d; best = e; } } if (!best) return false;
+    const over = g.env.waterColumn?.(best.x, best.z), why = over ? 'A barge has hit' : 'A truck fire has weakened'; this._fail(failure(best), best, [best.x, best.y - 2, best.z], [0, 0, 0]); if (this.hold) this.hold.left = this.hold.total = this.hold.total + 22; g.ui?.toast?.(`${why} ${best.site?.r.name || 'a bridge'} near you. It is giving way.`, 6); return true;
+  }
+  /** Grab under a sagging span takes hold of it (true when the press was used). */
+  brace(fs) { const h = this.hold; if (!h || h.done) return false; if (h.held) { h.release(); return true; } return h.grab(fs); }
+  weld(eye, dir, amount) { return this.hold && !this.hold.done ? this.hold.weld(eye, dir, amount) : null; }
+  _hold(dt) {
+    const h = this.hold, g = this.g, q = h.q, out = h.update(dt); if (!out) return; this.hold = null; h.end(); q.hang = false;
+    if (out === 'saved') { if (h.held) { g.fs.y -= 5; g.fs.mode = 'fly'; } this.zones = this.zones.filter((z) => z !== q); this._redraw(q, q.hl); this._shut(); this.at = null; for (const p of h.pieces) { p.grp.position.y = p.y0; p.grp.quaternion.identity(); p.rest = true; p.gone = 3; } g.ui?.toast?.(`${h.name || 'The bridge'} is saved. The road is open.`, 6); g.bus.emit('bridge:saved', { name: h.name, metres: Math.round(q.hl * 2), pos: [q.x, h.y ?? 0, q.z] }); return; }
+    for (const p of h.pieces) p.delay = Math.random() * 0.25 + Math.abs(p.s) / 90; this._down(q, h.info, 0);
+  }
 
   update(dt) {
-    const g = this.g, fs = g.fs; if (this.shutFor !== g.traffic) this._shut(); if (this.pieces.length) this._fall(Math.min(dt, 0.05));
+    const g = this.g, fs = g.fs; if (this.hold) this._hold(Math.min(dt, 0.05)); if (this.shutFor !== g.traffic) this._shut(); if ((this.rt = (this.rt ?? 0) - dt) <= 0) { this.rt = 5; if (!g.space?.active) this._repair(); if ((this.tt = (this.tt ?? 0) + 1) % 12 === 0) this.trouble(); } if (this.pieces.length) this._fall(Math.min(dt, 0.05));
     this.t -= dt; if (this.t > 0 || g.space?.active) return; this.t = 0.8; let stamp = 0; for (const r of g.city.recs.values()) if (r.cell && Math.hypot(r.b.cx - fs.x, r.b.cz - fs.z) < REACH + r.b.r) stamp += (r.cell.stamp ??= ++this.n || (this.n = 1)) * 7 + (r.cell.detail ? 3 : 1);
     const a = this.at; if (a && a.stamp === stamp && Math.hypot(fs.x - a.x, fs.z - a.z) < 170) return; this.at = { stamp, x: fs.x, z: fs.z }; this._solids();
   }
@@ -59,12 +88,19 @@ export class BridgeBreak {
     this._fail(failure({ role: 'tower', site: q, s: S * q.r.span / 2, x: e.x, z: e.z, y: m[1], ux: q.ux, uz: q.uz, w: q.hw, len: 10 }), { site: q, role: 'tower', x: e.x, z: e.z }, [e.x, m[1], e.z], e.push ?? [0, 0, 0]); return; } }
 
   _fail(zone, e, point, push) {
-    const g = this.g, I = g.buildings; if (this.zones.some((q) => q.x === zone.x && q.z === zone.z && q.hl >= zone.hl)) return; const ll = g.frame.toLL(zone.x, zone.z), rec = { ...zone, lat: ll.lat, lon: ll.lon, t: Date.now() }; this.zones.push(rec); const { x, z, ...save } = rec; g.state.bridges.push(save); if (g.state.bridges.length > 60) g.state.bridges.shift();
+    const g = this.g, I = g.buildings; if (this.zones.some((q) => q.x === zone.x && q.z === zone.z && q.hl >= zone.hl)) return; const ll = g.frame.toLL(zone.x, zone.z), name = e.site?.r.name, deck = g._deck?.(zone.x, zone.z, 1e4, -100) ?? undefined, rec = { ...zone, lat: ll.lat, lon: ll.lon, t: Date.now(), name, deck };
+    if (this.hold && Math.abs((zone.x - this.hold.q.x) * zone.ux + (zone.z - this.hold.q.z) * zone.uz) < zone.hl + this.hold.q.hl) { this.hold.left = 0; this.hold.held = false; } // hit again while it hangs: nothing left to save
+    const hang = !this.hold && zone.hl >= HANG_MIN && Math.hypot(zone.x - g.fs.x, zone.z - g.fs.z) < zone.hl + 1400 && !this.noHang; this.zones.push(rec); const H = hang ? new BridgeHold(this, rec, name) : null; if (H) rec.hang = true;
     for (const [i, q] of this.els) if (I.alive[i] && q.role !== 'tower' && inZone(zone, q.x, q.z, q.y, 1)) I.kill(i);
-    const from = (point[0] - zone.x) * zone.ux + (point[2] - zone.z) * zone.uz; for (const r of g.city.recs.values()) this._cut(r, zone, { from, push }); this._shut();
-    const drop = (list, f) => { for (const a of list) if (!a.gone && !a.dead && !a.rag && inZone(zone, a.x, a.z, a.y + 0.5, 1.5)) (this.waiting ??= []).push({ a, f, t: Math.abs((a.x - zone.x) * zone.ux + (a.z - zone.z) * zone.uz - from) / 70 }); };
+    const from = (point[0] - zone.x) * zone.ux + (point[2] - zone.z) * zone.uz; this.cutting = H; for (const r of g.city.recs.values()) this._cut(r, zone, { from, push }); this.cutting = null; this._shut();
+    const info = { name, from, point, push }; g.traffic.panic([zone.x, 0, zone.z], Math.min(420, 90 + zone.hl)); if (H) { this.hold = H; H.info = info; H.settle(); g.fx.emit('dust', point, 30, [0, 3, 0], 8); if (g.heroics) g.heroics.shake = Math.min(2, (g.heroics.shake ?? 0) + 0.8); return; } this._down(rec, info, 1);
+  }
+  /** It falls: whoever is on it goes too, and the gap is remembered. */
+  _down(zone, { name, from, point, push }, wait) {
+    const g = this.g, save = { t: Date.now(), lat: zone.lat, lon: zone.lon, ux: zone.ux, uz: zone.uz, hl: zone.hl, hl0: zone.hl, hw: zone.hw, y0: zone.y0, y1: zone.y1, name, deck: zone.deck }; zone.hang = false; zone.t = save.t; zone.hl0 = zone.hl; zone.save = save; g.state.bridges.push(save); if (g.state.bridges.length > 60) g.state.bridges.shift(); this._shut();
+    const drop = (list, f) => { for (const a of list) if (!a.gone && !a.dead && !a.rag && inZone(zone, a.x, a.z, a.y + 0.5, 1.5)) (this.waiting ??= []).push({ a, f, t: Math.abs((a.x - zone.x) * zone.ux + (a.z - zone.z) * zone.uz - from) / 70 * wait }); };
     drop(g.traffic.cars, (a) => { const b = g.crowd.ensureBody(a); if (b) { b.pinned = false; b.asleep = false; b.vx = (a.hx || 0) * a.speed; b.vz = (a.hz || 0) * a.speed; b.pitchV = -0.5; } a.detached = true; a.speed = 0; }); drop(g.traffic.peds, (a) => g.crowd.ragdoll(a, [(a.hx || 0) * 1.5, -0.5, (a.hz || 0) * 1.5], a.y));
-    const name = e.site?.r.name, big = zone.hl > 60; g.fx.emit('dust', point, 40, [0, 3, 0], 9); g.fx.emit('spark', point, 24, [0, 5, 0], 5); g.traffic.panic([zone.x, 0, zone.z], Math.min(420, 90 + zone.hl)); if (g.heroics) g.heroics.shake = Math.min(2.5, (g.heroics.shake ?? 0) + (big ? 1.6 : 0.5));
+    const big = zone.hl > 60; g.fx.emit('dust', point, 40, [0, 3, 0], 9); g.fx.emit('spark', point, 24, [0, 5, 0], 5); if (g.heroics) g.heroics.shake = Math.min(2.5, (g.heroics.shake ?? 0) + (big ? 1.6 : 0.5));
     g.bus.emit('building:collapsed', { id: -1, x: zone.x, z: zone.z, base: zone.y0, top: zone.y1, h: big ? 90 : 18, area: 4 * zone.hl * zone.hw, point, push }); g.bus.emit('bridge:broken', { name, metres: Math.round(zone.hl * 2), pos: point });
     if (big || !this.told || performance.now() - this.told > 8000) { this.told = performance.now(); g.ui?.toast?.(big ? `${name || 'The bridge'} is coming down. ${Math.round(zone.hl * 2)} metres of it.` : `Part of ${name ? 'the ' + name.replace(/^The /, '') : 'a bridge'} has fallen. The road is closed.`, 5); }
   }
@@ -83,7 +119,7 @@ export class BridgeBreak {
     if (this.pieces.length > 110) this._drop(this.pieces.shift()); const grp = new THREE.Group(), centre = [0, 0, 0]; let n = 0, r = 0; const meshes = []; for (const [m, l] of [[c.roads, lists[0]], [c.bridgeWalls, lists[1]], [c.worksMesh, lists[2]]]) { if (!l.length) continue; const A = m.geometry.attributes, at = { position: new Float32Array(l.length * 3) }; l.forEach((v, i) => { for (let k = 0; k < 3; k++) at.position[3 * i + k] = A.position.array[3 * v + k] + (k === 0 ? m.position.x : k === 2 ? m.position.z : 0); }); for (let i = 0; i < l.length; i++) for (let k = 0; k < 3; k++) centre[k] += at.position[3 * i + k]; n += l.length; meshes.push([m, l, at]); }
     if (!n) return; for (let k = 0; k < 3; k++) centre[k] /= n;
     for (const [m, l, at] of meshes) { const g = new THREE.BufferGeometry(), P = at.position; for (let i = 0; i < l.length; i++) { for (let k = 0; k < 3; k++) P[3 * i + k] -= centre[k]; r = Math.max(r, Math.hypot(P[3 * i], P[3 * i + 1], P[3 * i + 2])); } g.setAttribute('position', new THREE.BufferAttribute(P, 3)); for (const name of ['color', 'aRoadPaint']) { const A = m.geometry.attributes[name]; if (!A) continue; const o = new A.array.constructor(l.length * A.itemSize); l.forEach((v, i) => { for (let k = 0; k < A.itemSize; k++) o[A.itemSize * i + k] = A.array[A.itemSize * v + k]; }); g.setAttribute(name, new THREE.BufferAttribute(o, A.itemSize, A.normalized)); } g.computeVertexNormals(); const M = new THREE.Mesh(g, m.material); M.castShadow = true; M.receiveShadow = true; M.frustumCulled = false; grp.add(M); }
-    grp.position.set(...centre); this.root.add(grp); const h = Math.sin(s * 12.9) * 43758.5, u = h - Math.floor(h), side = u < 0.5 ? -1 : 1; this.pieces.push({ grp, r, delay: Math.abs(s - how.from) / 70 + (cable ? 0 : u * 0.12), v: [how.push[0] * 0.03 + (cable ? (u - 0.5) * 16 : 0), cable ? 3 * u : 0, how.push[2] * 0.03 + (cable ? (u - 0.5) * 11 : 0)], w: [q.uz * side * (0.1 + u * 0.3) + (cable ? u * 0.8 : 0), cable ? (u - 0.5) * 0.9 : 0, -q.ux * side * (0.1 + u * 0.3)], thick: cable ? 0.5 : 1.4, cable, age: 0 });
+    grp.position.set(...centre); this.root.add(grp); const h = Math.sin(s * 12.9) * 43758.5, u = h - Math.floor(h), side = u < 0.5 ? -1 : 1; this.pieces.push({ grp, r, delay: Math.abs(s - how.from) / 70 + (cable ? 0 : u * 0.12), v: [how.push[0] * 0.03 + (cable ? (u - 0.5) * 16 : 0), cable ? 3 * u : 0, how.push[2] * 0.03 + (cable ? (u - 0.5) * 11 : 0)], w: [q.uz * side * (0.1 + u * 0.3) + (cable ? u * 0.8 : 0), cable ? (u - 0.5) * 0.9 : 0, -q.ux * side * (0.1 + u * 0.3)], thick: cable ? 0.5 : 1.4, cable, age: 0, s }); if (this.cutting) this.cutting.add(this.pieces.at(-1));
   }
   /** A tower goes over as one, pivoting at its foot. */
   _topple(e, push) {
@@ -94,7 +130,8 @@ export class BridgeBreak {
 
   _fall(dt) {
     const g = this.g; if (this.waiting?.length) this.waiting = this.waiting.filter((w) => { if ((w.t -= dt) > 0) return true; if (!w.a.gone && !w.a.dead) w.f(w.a); return false; });
-    for (const p of this.pieces) { if (p.rest) continue; if (p.delay > 0) { p.delay -= dt; continue; } p.age += dt; const o = p.grp.position;
+    if (this.pieces.some((p) => p.gone)) this.pieces = this.pieces.filter((p) => { if (!p.gone || (p.gone -= dt) > 0) return true; this._drop(p); return false; }); // a saved span's stand-ins, until the real deck is drawn again
+    for (const p of this.pieces) { if (p.rest || p.hang) continue; if (p.delay > 0) { p.delay -= dt; continue; } p.age += dt; const o = p.grp.position;
       if (p.topple) { const t = p.topple; t.w += 1.5 * G / t.H * Math.sin(t.a) * dt; t.a += t.w * dt; p.grp.quaternion.setFromAxisAngle(t.axis, t.a); if (t.a >= 1.5) { t.a = 1.5; p.rest = true; for (let k = 1; k < 6; k++) { const s = t.H * k / 6, x = o.x + t.d[0] * s, z = o.z + t.d[1] * s; this._land(p, [x, 0, z], t.w * s, 6); } } continue; }
       const wet = p.wet ? 0.86 : 1; p.v[1] -= G * dt * (p.wet ? 0.35 : 1); for (let k = 0; k < 3; k++) { if (p.wet) { p.v[k] *= Math.exp(-dt * 1.4); p.w[k] *= Math.exp(-dt * 0.8); } } o.x += p.v[0] * dt; o.y += p.v[1] * dt; o.z += p.v[2] * dt; const w = Math.hypot(...p.w); if (w > 1e-4) p.grp.quaternion.premultiply(this.q.setFromAxisAngle(this.v.set(p.w[0] / w, p.w[1] / w, p.w[2] / w), w * dt * wet));
       const col = g.env.waterColumn?.(o.x, o.z), gy = g.terrain.groundAt(o.x, o.z), bed = col ? Math.min(gy, col.bed ?? gy) : gy; if (col && !p.wet && o.y < col.surface + p.thick) { p.wet = true; this._land(p, [o.x, col.surface, o.z], -p.v[1], p.cable ? 3 : 14, true); p.v[1] *= 0.25; }

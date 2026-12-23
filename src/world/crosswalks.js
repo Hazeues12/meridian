@@ -30,8 +30,21 @@ export function crossingRects(j, a, region) {
   return rects;
 }
 
-export function crossingMesh(junctions, region, ground, step, cap, ready=()=>true) {
+/** Famous crossings where everyone walks at once, corner to corner too: latitude, longitude, half width of the box. */
+export const SCRAMBLES=[[35.65948,139.70055,17],[51.51524,-.14195,13],[43.65612,-79.38030,14],[35.67193,139.76502,15],[1.30402,103.83196,14],[-37.81770,144.96690,14]];
+/** Bars of one diagonal, from corner a to corner b, w metres wide. */
+export function diagonalRects(a,b,w=6.4,bar=.45){
+  const dx=b[0]-a[0],dz=b[1]-a[1],L=Math.hypot(dx,dz)||1,ux=dx/L,uz=dz/L,out=[],pt=(s,v)=>[a[0]+ux*s-uz*v,a[1]+uz*s+ux*v];
+  for(let v=-w/2;v+bar<=w/2+.01;v+=bar*2)for(let s=0;s<L-1;s+=7)out.push([pt(s,v),pt(Math.min(L,s+7),v),pt(Math.min(L,s+7),v+bar),pt(s,v+bar)]);
+  return out;
+}
+export function crossingMesh(junctions, region, ground, step, cap, ready=()=>true, scrambles=[]) {
   const pos=[];let count=0;
+  for(const [x,z,r,yaw] of scrambles)for(const k of [0,1]){
+    const t=yaw+Math.PI/4+k*Math.PI/2,e=[Math.cos(t)*r*1.28,Math.sin(t)*r*1.28],rects=diagonalRects([x-e[0],z-e[1]],[x+e[0],z+e[1]]);
+    if(!rects.every(q=>q.every(([a,b])=>ready(a,b))))continue;
+    for(const q of rects)surfaceTriangles(q,step,(...pts)=>{for(const [a,b] of pts)pos.push(a,ground(a,b)+roadLift(1)+.026,b);});count++;
+  }
   for(const j of junctions) for(const a of j.arms) {
     if(count>=cap) return {pos:new Float32Array(pos),count};
     const rects=crossingRects(j,a,region);if(!rects.length || !rects.every(r=>r.every(([x,z])=>ready(x,z))))continue;

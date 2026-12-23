@@ -30,7 +30,7 @@ export function drapeMaterial(tex, glow = null) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <map_fragment>', 'vec4 tx_ = texture2D( map, vMapUv ); diffuseColor.rgb = mix( diffuseColor.rgb * vColor.rgb, tx_.rgb, tx_.a );')
       .replace('#include <color_fragment>', '');
-    if (glow) { sh.uniforms.uGlow = { value: glow }; sh.uniforms.uNightG = NIGHT; sh.fragmentShader = 'uniform sampler2D uGlow; uniform float uNightG;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += texture2D( uGlow, vMapUv ).rgb * uNightG * 1.15;'); }
+    if (glow) { sh.uniforms.uGlow = { value: glow }; sh.uniforms.uNightG = NIGHT; sh.fragmentShader = 'uniform sampler2D uGlow; uniform float uNightG;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += texture2D( uGlow, vMapUv ).rgb * uNightG * 1.15 * smoothstep( 110.0, 330.0, length( vViewPosition ) );'); }
   };
   m.customProgramCacheKey = () => (glow ? 'curv-drape-glow' : 'curv-drape');
   return m;

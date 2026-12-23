@@ -1,7 +1,7 @@
 // Traffic light posts for sim/signals.js: posts, arms, heads and lamps in four draw calls. North America hangs the lights over the far side
 // of the junction, Japan lays them on their side, most other places put a post at the stop line.
 import * as THREE from 'three';
-import { crossingMesh } from './crosswalks.js';
+import { crossingMesh, SCRAMBLES } from './crosswalks.js';
 import { NEAR_SURFACE_STEP, applyCurvature } from './terrain.js';
 const RED = [2.6, 0.12, 0.08], AMBER = [2.6, 1.25, 0.1], GREEN = [0.1, 2.2, 1.0], OFF = [0.05, 0.05, 0.05];
 export class SignalView {
@@ -32,7 +32,8 @@ export class SignalView {
   _paintCrossings(sig,cam,ground,region,city) {
     const list=[...sig.list].sort((a,b)=>Math.hypot(a.x-cam.x,a.z-cam.z)-Math.hypot(b.x-cam.x,b.z-cam.z));
     const cells=city?[...city.recs.values()].filter(r=>r.cell?.detail===0&&r.cell.roads).map(r=>r.b):null;
-    const paint=crossingMesh(list,region,ground,NEAR_SURFACE_STEP,this.cap>100?100:36,(x,z)=>!cells||cells.some(b=>x>=b.x0&&x<=b.x1&&z>=b.z0&&z<=b.z1));
+    const scr=[];if(this.toLocal)for(const [la,lo,r] of SCRAMBLES){const q=this.toLocal(la,lo);if(Math.hypot(q.x-cam.x,q.z-cam.z)>500)continue;let arm=null,bd=60;for(const j of sig.list)for(const a of j.arms){const d=Math.hypot(j.x-q.x,j.z-q.z);if(d<bd){bd=d;arm=a;}}scr.push([q.x,q.z,r,arm?Math.atan2(arm.z,arm.x):0]);}
+    const paint=crossingMesh(list,region,ground,NEAR_SURFACE_STEP,this.cap>100?100:36,(x,z)=>!cells||cells.some(b=>x>=b.x0&&x<=b.x1&&z>=b.z0&&z<=b.z1),scr);
     const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.BufferAttribute(paint.pos,3));geom.computeVertexNormals();
     this.crossings.geometry.dispose();this.crossings.geometry=geom;this.crossings.visible=paint.count>0;this.crossingCount=paint.count;
   }

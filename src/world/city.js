@@ -43,9 +43,11 @@ export const NEAR = LIGHT ? 900 : LOW_POWER ? 1300 : 2200, FAR = LIGHT ? 2600 : 
 
 export const ROOF_TONE = { value: new THREE.Vector4(0.43, 0.42, 0.4, 0) }; // rgb: the local roofing, w: how common it is on low flat-topped buildings
 export const LED = { value: 0 }; // seconds, for the lights that run on tall buildings at night
-const WINDOWS_VERT_DECL = 'varying vec3 vWPos; attribute vec3 aBH; flat varying vec3 vBH;';
+// vLPos: metres from the middle of the map cell. Distances along a wall are measured in it: far from the map's origin the world position times a
+// slightly noisy wall direction is off by metres, and every window would shimmer.
+const WINDOWS_VERT_DECL = 'varying vec3 vWPos, vLPos; attribute vec3 aBH; flat varying vec3 vBH;';
 export const MAX_HOLES = 24;
-const WINDOWS_FRAG_DECL = `varying vec3 vWPos; flat varying vec3 vBH; uniform float uNight, uLed; uniform vec4 uTone; uniform vec4 uXray; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
+const WINDOWS_FRAG_DECL = `varying vec3 vWPos, vLPos; flat varying vec3 vBH; uniform float uNight, uLed; uniform vec4 uTone; uniform vec4 uXray; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }`;
 const WINDOWS_FRAG_BODY = `
 {
@@ -96,17 +98,17 @@ const WINDOWS_FRAG_BODY = `
     // facade style from the building's real height: glass curtain walls on towers, punched windows on offices and flats, small windows on houses
     float H = vBH.y, yb = vWPos.y - vBH.x, glassT = materialCode==6.?1.:materialCode>0.?0.:step(55.0, H), house = step(1.5, vBH.z), shed = step(0.5, vBH.z) * (1.0 - house); // style: inferred from size (house, warehouse/factory, other)
     vec2 csz = glassT > 0.5 ? vec2(1.8, 3.8) : house > 0.5 ? vec2(3.0, 3.0) : vec2(3.6, 3.4);
-    vec2 cell = vec2(dot(vWPos, tng) / csz.x, (H > 0.0 ? yb : vWPos.y) / csz.y);
+    vec2 cell = vec2(dot(vLPos, tng) / csz.x, (H > 0.0 ? yb : vWPos.y) / csz.y);
     vec2 f = fract(cell), id = floor(cell);
     vec4 wr = glassT > 0.5 ? vec4(0.05, 0.95, 0.12, 0.94) : house > 0.5 ? vec4(0.28, 0.72, 0.32, 0.78) : vec4(0.16, 0.84, 0.2, 0.8);
     float win = step(wr.x, f.x) * step(f.x, wr.y) * step(wr.z, f.y) * step(f.y, wr.w);
     float top = H > 0.0 ? step(H - yb, 1.1) : 0.0;                  // parapet and cornice: no windows in the top metre
     float shop = H > 0.0 ? (1.0 - house) * step(yb, 4.6) : 0.0;     // shops and lobbies on the ground floor
     win *= 1.0 - top;
-    if (shop > 0.5) { float sx = fract(dot(vWPos, tng) / 2.4); win = step(0.06, sx) * step(sx, 0.94) * step(0.35, yb) * step(yb, 3.7); }
+    if (shop > 0.5) { float sx = fract(dot(vLPos, tng) / 2.4); win = step(0.06, sx) * step(sx, 0.94) * step(0.35, yb) * step(yb, 3.7); }
     float door = 0.0;
     if (shed > 0.5) { // warehouses and factories: a strip of high windows, roller doors at ground level, no office windows
-      float u = dot(vWPos, tng), su = fract(u / 6.0);
+      float u = dot(vLPos, tng), su = fract(u / 6.0);
       win = step(H - 2.4, yb) * step(yb, H - 1.4) * step(0.08, su) * step(su, 0.92);
       door = step(0.55, h21(vec2(floor(u / 14.0), vBH.x))) * step(0.3, fract(u / 14.0)) * step(fract(u / 14.0), 0.62) * step(yb, 4.6);
       shop = 0.0;
@@ -120,7 +122,7 @@ const WINDOWS_FRAG_BODY = `
       base *= 0.96 + 0.08 * h21(floor(vWPos.xz * 0.25) + floor(vWPos.y * 0.25));
       // Material-specific surface detail is intentionally restrained at a
       // distance; keep real tagged wall colors and the original collision hull.
-      float along=dot(vWPos,tng);
+      float along=dot(vLPos, tng);
       if(materialCode==1.){
         float plank=yb*6.0;float seam=(1.-smoothstep(.045,.12,abs(fract(plank)-.5)))*(1.-smoothstep(.1,.7,fwidth(plank)));
         base*=1.-.20*seam+.06*h21(vec2(floor(along*1.8),floor(plank)));
@@ -133,7 +135,7 @@ const WINDOWS_FRAG_BODY = `
         base*=1.-.13*seams+.035*h21(floor(blocks));
       }
       if (glassT > 0.5) base = mix(base, vec3(0.34, 0.38, 0.43), 0.6); // curtain-wall mullions read as metal
-      if (shed > 0.5) { base = mix(base, vec3(0.66, 0.68, 0.7), 0.45) * (0.93 + 0.07 * step(0.5, fract(dot(vWPos, tng) / 0.35))); // ribbed metal cladding
+      if (shed > 0.5) { base = mix(base, vec3(0.66, 0.68, 0.7), 0.45) * (0.93 + 0.07 * step(0.5, fract(dot(vLPos, tng) / 0.35))); // ribbed metal cladding
         base = mix(base, vec3(0.42, 0.44, 0.46) * (0.9 + 0.1 * step(0.5, fract(yb * 3.0))), door); }                          // roller doors
       diffuseColor.rgb = base;
     }
@@ -142,7 +144,7 @@ const WINDOWS_FRAG_BODY = `
     float seed = h21(id + floor(vWPos.xz * 0.02));
     vec3 glass = mix(vec3(0.10, 0.15, 0.21), vec3(0.24, 0.33, 0.42), seed);
     float camD = length(vWPos - cameraPosition), near = 1.0 - smoothstep(500.0, 2600.0, camD);
-    vec3 lightCol = mix(vec3(1.0, 0.82, 0.5), vec3(0.75, 0.88, 1.0), fract(seed * 7.0));
+    float lampK = fract(seed * 7.0); vec3 lightCol = lampK < .62 ? mix(vec3(1.0, .66, .32), vec3(1.0, .80, .52), lampK / .62) : lampK < .9 ? vec3(.92, .88, .76) : vec3(.62, .78, 1.0); lightCol *= .55 + .6 * fract(seed * 31.0); // lamps, ceiling lights, and here and there a television
     float blockLit = 0.08 + 0.3 * h21(floor(vWPos.xz * 0.02) + 7.0); // far away: a dim glow that varies block by block, not static
     float isLit = mix(blockLit, step(0.52, seed), aa);
     lightCol = mix(vec3(0.85, 0.68, 0.45), lightCol, aa);
@@ -166,7 +168,7 @@ const WINDOWS_FRAG_BODY = `
         else room = wallC * 0.95;                                                                                                   // side walls
         room *= 1.0 - 0.45 * clamp(t * d.z, 0.0, 1.0); // deeper is darker
         float fres = pow(1.0 - clamp(dot(-V, wn), 0.0, 1.0), 3.0);
-        pane = mix(room * (0.55 + 0.45 * isLit * uNight), glass * 1.6, 0.25 + 0.6 * fres); // the room, behind a reflective pane
+        pane = mix(room * (0.55 + 0.12 * isLit * uNight), glass * 1.6, 0.25 + 0.6 * fres); // the room, behind a reflective pane
         float r3 = h21(id * 3.9 + 1.3); // blinds or curtains in about a third of windows, drawn part-way down
         if (r3 > 0.62 && w.y > 1.0 - (0.25 + 0.6 * fract(r3 * 13.0))) { vec3 bc = mix(vec3(0.86, 0.84, 0.78), vec3(0.55, 0.42, 0.33), step(0.85, r3)); pane = bc * (0.8 + 0.2 * step(0.5, fract(w.y * 18.0))); glow = bc * lightCol; }
         glow = room * lightCol * 1.3;
@@ -181,7 +183,7 @@ const WINDOWS_FRAG_BODY = `
       tint *= .92 + .14 * h21(id*5.3+2.1);
       diffuseColor.rgb = mix(diffuseColor.rgb, tint, wall * 0.86); // the whole face is glass, near or far (no window speckle)
       // curtain wall: aluminium mullions, an opaque band at each floor slab, and panes that mirror the sky and the skyline opposite
-      float mu = dot(vWPos, tng) / 1.5, fl = yb / 3.8, wM = fwidth(mu), wF = fwidth(fl);
+      float mu = dot(vLPos, tng) / 1.5, fl = yb / 3.8, wM = fwidth(mu), wF = fwidth(fl);
       float bar = (1.0 - smoothstep(0.03, 0.03 + max(wM, 0.004), abs(fract(mu + 0.5) - 0.5))) * (1.0 - smoothstep(0.12, 0.45, wM));
       float ff = fract(fl), band = mix(smoothstep(0.0, max(wF, 0.004), ff) * (1.0 - smoothstep(0.2, 0.2 + max(wF, 0.004), ff)), 0.21, smoothstep(0.25, 0.7, wF));
       vec2 paneId = floor(vec2(mu, fl)); vec3 Vg = normalize(vWPos - cameraPosition);
@@ -199,7 +201,7 @@ const WINDOWS_FRAG_BODY = `
       #endif
     }
     if (H > 60.0 && uNight > 0.05) { // LED lighting on tall buildings: a lit crown, and on some, running edges or a slow colour wash
-      float who = h21(vec2(vBH.x + 0.7, vBH.y * 1.3)), hueL = fract(who * 7.3 + uLed * 0.012), up = yb / H, along = dot(vWPos, tng);
+      float who = h21(vec2(vBH.x + 0.7, vBH.y * 1.3)), hueL = fract(who * 7.3 + uLed * 0.012), up = yb / H, along = dot(vLPos, tng);
       vec3 led = 0.5 + 0.5 * cos(6.2832 * (hueL + vec3(0.0, 0.33, 0.67))); led = mix(led, vec3(1.0, 0.9, 0.75), step(0.62, fract(who * 3.1)) * 0.8);
       float crown = smoothstep(0.90, 0.985, up) * 0.9, fins = 0.0, scan = 0.0;
       if (who > 0.55) { float fu = abs(fract(along / 7.2) - 0.5), fa = fwidth(along / 7.2); fins = (1.0 - smoothstep(0.018, 0.018 + max(fa, 0.004), fu)) * (1.0 - smoothstep(0.15, 0.6, fa)) * (0.45 + 0.55 * sin(up * 14.0 - uLed * 1.7 + who * 20.0)); }
@@ -207,7 +209,7 @@ const WINDOWS_FRAG_BODY = `
       totalEmissiveRadiance += led * (crown + max(fins, 0.0) * 1.3 + scan) * wall * uNight * step(0.22, who);
     }
     float lit = isLit * win * wall * uNight * (0.35 + 0.65 * near);
-    totalEmissiveRadiance += glow * lit * 1.15;
+    totalEmissiveRadiance += glow * vec3(1., .86, .68) * lit * 0.5;
   }
 }`;
 
@@ -227,7 +229,7 @@ function buildingMaterial(night, xray, holes) {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_VERT_DECL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vBH = aBH;`)
+      vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vLPos = transformed; vBH = aBH;`)
       // maps often stack a part exactly on its outline: draw the lower one a hair nearer, so the two walls stop flickering through each other
       .replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\nvFragDepth *= 1.0 - exp(-aBH.y / 40.0) * 0.005;\n#endif');
     shader.fragmentShader = shader.fragmentShader

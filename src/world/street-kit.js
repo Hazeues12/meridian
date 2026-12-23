@@ -243,7 +243,7 @@ export class StreetKit{
     lens.setColorAt(lens.count,row.warm?this.tint.setRGB(1.00,.88,.75):this.tint.setRGB(.83,.95,1.12));
     lens.setMatrixAt(lens.count++,L.matrix);
     const x=row.x-Math.sin(row.yaw)*3,z=row.z-Math.cos(row.yaw)*3,level=ground(x,z);
-    if(Math.abs(level-row.y)<.55){
+    if(this.painted!==false&&Math.abs(level-row.y)<.55){ // painted pools only where lamplight.js does not light the ground itself
       L.position.set(x-x0,level+.17,z-z0);L.scale.set(12,1,10);L.updateMatrix();
       spill.setMatrixAt(spill.count++,L.matrix);
     }

@@ -32,6 +32,9 @@ import { GameClock } from './core/clock.js';
 import { loadFromStorage, saveToStorage, clearSaveStorage } from './core/save.js';
 import { loadPacks } from './data/loader.js';
 import { HeightField } from './world/heightfield.js';
+import { Trains } from './world/trains.js';
+import { LampLight } from './world/lamplight.js';
+import { FacadeKit } from './world/facade-kit.js';
 import { PlaceLabels } from './ui/placelabels.js';
 import { Terrain, NIGHT } from './world/terrain.js';
 import { DrapeClient } from './world/drapeclient.js';
@@ -275,7 +278,7 @@ export class Game {
     const fallen = makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf, debris: () => this.debris, onUnsupported: (j, info) => this.damage.collapse(j, [info.x, this.buildings.bot[j], info.z], info.push) }); this.damage = new DamageModel(this.buildings, (info) => { if (!this.bridges?.broke(info)) fallen(info); });
     this.debris = new Debris({ scene: this.scene, index: this.buildings, groundAt, damage: this.damage, physics: this.physics, fx: this.fx, bus: this.bus, peds: () => this.traffic?.peds || [] });
     this.debris.world.env.windAt=this.env.windAt;this.debris.world.env.coastalAt=this.env.coastalAt;
-    this._liftHooks = { // the grab power reaches for a building when no car or person is in reach
+    this._liftHooks = { brace: (fs) => this.bridges?.brace(fs) ?? false, weld: (eye, dir, n) => this.bridges?.weld(eye, dir, n) ?? null, // the grab power reaches for a building when no car or person is in reach
       lift: (eye, dir) => {
         const hit = this.buildings.raycast(eye[0], eye[1], eye[2], eye[0] + dir[0] * 160, eye[1] + dir[1] * 160, eye[2] + dir[2] * 160, this.fs.phasing);
         if (!hit) return null;
@@ -348,6 +351,8 @@ export class Game {
     const pushNews = (text) => { this.news.unshift({ t: this.clock.t, text }); if (this.news.length > 8) this.news.length = 8; };
     this.bus.on('incident:start', ({ incident: i }) => pushNews(i.type==='bridge' ? 'CHICAGO DISPATCH: Four people stranded on DuSable Bridge.' : i.tier && i.tier !== 3 && i.tier !== 4 ? `${i.tier <= 2 ? 'POLICE BLOTTER' : 'BREAKING'}: ${(INCIDENT_TYPES[i.type]?.label || 'trouble').toLowerCase()} near ${i.place}` : `BREAKING: ${i.type === 'armored' ? 'armored truck on the run' : i.type === 'villain' ? 'machine rampaging' : i.type === 'hostage' ? 'hostage situation' : i.type === 'storm' ? 'storm surge' : i.type === 'flood' ? 'water main burst' : i.type === 'crash' ? 'multi-car pileup' : i.type === 'collapse' ? 'building failing' : 'tower on fire'} near ${i.place}`));
     this.bus.on('incident:end', ({ headline }) => pushNews(headline));
+    this.bus.on('bridge:saved', (e) => { this.rep.record({ kind: 'rescue', district: dist(e.pos[0], e.pos[2]), weight: Math.min(12, 3 + e.metres / 60), t: this.clock.t }); pushNews(`${e.name || 'Bridge'} held up by hand and welded back. Everyone walked off.`); this.heroics?.growth.add('strength', 60); });
+    this.bus.on('bridge:broken', (e) => pushNews(`${e.name || 'A bridge'} is down: ${e.metres} metres lost. Crews are on their way.`)); this.bus.on('bridge:repaired', (e) => pushNews(`${e.name || 'Bridge'} reopens after repairs.`));
     this.bus.on('incident:rep', (e) => this.rep.record({ ...e, t: this.clock.t }));
     const dist = (x, z) => { const ll = this.frame.toLL(x, z); return districtLL(ll.lat, ll.lon); };
     this.districtAt = dist;
@@ -365,6 +370,7 @@ export class Game {
     addEventListener('pagehide', () => this.save());
     this.heroics = new Heroics(this); this.systems.push(this.heroics); // the crime ladder, villains, wellbeing, restraint, solar power, story
     this.space = new Space(this); // past the atmosphere: the real solar system (space/)
+    this.streetKit.painted = false; this.lampLight = new LampLight(this); this.facadeKit = new FacadeKit(this, { low: LOW_POWER }); this.trains = new Trains(this, { low: LOW_POWER }); this.bus.on('train:saved', (e) => { this.rep.record({ kind: 'rescue', district: dist(e.pos[0], e.pos[2]), weight: 7, t: this.clock.t }); pushNews('Runaway train stopped by hand. Nobody hurt.'); this.heroics?.growth.add('strength', 70); }); this.bus.on('train:lost', () => { this.rep.record({ kind: 'miss', district: dist(this.fs.x, this.fs.z), weight: 3, t: this.clock.t }); pushNews('A runaway train has derailed outside the station.'); });
     this.bridges = new BridgeBreak(this); this.landmarks = new Landmarks(this); this.airportTerminals=new AirportTerminals(this); // famous landmarks you can break (world/landmarks.js)
     this.training = new Training(this); // each hero's guided first outing (sim/training.js)
     this.arcs = new Arcs(this); // story missions across real cities, one per villain (sim/arcs.js)
@@ -408,7 +414,7 @@ export class Game {
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.bridges?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
+    this.streetKit?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.bridges?.reset();this.trains?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.chase.reset();
@@ -609,7 +615,7 @@ export class Game {
     const inp = this.input.snapshot(dt);
     if (this.photo?.active) { this.photo.step(dt, inp); return; } // photo mode: the world holds still while you frame the shot
     if (this.heroics?.hitStop > 0) { this.heroics.hitStop -= dt; dt *= 0.15; } // a big hit lands with a beat of slow motion
-    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.airportTerminals?.update(dt); this.bridges?.update(dt); this.secrets?.update(dt); this.training?.update(dt); this.arcs?.update(dt);
+    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.airportTerminals?.update(dt); this.bridges?.update(dt); this.trains?.update(dt); this.secrets?.update(dt); this.training?.update(dt); this.arcs?.update(dt);
     if (this.creator?.open) { for (const k in inp) inp[k] = typeof inp[k] === 'number' ? 0 : typeof inp[k] === 'boolean' ? false : inp[k]; Object.assign(this.fs, { vx: 0, vy: 0, vz: 0 }); } // the character creator: the world keeps loading, the hero holds still
     const slowF = this.kits ? this.kits.slowFactor(inp) : 1; dt *= slowF; // the speedster's bullet time: the world slows, the hero doesn't
     if(this.marine?.active){
@@ -630,6 +636,7 @@ export class Game {
       if (r === 'missed') this.ui?.toast('You walked out mid-shift. Miss three and a fixed-hours job lets you go.', 4);
       if (r === 'fired') this.ui?.toast('Fired for vanishing mid-shift.', 4);
     }
+    if (inp.interact && !this.interior.active && !this.driving && !this.armor.driving && !this.fs.depth && !this.space?.active && this.trains?.use()) inp.interact = false; // E beside a standing train gets on it, and off it
     if (inp.interact && !this.interior.active && !this.driving) { // E: out of a commandeered vehicle, or into one whose crew bailed
       if (this.armor.driving) { const u = this.armor.driving; this.armor.driving = null; this.fs.x = u.x + Math.cos(u.yaw) * 5; this.fs.z = u.z + Math.sin(u.yaw) * 5; this.fs.y = this.terrain.groundAt(this.fs.x, this.fs.z) + 1; this.fs.mode = 'ground'; if (this.avatar.root) this.avatar.root.visible = true; this.ui?.toast('Out of the vehicle', 1.5); inp.interact = false; }
       else { const u = this.armor.takeable(this.fs.x, this.fs.z); if (u) { this.armor.driving = u; u.speed = 0; if (this.avatar.root) this.avatar.root.visible = false; this.ui?.toast('Commandeered. W/S drive, A/D turn, mouse aims the gun, left mouse fires. E to get out.', 5); inp.interact = false; } }
@@ -756,9 +763,10 @@ export class Game {
       const tell=this.ocean.wreckName||this.ocean.vent;if(tell&&tell!==this._seaTold){this._seaTold=tell;this.ui?.toast(this.ocean.wreckName?`The wreck of ${tell}, at its real resting place.`:`${tell}: hot springs on the sea floor.`,6);}}
     this.dusable.update(dt,hero,this.frame,this.traffic);
     this.riverwalk.update(dt,hero,this.frame,this.traffic,(x,z)=>Math.max(this.env.groundAt(x,z),this.terrain.surfaceAt(x,z)));
+    this.facadeKit.update(dt);this.lampLight.update(dt,this.sky.uniforms.uNight.value,this.weather.wet);
     this.streetKit.update(dt,this.camera.position,this.city,{
       ground:(x,z)=>this.terrain.surfaceAt(x,z),underwater:this.underwater.active,
-      lamps:(x,z,r)=>this.town.street.near('lamps',x,z,r),towardRoad:(x,z)=>this.traffic.towardRoad(x,z),
+      lamps:(x,z,r)=>this.lampLight.near(x,z,r),towardRoad:(x,z)=>this.traffic.towardRoad(x,z),
       water:(x,z)=>!!this.env.waterColumn(x,z),
       open:(x,y,z,r)=>[[0,0],[r,0],[-r,0],[0,r],[0,-r]].every(([dx,dz])=>this.buildings.containsAt(x+dx,y+.7,z+dz)<0),
     });

@@ -366,7 +366,7 @@ export class Traffic {
       if (dist < remain) { a.u += (dist / a.len) * a.dir; dist = 0; break; }
       dist -= remain;
       const next = a.v + a.dir;
-      const shut=this.shut,ahead=next>=first&&next<=last;
+      const shut=a.evac?null:this.shut,ahead=next>=first&&next<=last; // evac: already on a failing bridge and driving off it
       if(shut&&(shut.has(a.v)||ahead&&shut.has(next))){ // the bridge ahead is down: stop at the edge, or turn back where that is allowed
         if(this.dir?.[p]&&a.kind==='car'){a.u=a.dir>0?1:0;a.speed=0;a.stopT=4;break;}
         if(a.kind==='ped')a.side*=-1;this._place(a,a.v,a.dir>0?1:0,-a.dir);if(shut.has(a.v))break;continue;}

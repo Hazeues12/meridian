@@ -59,7 +59,7 @@ export class Powers {
     if (wantHeat && !this.heat.on) this.exhausted = true;
     if (this.heat.on) {
       using = true;
-      const hit = this.castRay(eye, dir, range), end = hit ? hit.point : [eye[0] + dir[0] * range, eye[1] + dir[1] * range, eye[2] + dir[2] * range];
+      const seam = this.hooks?.weld?.(eye, dir, dt * Math.min(2.5, dpsMul)), hit = seam ? { kind: 'seam', point: seam } : this.castRay(eye, dir, range), end = hit ? hit.point : [eye[0] + dir[0] * range, eye[1] + dir[1] * range, eye[2] + dir[2] * range];
       this.lastHit = hit; this.beam?.set([eye[0] + dir[0] * 0.6, eye[1] - 0.05, eye[2] + dir[2] * 0.6], end, true);
       if (hit) {
         this.fx.emit('spark', hit.point, 3, [0, 4, 0], 1);
@@ -80,7 +80,7 @@ export class Powers {
         } else if (hit.kind === 'body') {
           if (hit.body.data?.heatImmune) this.fx.emit('smoke', hit.point, 2, [0, 2, 0], 1.2); else { hit.body.hp -= HEAT_DPS_BODY * dt * dpsMul; this.bus.emit('body:hit', { body: hit.body, by: 'heat', hp: hit.body.hp }); }
           this.fx.emit('fire', hit.point, 2, [0, 3, 0], 0.8);
-        } else this.fx.emit('smoke', hit.point, 1, [0, 3, 0], 1);
+        } else if (hit.kind !== 'seam') this.fx.emit('smoke', hit.point, 1, [0, 3, 0], 1);
       }
     } else this.beam?.set([0, 0, 0], [0, 1, 0], false);
 
@@ -99,7 +99,7 @@ export class Powers {
     }
 
     // grab / throw (Q toggles)
-    if (inp.grab) { if (this.heldBuilding) this._throwBuilding(dir, fs); else if (this.held) this.throwHeld(dir, fs); else if (!this.grab(eye, dir) && this.hooks?.lift) this.heldBuilding = this.hooks.lift(eye, dir); }
+    if (inp.grab) { if (!this.held && !this.heldBuilding && this.hooks?.brace?.(fs)) { /* took hold of a falling bridge, or let it go */ } else if (this.heldBuilding) this._throwBuilding(dir, fs); else if (this.held) this.throwHeld(dir, fs); else if (!this.grab(eye, dir) && this.hooks?.lift) this.heldBuilding = this.hooks.lift(eye, dir); }
     if (this.heldBuilding) { // holding a whole building: costs energy by its weight; out of energy, it drops
       using = true; const m = this.heldBuilding.box.m;
       if (!this._spend(COST.hold * (1 + m / 2e7) * dt)) { this.hooks.drop(); this.heldBuilding = null; this.bus.emit('power:drop', {}); }

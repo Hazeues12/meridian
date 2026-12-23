@@ -95,6 +95,7 @@ body.meridian-dive #mhud{display:none}body.meridian-dive #game{touch-action:none
 #mhud.touch .place{top:10px;left:12px}#mhud.touch .place b{font-size:16px}#mhud.touch .speedo{left:12px;top:58px;bottom:auto;min-width:0}#mhud.touch .speedo b{font-size:15px}
 #mhud.touch .top{left:auto;right:10px;transform:none;width:min(260px,46vw);font-size:12px}#mhud.touch .mm,#mhud.touch .chips{display:none}
 #mhud.touch .toast{top:auto;bottom:170px;font-size:13px}#mhud.touch .hint{bottom:auto;top:50%;margin-top:44px}#mhud.touch .attr{bottom:auto;top:3px;right:50%;transform:translateX(50%)}
+@media (max-width:1240px){#mhud:not(.touch) .hint{bottom:auto;top:150px}#mhud:not(.touch) .attr{left:470px;text-align:right}}
 @media (orientation:landscape){#mhud.touch .attr{left:auto;right:max(8px,env(safe-area-inset-right));transform:none;max-width:30vw;text-align:right;font-size:8px;line-height:1.15}}
 @media (orientation:portrait){
 #mhud.touch .attr{top:max(2px,env(safe-area-inset-top));left:8px;right:8px;transform:none;text-align:center;font-size:7.5px;line-height:1.1;opacity:.55}

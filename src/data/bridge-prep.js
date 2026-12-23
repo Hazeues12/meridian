@@ -4,7 +4,7 @@
 // road: { cls, flag, dir, walk, layer, form, lanes, surface, names, vstart, v } as growing plain arrays (tiledecode.js). Returns a new one with
 //   bank  1 on a ramp (it also has flag 1, so everything that knows decks knows ramps)
 //   cross [x, z, clearance needed in metres, polyline] for every crossing
-const KEYS = ['cls', 'flag', 'dir', 'walk', 'drive', 'kind', 'layer', 'form', 'lanes', 'surface', 'names'];
+const KEYS = ['cls', 'flag', 'dir', 'walk', 'drive', 'kind', 'layer', 'form', 'lanes', 'surface', 'rail', 'names'];
 const CELL = 64;
 /** Metres a raised road comes down per metre: rail gently, main roads at 6%, side streets quicker. */
 export const fall = (c) => (c === 8 ? 0.028 : c <= 4 ? 0.062 : 0.095);
