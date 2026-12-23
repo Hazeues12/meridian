@@ -1,7 +1,7 @@
 // Close to your feet the ground has a grain: blades and mottling on grass, ripples on sand, slabs and specks on paving. Drawn in the shader over whatever colour
 // the map or the satellite gave, within about 100 m of the camera, so it costs nothing further out.
 const GLSL = `
-  float lift_ = 1. - smoothstep(250., 1200., vGd.z);
+  float lift_ = (1. - smoothstep(250., 1200., vGd.z)) * (1. - .65 * np_);
   if (lift_ > .004) { // photos from orbit are darker than the ground looks from the street: open up dark ground near you, and give hazy grass its green back
     vec3 c0_ = diffuseColor.rgb; float l0_ = dot(c0_, vec3(.3333)), veg_ = smoothstep(-.018, .004, c0_.g - max(c0_.r, c0_.b)) * (1. - smoothstep(.12, .2, l0_));
     c0_ *= 1. + .95 * exp(-l0_ * 9.); c0_ = mix(c0_, dot(c0_, vec3(.3, .55, .15)) * vec3(.93, 1.32, .5), veg_ * .72); diffuseColor.rgb = mix(diffuseColor.rgb, c0_, lift_);
@@ -19,7 +19,7 @@ const GLSL = `
     diffuseColor.rgb = max(c_, vec3(0.));
   }
 #include <emissivemap_fragment>`;
-const FN = `varying vec3 vGd;
+const FN = `varying vec3 vGd; float np_ = 0.; // np_: how much of the sharp near photo shows here
 float gdH(vec2 p) { p = fract(p * vec2(.1031, .11369)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x * 7.31); }
 float gdN(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(gdH(i), gdH(i + vec2(1., 0.)), f.x), mix(gdH(i + vec2(0., 1.)), gdH(i + vec2(1., 1.)), f.x), f.y); }
 `;

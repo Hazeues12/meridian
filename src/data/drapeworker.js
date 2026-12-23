@@ -1,5 +1,5 @@
 import {paintDecodedMap} from './decoded-map-paint.js';
-import { aerialBatch, paintBitmap,usablePhotoSample } from './aerial-batch.js';
+import { aerialBatch, paintBitmap,usablePhotoSample,hazeOf } from './aerial-batch.js';
 import { drapeCoverage } from './drape-coverage.js';
 import {unwrapNear} from '../core/tiles.js';
 import { readCachedWorldTile, worldTile } from './world-tile-cache.js';
@@ -9,7 +9,8 @@ import { LOCAL, best } from './localmap.js'; import { localVector } from './loca
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { Frame } from '../core/geo.js';
-import { paintPatch, tilesFor, tileXY2LL, inAerialCoverage, aerialZoom, tileCornerLL, aerialSource, SAT_URL, satTone } from './drape.js';
+import { paintPatch, tilesFor, tileXY2LL, inAerialCoverage, aerialZoom, tileCornerLL, AERIAL_URL, SAT_URL, satTone } from './drape.js';
+import { orthoFor, orthoResult, NAIP_URL, merc } from './ortho-sources.js';
 
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
 let template = null, templateP = null;
@@ -144,29 +145,63 @@ function seaMask(glow, tiles, want, zoom, frame, x0, z0, S, px) {
     for (let i = 0; i < L.length; i++) { const f = L.feature(i); if (f.type !== 3 || f.properties.brunnel === 'tunnel') continue; g.beginPath(); for (const r of f.loadGeometry()) { r.forEach((q, j) => { const u = ax + q.x / 4096 * w, v = ay + q.y / 4096 * h; j ? g.lineTo(u, v) : g.moveTo(u, v); }); g.closePath(); } g.fill('evenodd'); } g.restore(); }
   return c.transferToImageBitmap();
 }
-async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64, base = null) {
+/** One layer of photo tiles onto a patch. Returns [tiles drawn, tiles wanted]. */
+async function photoLayer(ctx, src, z, B, frame, x0, z0, S, px, load, draw) {
+  const k = px / S, mid = (B.west + B.east) / 2, list = tilesFor(z, B);
+  const got = await Promise.all(list.map((t) => aerialSlot(() => paintBitmap(() => load(z, t), (bmp) => {
+    if (!photoUsable(bmp)) return false;
+    const a = tileCornerLL(z, t.x, t.y), b = tileCornerLL(z, t.x + 1, t.y + 1), p = frame.toLocal(a.lat, unwrapNear(a.lon, mid)), q = frame.toLocal(b.lat, unwrapNear(b.lon, mid));
+    draw(bmp, (p.x - x0) * k, (p.z - z0) * k, (q.x - p.x) * k, (q.z - p.z) * k); return true;
+  }))));
+  return [got.filter(Boolean).length, list.length];
+}
+const photoTile = (url, ms = 10000) => async (z, t) => { const r = await fetch(url(z, t.x, t.y), { signal: AbortSignal.timeout(ms), priority: 'low' }); return r.ok ? createImageBitmap(await r.blob()) : null; };
+/** Takes the blue veil off a photo: what should be its darkest ground tells how much light the haze added to each colour. */
+function clearHaze(g, px) {
+  const c = new OffscreenCanvas(48, 48), h = c.getContext('2d'); h.drawImage(g.canvas, 0, 0, 48, 48); const q = h.getImageData(0, 0, 48, 48).data, off = hazeOf(q); if (!off) return;
+  const im = g.getImageData(0, 0, px, px), d = im.data, lut = off.map((o) => Uint8ClampedArray.from({ length: 256 }, (_, v) => (v - o) * 255 / (255 - o))); for (let i = 0; i < d.length; i += 4) { d[i] = lut[0][d[i]]; d[i + 1] = lut[1][d[i + 1]]; d[i + 2] = lut[2][d[i + 2]]; } g.putImageData(im, 0, 0);
+}
+/** The hero's own 512 m of the United States, from the full-resolution server. */
+async function naipClose(ctx, B, frame, x0, z0, S, px) {
+  const a = merc(B.south, B.west), b = merc(B.north, B.east), n = Math.min(1600, Math.round(px * 1.1)), r = await fetch(NAIP_URL(a[0], a[1], b[0], b[1], n, n), { signal: AbortSignal.timeout(40000), priority: 'low' }); if (!r.ok) return 'none';
+  const bmp = await createImageBitmap(await r.blob()); try { if (!photoUsable(bmp)) return 'none'; const k = px / S, mid = (B.west + B.east) / 2, p = frame.toLocal(B.north, unwrapNear(B.west, mid)), q = frame.toLocal(B.south, unwrapNear(B.east, mid)); ctx.drawImage(bmp, (p.x - x0) * k, (p.z - z0) * k, (q.x - p.x) * k, (q.z - p.z) * k); return 'ok'; } finally { bmp.close?.(); }
+}
+/** The satellite picture: everywhere on Earth, about 10 m per pixel. */
+function paintSat(ctx, B, frame, x0, z0, S, px, maxTiles) {
+  return photoLayer(ctx, null, aerialZoom(B, S / px, maxTiles, 14), B, frame, x0, z0, S, px, photoTile(SAT_URL), (bmp, dx, dy, dw, dh) => {
+    const c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
+    const im = g.getImageData(0, 0, c.width, c.height); satTone(im.data); g.putImageData(im, 0, 0); ctx.drawImage(c, dx, dy, dw, dh);
+  });
+}
+/** A mapping agency's own aerial photos over the satellite picture, cut to the outline they cover. */
+async function paintOrtho(ctx, { source: s, rings }, B, frame, x0, z0, S, px, maxTiles) {
+  const k = px / S, mid = (B.west + B.east) / 2, big = s.size === 512, z = Math.max(12, aerialZoom(B, S / px * (big ? 2 : 1), maxTiles, big ? s.max - 1 : s.max));
+  const lay = new OffscreenCanvas(px, px), g = lay.getContext('2d');
+  if (rings) { g.beginPath(); for (const r of rings) { for (let i = 0; i < r.length; i += 2) { const q = frame.toLocal(r[i + 1], unwrapNear(r[i], mid)); (i ? g.lineTo : g.moveTo).call(g, (q.x - x0) * k, (q.z - z0) * k); } g.closePath(); } g.clip(); }
+  let reached = false; const load = photoTile(s.url, 9000);
+  const [ok, n] = await photoLayer(g, s, z, B, frame, x0, z0, S, px, async (zz, t) => { const b = await load(zz, t); reached = true; return b; }, (bmp, dx, dy, dw, dh) => {
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.drawImage(bmp, dx, dy, dw + 0.5, dh + 0.5);
+    if (s.gain > 1) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = s.gain - 1; g.drawImage(bmp, dx, dy, dw + 0.5, dh + 0.5); }
+  });
+  orthoResult(s.id, reached); if (!ok) return 0; if (s.haze) clearHaze(g, px);
+  if (s.gain < 1) { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 1 - s.gain; g.fillStyle = '#000'; g.fillRect(0, 0, px, px); }
+  ctx.drawImage(lay, 0, 0); return ok / n;
+}
+async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64, base = null, photoOnly = false) {
   if (LOCAL) return paintLocal(ctx, B, frame, x0, z0, S, px, base);
   if (aerialDown >= 4 && Date.now() < aerialRetry) return 'fail';
-  let src = aerialSource(B), z = aerialZoom(B, S / px, maxTiles, src.max);
-  if (src.max > 14 && z < 15) { src = { url: SAT_URL, max: 14 }; z = aerialZoom(B, S / px, maxTiles, 14); } // zoomed out: one consistent satellite mosaic everywhere (no colour seams between US photos and the rest)
-  const k = px / S, list = tilesFor(z, B);
-  const got=await Promise.all(list.map(t=>aerialSlot(()=>paintBitmap(async()=>{
-    const r=await fetch(src.url(z,t.x,t.y),{signal:AbortSignal.timeout(10000),priority:'low'});
-    if(!r.ok)return null;
-    return createImageBitmap(await r.blob());
-  },bmp=>{
-    if(!photoUsable(bmp))return false;
-    const a=tileCornerLL(z,t.x,t.y), b=tileCornerLL(z,t.x+1,t.y+1);
-    const p=frame.toLocal(a.lat,unwrapNear(a.lon,(B.west+B.east)/2)), q=frame.toLocal(b.lat,unwrapNear(b.lon,(B.west+B.east)/2));
-    const dx=(p.x-x0)*k, dy=(p.z-z0)*k, dw=(q.x-p.x)*k, dh=(q.z-p.z)*k;
-    if(src.url!==SAT_URL){ctx.drawImage(bmp,dx,dy,dw,dh);return;}
-    const c=new OffscreenCanvas(bmp.width,bmp.height),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(bmp,0,0);
-    const im=g.getImageData(0,0,c.width,c.height);satTone(im.data);g.putImageData(im,0,0);ctx.drawImage(c,dx,dy,dw,dh);
-  }))));
-  const ok=got.filter(Boolean).length;
+  const mpp = S / px, close = mpp < 9, opens = close ? orthoFor(B) : []; // zoomed out: one consistent satellite mosaic everywhere (no colour seams between countries)
+  let ok = 0, n = 1, part = 0;
+  if (!opens.length && inAerialCoverage(B) && close && aerialZoom(B, mpp, maxTiles, 16) >= 15) { [ok, n] = await photoLayer(ctx, null, aerialZoom(B, mpp, maxTiles, 16), B, frame, x0, z0, S, px, photoTile(AERIAL_URL), (bmp, dx, dy, dw, dh) => ctx.drawImage(bmp, dx, dy, dw, dh)); part = ok / n; }
+  else {
+    if (!photoOnly) [ok, n] = await paintSat(ctx, B, frame, x0, z0, S, px, maxTiles); // underneath, so an edge or a missing tile never shows a hole
+    for (const o of opens.slice(0, 4).reverse()) part = Math.max(part, await paintOrtho(ctx, o, B, frame, x0, z0, S, px, maxTiles));
+    if (photoOnly) return part >= 0.6 ? 'ok' : 'none'; // see-through where there is no photo: the drawn roof stays there
+    if (!ok && part) { ok = part * n; }
+  }
   if (!ok) { aerialDown++; if (aerialDown >= 4) aerialRetry = Date.now() + 120000; return 'fail'; }
   aerialDown = 0;
-  return ok === list.length ? 'ok' : ok >= list.length * 0.7 ? 'ok' : 'partial';
+  return ok >= n * 0.7 && !(opens.length && part < 0.6) ? 'ok' : 'partial'; // the sharp photo is still owed: painted again in a while
 }
 let aerialRetry = 0;
 function placesOf(tiles, frame, x0, z0, S) {
@@ -189,7 +224,7 @@ self.onmessage = async (e) => {
     const B={north:Math.max(...c.map(q=>q.lat)),south:Math.min(...c.map(q=>q.lat)),west:Math.min(...lons),east:Math.max(...lons)};
     if (e.data.photoOnly && LOCAL) throw Error('no roof photos in this copy'); if (e.data.photoOnly) { // roof photos: the aerial picture alone, no map drawn over it
       const canvas = new OffscreenCanvas(px, px), ctx = canvas.getContext('2d');
-      const aerial = inAerialCoverage(B) ? await paintAerial(ctx, B, frame, x0, z0, S, px, e.data.fast?16:160, base) : 'none';
+      const aerial = e.data.fine ? await naipClose(ctx, B, frame, x0, z0, S, px) : inAerialCoverage(B) || orthoFor(B).length ? await paintAerial(ctx, B, frame, x0, z0, S, px, e.data.fast?16:orthoFor(B).length?64:160, base, true) : 'none';
       if (aerial !== 'ok') throw Error('no aerial photo here');
       const bitmap = canvas.transferToImageBitmap(); self.postMessage({ id, bitmap, aerial }, [bitmap]); return;
     }
@@ -202,7 +237,7 @@ self.onmessage = async (e) => {
       const bitmap=first.transferToImageBitmap();self.postMessage({id,preview:true,bitmap,aerial:'none',partial:missing>0},[bitmap]);
     }
     const canvas = new OffscreenCanvas(px, px), ctx = canvas.getContext('2d');
-    const aerial = e.data.aerial ? await paintAerial(ctx, B, frame, x0, z0, S, px, e.data.fast?24:64, base) : 'none'; // real photos of the ground everywhere on Earth
+    const aerial = e.data.aerial ? await paintAerial(ctx, B, frame, x0, z0, S, px, e.data.fast?36:64, base) : 'none'; // real photos of the ground everywhere on Earth
     if (S / px > 24 && (aerial === 'ok' || aerial === 'partial')) { // haze eats contrast from high up: put it back into the picture itself
       const copy = new OffscreenCanvas(px, px); copy.getContext('2d').drawImage(canvas, 0, 0); ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.55; ctx.drawImage(copy, 0, 0); ctx.restore();
     }

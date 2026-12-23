@@ -115,8 +115,6 @@ export function tilesFor(z, B) {
 export const AERIAL_URL = (z, x, y) => `https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${z}/${y}/${x}`;
 // Everywhere else (and from high up): Sentinel-2 cloudless 2016 by EOX, a cloud-free satellite mosaic of the whole planet at ~10 m per pixel (CC BY 4.0).
 export const SAT_URL = (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/${z}/${y}/${x}.jpg`;
-/** Which photos for a patch: the sharper US aerials where they exist, the global satellite mosaic elsewhere. */
-export function aerialSource(B) { return inAerialCoverage(B) ? { url: AERIAL_URL, max: 16 } : { url: SAT_URL, max: 14 }; }
 const US_BOXES = [[24.4, 49.5, -125, -66.8], [51, 71.6, -180, -129], [18.8, 22.4, -160.6, -154.6], [17.8, 18.6, -67.4, -65.1]]; // lower 48, Alaska, Hawaii, Puerto Rico
 /** Does a lat/lon box fall in the US aerial-photo coverage? */
 export function inAerialCoverage(B) { return US_BOXES.some(([s, n, w, e]) => B.south < n && B.north > s && B.west < e && B.east > w); }

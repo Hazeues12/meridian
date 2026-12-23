@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { LOW_POWER, LIGHT, PC_FAST } from '../core/device.js';
 import { applySeason } from './season.js';
 import { cutGround } from './ground-cut.js';
+import { NEAR_DECL, nearUniforms } from './near-photo.js';
 
 export const CURV = 1 / (2 * 6371008.8); // Earth curvature: drop = d^2 / 2R, applied in the shader
 const CURV_GLSL = `#include <begin_vertex>
@@ -31,17 +32,18 @@ export function drapeMaterial(tex, glow = null) {
     applySeason(sh);
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', CURV_GLSL);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <map_fragment>', 'vec4 tx_ = texture2D( map, vMapUv ); diffuseColor.rgb = mix( diffuseColor.rgb * vColor.rgb, tx_.rgb, tx_.a );')
+      .replace('#include <map_fragment>', 'vec4 tx_ = texture2D( map, vMapUv ); diffuseColor.rgb = mix( diffuseColor.rgb * vColor.rgb, tx_.rgb, tx_.a ); { vec4 nq_ = nearPhoto(vGd.xy); np_ = nq_.a; diffuseColor.rgb = mix( diffuseColor.rgb, nq_.rgb, np_ ); }')
       .replace('#include <color_fragment>', '');
+    sh.fragmentShader = NEAR_DECL + sh.fragmentShader; nearUniforms(sh);
     if (glow) { sh.uniforms.uGlow = { value: glow }; sh.uniforms.uNightG = NIGHT; sh.fragmentShader = 'uniform sampler2D uGlow; uniform float uNightG;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += texture2D( uGlow, vMapUv ).rgb * uNightG * 1.15 * smoothstep( 110.0, 330.0, length( vViewPosition ) );'); }
   };
-  m.customProgramCacheKey = () => (glow ? 'curv-drape-glow' : 'curv-drape');
+  m.customProgramCacheKey = () => (glow ? 'curv-drape-glow-near' : 'curv-drape-near');
   return groundDetail(cutGround(m));
 }
 
 // Map image per level: zoom of the vector tiles painted, and image size (smaller on phones). Level 1 shows every street.
 export const DRAPE = [
-  { zoom: 14, px: LOW_POWER ? 256 : 512, glow: 256 },
+  { zoom: 14, px: LOW_POWER ? 512 : PC_FAST ? 768 : 1024, glow: 256 }, // about 2 m a pixel (4 on phones): real aerial photos are sharp enough to show it
   { zoom: 12, px: LOW_POWER ? 512 : 1024, glow: LOW_POWER ? 512 : 1024 },
   { zoom: 10, px: LOW_POWER ? 384 : 768, glow: LOW_POWER ? 512 : 768 },
   { zoom: LOCAL ? 7 : 6, px: LOW_POWER ? 256 : 512, glow: LOW_POWER ? 384 : 512 },

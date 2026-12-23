@@ -65,7 +65,7 @@ import { XrayView } from './world/xrayview.js';
 import { FortressView } from './world/fortressview.js';
 import { InteriorMode } from './world/interior.js';
 import { ArmorColumn } from './world/armor.js';
-import { inAerialCoverage } from './data/drape.js';
+import { inAerialCoverage } from './data/drape.js'; import { orthoAt } from './data/ortho-sources.js'; import { NearPhoto } from './world/near-photo.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
 import {StabilityBudget, STABILITY_LEVELS, stabilityPixelRatio} from './core/stability.js';
@@ -236,15 +236,10 @@ export class Game {
     this.highwaySigns=new HighwaySigns(this.scene,this.sky.uniforms.uNight,{low:LOW_POWER});
     this.city.legacyWater = (x, z) => { const {lat,lon} = this.frame.toLL(x,z); return legacyWater(lat,lon,groundAt(x,z)); };
     this.city.hasAerial=(x,z)=>this.terrain.hasAerial(x,z);
-    let roofPending=0;
-    this.city.roofJob = async (x0,z0,S) => {
-      if(roofPending >= (LOW_POWER?1:2)) return null; // keep decorative roof work from queuing behind a long flight
-      roofPending++;
-      try{return (await this.terrain.drape.paint({origin:{lat:this.frame.lat0,lon:this.frame.lon0},
-        x0,z0,S,px:LOW_POWER?512:2048,zoom:14,photoOnly:true,fast:PC_FAST})).bitmap;}
-      finally{roofPending--;}
-    };
-    this.city.aerialAt = (x, z) => { const d = this.terrain.drape; if (!d?.aerial || d.aerialState === 'fail') return false; const ll = this.frame.toLL(x, z); return inAerialCoverage({ north: ll.lat, south: ll.lat, west: ll.lon, east: ll.lon }); };
+    const origin = () => ({ lat: this.frame.lat0, lon: this.frame.lon0 });
+    this.city.roofJob = async (x0, z0, S, far) => (await this.terrain.drape.paint({ origin: origin(), x0, z0, S, px: far ? 512 : LOW_POWER ? 1024 : 2048, zoom: 14, photoOnly: true, fast: PC_FAST })).bitmap;
+    this.nearPhoto = new NearPhoto((job) => this.terrain.drape.paint({ origin: origin(), zoom: 14, ...job }), (x, z) => { if (!this.city.aerialAt(x, z)) return null; const ll = this.frame.toLL(x, z); return orthoAt(ll.lat, ll.lon) ? 'open' : 'us'; }, { px: LOW_POWER ? 1024 : 2048, low: LOW_POWER });
+    this.city.aerialAt = (x, z) => { const d = this.terrain.drape; if (!d?.aerial || d.aerialState === 'fail') return false; const ll = this.frame.toLL(x, z); return !!orthoAt(ll.lat, ll.lon) || inAerialCoverage({ north: ll.lat, south: ll.lat, west: ll.lon, east: ll.lon }); };
     this.baked = this.packs.nyc ? new BakedTiles(this.packs.nyc) : null; // New York works offline and inside the Claude artifact
     this.net = new TileClient(LOW_POWER ? 1 : 2);    // every other place streams from OpenFreeMap when online
     this.net.overture = state.flags.overture !== false; // plus Overture's extra buildings and heights, unless switched off
@@ -470,7 +465,7 @@ export class Game {
   /** Switch to a new local frame and carry the hero across. Everything stored in old-frame coordinates is dropped. */
   _applyFrame(next) {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
-    this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
+    this.frame = next; this.nearPhoto?.clear(); this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
     this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.japan?.reset();this.seaWall?.reset();this.seaCities?.reset();this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.metro?.reset();this.parking?.reset();this.transit?.reset();this.market?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
@@ -894,6 +889,7 @@ export class Game {
     if(PC_FAST||this.stability?.tier)this.terrain.timeSlice=this.stability?.tier>=2?(firstGround?5:2):this.stability?.tier===1?(sparse?6:3):sparse?(slowView?12:8):5;
     const terrainBudget=this.terrain.budget;
     if(!this._firstTerrain){this._firstTerrain=true;this.terrain.budget=Math.min(1,terrainBudget);}
+    this.nearPhoto.update(dt, fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vy || 0, fs.vz));
     try{this.terrain.update(fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vz));}
     finally{this.terrain.budget=terrainBudget;}
     this.debris.update(dt, fs);

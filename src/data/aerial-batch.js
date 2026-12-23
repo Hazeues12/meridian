@@ -36,3 +36,11 @@ export function usablePhotoSample(rgba){
  }
  return opaque>=rgba.length/16 && !(white===opaque&&max-min<2);
 }
+
+/** Light added by haze to each colour of a photo, from its darkest hundredth (RGBA bytes); null when the photo is clear. */
+export function hazeOf(rgba){
+ const ch=[[],[],[]];for(let i=0;i<rgba.length;i+=4)if(rgba[i+3]>200)for(let k=0;k<3;k++)ch[k].push(rgba[i+k]);
+ if(ch[0].length<64)return null;
+ const off=ch.map(a=>{a.sort((x,y)=>x-y);return Math.max(0,Math.min(95,a[Math.floor(a.length*.015)]-26));});
+ return Math.max(...off)>8?off:null;
+}
