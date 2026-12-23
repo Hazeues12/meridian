@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { foliage } from './foliage.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { flora, seedOf } from '../data/flora.js';
+import { treeChance, plantCrown } from '../data/canopy.js';
 import { applySeason } from './season.js'; import { CURV } from './terrain.js';
 import { sceneryRoadClear, buildingClearForTree, sceneryMapKey, mappedSceneryCover } from './scenery-clearance.js';
 /** How likely a tree spot is taken, by land cover class (see data/suburb-tile.js). */
@@ -35,19 +36,26 @@ export class Forest {
     const g = this.g, cover = g.suburbs?.cover, above = cam.y - g.terrain.groundAt(cam.x, cam.z), on = !g.space?.active && !g.underwater?.active && !g.interior?.active && above < 2600 && (cover?.frame||g.stream); this.root.visible = !!on; if (!on) return;
     this.nextCheck-=dt;const a=this.at;
     if(this.nextCheck<=0||this.mapKey==null){this.nextCheck=.85;this.mapKey=sceneryMapKey(g.stream.near(cam.x,cam.z,this.rings.at(-1)[1]+80));}
-    const revision=this.mapKey+':'+(g.terrain.surfaceVersion??0),f=g.fs??cam;
+    const revision=this.mapKey+':'+(g.terrain.surfaceVersion??0)+':'+(g.terrain.canopyVersion??0),f=g.fs??cam;
     if (!this.job && speed < 1500 && (!a || Math.hypot(cam.x - a.x, cam.z - a.z) > 70 + speed * 0.25 || a.v !== (cover?.version??0)||a.revision!==revision)) this.job = { x: cam.x, z: cam.z, fx:f.x,fz:f.z,revision, v: cover?.version??0, ring: 0, j: null, n: [], lon: g.state.hero.lon ?? 0, out: this.mesh.map(() => []), lat: g.state.hero.lat, winter: Math.abs(g.state.hero.lat) < 27 ? 0 : g.clock.winter(g.state.hero.lat) };
     if (this.job) this._work(performance.now() + (speed > 200 ? 2.4 : 1.4));
   }
   _work(until) {
     SEED = seedOf(this.g.frame);
     const J = this.job, g = this.g, cover = g.suburbs.cover, T = g.terrain, B = g.buildings, lat = Math.abs(J.lat), treeline = lat < 20 ? 3900 : Math.max(150, 4300 - (lat - 20) * 78);
+    // single trees where the aerial photo shows a crown
+    if (!J.crowns) { J.crowns = T.crownsNear?.(J.x, J.z, this.rings[0][0], this.rings[0][1]) ?? []; J.ci = 0; if (J.crowns.length > this.cap * 0.8) J.crowns.length = Math.floor(this.cap * 0.8); J.recs = g.stream.near(J.x, J.z, this.rings[0][1] + 50); }
+    for (; J.ci < J.crowns.length; J.ci++) {
+      if (!(J.ci & 7) && performance.now() > until) return; const [cx, cz, size] = J.crowns[J.ci], a = Math.round(cx), b = Math.round(cz), v = hash(a, b, 4), k = lat > 53 ? (v < 0.45 ? 1 : 0) : KIND[flora(J.lat, J.lon, v, true)] ?? 0;
+      const y = T.scenerySurfaceAt?.(cx, cz) ?? T.groundAt(cx, cz); if (!Number.isFinite(y) || y < 0.4 || y > treeline) continue; const q = g.frame.toLL(cx, cz); if (g.hf.mapWater?.(q.lat, q.lon) > 0) continue;
+      const t = plantCrown(cx, cz, 5 + size * 7 + hash(a, b, 5) * 3, (x, z, h) => sceneryRoadClear(J.recs, x, z, 0.4) && buildingClearForTree(B, x, y, z, h)); if (t) J.out[k].push(t.x, y - 0.2, t.z, t.h, t.h, v);
+    }
     for (; J.ring < this.rings.length; J.ring++) {
       const [r0, r1, S, size] = this.rings[J.ring], i0 = Math.round(J.x / S), j0 = Math.round(J.z / S), n = Math.ceil(r1 / S); J.j ??= -n;
       for (; J.j <= n; J.j++) {
         if (performance.now() > until) return; const recs = g.stream.near(J.x, (j0 + J.j) * S, r1 + 50);
         for (let i = -n; i <= n; i++) {
-          const gi = i0 + i, gj = j0 + J.j, x = (gi + (hash(gi, gj, 1) - 0.5) * 0.86) * S, z = (gj + (hash(gi, gj, 2) - 0.5) * 0.86) * S, d = Math.hypot(x - J.x, z - J.z); if (d < r0 || d >= r1) continue; const satellite=cover?.frame?cover.at(x,z):0,c=satellite>0?satellite:mappedSceneryCover(recs,x,z),want=COVER_TREES[c]; if (!want) continue; const h = hash(gi, gj, 3); if (h > want * (size > 1 && want < 0.5 ? 0.75 : 1)) continue;
+          const gi = i0 + i, gj = j0 + J.j, x = (gi + (hash(gi, gj, 1) - 0.5) * 0.86) * S, z = (gj + (hash(gi, gj, 2) - 0.5) * 0.86) * S, d = Math.hypot(x - J.x, z - J.z); if (d < r0 || d >= r1) continue; const satellite=cover?.frame?cover.at(x,z):0,c=satellite>0?satellite:mappedSceneryCover(recs,x,z),seen=T.canopyAt?.(x,z)??-1,want=treeChance(COVER_TREES[c]??0,c,seen); if (!want||J.ring===0&&seen>=0&&!((c===1||c===8)&&seen<.2)) continue; const h = hash(gi, gj, 3); if (h > want * (size > 1 && want < 0.5 ? 0.75 : 1)) continue;
           const y = T.scenerySurfaceAt?.(x,z)??T.surfaceAt?.(x,z)??T.groundAt(x,z);
           if(!Number.isFinite(y)||y<.4||y>treeline)continue;
           const q=g.frame.toLL(x,z);if(g.hf.mapWater?.(q.lat,q.lon)>0)continue;

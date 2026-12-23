@@ -117,6 +117,7 @@ export function botany(kind){
 }
 
 import { COVER_TREES } from './forest.js';
+import { treeChance, plantCrown } from '../data/canopy.js';
 export class Breakables{
  constructor(game,low){
   this.g=game;this.low=low;this.root=new THREE.Group();game.scene.add(this.root);
@@ -156,7 +157,7 @@ export class Breakables{
   const lon=this.g.state.hero.lon;
   if(this.t<(this.next??0))return;this.next=this.t+.55;SEED=seedOf(this.g.frame);
   const x0=Math.round(fs.x/28),z0=Math.round(fs.z/28),near=this.g.stream.near(fs.x,fs.z,180);
-  const signature=x0+':'+z0+':'+sceneryMapKey(near)+':'+(this.g.town?.street.version??0)+':'+(this.g.suburbs?.cover.version??0);
+  const signature=x0+':'+z0+':'+sceneryMapKey(near)+':'+(this.g.town?.street.version??0)+':'+(this.g.suburbs?.cover.version??0)+':'+(this.g.terrain.canopyVersion??0);
   if(signature===this.center)return;this.center=signature;
   const data=near.map(q=>({a:q.tile.arrays,b:q.b,p:polys(q.tile.arrays)})),out=[];
   const step=this.low?12:10, reach=this.low?110:150, count=this.low?215:390;
@@ -170,7 +171,8 @@ export class Breakables{
    if(!p){ // nothing drawn on the map here: go by the satellite land cover
     const c=this.g.suburbs?.cover.at(x,z)??-1,chance=COVER_TREES[c]??0;if(r<chance)p={kind:c===1||c===8?2:1};
    }
-   if(!p||r>(p.kind===2?.93:p.kind===0?.48:.34))continue;
+   const seen=this.g.terrain.canopyAt?.(x,z)??-1; // an aerial photo shows which spots really have a tree: those are planted below, one per crown
+   if(!p||r>(p.kind===2?.93:p.kind===0?.48:.34)||seen>=0&&!(p.kind===2&&seen<.2)&&hash(i,j,6)>=.25)continue;
    const y=this.g.env.groundAt(x,z);
    if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))continue;
    if(Math.max(Math.abs(this.g.env.groundAt(x+3,z)-y),Math.abs(this.g.env.groundAt(x,z+3)-y))>3)continue;
@@ -179,6 +181,10 @@ export class Breakables{
    if(!sceneryRoadClear(near,x,z,margin)||!buildingClearForTree(this.g.buildings,x,y,z,h,kind==='brush'))continue;
    out.push(this._plant(i+','+j,x,z,kind,h));
   }
+  for(const [cx,cz,size] of this.g.terrain.crownsNear?.(fs.x,fs.z,0,reach)??[]){if(out.length>=count*1.6)break;
+   const a=Math.round(cx),b=Math.round(cz),y=this.g.terrain.surfaceAt(cx,cz);if(this.g.env.waterColumn?.(cx,cz)||this.yard&&Math.hypot(cx-this.yard.x,cz-this.yard.z)<33)continue;
+   const t=plantCrown(cx,cz,4.5+size*6.5+hash(a,b,5)*2.6,(x,z,h)=>sceneryRoadClear(near,x,z,.4)&&buildingClearForTree(this.g.buildings,x,y,z,h));
+   if(t&&!out.some(q=>Math.hypot(q.x-t.x,q.z-t.z)<2.6))out.push(this._plant('c'+a+','+b,t.x,t.z,flora(lat,lon,hash(a,b,9),true),t.h));}
   // Street trees at their real mapped positions, where the city has mapped them.
   if(this.g.town){const real=this.g.town.street.near('trees',fs.x,fs.z,reach);
    for(const [x,z] of real){if(out.length>=(this.low?230:440))break;const y=this.g.terrain.surfaceAt(x,z);if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))continue;

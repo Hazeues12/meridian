@@ -10,6 +10,7 @@ import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { Frame } from '../core/geo.js';
 import { paintPatch, tilesFor, tileXY2LL, inAerialCoverage, aerialZoom, tileCornerLL, AERIAL_URL, SAT_URL, satTone } from './drape.js';
+import { canopyOf, crownsOf } from './canopy.js';
 import { orthoFor, orthoResult, NAIP_URL, merc } from './ortho-sources.js';
 
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
@@ -187,7 +188,7 @@ async function paintOrtho(ctx, { source: s, rings }, B, frame, x0, z0, S, px, ma
   if (s.gain < 1) { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 1 - s.gain; g.fillStyle = '#000'; g.fillRect(0, 0, px, px); }
   ctx.drawImage(lay, 0, 0); return ok / n;
 }
-async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64, base = null, photoOnly = false) {
+async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64, base = null, photoOnly = false, info = null) {
   if (LOCAL) return paintLocal(ctx, B, frame, x0, z0, S, px, base);
   if (aerialDown >= 4 && Date.now() < aerialRetry) return 'fail';
   const mpp = S / px, close = mpp < 9, opens = close ? orthoFor(B) : []; // zoomed out: one consistent satellite mosaic everywhere (no colour seams between countries)
@@ -200,7 +201,7 @@ async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64, base = n
     if (!ok && part) { ok = part * n; }
   }
   if (!ok) { aerialDown++; if (aerialDown >= 4) aerialRetry = Date.now() + 120000; return 'fail'; }
-  aerialDown = 0;
+  aerialDown = 0; if (info) info.sharp = part >= 0.6;
   return ok >= n * 0.7 && !(opens.length && part < 0.6) ? 'ok' : 'partial'; // the sharp photo is still owed: painted again in a while
 }
 let aerialRetry = 0;
@@ -237,7 +238,8 @@ self.onmessage = async (e) => {
       const bitmap=first.transferToImageBitmap();self.postMessage({id,preview:true,bitmap,aerial:'none',partial:missing>0},[bitmap]);
     }
     const canvas = new OffscreenCanvas(px, px), ctx = canvas.getContext('2d');
-    const aerial = e.data.aerial ? await paintAerial(ctx, B, frame, x0, z0, S, px, e.data.fast?36:64, base) : 'none'; // real photos of the ground everywhere on Earth
+    const info = {}, aerial = e.data.aerial ? await paintAerial(ctx, B, frame, x0, z0, S, px, e.data.fast?36:64, base, false, info) : 'none'; // real photos of the ground everywhere on Earth
+    const canopy = info.sharp ? canopyOf(ctx.getImageData(0, 0, px, px).data, px, Math.max(1, Math.round(4 * px / S))) : null; if (canopy) canopy.crowns = crownsOf(canopy); // before the map is drawn over it
     if (S / px > 24 && (aerial === 'ok' || aerial === 'partial')) { // haze eats contrast from high up: put it back into the picture itself
       const copy = new OffscreenCanvas(px, px); copy.getContext('2d').drawImage(canvas, 0, 0); ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.55; ctx.drawImage(copy, 0, 0); ctx.restore();
     }
@@ -249,7 +251,7 @@ self.onmessage = async (e) => {
     let glow = e.data.glow ? await paintGlow(tiles, B, frame, x0, z0, S, e.data.glow, base).catch(() => null) : null;
     const sea = !!e.data.sea && tiles.length > 0 && !missing; if (sea) glow = seaMask(glow, tiles, want, zoom, frame, x0, z0, S, e.data.glow);
     const bitmap = canvas.transferToImageBitmap();
-    self.postMessage({ id, bitmap, glow, sea, places: zoom >= 9 && zoom < 14 ? placesOf(tiles, frame, x0, z0, S) : null, drawn, aerial, partial: missing > 0 || aerial === 'partial' }, glow ? [bitmap, glow] : [bitmap]);
+    self.postMessage({ id, bitmap, glow, sea, places: zoom >= 9 && zoom < 14 ? placesOf(tiles, frame, x0, z0, S) : null, drawn, aerial, canopy, partial: missing > 0 || aerial === 'partial' }, [bitmap, ...(glow ? [glow] : []), ...(canopy ? [canopy.a.buffer, canopy.crowns.buffer] : [])]);
   } catch (err) {
     self.postMessage({ id, error: String((err && err.message) || err) });
   }
