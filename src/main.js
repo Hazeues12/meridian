@@ -65,7 +65,7 @@ import { XrayView } from './world/xrayview.js';
 import { FortressView } from './world/fortressview.js';
 import { InteriorMode } from './world/interior.js';
 import { ArmorColumn } from './world/armor.js';
-import { inAerialCoverage } from './data/drape.js'; import { orthoAt } from './data/ortho-sources.js'; import { wallsAt } from './data/walls.js'; import { wallColour } from './world/citygeo.js'; import { NearPhoto } from './world/near-photo.js';
+import { inAerialCoverage } from './data/drape.js'; import { orthoAt } from './data/ortho-sources.js'; import { wallsAt } from './data/walls.js'; import { noteWater, forgetWater } from './data/aquatic-habitats.js'; import { wallColour } from './world/citygeo.js'; import { NearPhoto } from './world/near-photo.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
 import {StabilityBudget, STABILITY_LEVELS, stabilityPixelRatio} from './core/stability.js';
@@ -465,7 +465,7 @@ export class Game {
   /** Switch to a new local frame and carry the hero across. Everything stored in old-frame coordinates is dropped. */
   _applyFrame(next) {
     const h = this.state.hero, p = next.toLocal(h.lat, h.lon);
-    this.frame = next; this.nearPhoto?.clear(); this.fs.x = p.x; this.fs.z = p.z;
+    this.frame = next; this.nearPhoto?.clear(); forgetWater(); this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
     this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.japan?.reset();this.seaWall?.reset();this.seaCities?.reset();this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.metro?.reset();this.parking?.reset();this.transit?.reset();this.market?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
@@ -889,6 +889,7 @@ export class Game {
     if(PC_FAST||this.stability?.tier)this.terrain.timeSlice=this.stability?.tier>=2?(firstGround?5:2):this.stability?.tier===1?(sparse?6:3):sparse?(slowView?12:8):5;
     const terrainBudget=this.terrain.budget;
     if(!this._firstTerrain){this._firstTerrain=true;this.terrain.budget=Math.min(1,terrainBudget);}
+    if ((this._waterT = (this._waterT ?? 0) - dt) <= 0) { this._waterT = .25; noteWater(this.terrain.waterTone(fs.x, fs.z)); }
     this.nearPhoto.update(dt, fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vy || 0, fs.vz));
     try{this.terrain.update(fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vz));}
     finally{this.terrain.budget=terrainBudget;}

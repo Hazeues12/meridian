@@ -90,14 +90,14 @@ const WINDOWS_FRAG_BODY = `
     else diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.43, 0.42, 0.4), uTone.rgb * (0.75 + 0.45 * h21(vBH.xy + 2.7)), step(h21(vBH.yx * 1.7 + 0.3), uTone.w) * step(vBH.y, 13.0)) * (0.92 + 0.16 * h21(floor(vWPos.xz * 0.8))), 0.65) * (1.0 - 0.35 * unit);
   }
   // the real roof from the aerial photo, on low buildings only: a tall tower leans in the photo, so its roof would land beside it
-  if (gl_FrontFacing && wn.y > 0.6 && uRoofBox.w > 0.0 && vBH.y > 0.0 && vBH.y < 40.0) {
+  if (gl_FrontFacing && wn.y > 0.6 && uRoofBox.w > 0.0 && vBH.y > 0.0 && vBH.y < 58.0) {
     vec2 ruv = (vWPos.xz - uRoofBox.xy) / uRoofBox.z;
     if (ruv.x > 0.0 && ruv.x < 1.0 && ruv.y > 0.0 && ruv.y < 1.0) { vec4 ph = texture2D(uRoof, ruv);
       float grain = clamp(dot(diffuseColor.rgb, vec3(0.3333)) / 0.42, 0.75, 1.25);        // keep the drawn roof's fine detail (gravel, plant rooms, shingle courses)
       float far = 0.82 + 0.18 * smoothstep(40.0, 220.0, length(vWPos - cameraPosition)); // the photo is 1 to 4 m a pixel: its real colour always, with the drawn grain over its blur
       diffuseColor.rgb = mix(diffuseColor.rgb, ph.rgb * 1.05 * grain, ph.a * uRoofBox.w * far); }
   }
-  if (gl_FrontFacing && wn.y > 0.5 && vBH.y > 0.0 && vBH.y < 40.0) { vec4 nq = nearPhoto(vWPos.xz); diffuseColor.rgb = mix(diffuseColor.rgb, nq.rgb * 1.05, nq.a * 0.96); } // close to the hero: every skylight and tile of the real roof
+  if (gl_FrontFacing && wn.y > 0.5 && vBH.y > 0.0 && vBH.y < 58.0) { vec4 nq = nearPhoto(vWPos.xz); diffuseColor.rgb = mix(diffuseColor.rgb, nq.rgb * 1.05, nq.a * 0.96); } // close to the hero: every skylight and tile of the real roof
   if (wall > 0.0) {
     vec3 tng = normalize(vec3(-wn.z, 0.0, wn.x));
     // facade style from the building's real height: glass curtain walls on towers, punched windows on offices and flats, small windows on houses
@@ -581,7 +581,7 @@ export class City {
   /** Real roof photos, nearest cells first and one or two at a time. A cell whose turn has not come, or whose photo failed, is asked again. */
   _roofQueue(hx, hz) {
     const now = performance.now(); if (!this.roofJob || this.stabilityTier >= 2 || now < (this.roofT ?? 0) || (this.roofBusy ?? 0) >= (LOW_POWER ? 1 : 2)) return; this.roofT = now + 120;
-    let best = null, bd = Infinity; for (const rec of this.recs.values()) { const c = rec.cell; if (c?.bMesh && rec.key.endsWith(':detail')) { const o = this.roofOver(rec.b.cx, rec.b.cz); if (o && c.wears !== o) { c.wears = o; const old = c.bMesh.material; this._wearRoof(c.bMesh, o); if (old !== this.matB) old.dispose(); } } if (!c?.bMesh || c.roofTex || c.roofBusy || c.preview || rec.key.endsWith(':detail') || now < (c.roofWait ?? 0) || !this.aerialAt?.(rec.b.cx, rec.b.cz)) continue; const d = Math.hypot(rec.b.cx - hx, rec.b.cz - hz) + c.detail * 1500; if (d < bd) { bd = d; best = rec; } }
+    let best = null, bd = Infinity; for (const rec of this.recs.values()) { const c = rec.cell; if (rec.heldRoof && c?.bMesh) { this._putRoof(c, rec.heldRoof); rec.heldRoof = null; } if (c?.bMesh && rec.key.endsWith(':detail')) { const o = this.roofOver(rec.b.cx, rec.b.cz); if (o && c.wears !== o) { c.wears = o; this._wearRoof(c.bMesh, o); } } if (!c?.bMesh || (c.roofTex && !(c.roofFar && !c.detail)) || c.roofBusy || c.preview || rec.key.endsWith(':detail') || now < (c.roofWait ?? 0) || !this.aerialAt?.(rec.b.cx, rec.b.cz)) continue; const d = Math.hypot(rec.b.cx - hx, rec.b.cz - hz) + c.detail * 1500 + (c.roofTex ? 900 : 0); if (d < bd) { bd = d; best = rec; } }
     if (best) this._roofPhoto(best);
   }
   /** Lay the real photo of a cell on the roofs of its low buildings. */
@@ -589,17 +589,19 @@ export class City {
     const c = rec.cell, { x0, z0, x1, z1 } = rec.b, S = Math.max(x1 - x0, z1 - z0); c.roofBusy = true; this.roofBusy = (this.roofBusy ?? 0) + 1;
     this.roofJob(x0, z0, S, c.detail).then((bitmap) => {
       if (!bitmap) { c.roofWait = performance.now() + 4000; return; }
-      if (rec.cell !== c) { bitmap.close?.(); return; }
-      const tex = new THREE.Texture(bitmap); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
-      c.roofTex = tex; c.roof = { tex: { value: tex }, box: { value: new THREE.Vector4(x0, z0, S, 0) } }; c.roofFade = 0; this._wearRoof(c.bMesh, c.roof, () => { c.roof.box.value.w = c.roofFade = Math.min(1, c.roofFade + 0.04); });
+      const now = rec.cell; if (!now?.bMesh || (now !== c && now.roofTex && !(now.roofFar && !c.detail))) { bitmap.close?.(); return; } // rebuilt while the photo was on its way: the new block wears it
+      const from = now.roofTex ? { tex: now.roofTex } : null, tex = new THREE.Texture(bitmap); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
+      this._putRoof(now, { tex, roof: { tex: { value: tex }, box: { value: new THREE.Vector4(x0, z0, S, 0) } }, fade: from ? 1 : 0, far: c.detail }); if (from) { from.tex.dispose(); from.tex.image?.close?.(); }
     }).catch(() => { c.roofWait = performance.now() + 45000; }).finally(() => { c.roofBusy = false; this.roofBusy--; }); // no photo: the drawn roofs stay
   }
+  _putRoof(c, { tex, roof, fade, far }) { c.roofTex = tex; c.roof = roof; c.roofFade = fade; c.roofFar = far; this._wearRoof(c.bMesh, roof, () => { c.roof.box.value.w = c.roofFade = Math.min(1, c.roofFade + 0.04); }); }
   /** Give a mesh its own copy of the building material (the same compiled program), so each cell keeps its own photo: a shared one is only refreshed for the first mesh drawn. */
-  _wearRoof(mesh, roof, tick) { const own = buildingMaterial(this.sharedNight, this.xray, this.holes, this.holeCount, roof); mesh.material = own; if (tick) mesh.onBeforeRender = tick; }
+  _wearRoof(mesh, roof, tick) { const own = buildingMaterial(this.sharedNight, this.xray, this.holes, this.holeCount, roof); if (mesh.material !== this.matB) mesh.material.dispose(); mesh.material = own; if (tick) mesh.onBeforeRender = tick; }
   /** The roof photo already loaded over a spot: extra-detail cells share their parent's. */
   roofOver(x, z) { for (const r of this.recs.values()) { const c = r.cell, b = r.b; if (c?.roof && x >= b.x0 && x < b.x1 && z >= b.z0 && z < b.z1) return c.roof; } return null; }
 
   _dropCell(rec) {
+    if (rec.heldRoof) { rec.heldRoof.tex.dispose(); rec.heldRoof.tex.image?.close?.(); rec.heldRoof = null; }
     const c = rec.cell; if (!c) return;
     if (c.roofTex) { c.roof.tex.value = ROOF_NONE; c.roof.box.value.w = 0; c.roof = null; c.roofTex.dispose(); c.roofTex.image?.close?.(); c.roofTex = null; } // the shared slot must not keep a freed photo: drawing it again re-uploads it as a texture nothing frees (the phone leak)
     if (c.bMesh) { c.bMesh.onBeforeRender = () => {}; if (c.bMesh.material !== this.matB) { c.bMesh.material.dispose(); c.bMesh.material = this.matB; } }
@@ -613,7 +615,8 @@ export class City {
   // keeps the previous completed mesh until the new one finishes.
   _publishCell(rec,cell){
     if(rec.cell===cell)return;
-    this._dropCell(rec);rec.cell=cell;this.group.add(cell.group);
+    const old=rec.cell,keep=old?.roofTex?{tex:old.roofTex,roof:old.roof,fade:old.roofFade,far:old.roofFar}:rec.heldRoof;if(old)old.roofTex=null;rec.heldRoof=null; // a rebuilt block keeps its roof photo: no second download, no flash of guessed roofs
+    this._dropCell(rec);rec.cell=cell;if(keep){if(cell.bMesh)this._putRoof(cell,keep);else rec.heldRoof=keep;}this.group.add(cell.group);
     this.stats.cells++;this.renderVersion++;this.onVisibleCell?.(rec);
     for(const id of cell.slot?cell.slot.keys():[])if(!this.index.alive[id]){
       this._hideIn(cell,id);
@@ -632,7 +635,7 @@ export class City {
       const near=this.nearRadius??NEAR, inside=this.stabilityTier&&hx>=rec.b.x0-100&&hx<=rec.b.x1+100&&hz>=rec.b.z0-100&&hz<=rec.b.z1+100;
       let detail = inside||d<near ? 0 : 1;
       const cur = rec.cell;
-      if(cur?.parks?.length){const v=!this.hasAerial?.(rec.b.cx,rec.b.cz);for(const m of cur.parks)m.visible=v;}
+      if(cur?.parks?.length){const b=rec.b,v=!(this.hasAerial?.(Math.max(b.x0+1,Math.min(b.x1-1,hx)),Math.max(b.z0+1,Math.min(b.z1-1,hz)))||this.hasAerial?.(b.cx,b.cz));for(const m of cur.parks)m.visible=v;}
       if(cur&&!inside){if(cur.detail===0&&d<near+(this.stabilityTier?150:600))detail=0;if(cur.detail===1&&d>near-(this.stabilityTier?100:300))detail=1;}
       // Keep an in-progress same-detail reseat alive across frame budgets.
       // Cancelling it here left streets on the old coarse terrain indefinitely.

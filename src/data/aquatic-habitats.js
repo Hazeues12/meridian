@@ -21,9 +21,21 @@ export function aquaticHabitat(lat,lon,type){
  }
  return best;
 }
+const seen={}; // colours measured in the photos around the hero, by kind (linear light), easing from one stretch of water to the next
+/** tones: { river|sea|lake: [r,g,b] 0-255 } from the aerial or satellite photo, or null where there is none. */
+export function noteWater(tones,ease=.12){
+ for(const k of ['river','sea','lake']){
+  const t=tones?.[k];if(!t)continue;
+  let c=t.map(v=>{const x=v/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;});const l=Math.max(.001,.3*c[0]+.59*c[1]+.11*c[2]),m=Math.min(.3,Math.max(.014,l*.82))/l;c=c.map(v=>v*m);
+  seen[k]=seen[k]?seen[k].map((v,i)=>v+(c[i]-v)*ease):c;
+ }
+}
+export function forgetWater(){for(const k in seen)delete seen[k];}
 export function waterPalette(lat,lon,type) {
  const h=aquaticHabitat(lat,lon,type);
  if(h)return {tint:h.tint,deep:h.deep??h.tint,mix:1,id:h.id};
+ const m=seen[type];
+ if(m){const hex=q=>q.reduce((a,v)=>a*256+Math.round(255*(v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055)),0);return {tint:hex(m),deep:hex(m.map((v,i)=>v*(i===2?.8:.62))),mix:1.2,id:'measured'};}
  if(type==='sea'){
   const a=Math.abs(lat);
   // Latitude is a fallback look, not a claim about measured salinity/turbidity.

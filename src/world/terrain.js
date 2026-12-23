@@ -159,6 +159,8 @@ export class Terrain {
     const S = LEVELS[0].size, out = []; for (let i = Math.floor((x - r1) / S); i <= Math.floor((x + r1) / S); i++) for (let j = Math.floor((z - r1) / S); j <= Math.floor((z + r1) / S); j++) { const c = this.drapes.get(`0:${i}:${j}`)?.canopy; if (!c?.crowns) continue; for (let k = 0; k < c.crowns.length; k += 3) { const px = c.x0 + c.crowns[k] * S, pz = c.z0 + c.crowns[k + 1] * S, d = Math.hypot(px - x, pz - z); if (d >= r0 && d < r1) out.push([px, pz, c.crowns[k + 2], d]); } }
     return out.sort((a, b) => a[3] - b[3]);
   }
+  /** The water colours measured in the photo here, by kind, or null. */
+  waterTone(x, z) { const S = LEVELS[0].size; return this.drapes.get(`0:${Math.floor(x / S)}:${Math.floor(z / S)}`)?.water ?? null; }
   hasAerial(x,z){
     const S=LEVELS[0].size,k=`0:${Math.floor(x/S)}:${Math.floor(z/S)}`;
     return this.drapes.get(k)?.aerial==='ok';
@@ -231,7 +233,7 @@ export class Terrain {
           let glow = null; if (res.glow) { glow = new THREE.Texture(res.glow); glow.flipY = false; glow.colorSpace = THREE.SRGBColorSpace; glow.anisotropy = 4; glow.needsUpdate = true; }
           const bare = drapeMaterial(tex, glow); if (glow && res.sea) bare.userData.seaMask = true; const mat = this._withSea(bare);
           this._dropDrape(key);
-          this.drapes.set(key, { tex, glow, mat, bitmap: res.bitmap, glowBitmap: res.glow, places: res.places,aerial:res.aerial, canopy: res.canopy ? { ...res.canopy, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size } : job.canopy, retryAt: res.partial ? Date.now()+45000 : 0 }); this.chunks.get(key).material = mat; this.stats.drapes++; if (res.canopy) this.canopyVersion = (this.canopyVersion ?? 0) + 1;
+          this.drapes.set(key, { tex, glow, mat, bitmap: res.bitmap, glowBitmap: res.glow, places: res.places,aerial:res.aerial, water: res.water, canopy: res.canopy ? { ...res.canopy, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size } : job.canopy, retryAt: res.partial ? Date.now()+45000 : 0 }); this.chunks.get(key).material = mat; this.stats.drapes++; if (res.canopy) this.canopyVersion = (this.canopyVersion ?? 0) + 1;
         })
         .catch(() => { if (this.drapes.get(key)===job && this.chunks.has(key)) { const {loading,...kept}=job;this.drapes.set(key,{...kept,retryAt:Date.now()+(PC_FAST?12000:45000)});this.stats.drapeFailed++; } })
         .finally(() => { if(this.frame===frame)this.drapeInflight--; });

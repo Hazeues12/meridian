@@ -40,3 +40,11 @@ test('haze is measured on hazy photos only', () => { const clear = picture(20, (
 test('the near photo follows the hero, waits while he is fast or high, and clears on a new frame', async () => {
   const asked = []; const n = new NearPhoto(async (j) => { asked.push(j); throw Error('none'); }, () => 'us'); n.update(0.1, 0, 0, 2000, 0); n.update(0.1, 0, 0, 10, 300); assert.equal(asked.length, 0); n.update(0.1, 0, 0, 10, 0); assert.equal(asked.length, 1); assert.equal(asked[0].x0, -256); await new Promise((r) => setTimeout(r, 0)); n.update(0.1, 0, 0, 10, 0); assert.equal(asked.length, 1, 'waits after a failure'); n.clear(); assert.equal(NEAR_BOX.value.w, 0);
 });
+
+test('a rebuilt block keeps its roof photo, one arriving late goes to the new block, and a dropped block frees it', async () => {
+  const { City } = await import('../src/world/city.js'); const shut = [], mk = (n) => ({ n, bMesh: { material: 'plain' }, detail: 0, group: { traverse() {}, children: [] } }), photo = (n) => ({ width: 8, close: () => shut.push(n) });
+  const f = { group: { add() {}, remove() {} }, stats: { cells: 0 }, renderVersion: 0, falling: [], index: { alive: {} }, matB: 'plain', _wearRoof(m, roof) { m.material = roof; } }; for (const k of ['_publishCell', '_dropCell', '_putRoof', '_roofPhoto']) f[k] = City.prototype[k]; f.matB = { dispose() {} };
+  let give; f.roofJob = () => new Promise((r) => (give = r)); const rec = { b: { x0: 0, z0: 0, x1: 10, z1: 10 }, cell: null }, a = mk('a'), b = mk('b'), c = mk('c'); for (const q of [a, b, c]) q.bMesh.material = f.matB; f._wearRoof = (m, roof) => { m.roof = roof; };
+  f._publishCell(rec, a); f._roofPhoto(rec); f._publishCell(rec, b); give(photo('one')); await new Promise((r) => setTimeout(r, 0)); assert.ok(b.roofTex, 'the new block got the late photo'); assert.equal(f.roofBusy, 0);
+  f._publishCell(rec, c); assert.equal(c.roofTex, b.roofTex ?? c.roofTex); assert.ok(c.bMesh.roof); assert.deepEqual(shut, []); f._dropCell(rec); assert.deepEqual(shut, ['one']);
+});

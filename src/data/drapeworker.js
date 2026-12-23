@@ -205,6 +205,18 @@ async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64, base = n
   return ok >= n * 0.7 && !(opens.length && part < 0.6) ? 'ok' : 'partial'; // the sharp photo is still owed: painted again in a while
 }
 let aerialRetry = 0;
+const WATER_KIND = { river: 'river', canal: 'river', dock: 'river', ocean: 'sea', bay: 'sea', lake: 'lake', pond: 'lake', reservoir: 'lake' };
+/** The colour of the mapped water in the photo of this square, by kind: { river: [r, g, b] 0-255, ... }. Shores and bridges are left out by shrinking the outline. */
+function waterTones(photo, tiles, frame, x0, z0, S) {
+  const N = 160, k = N / S, c = new OffscreenCanvas(N, N), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(photo, 0, 0, N, N); const P = g.getImageData(0, 0, N, N).data, out = {}; let any = false;
+  for (const kind of ['river', 'sea', 'lake']) {
+    g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, N, N); g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 2.6; let n = 0; const paths = [];
+    for (const t of tiles) { const L = t.vt.layers.water; if (!L) continue; const a = frame.toLocal(...tileXY2LL(t.z, t.x, t.y, 0, 0).reverse()), b = frame.toLocal(...tileXY2LL(t.z, t.x, t.y, 4096, 4096).reverse()), w = (b.x - a.x) / 4096 * k, h = (b.z - a.z) / 4096 * k; for (let i = 0; i < L.length; i++) { const f = L.feature(i); if (f.type !== 3 || f.properties.brunnel === 'tunnel' || WATER_KIND[f.properties.class] !== kind) continue; g.beginPath(); for (const r of f.loadGeometry()) { r.forEach((q, j) => { const u = (a.x - x0) * k + q.x * w, v = (a.z - z0) * k + q.y * h; j ? g.lineTo(u, v) : g.moveTo(u, v); }); g.closePath(); } g.fill('evenodd'); g.globalCompositeOperation = 'destination-out'; g.stroke(); g.globalCompositeOperation = 'source-over'; n++; } }
+    if (!n) continue; const M = g.getImageData(0, 0, N, N).data, v = [[], [], []]; for (let i = 0; i < M.length; i += 4) if (M[i + 3] > 250 && P[i + 3] > 250) for (let q = 0; q < 3; q++) v[q].push(P[i + q]);
+    if (v[0].length < 14) continue; out[kind] = v.map((q) => { q.sort((x, y) => x - y); return q[Math.floor(q.length * 0.42)]; }); any = true; // a little below the middle: boats and glitter are bright
+  }
+  return any ? out : null;
+}
 function placesOf(tiles, frame, x0, z0, S) {
   const out = []; for (const t of tiles) { const L = t.vt.layers.place; if (L) for (let i = 0; i < L.length; i++) { const f = L.feature(i), p = f.properties; if (!/^(city|town|borough|suburb|village|hamlet)$/.test(p.class) || !(p['name:en'] || p.name)) continue; const g = f.loadGeometry()[0][0], [lon, lat] = tileXY2LL(t.z, t.x, t.y, g.x, g.y), q = frame.toLocal(lat, lon); if (q.x >= x0 && q.x < x0 + S && q.z >= z0 && q.z < z0 + S) out.push({ name: String(p['name:en'] || p.name), cls: p.class, x: q.x, z: q.z }); } } return out;
 }
@@ -240,6 +252,7 @@ self.onmessage = async (e) => {
     const canvas = new OffscreenCanvas(px, px), ctx = canvas.getContext('2d');
     const info = {}, aerial = e.data.aerial ? await paintAerial(ctx, B, frame, x0, z0, S, px, e.data.fast?36:64, base, false, info) : 'none'; // real photos of the ground everywhere on Earth
     const canopy = info.sharp ? canopyOf(ctx.getImageData(0, 0, px, px).data, px, Math.max(1, Math.round(4 * px / S))) : null; if (canopy) canopy.crowns = crownsOf(canopy); // before the map is drawn over it
+    const water = S / px < 9 && (aerial === 'ok' || aerial === 'partial') ? waterTones(canvas, tiles, frame, x0, z0, S) : null;
     if (S / px > 24 && (aerial === 'ok' || aerial === 'partial')) { // haze eats contrast from high up: put it back into the picture itself
       const copy = new OffscreenCanvas(px, px); copy.getContext('2d').drawImage(canvas, 0, 0); ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.55; ctx.drawImage(copy, 0, 0); ctx.restore();
     }
@@ -251,7 +264,7 @@ self.onmessage = async (e) => {
     let glow = e.data.glow ? await paintGlow(tiles, B, frame, x0, z0, S, e.data.glow, base).catch(() => null) : null;
     const sea = !!e.data.sea && tiles.length > 0 && !missing; if (sea) glow = seaMask(glow, tiles, want, zoom, frame, x0, z0, S, e.data.glow);
     const bitmap = canvas.transferToImageBitmap();
-    self.postMessage({ id, bitmap, glow, sea, places: zoom >= 9 && zoom < 14 ? placesOf(tiles, frame, x0, z0, S) : null, drawn, aerial, canopy, partial: missing > 0 || aerial === 'partial' }, [bitmap, ...(glow ? [glow] : []), ...(canopy ? [canopy.a.buffer, canopy.crowns.buffer] : [])]);
+    self.postMessage({ id, bitmap, glow, sea, places: zoom >= 9 && zoom < 14 ? placesOf(tiles, frame, x0, z0, S) : null, drawn, aerial, canopy, water, partial: missing > 0 || aerial === 'partial' }, [bitmap, ...(glow ? [glow] : []), ...(canopy ? [canopy.a.buffer, canopy.crowns.buffer] : [])]);
   } catch (err) {
     self.postMessage({ id, error: String((err && err.message) || err) });
   }

@@ -38,7 +38,7 @@ export const ORTHO = [
   W('be-wa', 19, 1, `Service public de Wallonie (${CC})`, 'https://geoservices.wallonie.be/arcgis/services/IMAGERIE/ORTHO_LAST/MapServer/WmsServer', '0'),
   W('it-to', 19, 1.05, `Regione Toscana (${CC})`, 'https://www502.regione.toscana.it/ows_ofc/com.rt.wms.RTmap/wms?map=owsofc', 'rt_ofc.5k22.32bit'),
   T('nl', 20, 1, `Beeldmateriaal.nl / PDOK (${CC})`, (z, x, y) => `https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_orthoHR/EPSG:3857/${z}/${x}/${y}.jpeg`),
-  T('ch', 20, 1, 'Federal Office of Topography swisstopo', (z, x, y) => `https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/${z}/${x}/${y}.jpeg`),
+  T('ch', 20, 1.12, 'Federal Office of Topography swisstopo', (z, x, y) => `https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/${z}/${x}/${y}.jpeg`),
   T('at', 19, 1, `basemap.at (${CC})`, (z, x, y) => `https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/${z}/${y}/${x}.jpeg`),
   T('cz', 19, 1.14, `ČÚZK (${CC})`, (z, x, y) => `https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/${z}/${y}/${x}`),
   T('ee', 18, 1.08, 'Estonian Land Board (Maa-amet)', (z, x, y) => `https://tiles.maaamet.ee/tm/tms/1.0.0/foto@GMC/${z}/${x}/${2 ** z - 1 - y}.png`),
