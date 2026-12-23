@@ -12,13 +12,16 @@ def hexc(h):
 def tame(c):  # tags are often pure named colours: pull them toward what paint and weather leave
     r, g, b = c; l = .3 * r + .59 * g + .11 * b; mx, mn = max(c), min(c); s = mx - mn; k = min(1, 92 / s) if s else 1; o = [l + (v - l) * k for v in c]; l2 = min(226, max(62, l)); return [min(236, max(30, v + l2 - l)) for v in o]
 ROOF = {'roof_tiles': [[164, 92, 66], [148, 80, 60], [178, 108, 80], [130, 76, 62]], 'slate': [[84, 88, 96], [98, 102, 108]], 'metal': [[150, 156, 160], [126, 132, 136], [112, 86, 74]], 'copper': [[104, 142, 128]], 'concrete': [[168, 166, 158], [150, 148, 142]], 'gravel': [[150, 146, 138]], 'tar_paper': [[84, 84, 86], [100, 98, 98]], 'thatch': [[150, 126, 86]], 'eternit': [[150, 148, 142]], 'grass': [[108, 128, 80]], 'wood': [[116, 92, 70]], 'glass': [[122, 146, 164]], 'plastic': [[170, 170, 168]]}
+def bare(y, x):  # is a 'brick' tag likely to be brick you can see? In central and southern Europe, the Near East and Asia it mostly means brick under plaster
+    if -12 < x < 8 and y > 49.4 or 8 <= x < 16 and y > 52.6 or x < -30 or y < 0 and x > 110 or -20 < y < 6 and 28 < x < 42: return 1
+    return .45 if 16 <= x < 32 and y > 53 else .12
 def gather(col, mat, table, us_rule):
     fine, coarse = collections.defaultdict(list), collections.defaultdict(list)
     for line in open(sys.argv[1]):
         w, s, e, n, tot, d = json.loads(line)
         if e - w > 3 or n - s > 3: continue
         it = [(tame(c), k ** .8) for v, k in d.get(col, []) if (c := hexc(v))]; us = us_rule and 24 < s < 49.5 and -125 < w < -66
-        for v, k in d.get(mat, []): m = PAINTED if us and v in ('concrete', 'cement_block', 'stucco', 'plaster') else table.get(v, []); it += [(c, (.15 if table is MAT and v in ('glass', 'metal') else .75) * k ** .8 / len(m)) for c in m]  # glass and metal are tagged on showpieces
+        for v, k in d.get(mat, []): m = PAINTED if us and v in ('concrete', 'cement_block', 'stucco', 'plaster') else table.get(v, []); it += [(c, (.15 if table is MAT and v in ('glass', 'metal') else .75 * bare((s + n) / 2, (w + e) / 2) if v == 'brick' else .75) * k ** .8 / len(m)) for c in m]  # glass and metal are tagged on showpieces
         if not it: continue
         y, x = (s + n) / 2, (w + e) / 2; coarse[math.floor(y / 2), math.floor(x / 2)] += it
         if e - w < .6 and n - s < .6: fine[math.floor(y * 4), math.floor(x * 4)] += it
@@ -37,6 +40,6 @@ for name, col, mat, table, us in [('WALL', 'facade_color', 'facade_material', MA
     fine, coarse = gather(col, mat, table, us); F = {k: pal(v) for k, v in fine.items() if WG(v) >= 45}; K = {k: pal(v) for k, v in coarse.items() if WG(v) >= 14}
     for tag, T in (('FINE', F), ('COARSE', K)): js += f'export const {name}_{tag} = ' + json.dumps({f'{a},{b}': enc(p) for (a, b), p in sorted(T.items())}, separators=(',', ':')) + ';\n'
     print(name, len(F), 'fine', len(K), 'coarse')
-    for n, y, x in [('London', 51.5, -.12), ('Miami', 25.77, -80.2), ('Cairo', 30.05, 31.24), ('Mumbai', 19, 72.85), ('Tokyo', 35.68, 139.7), ('Oslo', 59.91, 10.75), ('Lima', -12.05, -77.04), ('Rome', 41.9, 12.5), ('Moscow', 55.75, 37.6), ('SaoPaulo', -23.55, -46.63), ('Lagos', 6.5, 3.4), ('Beijing', 39.9, 116.4), ('Santorini', 36.42, 25.43)]:
+    for n, y, x in [('London', 51.5, -.12), ('Miami', 25.77, -80.2), ('Cairo', 30.05, 31.24), ('Mumbai', 19, 72.85), ('Tokyo', 35.68, 139.7), ('Oslo', 59.91, 10.75), ('Lima', -12.05, -77.04), ('Rome', 41.9, 12.5), ('Moscow', 55.75, 37.6), ('SaoPaulo', -23.55, -46.63), ('Lagos', 6.5, 3.4), ('Beijing', 39.9, 116.4), ('Santorini', 36.42, 25.43), ('Vienna', 48.2, 16.37), ('Kyoto', 35, 135.77), ('Prague', 50.08, 14.42), ('Seville', 37.39, -5.99)]:
         k = (math.floor(y * 4), math.floor(x * 4)); print(' ', n, 'fine' if k in F else 'coarse', (F.get(k) or K.get((math.floor(y / 2), math.floor(x / 2))) or ['none'])[::2])
 open('src/data/walls-data.js', 'w').write(js); print(len(js), 'bytes')
