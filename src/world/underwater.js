@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { localDiveFauna,waterPalette,AQUATIC_NAMES } from '../data/aquatic-habitats.js';
 import { DiveTransition } from './dive-transition.js';
-import { oceanSwell,SURFACE_SWELL_GLSL } from './water.js';
+import { oceanSwell, TIDE,SURFACE_SWELL_GLSL } from './water.js';
 import { waterColumn,immersed } from './water-column.js';
 import { diveOptics } from './dive-optics.js';
 import { aquaticAssets,makeAquaticRig,poseAquatic } from './aquatic-models.js';
@@ -219,7 +219,7 @@ export class UnderwaterWorld {
   const cam=camera.position??camera;
   this.t+=dt;
   const w=waterColumn(env,cam.x,cam.z);
-  const wave=w?.type==='sea'?oceanSwell(cam.x,cam.z,water.time,water.roughness).height*.80:0;
+  const wave=w?.type==='sea'?(oceanSwell(cam.x,cam.z,water.time,water.roughness).height-TIDE.value)*.80:0;
   const d=w?w.surface+wave-cam.y:0;
   this.transition.step(dt,{signedDepth:w?d:null,force:fs.vy});
   const blend=this.transition.blend;

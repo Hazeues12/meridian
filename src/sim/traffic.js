@@ -473,7 +473,7 @@ export class Traffic {
       if(this.flow&&this.cars.length>this.carTarget*.55&&Math.hypot(a.x-hx,a.z-hz)<65)continue;
       if(this.trucks)a.truck=this.rng()<this.trucks[v];
       if(!a.truck&&c<=2&&this.busShare)a.bus=this.rng()<this.busShare[v];
-      if(!a.truck&&!a.bus&&this.stopRoads?.has(this.segPoly[v]))a.bus=this.rng()<.12;
+      if(!a.truck&&!a.bus&&this.stopRoads?.has(this.segPoly[v]))a.bus=this.rng()<(this.busChance??.12);
       if(!a.bus&&!a.truck&&this.truckRoads?.has(this.segPoly[v]))a.truck=this.rng()<.09;
       if(this.speedLimit&&this.speedLimit[v]>0){a.base=this.speedLimit[v]*(.8+this.rng()*.25);a.speed=a.base*.8;a.target=a.base;}
       // Use actual heading/vertical separation, keeping ordinary moving vehicles from spawning inside each other.

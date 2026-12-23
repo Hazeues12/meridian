@@ -1,6 +1,6 @@
 // Underground railways as their operators publish them (data/local/metro.json, baked from GTFS by tools/bake-metro.py): which lines call at a station, where
-// the track runs, how long each hop takes and how many trains leave in each hour. Trains are spaced evenly inside the hour, so the number per hour is the
-// published one and the minute is not. Where no timetable is packed, a line is guessed from the stations on the map, and says so.
+// the track runs, how long each hop takes and how many trains leave in each hour. The minute each train sets out is the published one for an ordinary
+// weekday; the calls after it follow the published running times. Where no timetable is packed, a line is guessed from the stations on the map, and says so.
 import { rush } from './transit.js';
 const RAD = Math.PI / 180, dist = (a, b, c, d) => Math.hypot((a - c) * 111320, (b - d) * 111320 * Math.cos(a * RAD));
 /** Google's polyline text to [lat, lon] pairs. */
@@ -24,10 +24,14 @@ export class MetroNet {
   /** Seconds after leaving the first station that a train is at stop k. */
   offset(p, k) { let t = 0; for (let i = 0; i < k; i++) t += p[3][i]; return t; }
   /** The next trains at stop k of a service: seconds from `now` (seconds of the day). */
-  next(sv, now, n = 2) { const c = sv.p[4], off = this.offset(sv.p, sv.k), shift = ((sv.n * 37) % 100) / 100; return departures(c, now - off, n, shift); }
+  next(sv, now, n = 2) { if (typeof sv.p[4] === 'string') return nextRuns((sv.p.go ??= unpackMinutes(sv.p[4])), now - this.offset(sv.p, sv.k), n); const c = sv.p[4], off = this.offset(sv.p, sv.k), shift = ((sv.n * 37) % 100) / 100; return departures(c, now - off, n, shift); }
   /** The board for a station: the soonest trains, one entry each: { ...service, wait }. */
   board(sys, i, now, n = 6) { const out = []; for (const sv of this.services(sys, i)) for (const w of this.next(sv, now, 3)) out.push({ ...sv, wait: w }); return out.sort((a, b) => a.wait - b.wait).slice(0, n); }
 }
+/** Start minutes from their packed text (tools/bake-metro.py). */
+export function unpackMinutes(s) { const out = []; let w = 0; for (const c of s) { if (c === '~') { w += 84; continue; } w += c.charCodeAt(0) - 40; out.push(w); } return out; }
+/** Seconds from t until each of the next n runs that set out at the minutes in `go`, round the clock. */
+export function nextRuns(go, t, n = 2) { const out = []; if (!go.length) return out; const day = 86400; t = ((t % day) + day) % day; let i = go.findIndex((m) => m * 60 >= t), d = 0; if (i < 0) { i = 0; d = day; } while (out.length < n) { out.push(go[i] * 60 + d - t); if (++i >= go.length) { i = 0; d += day; } } return out; }
 /** The next n departures when c[h] trains leave in hour h, evenly spaced; seconds from t. shift 0..1 keeps lines out of step. */
 export function departures(c, t, n = 2, shift = 0.5) {
   const out = [], day = 86400; let h = Math.floor(t / 3600), guard = 0; while (out.length < n && guard++ < 50) { const k = c[((h % 24) + 24) % 24]; for (let i = 0; i < k && out.length < n; i++) { const at = h * 3600 + ((i + shift) / k) * 3600; if (at >= t) out.push(at - t); } h++; } void day; return out;

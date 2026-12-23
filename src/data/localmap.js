@@ -67,3 +67,5 @@ export async function localDensity(B, base) {
   const cell = (i, j) => { const x = Math.floor((((i / POP_N) % 288) + 288) % 288), y = Math.floor(j / POP_N), d = pops.get(y * 288 + x); return d ? 2 ** (d[(j - y * POP_N) * POP_N + (((i % POP_N) + POP_N) % POP_N)] / 12) - 1 : 0; };
   return (lat, lon) => { const u = (lon + 180) * 120 - 0.5, v = (90 - lat) * 120 - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j; return (cell(i, j) * (1 - a) + cell(i + 1, j) * a) * (1 - b) + (cell(i, j + 1) * (1 - a) + cell(i + 1, j + 1) * a) * b; };
 }
+/** Any other packed, deflated file beside the page. */
+export const packed = async (name, base) => inflate(await get(new URL(name, base)));

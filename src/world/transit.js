@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { planStops, busLimit, offRoad, routeOf, rush } from '../sim/transit.js';
+import { BusTimes, busCity, waitWords } from '../sim/bus-times.js';
+import cities from '../data/local/bus.json' with { type: 'json' };
 import { regionAt } from '../data/world-regions.js';
 const box = (w, h, d, x, y, z, c) => { const g = new THREE.BoxGeometry(w, h, d).toNonIndexed().translate(x, y, z), k = new THREE.Color(c), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([k.r, k.g, k.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g; };
 // local axes: -z is the way the bus drives, +x is away from the road
@@ -15,18 +17,21 @@ export class Transit {
     this.g = g; this.low = low; this.stops = []; this.doors = []; this.wait = []; this.t = 0; this.root = new THREE.Group(); this.root.name = 'Transit'; g.scene.add(this.root); this.o = new THREE.Object3D(); this.signs = []; const m = new THREE.MeshLambertMaterial({ vertexColors: true }), M = (geo, n) => { const i = new THREE.InstancedMesh(geo, m, n); i.count = 0; i.frustumCulled = false; i.castShadow = !low; i.receiveShadow = true; this.root.add(i); return i; };
     this.pole = M(pole(), 48); this.shelter = M(shelter(), 48); this.stairs = M(stairs(), 12); this.max = low ? 12 : 34; this.boarded = 0;
   }
-  reset() { this.stops = []; this.doors = []; this.wait = []; this.at = null; for (const m of [this.pole, this.shelter, this.stairs]) m.count = 0; this._signs([]); }
+  reset() { this.stops = []; this.doors = []; this.wait = []; this.at = null; if (this.panel) this.panel.visible = false; for (const m of [this.pole, this.shelter, this.stairs]) m.count = 0; this._signs([]); }
+  get credits() { return cities.C; }
   /** Where a commute can start: [{ x, z, name, kind }]. */
   places() { const out = this.stops.map((q) => (q.place ??= { x: q.x, z: q.z, name: q.name || 'the bus stop', kind: 'bus', q })); for (const d of this.doors) out.push((d.place ??= { x: d.x, z: d.z, name: d.name, kind: 'metro' })); for (const p of this.g.trains?.plats ?? []) out.push((p.place ??= { x: p.mid[0], z: p.mid[2], name: p.name, kind: p.kind === 4 ? 'tram' : 'train', p })); return out; }
   _plan() {
     const g = this.g, f = g.fs, T = g.traffic, ll = g.frame.toLL(f.x, f.z), reg = regionAt(ll.lat, ll.lon), B = g.buildings, mapped = [], sts = [], seen = new Set(), gy = (x, z) => g.terrain.surfaceAt(x, z), clear = (x, z) => B.containsAt(x, gy(x, z) + 1.2, z) < 0;
     for (const r of g.city.recs.values()) { if (!r.b || Math.hypot(r.b.cx - f.x, r.b.cz - f.z) > 520 + r.b.r) continue; mapped.push(...(r.tile.stops ?? [])); for (const q of r.tile.stations ?? []) if ((q.sub === 'subway' || q.sub === 'station') && !seen.has(q.name)) { seen.add(q.name); sts.push(q); } }
     for (const s of g.metro?.net.near(ll.lat, ll.lon, 480) ?? []) { const q = g.frame.toLocal(s.lat, s.lon); if (!sts.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < 170) && !(g.trains?.plats ?? []).some((o) => Math.hypot(o.mid[0] - q.x, o.mid[2] - q.z) < 170)) sts.push({ name: s.name, x: q.x, z: q.z, sub: 'subway' }); } // stations the timetables know and the map tile does not
+    const real = this.times?.near(ll.lat, ll.lon, 460).map((m) => ({ ...m, ...g.frame.toLocal(m.lat, m.lon) })) ?? []; if (real.length) { mapped.length = 0; mapped.push(...real); } // the operator's own stops, where they are known
     const dens = g.populationDensity?.(ll.lat, ll.lon) || 500, side = reg.side ?? 1; this.region = reg; this.stops = planStops(T, mapped, f.x, f.z, { side, cap: this.low ? 20 : 44, urban: dens > 1800, clear }); this.mapped = this.stops.filter((q) => !q.est).length;
-    for (const q of this.stops) { q.y = gy(q.x, q.z); q.route = routeOf(T.roadNames?.[T.segPoly[q.v]] ?? '', q.seed); q.sheltered = q.cls <= 4 && q.seed % 3 !== 0; }
+    for (const q of this.stops) { q.y = gy(q.x, q.z); { const at = this.times && !q.est && real.find((m) => m.name === q.name && Math.hypot(m.x - q.x, m.z - q.z) < 45); q.pub = at ? at.i : null; } q.route = q.pub != null ? this.times.routesAt(q.pub).slice(0, 6).join(' ') : routeOf(T.roadNames?.[T.segPoly[q.v]] ?? '', q.seed); q.sheltered = q.cls <= 4 && q.seed % 3 !== 0; }
     const lines = g.trains?.plats ?? []; this.doors = []; for (const s of sts) { if (this.doors.length >= 12 || Math.hypot(s.x - f.x, s.z - f.z) > 480 || lines.some((p) => p.name === s.name || Math.hypot(p.mid[0] - s.x, p.mid[2] - s.z) < 90)) continue; const e = T.towardRoad?.(s.x, s.z), q = this._door(T, s.x, s.z, side, clear); if (q) this.doors.push({ ...q, y: gy(q.x, q.z), name: s.name }); void e; }
     const O = this.o, put = (mesh, k, q) => { O.position.set(q.x, q.y, q.z); O.rotation.set(0, Math.atan2(-q.hx, -q.hz), 0); O.scale.set(side < 0 && mesh !== this.stairs ? -1 : 1, 1, 1); O.updateMatrix(); mesh.setMatrixAt(k, O.matrix); }; let a = 0, b = 0, c = 0; for (const q of this.stops) { put(this.pole, a++, q); if (q.sheltered) put(this.shelter, b++, q); } for (const q of this.doors) put(this.stairs, c++, q); this.pole.count = a; this.shelter.count = b; this.stairs.count = c; for (const m of [this.pole, this.shelter, this.stairs]) m.instanceMatrix.needsUpdate = true;
     this._signs([...this.doors.map((q) => [q, q.name, true]), ...this.stops.filter((q) => q.d < 160).map((q) => [q, `${q.route}  ${q.name}`, false])].slice(0, this.low ? 5 : 12));
+    T.busChance = this.times && this.stops.some((q) => q.pub != null) ? 0.03 : undefined; // where the timetable is known, its own buses come
     T.busStops = this.stops; T.stopRoads = new Set(this.stops.map((q) => T.segPoly[q.v])); T.busLimit = (car) => busLimit(this.stops, car, (q) => this._bus(q)); for (const w of this.wait) if (w.goal === 'errand') w.a.v = this._any(T); else if (w.stop) { const n = this.stops.find((q) => Math.hypot(q.x - w.stop.x, q.z - w.stop.z) < 6); if (n) { w.stop = n; w.a.v = n.v; w.a.u = n.u; w.a.dir = n.dir; } else w.goal = 'free'; } else w.a.v = this._any(T);
     this.at = { x: f.x, z: f.z, T, n: mapped.length + lines.length, b: B.count };
   }
@@ -70,9 +75,27 @@ export class Transit {
     for (const [q, p, n] of pick) { if (this.wait.filter((w) => (q ? w.stop === q : w.plat === p) && w.goal === 'wait').length >= n) continue; const a = this._new(q?.v); if (a) this._stand({ a, stop: q, plat: p }); break; }
     const d = this.doors[Math.floor(performance.now() / 900) % (this.doors.length || 1)]; if (d?.v != null && near(d.x, d.z) < 140 && Math.random() < r * 0.7 && T.peds.length < T.maxPeds) { const a = T.spawn('ped', d.v); T._place(a, d.v, d.u, d.dir); g.town?.people.bind(a); T.peds.push(a); } // up the stairs
   }
+  /** The operator's timetable for the city we are in, fetched once. */
+  _timetable(ll) {
+    const c = busCity(cities, ll.lat, ll.lon); if (!c) { this.times = null; this.city = null; return; } if (this.city === c[0]) return; this.city = c[0]; this.times = null; const base = this.g.areaNet?.base; if (!base && !this.fetchBus) return;
+    (this.fetchBus ? this.fetchBus(c[1]) : fetch(new URL('bus/' + c[1], base)).then(async (r) => { if (!r.ok) throw Error(r.status); return new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).json(); })).then((j) => { if (this.city === c[0]) { this.times = new BusTimes(j, c[0]); this.at = null; } }).catch(() => { setTimeout(() => { if (this.city === c[0]) this.city = null; }, 60000); });
+  }
+  /** What is due at the stop the hero is beside: a lit board, and the bus itself when its time comes. */
+  _due() {
+    const g = this.g, f = g.fs, T = g.traffic, now = g.clock.hour * 3600; let best = null; if (!this.times) { if (this.panel) this.panel.visible = false; this.nextUp = null; return; } for (const q of this.stops) { if (q.pub == null) continue; const d = Math.hypot(q.x - f.x, q.z - f.z); if (d < 210) { const b = this.times.next(q.pub, now, 1)[0]; if (b && b.wait < 14) this._send(q, b, T); } if (d < 60 && (!best || d < best.d)) best = { q, d }; }
+    if (!best) { if (this.panel) this.panel.visible = false; this.nextUp = null; return; } const q = best.q, rows = this.times.next(q.pub, now, 4); this.nextUp = { stop: q.name, rows }; if (typeof document === 'undefined') return;
+    if (!this.panel) { const c = document.createElement('canvas'); c.width = 512; c.height = 232; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; this.panel = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.68), new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide })); this.panel.userData = { c, t }; this.root.add(this.panel); } const { c, t } = this.panel.userData, x = c.getContext('2d'); x.fillStyle = '#0b0d10'; x.fillRect(0, 0, 512, 232); x.font = '600 26px system-ui,sans-serif'; x.fillStyle = '#e9edf2'; x.fillText(q.name.slice(0, 32), 14, 34, 484); x.fillStyle = '#ffb52e'; x.font = '600 30px ui-monospace,monospace'; rows.forEach((r, k) => { const y = 82 + k * 42; x.textAlign = 'left'; x.fillText(r.route, 14, y, 92); x.fillText(r.to, 116, y, 276); x.textAlign = 'right'; x.fillText(waitWords(r.wait), 498, y, 98); }); x.textAlign = 'left'; t.needsUpdate = true;
+    const e = this.region?.side ?? 1; this.panel.visible = true; this.panel.position.set(q.x - q.hx * 0.05, q.y + 1.95, q.z - q.hz * 0.05); this.panel.rotation.y = Math.atan2(-q.hx, -q.hz); this.panel.scale.x = 1; void e;
+  }
+  /** A published run is due: if no bus is on its way in, one comes round from up the road. */
+  _send(q, b, T) {
+    const key = q.pub + ':' + b.id; if (this.sent?.has(key)) return; (this.sent ??= new Set()).add(key); if (this.sent.size > 400) this.sent = new Set([key]); if (b.tram || T.cars.some((a) => a.bus && a.speed > 0 && a.hx * q.hx + a.hz * q.hz > 0.7 && Math.hypot(a.x - q.x, a.z - q.z) < 90 && (q.x - a.x) * q.hx + (q.z - a.z) * q.hz > 0)) return;
+    let v = q.v, u = q.u, left = 95; const p = T.segPoly[v], L = (k) => Math.hypot(T.rv[2 * k + 2] - T.rv[2 * k], T.rv[2 * k + 3] - T.rv[2 * k + 1]); for (;;) { const have = (q.dir > 0 ? u : 1 - u) * L(v); if (have >= left) { u += (q.dir > 0 ? -1 : 1) * (left / L(v)); break; } left -= have; const w = v - q.dir; if (T.segPoly[w] !== p) { u = q.dir > 0 ? 0.02 : 0.98; break; } v = w; u = q.dir > 0 ? 1 : 0; }
+    const a = T.spawn('car', v); T._place(a, v, u, q.dir); a.bus = true; a.truck = false; a.car = null; a.line = b.route; a.lineTo = b.to; const f = this.g.fs; if (Math.hypot(a.x - f.x, a.z - f.z) < 28 || T.cars.some((o) => !o.gone && Math.hypot(o.x - a.x, o.z - a.z) < 11)) return; T.cars.push(a); this.came = (this.came ?? 0) + 1;
+  }
   update(dt) {
     const g = this.g, f = g.fs, above = g.camera.position.y - g.terrain.surfaceAt(f.x, f.z), show = !g.space?.active && !g.underwater?.active && !g.interior?.active && !g.tunnels?.under && above < 500 && !!g.traffic; this.root.visible = show; if (!show || Math.hypot(f.vx, f.vz) > 260) return;
-    if ((this.t -= dt) <= 0) { this.t = 1.3; const a = this.at; if (!a || a.T !== g.traffic || Math.hypot(a.x - f.x, a.z - f.z) > 130 || a.b !== g.buildings.count && performance.now() - this.when > 5000) { this._plan(); this.when = performance.now(); } } this._people(dt);
+    if ((this.t -= dt) <= 0) { this.t = 1.3; this._timetable(g.frame.toLL(f.x, f.z)); this._due(); const a = this.at; if (!a || a.T !== g.traffic || Math.hypot(a.x - f.x, a.z - f.z) > 130 || a.b !== g.buildings.count && performance.now() - this.when > 5000) { this._plan(); this.when = performance.now(); } } this._people(dt);
   }
   /** How far along the platform someone stands. */
   _along(p, w) { const a = p.at(-p.hl, 0), b = p.at(p.hl, 0), dx = b[0] - a[0], dz = b[2] - a[2], q = dx * dx + dz * dz || 1; return -p.hl + 2 * p.hl * Math.max(0, Math.min(1, ((w.x - a[0]) * dx + (w.z - a[2]) * dz) / q)); }

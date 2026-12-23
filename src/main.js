@@ -8,6 +8,8 @@ import {CHICAGO_RUN,rescueDeckAt} from './sim/chicago-run.js';
 import {StreetKit} from './world/street-kit.js';
 import {HighwaySigns} from './world/highway-signs.js';
 import { TownLife } from './game/townlife.js';
+import { SeaCities } from './world/sea-cities.js';
+import { Japan } from './world/japan.js';
 import { Suburbs } from './world/suburbs.js'; import { carves, deckFloor } from './world/bridge-deck.js'; import { BridgeBreak } from './world/bridge-break.js'; import { halfWidth, chainBridges } from './world/citygeo.js';
 import { Forest } from './world/forest.js';
 import { OceanLife } from './world/ocean-life.js';
@@ -22,7 +24,7 @@ import { UnderwaterWorld } from './world/underwater.js';
 import { MarineView } from './world/marine.js';
 import { ShoreLife } from './world/shore-life.js';
 import { WaterShelf } from './world/water-shelf.js';
-import { WaterSurface } from './world/water.js';
+import { WaterSurface, TIDE } from './world/water.js';
 import { legacyWater } from './data/water-types.js';
 import {regionAt,WORLD_HUBS} from './data/world-regions.js';
 import { ShippingView } from './world/shipping.js';
@@ -119,7 +121,7 @@ import { CrashWatch } from './core/crashwatch.js';
 import { Space } from './space/space.js';
 import { Landmarks } from './world/landmarks.js';
 import { Secrets } from './sim/secrets.js';
-import { SeaState, flowVector } from './sim/seastate.js';
+import { SeaState, flowVector , moonTide, seaLevel } from './sim/seastate.js';
 import { Nav } from './sim/nav.js';
 import { Training } from './sim/training.js';
 import { TouchControls } from './ui/touch.js';
@@ -281,14 +283,14 @@ export class Game {
             source:survey.label,flow:riverMap?.flow};
         }
         const ocean=this.hf.oceanColumn(ll.lat,ll.lon);
-        if(ocean)return ocean;
+        if(ocean){const t=ocean.type==='sea'?TIDE.value:0;return !t?ocean:ocean.bed>t-.05?null:{...ocean,surface:t};} // the tide; a bed it has left is dry ground
         const mapped=riverMap??lookup();
         const nominalRiver=mapped?.type==='river'?chicagoRiverLevel(ll.lat,ll.lon):null;
         if(nominalRiver!=null)return {...mapped,surface:nominalRiver,bed:nominalRiver-(mapped.surface-mapped.bed)};
         return mapped;
       },
       waterDrift: () => { const c=this.seaState?.now?.current,q=c?flowVector(c.v,c.to):[0,0]; return [(this.weather?.wind.x*.048||0)+q[0],(this.weather?.wind.z*.048||0)+q[1]]; }, // the wind, and the real current where the sea has one
-      groundAt: (x, z) => this.tunnels?.floorAt(x, z) ?? this.tunnels?.cutAt(x, z) ?? this.terrain.groundAt(x, z), heroDeckAt:(...p)=>this.tunnels?.inside?null:rescueDeckAt(this._bridgeSite,...p)??dusableWalkAt(this.dusable?.layout,...p)??riverwalkFloor(this.riverwalk?.rows,...p)??this._deck(...p), roadDeckAt: (...p) => this.tunnels?.inside ? null : this.traffic?.deckAt(...p), buildings: this.buildings, get buildingsActive() { return !self.tunnels?.inside; },
+      groundAt: (x, z) => this.tunnels?.floorAt(x, z) ?? this.tunnels?.cutAt(x, z) ?? this._shoreGround(x, z), heroDeckAt:(...p)=>this.tunnels?.inside?null:rescueDeckAt(this._bridgeSite,...p)??dusableWalkAt(this.dusable?.layout,...p)??riverwalkFloor(this.riverwalk?.rows,...p)??this._deck(...p), roadDeckAt: (...p) => this.tunnels?.inside ? null : this.traffic?.deckAt(...p), buildings: this.buildings, get buildingsActive() { return !self.tunnels?.inside; },
       wallResist: (i) => wallResistance(this.buildings.top[i] - this.buildings.base[i], footprintArea(this.buildings, i)),
       holeAt: (x, y, z) => this.city.holeAt(x, y, z), // a hole you already made: fly back through it freely
     };
@@ -308,7 +310,7 @@ export class Game {
     this.bus = createBus();
     this.fx = new Particles(this.scene); this.bolts = new Bolts(this.scene); this.beam = new Beam(this.scene);
     this.physics = new Physics(this.env, (e) => this.powers.onImpact(e));
-    const keyOf = (i) => { const k = this.stream.keyOf(i)??this.airportTerminals?.keyOf(i); if (k) this.destroyed.add(k); return k; };
+    const keyOf = (i) => { const k = this.stream.keyOf(i)??this.airportTerminals?.keyOf(i)??this.japan?.keyOf(i); if (k) this.destroyed.add(k); return k; };
     const fallen = makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf, debris: () => this.debris, onUnsupported: (j, info) => this.damage.collapse(j, [info.x, this.buildings.bot[j], info.z], info.push) }); this.damage = new DamageModel(this.buildings, (info) => { if (!this.bridges?.broke(info)) fallen(info); });
     this.debris = new Debris({ scene: this.scene, index: this.buildings, groundAt, damage: this.damage, physics: this.physics, fx: this.fx, bus: this.bus, peds: () => this.traffic?.peds || [] });
     this.debris.world.env.windAt=this.env.windAt;this.debris.world.env.coastalAt=this.env.coastalAt;
@@ -322,7 +324,7 @@ export class Game {
         if (mass > limit) { this.ui?.toast(`Too heavy: about ${t(mass)}. You can lift ${t(limit)} right now.`, 3); return null; }
         const piece = this.debris.lift(i);
         this.buildings.kill(i); this.city.hide(i); this.city._dropInterior(i);
-        const key = this.stream.keyOf(i), d = this.state.world.destroyed || (this.state.world.destroyed = []); if (key != null && !d.includes(key)) d.push(key);
+        const key = this.stream.keyOf(i)??this.japan?.keyOf(i), d = this.state.world.destroyed || (this.state.world.destroyed = []); if (key != null && !d.includes(key)) d.push(key);
         this.fx.emit('dust', [piece.box.p[0], this.buildings.bot[i] + 2, piece.box.p[2]], 50, [0, 4, 0], Math.max(10, piece.box.r * 0.6));
         this.ui?.toast(`Lifted a ${t(mass)} building. Q to throw it.`, 3);
         this.bus.emit('collateral', { by: 'hero', pos: piece.box.p, weight: Math.min(6, 1 + mass / 5e7) });
@@ -333,8 +335,8 @@ export class Game {
     this.stream = new WorldStream({
       frame: this.frame, index: this.buildings, city: this.city, groundAt, elev: this.elev, baked: this.baked, net: this.net, destroyed: this.destroyed, radius: FAR + 600,maxInflight:PC_FAST?3:4,
       detailTileLimit:LIGHT?1250:LOW_POWER?2600:7000,detailResidentLimit:LIGHT?3600:LOW_POWER?9000:42000,
-      onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); for(const q of [r.extra,r.est])if(q)this.damage.forget(q.blk.start,q.blk.n); this.farCity?.nearChanged();this.suburbs?.changed(r.b); },
-      onLoaded: (r) => { this.farCity?.nearChanged();this.suburbs?.changed(r.b); if (r.tile.arrays.r_flag?.includes(1)) for (const d of carves(chainBridges(r.tile.arrays), this.frame, this.hf)) this.hf.addCarve(...d); this._coastTile(r); },
+      onDropped: (r) => { if (r.blk) this.damage.forget(r.blk.start, r.blk.n); for(const q of [r.extra,r.est])if(q)this.damage.forget(q.blk.start,q.blk.n); this.farCity?.nearChanged();this.suburbs?.changed(r.b);this.japan?.changed(); },
+      onLoaded: (r) => { this.farCity?.nearChanged();this.suburbs?.changed(r.b);this.japan?.changed(); if (r.tile.arrays.r_flag?.includes(1)) for (const d of carves(chainBridges(r.tile.arrays), this.frame, this.hf)) this.hf.addCarve(...d); this._coastTile(r); },
       onRoadDetail: () => { if(this._trafficAt)this._trafficAt.n=-1; },
       bakedBox: this.packs.nycLater ? { minLat: 40.65, maxLat: 40.88, minLon: -74.05, maxLon: -73.88 } : null, // hold New York tiles until its pack arrives, so keys stay consistent
     });
@@ -384,8 +386,10 @@ export class Game {
     this.interior = new InteriorMode(this.scene, this.buildings); // walk inside buildings, storey by storey
     this.armor = new ArmorColumn({ scene: this.scene, physics: this.physics, buildings: this.buildings, damage: this.damage, fx: this.fx, bus: this.bus, groundAt }); // runaway armor columns
     this.areaNet = new TileClient(1); this.suburbs = new Suburbs(this, this.areaNet, { low: LOW_POWER, light: LIGHT }); this.forest = new Forest(this, { low: LOW_POWER, light: LIGHT }); // the land between the cities
-    Object.assign(this.stream, { detailReach: LIGHT ? 325 : LOW_POWER ? 1100 : 2600, detailParallel: LOW_POWER ? 1 : 2, onDetail: (r) => this.suburbs.changed(r.b) });
+    Object.assign(this.stream, { detailReach: LIGHT ? 325 : LOW_POWER ? 1100 : 2600, detailParallel: LOW_POWER ? 1 : 2, onDetail: (r) => { this.suburbs.changed(r.b); this.japan.changed(); } });
+    this.japan = new Japan(this, this.areaNet, { low: LOW_POWER, light: LIGHT }); // Japan's surveyed building shapes
     this.ocean = new OceanLife(this.scene, { low: LOW_POWER, light: LIGHT }); this.ocean.reset(this.frame); this.ocean.drawn = (x, z) => (this.terrain.group.visible ? this.terrain.surfaceAt(x, z) : NaN);
+    this.seaCities = new SeaCities(this, { low: LOW_POWER }); // Atlantis, and the ocean hero's own city
     this.town = new TownLife(this); // shops, signs, traffic lights, people and their days
     this.audio = new GameAudio(this); this.streetSound = new StreetSound(this.audio); this.audio.restoreCatalog?.();
     const pushNews = (text) => { this.news.unshift({ t: this.clock.t, text }); if (this.news.length > 8) this.news.length = 8; };
@@ -456,7 +460,7 @@ export class Game {
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.metro?.reset();this.parking?.reset();this.transit?.reset();this.market?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
+    this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.japan?.reset();this.seaCities?.reset();this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.metro?.reset();this.parking?.reset();this.transit?.reset();this.market?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.chase.reset();
@@ -705,6 +709,10 @@ export class Game {
     return best && bd < 1.5 ? `near ${best.name}` : 'open country';
   }
 
+  /** The floor of the open world: the ground, or where the sea is now, whichever the tide has left on top. */
+  _shoreGround(x, z) {
+    const y = this.terrain.groundAt(x, z), t = TIDE.value; if (!t || y > Math.max(0, t)) return y; const ll = this.frame.toLL(x, z), c = this.hf.oceanColumn(ll.lat, ll.lon); return c?.type === 'sea' ? Math.max(c.bed, t) : y;
+  }
   heroLocal() { const h = this.state.hero; const p = this.frame.toLocal(h.lat, h.lon); return { x: p.x, y: h.alt, z: p.z }; }
 
   /** One simulation + render step. dt in real seconds (clamped). */
@@ -734,6 +742,7 @@ export class Game {
       if (r === 'missed') this.ui?.toast('You walked out mid-shift. Miss three and a fixed-hours job lets you go.', 4);
       if (r === 'fired') this.ui?.toast('Fired for vanishing mid-shift.', 4);
     }
+    if (inp.interact && this.fs.depth > 0.5 && !this.space?.active && this.seaCities.use()) inp.interact = false; // a lamp, or someone, under the sea
     this.metro.doze = !!inp.boost; if (inp.interact && !this.interior.active && !this.driving && !this.armor.driving && !this.space?.active && this.metro.use()) inp.interact = false; // the stairs down to the underground, its trains, and back up
     if (inp.interact && !this.interior.active && !this.driving && !this.armor.driving && !this.fs.depth && !this.space?.active && this.trains?.use()) inp.interact = false; // E beside a standing train gets on it, and off it
     if (inp.interact && !this.interior.active && !this.driving) { // E: out of a commandeered vehicle, or into one whose crew bailed
@@ -776,7 +785,7 @@ export class Game {
     this.director.update(dt, fs, inp,{quiet:quietDispatch}); this.rep.tick(dt); this.crises.tick(dt);
     for (const c of this.crises.missionTick(dt, this.state.hero.lat, this.state.hero.lon, this.state.hero.alt ?? this.fs.y)) { this.ui?.toast(`Done in ${c.a}. ${c.resolved ? 'The crisis is defused.' : `Tension there is down to ${Math.round(c.tension)}.`}`, 5); this.news?.unshift?.({ t: this.clock.t, text: `${c.a} / ${c.b}: the hero stepped in` }); }
     { // the fortress: bonuses always; at home, energy refills fast and the companion comes out to meet you
-      const b = this.fortress.bonuses(); this.powers.regenMul = b.regen; this.powers.costMul = b.cost;
+      const b = this.fortress.bonuses(); this.powers.regenMul = b.regen * (this.seaCities?.sim.regen(fs.depth > 0.6) ?? 1); this.powers.costMul = b.cost;
       const at = this.fortressView.update(dt, this.state.fortress, fs, this.frame, (x, z) => this.terrain.groundAt(x, z), this.sky.uniforms.uNight.value);
       this.atFortress = at.near;
       if (at.near) this.state.hero.energy = Math.min(100, this.state.hero.energy + 30 * dt);
@@ -857,7 +866,7 @@ export class Game {
     NIGHT.value = this.sky.uniforms.uNight.value;
     (this.placeLabels ??= new PlaceLabels(this, LOW_POWER)).update(dt);
     this.farCity.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), this.sky.uniforms.uNight.value);
-    { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), alt = this.camera.position.y; this.suburbs.update(dt, hero, fs, sp, alt); this.forest.update(dt, this.camera.position, sp); }
+    { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), alt = this.camera.position.y; this.suburbs.update(dt, hero, fs, sp, alt); this.forest.update(dt, this.camera.position, sp); this.japan.update(dt); this.seaCities.update(dt); }
     // Before the first shell is visible, spend a bounded extra slice
     // on its geometry instead of making the player wait through dozens of
     // frames. Return to the normal smooth streaming budget immediately.
@@ -867,7 +876,7 @@ export class Game {
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
     this.markers.update(this.camera.position, performance.now() * 0.001);
     this._weather(dt);
-    if (!navigator.webdriver || this._seaTest) this.seaState.update(dt, hero.lat, hero.lon); this.water.sea = this.seaState.now; // real sea state (not fetched during automated tests)
+    if (!navigator.webdriver || this._seaTest) this.seaState.update(dt, hero.lat, hero.lon); this.water.sea = this.seaState.now; { const T = this.seaState.now?.tide ?? moonTide(this.clock.day0 + this.clock.t * 1000, hero.lon), to = this._tideTest ?? (navigator.webdriver ? 0 : seaLevel(T.level)); this.tide = T; TIDE.value = this._tideAt !== this.frame ? to : TIDE.value + Math.max(-dt * 0.5, Math.min(dt * 0.5, to - TIDE.value)); this._tideAt = this.frame; } // real sea state (not fetched during automated tests)
     this.water.update(dt, this.weather, hero);
     this.sky.hemi.color.setHex(0xc4d6ee);this.sky.hemi.groundColor.setHex(0x6b6253);
     this.underwater.update(dt,this.camera,hero,fs,this.water,this.env,this.waterAction,

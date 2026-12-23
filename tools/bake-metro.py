@@ -2,7 +2,7 @@
 """Published metro timetables (GTFS) -> src/data/local/metro.json, small enough to ship.
 python3 tools/bake-metro.py catalogue.csv workdir. The catalogue is the Mobility Database's (https://mobilitydatabase.org, CC0).
 Only feeds whose licence allows reuse with credit. Keeps, for the metro lines (route type 1) on one ordinary weekday: stations, the track between
-them, seconds from stop to stop, and how many trains leave in each hour. Nothing else from the feeds is kept."""
+them, seconds from stop to stop, and the minute each train sets out. Nothing else from the feeds is kept."""
 import csv, io, sys, zipfile, collections, json, os, datetime, subprocess, statistics, math
 csv.field_size_limit(10**9)
 # catalogue id: (name shown, credit, licence, only these agencies or None)
@@ -91,13 +91,13 @@ def feed(path, meta):
             if host: host[1].extend(ts)
             elif len(used) < 4 and (not used or len(ts) >= tn * 0.12): used.append([ids, list(ts), ts])
         for ids, ts, own in used:
-            c = [0] * 24
+            c = []
             for t in ts:
                 x = seq[t][0]; at = x[3] or x[2]
                 if t in freq:
                     for a, b, h in freq[t]:
-                        for q in range(a, b, max(30, h)): c[(q // 3600) % 24] += 1
-                elif at: c[(sec(at) // 3600) % 24] += 1
+                        for q in range(a, b, max(30, h)): c.append((q // 60) % 1440)
+                elif at: c.append((sec(at) // 60) % 1440)
             runs = [[] for _ in ids[1:]]
             for t in own[:60]:
                 v = seq[t]
@@ -112,7 +112,8 @@ def feed(path, meta):
         if q['shape_id'] in shp_need: shp[q['shape_id']].append((float(q['shape_pt_sequence']), float(q['shape_pt_lat']), float(q['shape_pt_lon'])))
     ro, P = [], []; rid = {}
     for r, d, ids, run, c, sh in chosen:
-        if sum(c) < 8: continue
+        if len(c) < 8: continue
+        c = sorted(set(c))
         if r not in rid:
             q = R[r]; rid[r] = len(ro); ro.append([(q.get('route_short_name') or q.get('route_long_name') or '').strip()[:18], (q.get('route_color') or '').strip().lower().lstrip('#') or '2b5fa8'])
         rev = next((i for i, p in enumerate(P) if p[0] == rid[r] and p[2] == list(ids[::-1])), None); pts = [(a, b) for _, a, b in sorted(shp.get(sh, []))]
@@ -152,11 +153,19 @@ def merge(r):
             m = next((q for q in range(n) if r['P'][q][1] < 0 and r['P'][q][0] == p[0] and r['P'][q][2] == p[2][::-1]), None)
             if m is not None: p[1], p[5] = m, ''
     return r
+def mins(c):
+    'Start minutes as text: steps from the last one, one letter each from ( on, ~ standing for 84 more.'
+    o, w = '', 0
+    for m in c:
+        d = m - w; w = m
+        while d >= 84: o += '~'; d -= 84
+        o += chr(40 + d)
+    return o
 DROP = {'İzmir Metro', 'MARTA', 'Budapest Metro', 'Athens Metro'} # coordinates broken in the feed, or no licence stated in the catalogue
 if __name__ == '__main__':
     cat = {int(r['mdb_source_id']): r for r in csv.DictReader(open(sys.argv[1], encoding='utf-8-sig'))}; W = sys.argv[2]; out = []; have = set()
     for i, meta in FEEDS.items():
-        c = f'{W}/{i}.json'
+        c = f'{W}/m{i}.json'
         if not os.path.exists(c):
             f = f'{W}/{i}.zip'; got = False
             for u in (cat[i]['urls.latest'], cat[i]['urls.direct_download']):
@@ -165,6 +174,8 @@ if __name__ == '__main__':
             except Exception as e: r = None; print(i, meta[0], 'ERROR', repr(e)[:160], flush=True)
             json.dump(r, open(c, 'w'))
             if os.path.exists(f): print(i, os.path.getsize(f) >> 20, 'MB', flush=True); os.remove(f)
-        r = json.load(open(c)); print(i, meta[0], 'none' if not r else f"{len(r['S'])} stations {len(r['P'])} patterns {sum(sum(p[4]) for p in r['P'])} trains {r['day']}", flush=True)
+        r = json.load(open(c)); print(i, meta[0], 'none' if not r else f"{len(r['S'])} stations {len(r['P'])} patterns {sum(len(p[4]) for p in r['P'])} trains {r['day']}", flush=True)
         if r and meta[0] not in have and meta[0] not in DROP: out.append(merge(r)); have.add(meta[0])
-    json.dump({'v': 1, 'systems': out}, open('src/data/local/metro.json', 'w'), ensure_ascii=False, separators=(',', ':')); print(len(out), os.path.getsize('src/data/local/metro.json') >> 10, 'KB')
+    for s in out:
+        for p in s['P']: p[4] = mins(p[4])
+    json.dump({'v': 2, 'systems': out}, open('src/data/local/metro.json', 'w'), ensure_ascii=False, separators=(',', ':')); print(len(out), os.path.getsize('src/data/local/metro.json') >> 10, 'KB')

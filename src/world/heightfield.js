@@ -1,3 +1,4 @@
+import { ATLANTIS, seamount } from '../sim/sea-city.js';
 import {airportSurfaceAt} from './airport-surface.js';
 import {faroeElevation} from '../data/local/faroe-elevation.js';
 import {chicagoRiverLevel} from './chicago-water.js';
@@ -132,6 +133,7 @@ export class HeightField {
 
   /** Preserve detailed mapped shallows; use NOAA's offline grids for shelf/open-ocean beds. */
   oceanColumn(lat,lon,knownHeight) {
+    if(Math.abs(lat-ATLANTIS.lat)<.05&&Math.abs(lon-ATLANTIS.lon)<.06){const base=Math.min(-300,-(this.bathymetry?.sea(lat,lon)?.depth??1800)),y=seamount(lat,lon,base);if(y!=null)return {type:'sea',surface:0,bed:y,source:'Ampère Seamount',sourceKind:'seamount'};}
     const d=knownHeight??this.heightAt(lat,lon);
     const faroe=torshavnSeaAt(lat,lon);if(faroe===false)return null;
     const m=faroe===true?WATER.OCEAN:this.mapWater?.(lat,lon); // mapped shoreline is authoritative inside the audited harbor

@@ -92,7 +92,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const n = index.vn[i];
     if (!index.alive[i] || n < 3) continue;
     const holes=index.courtyards?.get(i)??[],hn=holes.reduce((sum,r)=>sum+r.length/2,0);
-    const plan=index.roofPlans?.get(i);
+    const plan=index.roofPlans?.get(i),ex=index.exact?.get(i);if(ex)for(const p of ex.parts){maxV+=p.tri.length/3;maxI+=p.tri.length/3;}
     maxV += 4 * n + 3*hn + 12 + (plan?12*n+3*plan.triangles.length:0); maxI += 18 * n + 3 * (n - 2) + 9*hn + 6*holes.length + 24+(plan?12*n+3*plan.triangles.length:0); // room for a pitched or hipped roof
   }
   const pos = new Float32Array(maxV * 3), col = new Uint8Array(maxV * 3), idx = new Uint32Array(maxI), bh = new Float32Array(maxV * 3); // bh: building base y, height and style, for facades and roofs
@@ -124,6 +124,14 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const usSouth = ll && ll.lat >= 24 && ll.lat <= 31.5 && ll.lon >= -115 && ll.lon <= -80;
     const roofs = local?.roofs ?? (usSouth && hash(seed) < .6 ? TILE : SHINGLE);
     const roofColor = mappedRoofColor??(taggedRoof&&!plan?[137,135,130]:roofs[Math.floor(hash(seed+7)*roofs.length)]);
+    const ex=index.exact?.get(i);
+    if(ex){ // the surveyed shape as it is: walls in the building's colour, sloping roofs in the local roofing, flat ones left to the shader
+      const wc=sourceLinearColor(arch?.[3])??(index.col[i]?paletteColor(i,height,index.col[i]):facadeColors[arch?.[5]]??(local?local.walls[Math.floor(hash(seed+19)*local.walls.length)]:paletteColor(i,height,0))),base=index.base[i],deep=Math.min(0,index.bot[i]-base);
+      for(const p of ex.parts){const T=p.tri,home=p.use===1||(!p.use&&p.h<11),fs=(p.use===6?1:home?2:0)+material*.01;for(let t=0;t<T.length;t+=9){
+        const ux=T[t+3]-T[t],uy=T[t+4]-T[t+1],uz=T[t+5]-T[t+2],vx=T[t+6]-T[t],vy=T[t+7]-T[t+1],vz=T[t+8]-T[t+2],nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,up=ny/(Math.hypot(nx,ny,nz)||1),roof=up>.35,rgb=roof&&up<.985&&p.h<26?roofColor:wc;
+        for(let q=0;q<9;q+=3){const v=nv++,y=T[t+q+1];pos.set([p.x+T[t+q]-cx,base+(y<.05?deep:y),p.z+T[t+q+2]-cz],v*3);col.set(rgb,v*3);bh.set([base,p.h,fs],v*3);idx[ni++]=v;}}}
+      ranges[2*k]=start;ranges[2*k+1]=ni-start;continue;
+    }
     let gable = null, hip=null;
     if (style === 2 && !taggedRoof) {
       let mx = 0, mz = 0; for (let j = 0; j < n; j++) { mx += index.xz[2 * (o + j)]; mz += index.xz[2 * (o + j) + 1]; } mx /= n; mz /= n;

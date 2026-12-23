@@ -8,9 +8,11 @@ const SWELLS = [
   { x: .8, z: .6, wave: .096, rate: 1.12, amp: .33 },
   { x: -.28, z: .96, wave: .184, rate: 1.47, amp: .122 },
 ];
+/** The level of the sea now, metres above its mean: one number for the shader, swimmers, ships and the shore. */
+export const TIDE = { value: 0 };
 export function oceanSwell(x, z, t, rough = .3) {
   const strength = .28 + 1.35 * rough;
-  let height = 0, dx = 0, dz = 0;
+  let height = TIDE.value, dx = 0, dz = 0;
   for (const w of SWELLS) {
     const a = (w.x * x + w.z * z) * w.wave - t * w.rate, amp = w.amp * strength;
     height += Math.sin(a) * amp;
@@ -36,7 +38,7 @@ export class WaterSurface {
     this.uniforms = {
       uShelfBox:{value:new THREE.Vector4()},uShelfMask:{value:null},
       uCoastRect:{value:new THREE.Vector4()},uCoastMask:{value:null},uCoastEnabled:{value:0},uCoastDetail:{value:null},uCoastDetailRect:{value:new THREE.Vector4()},
-      uWaterTime: { value: 0 }, uSubmerged:{value:0},uDiveLight:{value:new THREE.Vector3(1,0,0)}, uActionT:{value:0},
+      uTide: TIDE, uWaterTime: { value: 0 }, uSubmerged:{value:0},uDiveLight:{value:new THREE.Vector3(1,0,0)}, uActionT:{value:0},
       uPulses:{value:Array.from({length:MAX_WATER_PULSES},()=>new THREE.Vector4())},
       uWakeA:{value:Array.from({length:8},()=>new THREE.Vector4())},
       uWakeB:{value:Array.from({length:8},()=>new THREE.Vector4())},
@@ -120,10 +122,16 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
       ${ocean ? 'attribute float aBed;' : ''}
       ${RESPONSE_GLSL}
       ${SURFACE_SWELL_GLSL}
-      uniform float uWaterTime, uWaterRough;
+      uniform float uWaterTime, uWaterRough, uTide;
+      varying float vBare;
       varying vec3 vWater; varying vec3 vWaterPos;`);
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
-      vWater = aWater;
+      vWater = aWater; vBare = 0.;
+      ${ocean ? `if(uSubmerged < .5 && aWater.x > .01 && aWater.z < .5){ // the tide lifts and drops the sea; where it falls below the bed, the bed lies bare
+        float bare=max(0.,aBed-uTide);
+        vBare=smoothstep(-.25,.35,aBed-uTide)*step(uTide,-.05);
+        transformed.y+=(uTide+bare*step(uTide,0.))*aWater.x;
+      }` : 'if(aWater.x > .5 && aWater.x < 1.5)transformed.y+=uTide;'}
       ${ocean ? `if (aWater.y > .01) {
         vec2 seaP = (modelMatrix * vec4(transformed, 1.0)).xz;
         if(uSubmerged < .5){
@@ -136,6 +144,7 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
       vWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
       #include <project_vertex>`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+      varying float vBare; uniform float uTide;
       varying vec3 vWater; varying vec3 vWaterPos;
       ${RESPONSE_GLSL}
       uniform float uWaterTime, uWaterRough, uWaterRain, uWaterNight;
@@ -237,9 +246,9 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
           + vec3(1.,.87,.60)*sun + vec3(.55,.69,.69)*(flecks*.36+rain);
       }`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-      float shoreMask=coastAt(vWaterPos.xz);
-      ${precise?'if(shoreMask<.5)discard; diffuseColor.a*=coastAuthority(vWaterPos.xz);':ocean?'if(shoreMask>=.5 && coastAuthority(vWaterPos.xz)>.999)discard;':'if(vWater.x<1.5 && shoreMask>=0. && coastAuthority(vWaterPos.xz)>.999)discard;'}
-      ${ocean&&!precise ? `if(shoreMask>=0. && shoreMask<.5 && vWater.z<.5){
+      float shoreMask=coastAt(vWaterPos.xz), shoreLine=.5-clamp(uTide*.07,-.24,.2); // the water's edge walks in and out
+      ${precise?'if(shoreMask<shoreLine)discard; diffuseColor.a*=coastAuthority(vWaterPos.xz);':ocean?'if(shoreMask>=shoreLine && coastAuthority(vWaterPos.xz)>.999)discard;':'if(vWater.x<1.5 && shoreMask>=0. && coastAuthority(vWaterPos.xz)>.999)discard;'}
+      ${ocean&&!precise ? `if(shoreMask>=0. && shoreMask<shoreLine && vWater.z<.5){
         // A coarse mesh can have an all-water vertex colour over real mapped land.
         // Do not tint valid aerial/vector paint; only repair the unpainted fallback.
         float missingPaint=1.;
@@ -249,9 +258,10 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
         float replaceLand=smoothstep(.50,.93,vWater.x)*missingPaint*coastAuthority(vWaterPos.xz);
         outgoingLight=mix(outgoingLight,vec3(.21,.25,.15),replaceLand);
       }` : ''}
-      ${ocean ? 'if(vWater.x>.54 && shelfCovers(vWaterPos.xz))discard;' : 'if(shelfCovers(vWaterPos.xz))discard;'}
-      ${ocean ? 'if (vWater.x > .54 && (shoreMask<0. || shoreMask>=.5 || vWater.z>.5)) { if(uSubmerged>.5){ vec2 p=vWaterPos.xz; float fines=sin(p.x*2.4+cos(p.y*2.1))*.08; float a=sin(p.x*.81+sin(p.y*.75+uWaterTime*.56)+uWaterTime*.9), b=sin(p.y*.95+cos(p.x*.61+uWaterTime*.5)-uWaterTime*.68); float caustic=pow(max(0.,a*b),5.)*exp(min(0.,vWaterPos.y)*.054); float lamp=uDiveLight.y*(1.-smoothstep(.8,max(2.,uDiveLight.z),length(cameraPosition-vWaterPos))); float contour=1.-smoothstep(.025,.12,abs(fract(vWaterPos.y*.9+.5)-.5)); vec3 sand=mix(vec3(.24,.26,.14),uMarineColor,.17); outgoingLight=sand*(.11+uDiveLight.x*(.66+caustic*.54)+fines)+lamp*(vec3(.06,.15,.15)+contour*vec3(.02,.045,.04)); } else outgoingLight = mix(outgoingLight,shadeWater(outgoingLight,vWater.z>.5?3.0:1.0),(shoreMask>=.5&&vWater.z<.5)?1.:smoothstep(.54,.96,vWater.x)); }' :
+      ${ocean ? 'if(vWater.x>shoreLine+.04 && shelfCovers(vWaterPos.xz))discard;' : 'if(shelfCovers(vWaterPos.xz))discard;'}
+      ${ocean ? 'if (vWater.x > shoreLine+.04 && (shoreMask<0. || shoreMask>=shoreLine || vWater.z>.5)) { if(uSubmerged>.5){ vec2 p=vWaterPos.xz; float fines=sin(p.x*2.4+cos(p.y*2.1))*.08; float a=sin(p.x*.81+sin(p.y*.75+uWaterTime*.56)+uWaterTime*.9), b=sin(p.y*.95+cos(p.x*.61+uWaterTime*.5)-uWaterTime*.68); float caustic=pow(max(0.,a*b),5.)*exp(min(0.,vWaterPos.y)*.054); float lamp=uDiveLight.y*(1.-smoothstep(.8,max(2.,uDiveLight.z),length(cameraPosition-vWaterPos))); float contour=1.-smoothstep(.025,.12,abs(fract(vWaterPos.y*.9+.5)-.5)); vec3 sand=mix(vec3(.24,.26,.14),uMarineColor,.17); outgoingLight=sand*(.11+uDiveLight.x*(.66+caustic*.54)+fines)+lamp*(vec3(.06,.15,.15)+contour*vec3(.02,.045,.04)); } else outgoingLight = mix(outgoingLight,shadeWater(outgoingLight,vWater.z>.5?3.0:1.0),(shoreMask>=shoreLine&&vWater.z<.5)?1.:smoothstep(.54,.96,vWater.x)); }' :
       'outgoingLight = shadeWater(outgoingLight,vWater.x);'}
+      ${ocean?'if(vBare>.01&&vWater.x>shoreLine+.04&&uSubmerged<.5){vec2 p=vWaterPos.xz;float rill=sin(p.x*.9+sin(p.y*.31)*2.2)*sin(p.y*1.3+sin(p.x*.23)*1.7);outgoingLight=mix(outgoingLight,(vec3(.33,.27,.19)+.045*rill)*(.18+.82*(1.-uWaterNight)),vBare);}':''}
       #include <opaque_fragment>`);
     if (this.userData.seaMask) { // far ground (world/terrain.js): the mapped shoreline decides sea or land for every pixel, not for every 2 km triangle
       shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'float seaAt_;\nvoid main() {\n seaAt_ = 1. - texture2D(uGlow, vMapUv).a;').replaceAll('vWater.x', 'seaAt_');

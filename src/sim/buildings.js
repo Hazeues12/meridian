@@ -1,3 +1,4 @@
+import { exactAt, rayExact } from './exact.js';
 import {mappedRoofPlan,roofHeightAt,rayRoof} from '../data/building-roofs.js';
 import {archRecords} from '../data/building-architecture.js';
 import {holeRecords,ringContains} from '../data/building-rings.js';
@@ -21,7 +22,7 @@ export class BuildingIndex {
     this.grid = new Map(); // cell key -> array of slots
     this.free = [];        // [{start,n,vstart,vn}] freed ranges for reuse
     this._stamp = 0;
-    this.blocks = new Set();this.courtyards=new Map();this.architecture=new Map();this.roofPlans=new Map();
+    this.blocks = new Set();this.courtyards=new Map();this.architecture=new Map();this.roofPlans=new Map();this.exact=new Map();
     if (pack) this.addBlock(pack.arrays, groundAt);
   }
 
@@ -103,12 +104,21 @@ export class BuildingIndex {
     this._planRoof(i);
   }
   _planRoof(i){
-    const a=this.architecture.get(i),o=this.vo[i],n=this.vn[i];
+    const a=this.exact.has(i)?null:this.architecture.get(i),o=this.vo[i],n=this.vn[i];
     const plan=a&&!this.courtyards.has(i)?mappedRoofPlan(this.xz.subarray(2*o,2*(o+n)),a,this.top[i],this.base[i],this.minh[i]):null;
     if(plan)this.roofPlans.set(i,plan);else this.roofPlans.delete(i);
   }
   setArchitecture(i,a){if(this.valid[i]){this.architecture.set(i,a);this._planRoof(i);}}
-  roofAt(i,x,z){return roofHeightAt(this.roofPlans.get(i),x,z)??this.top[i];}
+  roofAt(i,x,z){const e=this.exact.get(i);if(e){const y=exactAt(e,x,z);return y<0?-Infinity:this.base[i]+y;}return roofHeightAt(this.roofPlans.get(i),x,z)??this.top[i];}
+  /** Give building i its surveyed shape (sim/exact.js): what is drawn, stood on and hit from now on. */
+  setExact(i, parts) {
+    let h = 0; const b = 4 * i, ys = []; for (const p of parts) { h = Math.max(h, p.h); for (const y of p.g.y) if (y >= 0) ys.push(y); } ys.sort((q, w) => q - w); this.exact.set(i, { parts, eave: ys[Math.floor(ys.length * 0.35)] ?? h }); this.roofPlans.delete(i); this.hgt[i] = h; this.minh[i] = 0; this.top[i] = this.base[i] + h; this.bot[i] = Math.min(this.bot[i], this.base[i]);
+    const B = [this.bb[b], this.bb[b + 1], this.bb[b + 2], this.bb[b + 3]]; for (const p of parts) { B[0] = Math.min(B[0], p.x + p.g.x0); B[1] = Math.min(B[1], p.z + p.g.z0); B[2] = Math.max(B[2], p.x + p.g.x0 + p.g.w * p.g.s); B[3] = Math.max(B[3], p.z + p.g.z0 + p.g.d * p.g.s); } this.bb.set(B, b);
+    for (let cz = Math.floor(B[1] / CELL); cz <= Math.floor(B[3] / CELL); cz++) for (let cx = Math.floor(B[0] / CELL); cx <= Math.floor(B[2] / CELL); cx++) { const k = this._key(cx, cz), l = this.grid.get(k); if (!l) this.grid.set(k, [i]); else if (!l.includes(i)) l.push(i); }
+  }
+  /** Ids of every footprint over a point, standing or not. */
+  footprintsAt(x, z) { const out = []; for (const i of this._cellList(x, z) ?? []) { const b = 4 * i; if (this.valid[i] && x >= this.bb[b] && x <= this.bb[b + 2] && z >= this.bb[b + 1] && z <= this.bb[b + 3] && this._pip(i, x, z, true)) out.push(i); } return out; }
+  areaOf(i) { const o = this.vo[i], n = this.vn[i], X = this.xz; let a = 0; for (let j = 0, k = n - 1; j < n; k = j++) a += X[2 * (o + k)] * X[2 * (o + j) + 1] - X[2 * (o + j)] * X[2 * (o + k) + 1]; for (const r of this.courtyards.get(i) ?? []) { let h = 0; for (let j = 0, k = r.length - 2; j < r.length; k = j, j += 2) h += r[k] * r[j + 1] - r[j] * r[k + 1]; a = Math.sign(a) * (Math.abs(a) - Math.abs(h)); } return Math.abs(a) / 2; }
   /** Ground changed under a block (finer elevation arrived): seat its buildings again. */
   reseatBlock(blk, groundAt) { for (let i = blk.start; i < blk.start + blk.n; i++) if (this.valid[i]) this._seat(i, groundAt); }
 
@@ -117,7 +127,7 @@ export class BuildingIndex {
     if (!this.blocks.delete(blk)) return;
     const touched = new Set();
     for (let i = blk.start; i < blk.start + blk.n; i++) {
-      this.valid[i] = 0; this.alive[i] = 0; this.courtyards.delete(i);this.architecture.delete(i);this.roofPlans.delete(i);
+      this.valid[i] = 0; this.alive[i] = 0; this.courtyards.delete(i);this.architecture.delete(i);this.roofPlans.delete(i);this.exact.delete(i);
       const b = 4 * i;
       for (let cz = Math.floor(this.bb[b + 1] / CELL); cz <= Math.floor(this.bb[b + 3] / CELL); cz++) for (let cx = Math.floor(this.bb[b] / CELL); cx <= Math.floor(this.bb[b + 2] / CELL); cx++) touched.add(this._key(cx, cz));
     }
@@ -126,12 +136,13 @@ export class BuildingIndex {
   }
 
   /** Remove everything (frame change). */
-  clear() { this.grid.clear(); this.free = []; this.blocks.clear(); this.courtyards.clear(); this.architecture.clear(); this.roofPlans.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
+  clear() { this.grid.clear(); this.free = []; this.blocks.clear(); this.courtyards.clear(); this.architecture.clear(); this.roofPlans.clear(); this.exact.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
 
   kill(i) { this.alive[i] = 0; }
   revive(i) { this.alive[i] = 1; }
 
-  _pip(i, x, z) {
+  _pip(i, x, z, map = false) {
+    if (!map) { const e = this.exact.get(i); if (e) return exactAt(e, x, z) >= 0; }
     const o = this.vo[i], n = this.vn[i], xz = this.xz;
     let inside = false;
     for (let a = 0, b = n - 1; a < n; b = a++) {
@@ -190,6 +201,7 @@ export class BuildingIndex {
   _hitBuilding(i, ax, ay, az, dx, dy, dz, tMax) {
     const o = this.vo[i], n = this.vn[i], xz = this.xz;
     const top = this.top[i], bot = this.bot[i];
+    const ex=this.exact.get(i);if(ex)return rayExact(ex,ax,ay-this.base[i],az,dx,dy,dz,tMax);
     let bt = tMax, hx = 0, hy = 0, hz = 0, found = false;
     // Test every exterior and courtyard boundary against the same volume.
     const holes=this.courtyards.get(i);

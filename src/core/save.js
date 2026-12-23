@@ -20,6 +20,7 @@ export function defaultState() {
     econ: {}, // shops: what you bought, own or broke (sim/economy.js)
     plot: {}, // the main story (sim/plot.js)
     met: {}, // people you have talked to: [game day, times] (sim/citizens.js)
+    sea: {}, // the cities under the sea (sim/sea-city.js)
     landmarks: {}, // destroyed landmark parts and when (world/landmarks.js)
     jumpPlaces: [], // places the hero has stopped in, for the Blink's long jumps (world/jumpscar.js)
     character: { archetype: 'paragon', name: 'Paragon', colors: { suit: 0x1a2f6e, accent: 0xf0c24b, cape: 0xf2ecda, trim: 0xc9962c }, cape: true, created: false, skin: 0xd8a47c, hair: 0x2b1d14, build: 'athletic', height: 1 }, // hero/archetypes.js
