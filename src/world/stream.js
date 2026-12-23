@@ -33,6 +33,20 @@ export class WorldStream {
     this.net?.recenter?.();
   }
 
+  /** A slow baked-city download must not leave its roads waiting behind
+   * failed/stalled live tile requests from the startup fallback. Keep
+   * already integrated tiles (and saved destruction) intact. */
+  installBaked(baked){
+    this.baked=baked;this.bakedBox=null;
+    for(const r of this.recs.values()){
+      if(r.state==='ready'||!baked.any(r.x,r.y))continue;
+      if(r.state==='loading'&&baked.full(r.x,r.y)){
+        r.superseded=true;this.inflight=Math.max(0,this.inflight-1);
+        this.recs.set(r.key,{key:r.key,x:r.x,y:r.y,b:r.b,state:'idle',at:0});
+      }else if(r.state==='failed'){r.state='idle';r.at=0;}
+    }
+  }
+
   _bounds(x, y) { // a tile's local box (axis-aligned around its projected corners)
     const B = tileBounds(x, y, Z), f = this.frame;
     const c = [f.toLocal(B.north, B.west), f.toLocal(B.north, B.east), f.toLocal(B.south, B.west), f.toLocal(B.south, B.east)];
@@ -157,9 +171,9 @@ export class WorldStream {
     const { baked, net } = this; const fid=this.frameId;
     if (baked?.full(r.x, r.y)) { this.stats.baked++; return baked.get(r.x, r.y, origin); }
     if (net?.ok) {
-      try { const t = await net.get(r.x, r.y, Z, origin); if(fid!==this.frameId)throw Error('Old map frame');r.vecOnline=true; this.stats.net++; return t; } catch (e) { if(fid!==this.frameId)throw e;this.lastNetError = e.message; }
+      try { const t = await net.get(r.x, r.y, Z, origin); if(fid!==this.frameId||this.recs.get(r.key)!==r)throw Error('Old map request');r.vecOnline=true; this.stats.net++; return t; } catch (e) { if(fid!==this.frameId||this.recs.get(r.key)!==r)throw e;this.lastNetError = e.message; }
     }
-    if (baked?.any(r.x, r.y)) { this.stats.baked++; return baked.get(r.x, r.y, origin); }
+    if (this.baked?.any(r.x, r.y)) { this.stats.baked++; return this.baked.get(r.x, r.y, origin); }
     throw new Error(this.lastNetError || 'no source for this tile');
   }
 
@@ -173,8 +187,8 @@ export class WorldStream {
       if (fid !== this.frameId || this.recs.get(r.key) !== r) return; // frame changed or dropped while loading
       this._integrate(r, tile);
     } catch {
-      if (fid === this.frameId) { r.state = 'failed'; r.at = Date.now(); this.stats.failed++; }
-    } finally { if(fid===this.frameId)this.inflight--; }
+      if (fid === this.frameId && this.recs.get(r.key)===r) { r.state = 'failed'; r.at = Date.now(); this.stats.failed++; }
+    } finally { if(fid===this.frameId&&!r.superseded)this.inflight--; }
   }
 
   _integrate(r, tile) {

@@ -22,3 +22,15 @@ test('a floor keeps phones from turning into blocks', () => {
   let s = 1; const g = new Governor((v) => { s = v; }, { target: 16.7, window: 30, floor: 0.7 });
   for (let i = 0; i < 3000; i++) g.frame(20 + 60 * s); assert.equal(s, 0.72);
 });
+
+test('desktop startup quality waits for sustained headroom and a loaded terrain',async()=>{
+ const {StartupGraphics}=await import('../src/core/governor.js');
+ const g=new StartupGraphics(2);
+ for(let i=0;i<300;i++)assert.equal(g.frame(12,false),false);
+ for(let i=0;i<150;i++)assert.equal(g.frame(60,true),false);
+ for(let i=0;i<100;i++)assert.equal(g.frame(16,true),false);
+ assert.equal(g.frame(80,true),false);
+ for(let i=0;i<137;i++)assert.equal(g.frame(16,true),false);
+ assert.equal(g.frame(16,true),true);
+ assert.equal(g.frame(16,true),false);
+});

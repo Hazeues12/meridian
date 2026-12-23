@@ -26,13 +26,19 @@ export class Renderer {
       fragmentShader: 'uniform vec3 top, hor, gnd; varying vec3 d; void main(){ float y = normalize(d).y; gl_FragColor = vec4(y > 0.0 ? mix(hor, top, pow(y, 0.6)) : mix(hor, gnd, min(1.0, -y * 4.0)), 1.0); }' });
     this.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 24, 12), this.envMat));
     this.waterLens=new WaterLens();
-    this.envT = 1e9; this.env = null;
+    // Reflections are not necessary for the initial playable view. Defer
+    // the first expensive GPU environment bake until the world has rendered.
+    this.envT = 5; this.env = null;
     this.set(level);
   }
 
   set(level) {
     const q = QUALITY[level] ?? QUALITY[1], r = this.renderer;
     this.level = level; this.q = q;
+    if(level===0&&this.env){
+      for(const m of this.envTargets){m.envMap=null;m.needsUpdate=true;}
+      this.env.dispose();this.env=null;this.envT=5;
+    }
     r.setPixelRatio(Math.min(devicePixelRatio || 1, q.ratio));
     const shadows = q.shadows > 0;
     if (r.shadowMap.enabled !== shadows) { r.shadowMap.enabled = shadows; r.shadowMap.type = THREE.PCFShadowMap; this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); }); }
@@ -63,7 +69,7 @@ export class Renderer {
       sun.target.updateMatrixWorld();
     }
     this.envT += dt;
-    if (this.envT > 8) {
+    if (this.level>0&&this.envT > 8) {
       this.envT = 0; const u = this.sky.uniforms;
       this.envMat.uniforms.top.value.copy(u.uZenith.value); this.envMat.uniforms.hor.value.copy(u.uHorizon.value);
       const old = this.env; this.env = this.pmrem.fromScene(this.envScene, 0, 1, 100); for (const m of this.envTargets) { m.envMap = this.env.texture; m.needsUpdate = !old; } old?.dispose();

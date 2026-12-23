@@ -24,3 +24,16 @@ export class Governor {
   _set() { this.buf.length = 0; this.hold = 1000; const s = STEPS[this.step]; this.apply(s); return s; }
   reset() { this.step = 0; this.was = this.lean = 0; this.buf.length = 0; this.calm = 0; this.apply(1); }
 }
+
+// Desktop cold launch uses a light renderer first. Only promote to the saved
+// quality once the world is filling in and the recent frames have headroom.
+export class StartupGraphics {
+  constructor(target){this.target=target;this.good=0;this.done=false;}
+  frame(ms,ready){
+    if(this.done)return false;
+    if(!ready||!(ms>0&&ms<24)){this.good=0;return false;}
+    this.good+=ms;
+    if(this.good<2200)return false;
+    this.done=true;return true;
+  }
+}

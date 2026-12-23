@@ -108,3 +108,18 @@ test('travel starts at the destination tile without waiting for the old map fram
  finishOld(decodeTile(new Uint8Array(0),0,0,14,{lat:a.lat0,lon:a.lon0}));await settle();
  assert.equal(s.inflight,0);assert.equal(completed.length,4);
 });
+
+test('late baked New York immediately replaces stale stalled startup requests without duplicate geometry',async()=>{
+ const frame=new Frame(nyc.header.origin.lat,nyc.header.origin.lon),index=new BuildingIndex(),city=fakeCity(),lat=40.7484,lon=-73.9857,hero=frame.toLocal(lat,lon);
+ let finish;const stalled=new Promise(r=>finish=r),net={ok:true,get:()=>stalled};
+ const s=new WorldStream({frame,index,city,groundAt:()=>0,baked:null,net,elev:null,radius:2600});
+ s.update(lat,lon,hero.x,hero.z);const key=tileKey(14,lon2tx(lon,14),lat2ty(lat,14)),prior=s.recs.get(key);
+ assert.equal(prior.state,'loading');assert.equal(s.inflight,4);
+ s.installBaked(baked);
+ assert.ok(prior.superseded);assert.notEqual(s.recs.get(key),prior);
+ s.update(lat,lon,hero.x,hero.z);await settle();
+ const loaded=s.recs.get(key);assert.equal(loaded.state,'ready');assert.ok(loaded.blk.n>100);
+ finish(decodeTile(new Uint8Array(0),0,0,14,{lat:frame.lat0,lon:frame.lon0}));await settle();
+ assert.equal(s.recs.get(key),loaded);assert.ok(s.inflight>=0);
+ assert.equal(city.tiles.get(key),loaded.tile);
+});

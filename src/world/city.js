@@ -494,7 +494,7 @@ export class City {
     };
     const cell = { detail, group, ranges: null, slot: null, orig: null, bMesh: null };
     if (bgeo && bgeo.idx.length) { cell.bMesh = mk(bgeo, this.matB, true); cell.ranges = bgeo.ranges; cell.slot = new Map(ids.map((id, k) => [id, k])); }
-    yield 'mesh';
+    yield {phase:'mesh',cell};
     if(rec.segs.length){
       const ll=rec.b.ll??{south:rec.tile.origin?.lat??0,north:rec.tile.origin?.lat??0,west:rec.tile.origin?.lon??0,east:rec.tile.origin?.lon??0};
       const region=regionAt((ll.north+ll.south)/2,(ll.west+ll.east)/2);
@@ -510,7 +510,7 @@ export class City {
       if(rg.deck.idx.length)cell.bridgeWalls=mk(rg.deck,this.matF,true);
       if (rec.known?.length && rec.bridges?.length) { const w = tileWorks(rec, this.groundAt, this.bridgeBedAt, (p) => halfWidth(a, p), detail === 0); cell.works = w.sites; cell.solids = w.solids; if (w.idx.length) { const m = cell.worksMesh = mk(w, this.matF, true); m.geometry.boundingSphere.radius += 1200; m.castShadow = detail === 0; } }
     }
-    yield 'roads';
+    yield {phase:'roads',cell};
     const all2 = (prefix) => { const n = a[prefix + '_poly'].length - 1, o = []; for (let k = 0; k < n; k++) o.push(k); return o; };
     const pw = detail>0 ? [] : all2('p'); // real aerial photo underneath: its own grass, trees and sand beat flat colour
     for(let q=0;q<pw.length;q+=8){ // a few polygons at a time, each in strips: one big park draped at once stalled a frame
@@ -562,9 +562,21 @@ export class City {
     if (c.bMesh) { c.bMesh.onBeforeRender = () => {}; c.bMesh.onAfterRender = () => {}; }
     this.group.remove(c.group);
     c.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
-    rec.cell = null; this.renderVersion++;
+    rec.cell = null;this.stats.cells=Math.max(0,this.stats.cells-1); this.renderVersion++;
   }
 
+  // First appearance can be progressive: building shells are visible
+  // while the road, park and water generators continue. A replacement
+  // keeps the previous completed mesh until the new one finishes.
+  _publishCell(rec,cell){
+    if(rec.cell===cell)return;
+    this._dropCell(rec);rec.cell=cell;this.group.add(cell.group);
+    this.stats.cells++;this.renderVersion++;
+    for(const id of cell.slot?cell.slot.keys():[])if(!this.index.alive[id]){
+      this._hideIn(cell,id);
+      if(!rec.quiet?.has(id)&&!this.falling.some(f=>f.i===id))this.addRubble(id);
+    }
+  }
   /** Build or refresh cells around (hx,hz) within the time budget. Returns the number of cells still being built. */
   update(hx, hz, budgetMs = 6) {
     if (!this.active) return 0;
@@ -589,10 +601,15 @@ export class City {
       for (;;) {
         const r2 = rec.task.gen.next();
         if (r2.done) {
-          this._dropCell(rec);
-          rec.cell = r2.value; this.onCell?.(rec); this.renderVersion++; this.group.add(rec.cell.group); rec.task = null; this._roofPhoto(rec);
-          for (const id of rec.cell.slot ? rec.cell.slot.keys() : []) if (!this.index.alive[id]) { this._hideIn(rec.cell, id); if (!rec.quiet?.has(id) && !this.falling.some((f) => f.i === id)) this.addRubble(id); } // destroyed earlier: rubble stays
+          this._publishCell(rec,r2.value);
+          delete rec.cell.stamp;this.onCell?.(rec);this.renderVersion++;rec.task=null;this._roofPhoto(rec);
           break;
+        }
+        if(r2.value?.cell){
+          if(!rec.cell && r2.value.cell.group.children.length)this._publishCell(rec,r2.value.cell);
+          if(rec.cell===r2.value.cell&&r2.value.phase==='roads'){
+            delete rec.cell.stamp;this.renderVersion++;
+          }
         }
         if (performance.now() - t0 > budgetMs) return work.length;
       }

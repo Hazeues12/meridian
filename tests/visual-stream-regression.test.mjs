@@ -6,7 +6,7 @@ import {botany} from '../src/world/breakables.js';
 
 test('same-detail city reseat completes across multiple frame budgets',()=>{
  const prior={detail:0},fresh={detail:0,group:{}},rec={b:{cx:0,cz:0,r:1},cell:prior,dirty:true,task:null};
- const fake={active:true,recs:new Map([['1',rec]]),group:{add(){}},_dropCell(r){r.cell=null},_roofPhoto(){},
+ const fake={active:true,recs:new Map([['1',rec]]),group:{add(){}},stats:{cells:1},renderVersion:0,_publishCell:City.prototype._publishCell,_dropCell(r){r.cell=null;this.stats.cells--},_roofPhoto(){},
   *_build(){yield 'a';yield 'b';return fresh;}};
  for(let i=0;i<2;i++){City.prototype.update.call(fake,0,0,-1);assert.equal(rec.cell,prior);assert.ok(rec.task);}
  City.prototype.update.call(fake,0,0,-1);assert.equal(rec.cell,fresh);assert.equal(rec.task,null);

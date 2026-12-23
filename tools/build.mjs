@@ -8,6 +8,8 @@ import {bakeExpandedPlaces} from './bake-expanded-places.mjs';
 import linzMurchison from '../src/data/local/linz-murchison.json' with {type:'json'};
 // Bundles src/ with esbuild and inlines the baked packs: one file, runs from file://.
 import { build } from 'esbuild';
+import {readPack,writePack} from '../src/data/pack.js';
+import {encodeLaunchWorld} from '../src/data/world-launch.js';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
@@ -48,7 +50,7 @@ const r = await build({ entryPoints: ['src/main.js'], bundle: true, plugins:[com
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const pack = (f) => zlib.deflateSync(fs.readFileSync(f), { level: 9 }).toString('base64');
 const tileFile = k => k + (k.startsWith('terrain/') ? '.png' : '.pbf');
-let data;
+let data,hostedAssets=[],worldPath;
 if (WEB) {
   const dir = out.replace(/[^/]+$/, '');
   fs.mkdirSync(dir + 'data', { recursive: true });
@@ -71,8 +73,14 @@ if (WEB) {
     }catch(err){if(process.env.MERIDIAN_GB_TRAFFIC_ZIP)throw err;console.warn('Optional GB counts unavailable; bundled counts remain.',String(err.message).slice(0,160));}
     finally{fs.rmSync(scratch,{recursive:true,force:true});}
   }
-  for (const n of ['world', 'nyc']) fs.writeFileSync(`${dir}data/${n}.pack.z`, zlib.deflateSync(fs.readFileSync(`data/${n}.pack`), { level: 9 }));
-  data = `window.__MERIDIAN_HOSTED__=true;window.__MERIDIAN_DATA__={world:{url:"data/world.pack.z"},nyc:{url:"data/nyc.pack.z",lazy:true}};`;
+  const world=encodeLaunchWorld(readPack(fs.readFileSync('data/world.pack')));
+  const launchBytes=zlib.deflateSync(writePack(world.header,world.arrays),{level:9});
+  worldPath='data/world-launch.'+createHash('sha256').update(launchBytes).digest('hex').slice(0,16)+'.pack.z';
+  fs.writeFileSync(dir+worldPath,launchBytes);
+  // Legacy cached HTML may still request the old pack name. Never serve
+  // the new encoding to an old decoder that does not know it.
+  fs.writeFileSync(dir+'data/world.pack.z',zlib.deflateSync(fs.readFileSync('data/world.pack'),{level:9}));
+  fs.writeFileSync(dir+'data/nyc.pack.z',zlib.deflateSync(fs.readFileSync('data/nyc.pack'),{level:9}));
 } else {
   // Claude's smaller copy includes the four LINZ town tiles and matching
   // elevation; other large starter packs remain hosted/full-download only.
@@ -88,21 +96,30 @@ if (WEB) {
 const depthDir='data/bathymetry';
 const depthManifest=JSON.parse(fs.readFileSync(depthDir+'/manifest.json','utf8'));
 const depthPacks=depthManifest.filter(g=>!process.argv.includes('--artifact')||!g.wrap).map(({files,sha256,...g})=>({...g,data:files.map(f=>fs.readFileSync(depthDir+'/'+f,'utf8').trim()).join('')}));
-data+='window.__MERIDIAN_DEPTH__='+JSON.stringify(depthPacks)+';';
 const population = fs.readFileSync('data/crowd-population.json', 'utf8').trim();
-data += 'window.__MERIDIAN_POPULATION__=' + population + ';';
+if(!WEB){data+='window.__MERIDIAN_DEPTH__='+JSON.stringify(depthPacks)+';';data+='window.__MERIDIAN_POPULATION__='+population+';';}
+else {
+  const dir=out.replace(/[^/]+$/,'');
+  const hash=s=>createHash('sha256').update(s).digest('hex').slice(0,16);
+  const engine='engine.'+hash(js)+'.js',surveyText=JSON.stringify({depth:depthPacks,population:JSON.parse(population)}),survey='data/survey.'+hash(surveyText)+'.json';
+  fs.writeFileSync(dir+engine,js);fs.writeFileSync(dir+survey,surveyText);
+  hostedAssets=[engine,survey];
+  // Launch the map request before the engine evaluates. The survey fetch
+  // is shared by depth/population codecs, and the old inline copy is gone.
+  data=`window.__MERIDIAN_HOSTED__=true;window.__MERIDIAN_DATA__={world:{url:"${worldPath}",request:fetch("${worldPath}",{priority:"high"})},nyc:{url:"data/nyc.pack.z",lazy:true}};window.__MERIDIAN_DATA__.world.request.catch(()=>{});window.__MERIDIAN_SURVEY_REQUEST__=fetch("${survey}",{priority:"low"}).then(r=>r.ok?r.json():null).catch(()=>null);`;
+}
 if (!WEB) { const near = fs.readdirSync('public/street').filter(f => /^(150|151)-(191|192|193)\.bin$/.test(f)); data += 'window.__MERIDIAN_STREET__=' + JSON.stringify(Object.fromEntries(near.map(f => [f.slice(0, -4), fs.readFileSync('public/street/' + f).toString('base64')]))) + ';'; } // New York's street furniture works without a network
 const notices=['allweather','weeds','watery'].map(id=>fs.readFileSync(`src/vendor/${id}/LICENSE`,'utf8')).join('\n');
 const html = `<!doctype html><!-- Third-party notices
 ${notices}
 --><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Meridian</title><meta name="description" content="Fly an original superhero over the real Earth: real buildings, roads and terrain streamed from OpenStreetMap.">
 <style>html,body{margin:0;height:100%;background:#0b1220;overflow:hidden;font-family:system-ui,sans-serif}</style></head><body>
-<script>${data}</script><script>${js}</script></body></html>`;
+${WEB?`<main id="mboot" role="status" style="position:fixed;inset:0;display:grid;place-content:center;text-align:center;color:#eceff8"><h1 style="letter-spacing:.14em;margin:0 0 12px">MERIDIAN</h1><div>Loading Earth…</div></main><script defer src="${hostedAssets[0]}"></script><script>${data}</script>`:`<script>${data}</script><script>${js}</script>`}</body></html>`;
 fs.mkdirSync(out.replace(/[^/]+$/, '') || '.', { recursive: true });
 fs.writeFileSync(out, html);
 if(WEB) {
   const dir = out.replace(/[^/]+$/, '');
-  const files=['index.html','data/world.pack.z','data/nyc.pack.z','data/starter-map/manifest.json',...launchMapKeys.map(k=>'data/starter-map/'+tileFile(k)),
+  const files=['index.html',...hostedAssets,worldPath,'data/nyc.pack.z','data/starter-map/manifest.json',...launchMapKeys.map(k=>'data/starter-map/'+tileFile(k)),
     ...fs.readdirSync('public/street').filter(n=>n.endsWith('.bin')).sort().map(n=>'street/'+n),
     ...fs.readdirSync('public/tex').filter(n=>/\.(jpg|png)$/.test(n)).sort().map(n=>'tex/'+n)];
   const template=fs.readFileSync('src/offline/sw.template.js','utf8');

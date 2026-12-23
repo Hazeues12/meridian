@@ -61,7 +61,7 @@ import { ArmorColumn } from './world/armor.js';
 import { inAerialCoverage } from './data/drape.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
-import { Governor } from './core/governor.js';
+import { Governor, StartupGraphics } from './core/governor.js';
 import { Bolts } from './fx/bolts.js';
 import { Arcs } from './sim/arcs.js';
 import { Plot } from './sim/plot.js';
@@ -165,12 +165,27 @@ export class Game {
   async init(onProgress = () => {}) {
     const { state, notice } = loadFromStorage(this._storage());
     this.state = state; this.notice = notice;
-    const bathymetry = loadBathymetry().catch(err=>{console.warn('Survey depths unavailable',err);return new Bathymetry()});
-    const population = loadPopulationDensity().catch((err) => { console.warn('Population data unavailable', err); return null; });
-    this.packs = await loadPacks(undefined, onProgress);
-    this.populationDensity = await population;
+    // The hosted launcher starts survey and world downloads while the
+    // engine downloads. Standalone/offline files keep their inline sources.
+    const survey=globalThis.__MERIDIAN_SURVEY_REQUEST__ ?? Promise.resolve(null);
+    const bathymetry = survey.then(d=>loadBathymetry(d?.depth??globalThis.__MERIDIAN_DEPTH__??[])).catch(err=>{console.warn('Survey depths unavailable',err);return new Bathymetry()});
+    const population = survey.then(d=>loadPopulationDensity(d?.population??globalThis.__MERIDIAN_POPULATION__)).catch((err) => { console.warn('Population data unavailable', err); return null; });
+    this.packs = await loadPacks(undefined, onProgress,{prefetchNyc:haversine(state.hero.lat,state.hero.lon,40.758,-73.9855)<120000});
+    const fullSurvey=Promise.all([population,bathymetry]);
+    // If a slow connection has not delivered optional datasets, an above-
+    // ground player need not wait on them. Saved underwater sessions retain
+    // their surveyed depth before the first simulation frame.
+    const initial=globalThis.__MERIDIAN_HOSTED__&&state.hero.alt>=0
+      ?await Promise.race([fullSurvey,new Promise(r=>setTimeout(()=>r(null),180))])
+      :await fullSurvey;
+    this.populationDensity=initial?.[0]??null;
     this.hf = new HeightField(this.packs.world, this.packs.nyc);
-    this.hf.bathymetry=await bathymetry;
+    this.hf.bathymetry=initial?.[1]??new Bathymetry();
+    if(!initial)fullSurvey.then(([pop,depth])=>{
+      this.populationDensity=pop;this.hf.bathymetry=depth;
+      if(this._trafficAt)this._trafficAt.n=-1;
+      if(this.terrain)for(const k of this.terrain.chunks.keys())this.terrain.dirty.add(k);
+    });
     this.elev = new ElevationStream({ onTile: (B) => { this.terrain?.invalidate(B); this.stream?.reseat(B); this.farCity?.reground(); } }); // real ground anywhere, when online
     this.hf.stream = this.elev;
     this.clock = new GameClock();
@@ -189,7 +204,13 @@ export class Game {
     this.waterAction = new WaterResponse(); this.water.response=this.waterAction;
     this.underwater=new UnderwaterWorld(this.scene,this.sky,this.frame,LOW_POWER);
     if (!Number.isInteger(state.flags.quality)) state.flags.quality = LOW_POWER ? 0 : 1; // phones start on Low, computers on Medium
-    this.gfx = new Renderer(this.renderer, this.scene, this.camera, this.sky, state.flags.quality);
+    // Desktop starts in fast graphics mode when automatic performance is
+    // enabled. The preferred quality is kept in the save and restored only
+    // once rendering has headroom. An explicit manual choice always wins.
+    const fastStart=!LOW_POWER&&state.flags.autoRes!==false&&state.flags.quality>0;
+    this.startGraphics=fastStart?new StartupGraphics(state.flags.quality):null;
+    this.gfx = new Renderer(this.renderer, this.scene, this.camera, this.sky, fastStart?0:state.flags.quality);
+    if(fastStart)this.renderer.setPixelRatio(Math.min(devicePixelRatio||1,1)*.72);
     this.gfx.waterTransition=this.underwater.transition;
     this.terrain = new Terrain(this.scene, this.hf, this.frame, this.water);
     this.terrain.drape = new DrapeClient(); // paints the real map (roads, towns, land use, water) onto the ground at every distance
@@ -513,10 +534,11 @@ export class Game {
   /** Web build: the baked New York pack finished downloading in the background. */
   _nycArrived(nyc) {
     this.packs.nyc = nyc; this.hf.nh = nyc.header; this.hf.ne = nyc.arrays.elev;
-    this.baked = this.stream.baked = new BakedTiles(nyc); this.stream.bakedBox = null;
+    this.baked = new BakedTiles(nyc);
     const b = nyc.header.bbox; this.terrain.invalidate({ north: b.maxLat, south: b.minLat, west: b.minLon, east: b.maxLon });
     const d = this.state.world.destroyed.map((k) => (typeof k === 'string' ? k : this.baked.keyOfId(k))).filter(Boolean);
     this.state.world.destroyed = [...new Set(d)]; for (const k of d) this.destroyed.add(k);
+    this.stream.installBaked(this.baked);
   }
 
   _nearCivicHub() {
@@ -720,7 +742,7 @@ export class Game {
       p.set(p.x+(fs.x-p.x)*diveCamMix,p.y+(eye-p.y)*diveCamMix,p.z+(fs.z-p.z)*diveCamMix);
       if(diver)this.camera.lookAt(p.x+Math.sin(yaw)*Math.cos(pitch),p.y+Math.sin(pitch),p.z-Math.cos(yaw)*Math.cos(pitch));
     }
-    const inCar = this.driving && this.cockpit; this.carInterior ||= new CarInterior(this.scene); this.carInterior.group.visible = !!inCar; if (this.driving) this.driving.agent.hidden = !!inCar; // from the driver's seat, the interior replaces the car's outside
+    const inCar = this.driving && this.cockpit; if(inCar)this.carInterior ||= new CarInterior(this.scene); if(this.carInterior)this.carInterior.group.visible = !!inCar; if (this.driving) this.driving.agent.hidden = !!inCar; // from the driver's seat, the interior replaces the car's outside
     if (inCar) { const v = this.driving.veh, w = this.driving.agent.car?.model?.w || 1.85, side=this.driving.agent.driverSide??-1, e = this.carInterior.eye(v,w,side,this.driving.agent.car?.model); this.carInterior.update(v,w,this.driving.agent.car?.paint,side,this.driving.agent.car?.model); this.camera.position.set(...e.p); this.camera.lookAt(...e.look); if (this.camera.near !== 0.05) { this._near0 ??= this.camera.near; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); } /* the dash is closer than a metre */ if (Math.abs(this.camera.fov - 72) > 0.05) { this.camera.fov = 72; this.camera.updateProjectionMatrix(); } }
     if (this.armor.driving) { // behind the commandeered vehicle, looking where the gun points
       const u = this.armor.driving, a = this.aim, fx = Math.sin(a.yaw), fz = -Math.cos(a.yaw);
@@ -762,7 +784,11 @@ export class Game {
     (this.placeLabels ??= new PlaceLabels(this, LOW_POWER)).update(dt);
     this.farCity.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), this.sky.uniforms.uNight.value);
     { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), alt = this.camera.position.y; this.suburbs.update(dt, hero, fs, sp, alt); this.forest.update(dt, this.camera.position, sp); }
-    this.city.update(fs.x, fs.z, LOW_POWER ? 4 : 6); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
+    // Before the first shell is visible, spend a bounded extra slice
+    // on its geometry instead of making the player wait through dozens of
+    // frames. Return to the normal smooth streaming budget immediately.
+    const firstCity=this.city.stats.cells===0&&this.city.recs.size>0;
+    this.city.update(fs.x, fs.z, firstCity?(LOW_POWER?10:24):(LOW_POWER?4:6)); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
     const elev = this.clock.sunElevation(hero.lat);
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
     this.markers.update(this.camera.position, performance.now() * 0.001);
@@ -1117,14 +1143,25 @@ export class Game {
       const dt = (t - this._last) / 1000; this._last = t;
       this.guard.run(() => this.step(dt));
       this.governor?.frame(dt * 1000);
+      if(this.startGraphics){
+        if(this.state.flags.autoRes===false||this.gfx.level!==0||this.state.flags.quality!==this.startGraphics.target){this.startGraphics=null;}
+        else if(this.startGraphics.frame(dt*1000,this.terrain.queue.length<12)){
+          const q=this.startGraphics.target;this.startGraphics=null;this.gfx.set(q);this.governor?.reset();
+        }
+      }
     };
     { // steady frame rate: lower the resolution a step when frames run long (not in automated tests, which run slowly on purpose)
       const auto = !navigator.webdriver && this.state.flags.autoRes !== false;
       this.governor = new Governor((k) => { this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.gfx.q.ratio) * k); this.gfx.resize(); }, { target: LOW_POWER ? 33.4 : 16.7, floor: LOW_POWER ? 0.7 : 0 });
       this.governor.enabled = auto;
+      if(this.startGraphics){this.governor.step=2;this.governor.hold=1200;}
       if (!navigator.webdriver) this.renderer.debug.checkShaderErrors = false; // reading shader logs stalls parallel compiling
       // build the solar system and compile its shaders while nothing is happening, so leaving Earth doesn't freeze
-      if (!navigator.webdriver) setTimeout(() => (window.requestIdleCallback || setTimeout)(() => { try { this.space._build(); this.renderer.compileAsync?.(this.space.scene, this.space.cam).catch(() => {}); } catch { /* fine: built on entry instead */ } }), 20000);
+      if (!navigator.webdriver && window.requestIdleCallback) setTimeout(() => window.requestIdleCallback((idle) => {
+        // Don't warm a second 3D world while the current one is struggling.
+        if (document.hidden || this.terrain.queue.length>8 || idle.timeRemaining()<12 || Governor.p90(this.governor.buf)>28) return;
+        try { this.space._build(); this.renderer.compileAsync?.(this.space.scene, this.space.cam).catch(() => {}); } catch { /* built on entry instead */ }
+      }), 20000);
     }
     this._raf = requestAnimationFrame(loop);
     // Things the frame loop can't see: lost graphics context and errors thrown from UI event handlers.
@@ -1157,6 +1194,7 @@ export class Game {
 }
 
 export async function boot() {
+  document.getElementById('mboot')?.remove();
   const loading = panel('<h2 style="margin:0 0 8px">Meridian</h2><div id="mload">Loading…</div>');
   const setMsg = (m) => { const el = document.getElementById('mload'); if (el) el.textContent = m; };
   if (!webglOk()) {
