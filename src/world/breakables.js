@@ -365,7 +365,7 @@ export class Breakables{
    const fade=p.kind==='broadleaf'||p.kind==='brush'||p.kind==='cherry'?clamp(season,0,1)*(1-this.bloom):0;
    const colors={palm:[.17,.43,.13],pine:[.10,.27,.14],broadleaf:[.18,.36,.12],brush:[.29,.43,.13],umbrella:[.27,.36,.13],column:[.09,.21,.11],gum:[.30,.38,.24],cactus:[.20,.36,.17],cherry:[.22+.62*this.bloom,.38+.18*this.bloom,.14+.52*this.bloom]};
    const [r,g,blue]=colors[p.kind];const variation=.78+.39*hash(p.x,p.z,1);
-   {const gold=Math.min(1,fade*1.6)*(1-Math.max(0,fade-.55)*2),bare=clamp((fade-.55)/.35,0,1);this.color.setRGB((r+.34*gold+(.21-r)*bare)*variation,(g-.1*gold+(.17-g)*bare)*variation,(blue+(.13-blue)*bare)*variation);}l.setColorAt(i,this.color);
+   {const gold=Math.min(1,fade*1.6)*(1-Math.max(0,fade-.55)*2),bare=clamp((fade-.55)/.35,0,1);this.color.setRGB((r+.27*gold+(.21-r)*bare)*variation,(g-.07*gold+(.17-g)*bare)*variation,(blue-.075*gold+(.13-blue)*bare)*variation);}l.setColorAt(i,this.color);
   }
   this.stumps.instanceMatrix.needsUpdate=true;
   for(const [kind,[b,l]] of Object.entries(this.groups)){

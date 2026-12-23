@@ -243,7 +243,7 @@ self.onmessage = async (e) => {
     if (S / px > 24 && (aerial === 'ok' || aerial === 'partial')) { // haze eats contrast from high up: put it back into the picture itself
       const copy = new OffscreenCanvas(px, px); copy.getContext('2d').drawImage(canvas, 0, 0); ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.55; ctx.drawImage(copy, 0, 0); ctx.restore();
     }
-    const drawn = paintPatch(ctx, tiles, { frame, x0, z0, S, px, streetMeshes: !!e.data.streetMeshes, aerial: aerial === 'ok' || aerial === 'partial', layer: () => new OffscreenCanvas(px, px) });
+    const drawn = paintPatch(ctx, tiles, { frame, x0, z0, S, px, streetMeshes: !!e.data.streetMeshes, aerial: aerial === 'ok' || aerial === 'partial', soft: !info.sharp, layer: () => new OffscreenCanvas(px, px) });
     if(e.data.progressive&&(aerial==='ok'||aerial==='partial')){
       const copy=new OffscreenCanvas(px,px);copy.getContext('2d').drawImage(canvas,0,0);const bitmap=copy.transferToImageBitmap();
       self.postMessage({id,preview:true,bitmap,aerial,partial:missing>0||aerial==='partial'},[bitmap]);

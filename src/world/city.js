@@ -623,7 +623,7 @@ export class City {
   /** Build or refresh cells around (hx,hz) within the time budget. Returns the number of cells still being built. */
   update(hx, hz, budgetMs = 6) {
     if (!this.active) return 0;
-    const t0 = performance.now(); this._roofQueue(hx, hz);
+    const t0 = performance.now(); if (this.roofJob) this._roofQueue(hx, hz);
     const work = [];
     for (const rec of this.recs.values()) {
       const d = Math.hypot(rec.b.cx - hx, rec.b.cz - hz) - rec.b.r * 0.5;

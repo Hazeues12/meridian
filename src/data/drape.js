@@ -77,6 +77,12 @@ export function paintPatch(ctx, tiles, p) { // eslint-disable-line no-param-reas
     pass('transportation', (t, f) => { const c = f.properties.class; if (f.type !== 2 || (c !== 'minor' && c !== 'service' && c !== 'tertiary')) return false; lc.globalAlpha = 1; path(t, f.loadGeometry(), false); lc.stroke(); return false; });
     ctx = keep; ctx.globalAlpha = STYLE.builtUp[1]; ctx.drawImage(lay, 0, 0);
   }
+  // the satellite is too coarse to tell a yard from a pavement and smears park green over dense streets: around buildings the ground loses that false green, so packed blocks read as paving
+  if (A && p.soft && p.layer && mpp < 9) {
+    const lay = p.layer(), lc = lay.getContext('2d'), keep = ctx; lc.lineCap = lc.lineJoin = 'round'; lc.fillStyle = lc.strokeStyle = '#8f8a82'; lc.lineWidth = 15 / mpp; ctx = lc;
+    pass('building', (t, f) => { if (t.clip || f.type !== 3) return false; lc.globalAlpha = 1; path(t, f.loadGeometry(), true); lc.fill(); lc.stroke(); return false; });
+    ctx = keep; ctx.save(); ctx.globalCompositeOperation = 'saturation'; ctx.globalAlpha = 0.85; ctx.drawImage(lay, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.22; ctx.drawImage(lay, 0, 0); ctx.restore();
+  }
   if (!A) pass('landcover', (t, f) => { const s = STYLE.landcover[f.properties.class] || STYLE.landcover[f.properties.subclass]; return s ? fill(t, f, s[0], s[1]) : false; });
   if (!A) pass('park', (t, f) => fill(t, f, STYLE.park[0], STYLE.park[1]));
   if (!A) pass('landuse', (t, f) => { const s = STYLE.landuse[f.properties.class]; return s ? fill(t, f, s[0], s[1]) : false; });

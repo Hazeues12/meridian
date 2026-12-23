@@ -1,4 +1,5 @@
 import {roofingAt} from '../data/roofing.js';
+import {wallsAt,roofsAt,wallOf,toLinear} from '../data/walls.js';
 import {sourceLinearColor,roofColors,facadeColors,ROOF} from '../data/building-architecture.js';
 import {roofHeightAt} from '../data/building-roofs.js';
 import {signedArea} from '../data/building-rings.js';
@@ -81,6 +82,18 @@ export function paletteColor(i, h, col) {
   return lerp(p, [p[1], p[2], p[0]], v * 0.18);
 }
 
+const FACADE_LINEAR = Object.fromEntries(Object.entries(facadeColors).map(([k, c]) => [k, toLinear(c)]));
+/** The colour of a building's walls: its own mapped colour or material first, then an audited district, then what walls are really like in that part of the world. */
+export function wallColour(index, i, id, height, arch, local, seed, walls) {
+  const own = sourceLinearColor(arch?.[3]); if (own) return own;
+  if (index.col[i]) return toLinear(paletteColor(id, height, index.col[i]));
+  const m = FACADE_LINEAR[arch?.[5]]; if (m) return m.map((v) => Math.min(235, v * (0.88 + 0.24 * hash(id * 5 + 3))));
+  if (local) return local.walls[Math.floor(hash(seed + 19) * local.walls.length)];
+  const u = hash(id * 3 + 1), v = hash(id * 7 + 5), glass = height >= 90 ? 0.62 : height >= 45 ? 0.24 : 0; // tall towers are mostly glass and metal wherever they stand
+  if (!walls || hash(id * 11 + 2) < glass) return paletteColor(id, Math.max(height, 90), 0).map((x) => 255 * (x / 255) ** 1.7);
+  return wallOf(walls, u, v);
+}
+
 /** Extruded footprints for the given building ids. Output is indexed, shared top/bottom rings (flat shading uses derivatives). */
 // Roof colours: asphalt shingles across most of the US; clay and concrete tile in the hot south (Florida, the Gulf, the Southwest)
 const SHINGLE = [[74, 74, 76], [58, 60, 64], [90, 70, 54], [107, 102, 96], [77, 85, 96], [62, 52, 46]], TILE = [[166, 90, 60], [184, 111, 74], [196, 160, 120], [150, 76, 54]];
@@ -88,7 +101,7 @@ const SHINGLE = [[74, 74, 76], [58, 60, 64], [90, 70, 54], [107, 102, 96], [77, 
 export function styleOf(h, area) { return area > 2500 && h < 16 ? 1 : h <= 12 && area >= 35 && area <= 420 ? 2 : 0; }
 
 export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
-  const at0 = frame?.toLL(cx, cz), LOCAL_ROOFS = at0 ? roofingAt(at0.lat, at0.lon) : null;
+  const at0 = frame?.toLL(cx, cz), LOCAL_ROOFS = at0 ? roofsAt(at0.lat, at0.lon) ?? roofingAt(at0.lat, at0.lon) : null, WALLS = at0 ? wallsAt(at0.lat, at0.lon) : null;
   let maxV = 0, maxI = 0;
   for (const i of ids) {
     const n = index.vn[i];
@@ -128,7 +141,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const roofColor = mappedRoofColor??(taggedRoof&&!plan?[137,135,130]:roofs[Math.floor(hash(seed+7)*roofs.length)]);
     const ex=index.exact?.get(i);
     if(ex){ // the surveyed shape as it is: walls in the building's colour, sloping roofs in the local roofing, flat ones left to the shader
-      const wc=sourceLinearColor(arch?.[3])??(index.col[i]?paletteColor(originalId,height,index.col[i]):facadeColors[arch?.[5]]??(local?local.walls[Math.floor(hash(seed+19)*local.walls.length)]:paletteColor(originalId,height,0))),base=index.base[i],deep=Math.min(0,index.bot[i]-base);
+      const wc=wallColour(index,i,originalId,height,arch,local,seed,WALLS),base=index.base[i],deep=Math.min(0,index.bot[i]-base);
       for(const p of ex.parts){const T=p.tri,home=p.use===1||(!p.use&&p.h<11),fs=(p.use===6?1:home?2:0)+material*.01;for(let t=0;t<T.length;t+=9){
         const ux=T[t+3]-T[t],uy=T[t+4]-T[t+1],uz=T[t+5]-T[t+2],vx=T[t+6]-T[t],vy=T[t+7]-T[t+1],vz=T[t+8]-T[t+2],nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,up=ny/(Math.hypot(nx,ny,nz)||1),roof=up>.35,rgb=roof&&up<.985&&p.h<(LOCAL_ROOFS?40:26)?roofColor:wc;
         for(let q=0;q<9;q+=3){const v=nv++,y=T[t+q+1];pos.set([p.x+T[t+q]-cx,base+(y<.05?deep:y),p.z+T[t+q+2]-cz],v*3);col.set(rgb,v*3);bh.set([base,p.h,fs],v*3);idx[ni++]=v;}}}
@@ -159,7 +172,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
       }
     }
     const wallTop = gable ? top-gable.rh : hip?top-hip.rh:top;
-    const [r, g, b] = sourceLinearColor(arch?.[3])??(index.col[i]?paletteColor(originalId,height,index.col[i]):facadeColors[arch?.[5]]??(local?local.walls[Math.floor(hash(seed+19)*local.walls.length)]:paletteColor(originalId,height,0)));
+    const [r, g, b] = wallColour(index, i, originalId, height, arch, local, seed, WALLS);
     if(plan){
       const roofRgb=mappedRoofColor??roofColor,wallRgb=[r,g,b];
       const V=(x,y,z,rgb,styleCode)=>{const v=nv++;pos.set([x-cx,y,z-cz],v*3);col.set(rgb,v*3);bh.set([bot,height,styleCode],v*3);idx[ni++]=v;};

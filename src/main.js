@@ -65,7 +65,7 @@ import { XrayView } from './world/xrayview.js';
 import { FortressView } from './world/fortressview.js';
 import { InteriorMode } from './world/interior.js';
 import { ArmorColumn } from './world/armor.js';
-import { inAerialCoverage } from './data/drape.js'; import { orthoAt } from './data/ortho-sources.js'; import { NearPhoto } from './world/near-photo.js';
+import { inAerialCoverage } from './data/drape.js'; import { orthoAt } from './data/ortho-sources.js'; import { wallsAt } from './data/walls.js'; import { wallColour } from './world/citygeo.js'; import { NearPhoto } from './world/near-photo.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
 import {StabilityBudget, STABILITY_LEVELS, stabilityPixelRatio} from './core/stability.js';
@@ -314,7 +314,7 @@ export class Game {
     this.physics = new Physics(this.env, (e) => this.powers.onImpact(e));
     const keyOf = (i) => { const k = this.stream.keyOf(i)??this.airportTerminals?.keyOf(i)??this.japan?.keyOf(i); if (k) this.destroyed.add(k); return k; };
     const fallen = makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf, debris: () => this.debris, onUnsupported: (j, info) => this.damage.collapse(j, [info.x, this.buildings.bot[j], info.z], info.push) }); this.damage = new DamageModel(this.buildings, (info) => { if (!this.bridges?.broke(info)) fallen(info); });
-    this.debris = new Debris({ scene: this.scene, index: this.buildings, groundAt, damage: this.damage, physics: this.physics, fx: this.fx, bus: this.bus, peds: () => this.traffic?.peds || [] });
+    this.debris = new Debris({ scene: this.scene, index: this.buildings, groundAt, damage: this.damage, physics: this.physics, fx: this.fx, bus: this.bus, peds: () => this.traffic?.peds || [] }); this.debris.wallRgb = (i, h) => { const I = this.buildings, ll = this.state.hero; return wallColour(I, i, (I.slotBase ?? 0) + i, h, I.architecture?.get(i), null, i, wallsAt(ll.lat, ll.lon)); }; // rubble matches the wall it came from
     this.debris.world.env.windAt=this.env.windAt;this.debris.world.env.coastalAt=this.env.coastalAt;
     this._liftHooks = { brace: (fs) => this.bridges?.brace(fs) ?? false, weld: (eye, dir, n) => this.bridges?.weld(eye, dir, n) ?? null, // the grab power reaches for a building when no car or person is in reach
       lift: (eye, dir) => {

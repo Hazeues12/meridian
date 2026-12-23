@@ -6,6 +6,11 @@ const GLSL = `
     vec3 c0_ = diffuseColor.rgb; float l0_ = dot(c0_, vec3(.3333)), veg_ = smoothstep(-.018, .004, c0_.g - max(c0_.r, c0_.b)) * (1. - smoothstep(.12, .2, l0_));
     c0_ *= 1. + .95 * exp(-l0_ * 9.); c0_ = mix(c0_, dot(c0_, vec3(.3, .55, .15)) * vec3(.93, 1.32, .5), veg_ * .72); diffuseColor.rgb = mix(diffuseColor.rgb, c0_, lift_);
   }
+  float low_ = 1. - smoothstep(45., 170., vGd.z);
+  if (low_ > .004) { // a photo carries the shadows of the hour it was taken: standing in the street, the ground in them is paving or grass, not black
+    vec3 c1_ = diffuseColor.rgb; float l1_ = dot(c1_, vec3(.3333)); vec3 floor_ = mix(vec3(.128, .124, .115), vec3(.066, .098, .040), smoothstep(1.15, 1.5, c1_.g / max(max(c1_.r, c1_.b), .002)) * smoothstep(.004, .016, c1_.g - max(c1_.r, c1_.b)));
+    diffuseColor.rgb = mix(c1_, floor_ * (.82 + .3 * gdN(vGd.xy * .35)), low_ * .9 * (1. - smoothstep(.02, .1, l1_)));
+  }
   float gn_ = 1. - smoothstep(30., 105., vGd.z);
   if (gn_ > .004) {
     vec3 gw_ = inverseTransformDirection(normal, viewMatrix); float up_ = smoothstep(.72, .93, gw_.y) * gn_, fine_ = 1. - smoothstep(9., 34., vGd.z); vec2 p_ = abs(mod(vGd.xy + 137., 1024.) - 512.); vec3 c_ = diffuseColor.rgb; float l_ = dot(c_, vec3(.3333));

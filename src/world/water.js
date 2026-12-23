@@ -211,7 +211,8 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
             + wave(p,normalize(flow*.3-across*.9),1.15,1.2,.021*distanceFade,clocks);
           // Elongated patches advect with the mapped line rather than cycling in place.
           float drift = sin(dot(p,flow)*.19 - clocks*.8 + sin(dot(p,across)*.54)*1.3);
-          flecks = smoothstep(.85,.99,drift)*(.12+.18*rough)*distanceFade;
+          float torn = sin(p.x*.37+2.1*sin(p.y*.29+clocks*.21))*sin(p.y*.43+1.9*sin(p.x*.23-clocks*.17)); // broken patches, never a printed zigzag
+          flecks = smoothstep(.72,1.,drift)*smoothstep(.12,.75,torn)*(.10+.18*rough)*distanceFade;
           base = mix(vec3(.032,.139,.134),uRiverColor,uHabitatMix.y*.83);
         } else {
           float pond = step(3.5,kind);

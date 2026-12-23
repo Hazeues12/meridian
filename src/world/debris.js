@@ -170,7 +170,7 @@ export class Debris {
   fracture(i, hit = {}) {
     const I = this.index, f = footprintOBB(I, i), bot = I.bot[i], top = I.top[i], h = top - bot;
     if (!(h > 2) || !(f.ha > 0.8)) return 0;
-    const rgb = paletteColor(i, h, I.col[i]).map((c) => c / 255);
+    const rgb = (this.wallRgb?.(i, h) ?? paletteColor(i, h, I.col[i])).map((c) => c / 255);
     const nx = Math.min(3, Math.ceil((2 * f.ha) / MAX_LATERAL)), nz = Math.min(3, Math.ceil((2 * f.hb) / MAX_LATERAL));
     const storeys = Math.max(1, Math.round(h / STOREY)), nv = Math.max(1, Math.min(storeys, Math.floor(MAX_PER_BUILDING / (nx * nz)))), ch = h / nv;
     const push = hit.push || [0, 0, 0], pl = Math.hypot(push[0], push[2]);
@@ -208,7 +208,7 @@ export class Debris {
   /** Lift building i whole (the caller checks strength). Returns the held piece. */
   lift(i) {
     const I = this.index, f = footprintOBB(I, i), bot = I.bot[i], top = I.top[i], h = top - bot;
-    const rgb = paletteColor(i, h, I.col[i]).map((c) => c / 255);
+    const rgb = (this.wallRgb?.(i, h) ?? paletteColor(i, h, I.col[i])).map((c) => c / 255);
     let area = 0; const P = f.poly; for (let k = 0; k < P.length; k++) { const p = P[k], q = P[(k + 1) % P.length]; area += p[0] * q[1] - q[0] * p[1]; } area = Math.abs(area) / 2;
     const box = new Box({ p: [f.cx, bot + h / 2, f.cz], q: qaxis([0, 1, 0], -f.ang), half: [f.ha, h / 2, f.hb], mass: area * h * DENSITY, kinematic: true, data: { bid: i, whole: true, poly: P, rgb, f } });
     this.held = this._add(box, pieceGeometry(P, h / 2, rgb), i); this.stats.lifted++;
