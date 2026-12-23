@@ -23,6 +23,7 @@ import { legacyWater } from './data/water-types.js';
 import {regionAt,WORLD_HUBS} from './data/world-regions.js';
 import { ShippingView } from './world/shipping.js';
 import { Aviation } from './world/aviation.js';
+import {AirportTerminals} from './world/airport-terminals.js';
 import { Wildlife } from './world/wildlife.js';
 // Meridian — entry point. Composes the world; every system is a module that plugs into Game.
 import * as THREE from 'three';
@@ -270,7 +271,7 @@ export class Game {
     this.bus = createBus();
     this.fx = new Particles(this.scene); this.bolts = new Bolts(this.scene); this.beam = new Beam(this.scene);
     this.physics = new Physics(this.env, (e) => this.powers.onImpact(e));
-    const keyOf = (i) => { const k = this.stream.keyOf(i); if (k) this.destroyed.add(k); return k; };
+    const keyOf = (i) => { const k = this.stream.keyOf(i)??this.airportTerminals?.keyOf(i); if (k) this.destroyed.add(k); return k; };
     const fallen = makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf, debris: () => this.debris, onUnsupported: (j, info) => this.damage.collapse(j, [info.x, this.buildings.bot[j], info.z], info.push) }); this.damage = new DamageModel(this.buildings, (info) => { if (!this.bridges?.broke(info)) fallen(info); });
     this.debris = new Debris({ scene: this.scene, index: this.buildings, groundAt, damage: this.damage, physics: this.physics, fx: this.fx, bus: this.bus, peds: () => this.traffic?.peds || [] });
     this.debris.world.env.windAt=this.env.windAt;this.debris.world.env.coastalAt=this.env.coastalAt;
@@ -364,7 +365,7 @@ export class Game {
     addEventListener('pagehide', () => this.save());
     this.heroics = new Heroics(this); this.systems.push(this.heroics); // the crime ladder, villains, wellbeing, restraint, solar power, story
     this.space = new Space(this); // past the atmosphere: the real solar system (space/)
-    this.bridges = new BridgeBreak(this); this.landmarks = new Landmarks(this); // famous landmarks you can break (world/landmarks.js)
+    this.bridges = new BridgeBreak(this); this.landmarks = new Landmarks(this); this.airportTerminals=new AirportTerminals(this); // famous landmarks you can break (world/landmarks.js)
     this.training = new Training(this); // each hero's guided first outing (sim/training.js)
     this.arcs = new Arcs(this); // story missions across real cities, one per villain (sim/arcs.js)
     this.nav = new Nav(this); // fly to any real place along the great circle (sim/nav.js)
@@ -407,7 +408,7 @@ export class Game {
     this.frame = next; this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.bridges?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();
+    this.streetKit?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.bridges?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.chase.reset();
@@ -608,7 +609,7 @@ export class Game {
     const inp = this.input.snapshot(dt);
     if (this.photo?.active) { this.photo.step(dt, inp); return; } // photo mode: the world holds still while you frame the shot
     if (this.heroics?.hitStop > 0) { this.heroics.hitStop -= dt; dt *= 0.15; } // a big hit lands with a beat of slow motion
-    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.bridges?.update(dt); this.secrets?.update(dt); this.training?.update(dt); this.arcs?.update(dt);
+    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.airportTerminals?.update(dt); this.bridges?.update(dt); this.secrets?.update(dt); this.training?.update(dt); this.arcs?.update(dt);
     if (this.creator?.open) { for (const k in inp) inp[k] = typeof inp[k] === 'number' ? 0 : typeof inp[k] === 'boolean' ? false : inp[k]; Object.assign(this.fs, { vx: 0, vy: 0, vz: 0 }); } // the character creator: the world keeps loading, the hero holds still
     const slowF = this.kits ? this.kits.slowFactor(inp) : 1; dt *= slowF; // the speedster's bullet time: the world slows, the hero doesn't
     if(this.marine?.active){

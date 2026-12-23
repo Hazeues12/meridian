@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {AIRPORTS,CIRCUITS,AirTraffic,JET} from '../sim/aviation.js';
 import {clamp,distance} from '../sim/aviation-path.js';
 import {haversine} from '../core/geo.js';
+import {terminalRecords} from './airport-terminals.js';
 
 const material=(color)=>new THREE.MeshLambertMaterial({color});
 const materials={
@@ -190,6 +191,60 @@ function jetPose(j,p,frame,t,cabin){
    legs.forEach((l,k)=>l.rotation.x=moving?Math.sin(fraction*8*Math.PI+k*Math.PI)*.36:0);
  }
 }
+function insideAirportRing(x,z,ring){
+ let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+  const p=ring[i],q=ring[j];if((p[1]>z)!==(q[1]>z)&&x<(q[0]-p[0])*(z-p[1])/(q[1]-p[1])+p[0])inside=!inside;
+ }return inside;
+}
+function nearSegment(x,z,a,b){
+ const dx=b[0]-a[0],dz=b[1]-a[1],den=dx*dx+dz*dz,t=den?clamp(((x-a[0])*dx+(z-a[1])*dz)/den):0;
+ return Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t);
+}
+// Inferred landside/apron equipment placements. Keep the mapped taxi path,
+// runway, boarding stand and terminal footprints clear.
+export function apronSupportPositions(a){
+ const [sx,sz]=a.ops.stand,[px,pz]=a.ops.push;
+ const d=Math.hypot(px-sx,pz-sz)||1,ux=(px-sx)/d,uz=(pz-sz)/d;
+ const out=[];
+ for(const longitudinal of [-12,12,28])for(const side of [-1,1])for(const off of [25,35]){
+  const x=sx+ux*longitudinal+side*uz*off,z=sz+uz*longitudinal-side*ux*off;
+  if(!a.apron.some(r=>insideAirportRing(x,z,r)))continue;
+  if(terminalRecords(a.id).some(r=>insideAirportRing(x,z,r.owner)))continue;
+  if(a.runways.some(r=>nearSegment(x,z,r.a,r.b)<r.width/2+12))continue;
+  if(a.taxi.some(r=>r.some((p,i)=>i>0&&nearSegment(x,z,r[i-1],p)<12)))continue;
+  if(out.some(p=>Math.hypot(x-p.x,z-p.z)<14))continue;
+  out.push({x,z,yaw:Math.atan2(ux,uz)});if(out.length===3)return out;
+ }return out;
+}
+function supportEquipment(root,a){
+ const grp=pivot(root);grp.name='Airport apron support equipment';
+ const supports=apronSupportPositions(a);
+ for(const [i,p] of supports.entries()){
+  const cart=pivot(grp);cart.name=i===0?'Baggage tug':'Baggage cart';cart.position.set(p.x,0,p.z);cart.rotation.y=p.yaw;
+  part(cart,cube,materials.metal,[1.9,.30,2.6],[0,.48,0]);
+  part(cart,cube,i===0?materials.yellow:materials.white,[1.65,i===0?.65:1.05,2.2],[0,i===0?.88:1.1,0]);
+  if(i===0)part(cart,cube,materials.glass,[1.4,.62,.55],[0,1.48,.48]);
+  for(const x of [-.84,.84])for(const z of [-.87,.87]){
+   const wheel=part(cart,wheelGeo,materials.dark,[.7,.65,.7],[x,.32,z]);wheel.rotation.z=Math.PI/2;
+  }
+  part(cart,cube,materials.lamp,[.23,.14,.1],[-.58,.9,1.15]);part(cart,cube,materials.lamp,[.23,.14,.1],[.58,.9,1.15]);
+  if(i===0){
+   const pole=pivot(grp);pole.position.set(p.x+2.8,0,p.z);
+   part(pole,cube,materials.metal,[.17,8,.17],[0,4,0]);part(pole,cube,materials.lamp,[.8,.22,.5],[0,8.1,0]);
+   if(typeof document!=='undefined'){
+    const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;const ctx=canvas.getContext('2d');
+    if(ctx){
+     ctx.fillStyle='#1d2630';ctx.fillRect(0,0,512,128);ctx.fillStyle='#ffc84c';ctx.fillRect(0,0,512,8);
+     ctx.font='bold 50px system-ui';ctx.textBaseline='middle';ctx.fillText(a.id+'  '+String(a.gateRef??'GATE').slice(0,12),18,69,476);
+     const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+     const sign=new THREE.Mesh(new THREE.PlaneGeometry(3.7,.93),new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide}));
+     sign.position.set(0,3.0,0);sign.rotation.y=p.yaw;sign.name='Generated gate code sign';pole.add(sign);
+    }
+   }
+  }
+ }
+ return grp;
+}
 function airportScene(a){
  const root=new THREE.Group();root.name='Airport '+a.id;
  const ribbons=new Map(),lights=new Map(Object.keys(airportLightMats).map(k=>[k,[]]));
@@ -249,10 +304,12 @@ function airportScene(a){
    mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();root.add(mesh);
  }
  const [x,z]=a.ops.door;
- // Compact concourse stand-in by the mapped gate; no real airline branding.
- part(root,cube,materials.glass,[25,6,12],[x,3,z]);
- part(root,cube,materials.metal,[25.3,.28,12.3],[x,6.15,z]);
- for(let i=-2;i<=2;i++)part(root,cube,materials.lamp,[.6,.35,12.4],[x+i*5,3.4,z]);
+ // Only use the old concourse placeholder if no candidate footprint exists.
+ if(!terminalRecords(a.id).length){
+  part(root,cube,materials.glass,[25,6,12],[x,3,z]);
+  part(root,cube,materials.metal,[25.3,.28,12.3],[x,6.15,z]);
+ }
+ supportEquipment(root,a);
  return root;
 }
 export class Aviation{

@@ -16,6 +16,7 @@ import { WORLDPOP_SOURCE, WORLDPOP_CREDIT } from '../data/live-crowds.js';
 import { SHIPPING_ROUTES } from '../data/shipping-routes.js';
 import { AIRPORTS, CIRCUITS } from '../sim/aviation.js';
 import {AIRPORT_DIRECTORY_COUNT,AIRPORT_COUNTRY_COUNT,searchAirports} from '../data/airport-directory.js';
+import {terminalPreview,terminalRecords} from '../world/airport-terminals.js';
 import { WORLD_HUBS,regionAt } from '../data/world-regions.js';
 import { WILDLIFE_SITES } from '../data/wildlife-sites.js';
 import japanArrivals from '../data/japan-arrivals.json' with {type:'json'};
@@ -909,6 +910,12 @@ export class UI {
       g.fs.yaw=g.aim.yaw=g.state.hero.yaw=p.yaw;g.aim.pitch=p.viewPitch??-.19;
       this.toast('Airport watch: '+p.label+' · move or look to release',4);this.setOpen(null);
     };
+    const terminalWatch=a=>{
+      const p=terminalPreview(a);if(!p)return;
+      g.aviation.watchTarget=null;g.aviation.previewMode=null;g.teleport(p.lat,p.lon,p.alt);
+      g.fs.yaw=g.aim.yaw=g.state.hero.yaw=p.yaw;g.aim.pitch=p.pitch;
+      this.toast(p.label+' · mapped outline, inferred appearance',4);this.setOpen(null);
+    };
     const board = g.aviation.sim.sample();
     const airportSearch=h('input',{type:'search',placeholder:'Airport, city or IATA code', 'aria-label':'Search world airports', style:'width:100%;box-sizing:border-box;margin:5px 0'});
     const airportResults=h('div',{role:'status',id:'airport-directory-results'});
@@ -923,12 +930,13 @@ export class UI {
           h('b',{},r.code+' · '+r.name),
           h('div',{class:'muted'},[r.city,r.countryName].filter(Boolean).join(' · ')+(air?' · Animated airport':' · Location only')),
           h('button',{onclick:()=>go(r.lat,r.lon,r.name),'aria-label':r.code+' visit airport'},'Visit'),
-          air?h('button',{style:'margin-left:6px',onclick:()=>airWatch(air,'boarding'),'aria-label':r.code+' watch airport'},'Watch boarding'):null);
+          air?h('button',{style:'margin-left:6px',onclick:()=>airWatch(air,'boarding'),'aria-label':r.code+' watch airport'},'Watch boarding'):null,
+          air&&terminalRecords(air.id).length?h('button',{style:'margin-left:6px',onclick:()=>terminalWatch(air),'aria-label':r.code+' view terminal'},'View terminal'):null);
       }));
     };
     airportSearch.addEventListener('input',renderAirports);
     const airportPanel = h('div',{style:'margin:8px 0'},
-      h('p',{class:'muted'},'Real airport pairs, with simulated jets, boarding, taxi and flight. Not live traffic.'),
+      h('p',{class:'muted'},'Real airport pairs, with simulated jets, boarding, taxi and flight. Terminal views use real gate-adjacent building outlines with inferred finishes. Not live traffic.'),
       h('details',{style:'margin:8px 0'},h('summary',{},'Find '+AIRPORT_DIRECTORY_COUNT.toLocaleString('en-US')+' civilian airports worldwide'),
         h('p',{class:'muted'},AIRPORT_COUNTRY_COUNT+' country/territory codes · Open OurAirports data. Location-only airports use the world map; animated operations are available for the featured airports below.'),airportSearch,airportResults),
       ...CIRCUITS.map(c=>h('details',{style:'margin:7px 0',...(c.region==='United States'?{open:''}:{})},
@@ -936,7 +944,8 @@ export class UI {
         ...board.filter(p=>c.ports.includes(p.from)).map(p=>h('div',{class:'muted'},p.id+' '+p.from+' → '+p.to+' · '+p.phase+' · '+p.passengers+' aboard')),
         ...c.airports.map(a=>h('div',{style:'margin:7px 0'},h('b',{},a.id+' · '+a.name+' '),
           ...[['boarding','Boarding'],['cabin','Cabin'],['takeoff','Takeoff'],['arrival','Arrival']].map(([mode,label])=>h('button',{
-            style:'margin:2px','aria-label':a.id+' '+label,onclick:()=>airWatch(a,mode)},label)))))));
+            style:'margin:2px','aria-label':a.id+' '+label,onclick:()=>airWatch(a,mode)},label)),
+          terminalRecords(a.id).length?h('button',{style:'margin:2px','aria-label':a.id+' Terminal',onclick:()=>terminalWatch(a)},'Terminal'):null)))));
     const shipWatch=(route,port,phase)=>{
       const p=g.shipping.sim.preview(route.id,port,phase,mappedHarborWater);
       if(!p)return;
