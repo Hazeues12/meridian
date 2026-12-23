@@ -18,6 +18,20 @@ export function decodeTerrarium(rgba) {
   return out;
 }
 
+const slide = (src, n, r, f) => { // running minimum or maximum over (2r+1) x (2r+1)
+  const a = new Float32Array(src.length), b = new Float32Array(src.length); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let v = src[y * n + x]; for (let k = Math.max(0, x - r); k <= Math.min(n - 1, x + r); k++) v = f(v, src[y * n + k]); a[y * n + x] = v; }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let v = a[y * n + x]; for (let k = Math.max(0, y - r); k <= Math.min(n - 1, y + r); k++) v = f(v, a[k * n + x]); b[y * n + x] = v; } return b;
+};
+/** Outside the countries with laser surveys, elevation from space sees the roofs of a dense city as ground: Cairo's Tahrir Square stood on a 30 m hill of hotels.
+ *  Takes bumps narrower than about 300 m out of flat, crowded ground and leaves real hills alone. g: heights with a margin of pad all round (side n), px: metres a pixel, crowd(x, y): 0..1. */
+export function flattenRoofs(g, n, pad, px, crowd) {
+  const r = Math.max(2, Math.min(6, Math.round(150 / px))), low = slide(g, n, r, Math.min), open = slide(low, n, r, Math.max), hi = slide(open, n, r * 2, Math.max), lo = slide(open, n, r * 2, Math.min), m = n - 2 * pad, out = new Float32Array(m * m); let most = 0;
+  for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) { const i = (y + pad) * n + x + pad, h = g[i], bump = h - open[i] - 1; let v = h; if (bump > 0 && h > 0.5) { const s = Math.min(1, Math.max(0, (hi[i] - lo[i] - 12) / 22)), w = crowd(x, y) * (1 - s * s * (3 - 2 * s)); if (w > 0) { v = h - bump * w; most = Math.max(most, bump * w); } } out[y * m + x] = v; }
+  return { out, most };
+}
+/** Places whose tiles come from laser surveys of the bare ground already. */
+const bareEarth = (la, lo) => (la > 24.3 && la < 72 && lo > -170 && lo < -66 && !(la < 32.4 && lo > -114.8 && lo < -97.2 && la < 25.8 + (-97.2 - lo) * 0.42)) || (la > 49.8 && la < 59 && lo > -8.2 && lo < 1.9);
+
 export class ElevationStream {
   /** loader(z,x,y) -> Promise<Float32Array(65536)>; default uses fetch + createImageBitmap + canvas. */
   constructor({ loader = defaultLoader, onTile = () => {} } = {}) {
@@ -77,6 +91,7 @@ export class ElevationStream {
     }
     const now = Date.now();
     this.queue = [...want.values()].filter((w) => { const t = this.tiles.get(tileKey(w.z, w.x, w.y)); return !t || (t.state === 'failed' && now - t.at > RETRY_MS); }).sort((a, b) => a.d - b.d);
+    if (this.density && !this._dense) { this._dense = true; for (const t of [...this.tiles.values()]) this._tidy(t); }
     while (this.inflight < MAX_INFLIGHT && this.queue.length) this._load(this.queue.shift());
     if (this.tiles.size > want.size + 40) for (const [k, t] of this.tiles) if (!want.has(k) && t.state !== 'loading') this.tiles.delete(k);
   }
@@ -94,22 +109,31 @@ export class ElevationStream {
     this.tiles.set(key, t); this.inflight++;
     this.loader(z,x,y,t.controller.signal).then((data) => {
       if(t.cancelled)return;
-      t.data = data; t.state = 'ready'; this.stats.loaded++; this.offline = false;
+      t.data = t.raw = data; t.state = 'ready'; this.stats.loaded++; this.offline = false;
       const B = tileBounds(x, y, z), lonPad=(B.east-B.west)/256;
       const latPad=Math.max(tileBounds(x,y-1,z).north-B.north,B.north-B.south,B.south-tileBounds(x,y+1,z).south)/256;
       this.onTile({west:B.west-lonPad,east:B.east+lonPad,north:B.north+latPad,south:B.south-latPad}, z);
     }).catch(() => { if(t.cancelled)return;t.state = 'failed'; t.at = Date.now(); this.stats.failed++; if (!this.stats.loaded) this.offline = true; })
-      .finally(() => { if(!t.cancelled){this.inflight--;this._wake();} });
+      .finally(() => { if(!t.cancelled){this.inflight--;if(z===12)for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const q=this.tiles.get(tileKey(12,wrapTileX(x+i,12),y+j));if(q)this._tidy(q);}this._wake();} });
   }
 
   /** Resolves once the z12 tiles under a lat/lon box are loaded or have failed (or after timeoutMs), so buildings get real bases. */
   ready(B, timeoutMs = 5000) {
     const keys = [];
     for (let x = lon2tx(B.west, 12); x <= lon2tx(B.east - 1e-9, 12); x++) for (let y = lat2ty(B.north, 12); y <= lat2ty(B.south + 1e-9, 12); y++) keys.push({ x:wrapTileX(x,12), y });
-    const done = () => keys.every(({ x, y }) => { const t = this.tiles.get(tileKey(12, x, y)); return t && t.state !== 'loading'; });
+    const done = () => keys.every(({ x, y }) => { const t = this.tiles.get(tileKey(12, x, y)); return t && t.state !== 'loading' && (t.tidy || t.state === 'failed' || !this.density); });
     for (const { x, y } of keys) if (!this.tiles.has(tileKey(12, x, y)) && this.inflight < MAX_INFLIGHT + 4) this._load({ z: 12, x, y });
     if (done()) return Promise.resolve();
     return new Promise((res) => { const w = { done, res, until: Date.now() + timeoutMs }; this.waiters.push(w); setTimeout(() => this._wake(), timeoutMs + 10); });
+  }
+  /** Once a tile's neighbours are in, take the roofs out of it. density(lat, lon) -> people per km2, set by the game when the census grid is ready. */
+  _tidy(t) {
+    if (t.tidy || t.z !== 12 || !t.raw || !this.density) return; const B = tileBounds(t.x, t.y, 12), la = (B.north + B.south) / 2, lo = (B.west + B.east) / 2; if (bareEarth(la, lo)) { t.tidy = true; return; } const near = []; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const q = i || j ? this.tiles.get(tileKey(12, wrapTileX(t.x + i, 12), t.y + j)) : t; if (q?.state === 'loading') return; near.push(q?.raw ?? null); }
+    t.tidy = true; const C = 17, w = new Float32Array(C * C); let any = 0;
+    for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) { const d = this.density(B.north + ((B.south - B.north) * j) / (C - 1), B.west + ((B.east - B.west) * i) / (C - 1)) ?? 0; w[j * C + i] = Math.min(1, Math.max(0, (d - 1500) / 3500)); any = Math.max(any, w[j * C + i]); } if (!any) return;
+    const P = 20, n = 256 + 2 * P, g = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const X = x - P, Y = y - P, i = X < 0 ? 0 : X > 255 ? 2 : 1, j = Y < 0 ? 0 : Y > 255 ? 2 : 1, q = near[j * 3 + i]; g[y * n + x] = q ? q[((Y + 256) % 256) * 256 + ((X + 256) % 256)] : t.raw[Math.min(255, Math.max(0, Y)) * 256 + Math.min(255, Math.max(0, X))]; }
+    const crowd = (x, y) => { const u = (x / 255) * (C - 1), v = (y / 255) * (C - 1), a = Math.min(C - 2, u | 0), b = Math.min(C - 2, v | 0), i = b * C + a; return mixHeight(w[i], w[i + 1], w[i + C], w[i + C + 1], u - a, v - b); };
+    const { out, most } = flattenRoofs(g, n, P, 38.22 * Math.cos((la * Math.PI) / 180), crowd); if (most < 1.5) return; t.data = out; this.stats.tidied = (this.stats.tidied ?? 0) + 1; this.onTile({ west: B.west, east: B.east, north: B.north, south: B.south }, 12);
   }
   _wake() { const now = Date.now(); this.waiters = this.waiters.filter((w) => { if (w.done() || now >= w.until) { w.res(); return false; } return true; }); }
 }

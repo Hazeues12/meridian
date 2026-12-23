@@ -1,3 +1,4 @@
+import { groundDetail } from './ground-detail.js';
 import {decodedPaintRecords} from '../data/decoded-map-paint.js';
 import { LOCAL } from '../data/localmap.js';
 import { PreciseCoast } from './precise-coast.js';
@@ -35,7 +36,7 @@ export function drapeMaterial(tex, glow = null) {
     if (glow) { sh.uniforms.uGlow = { value: glow }; sh.uniforms.uNightG = NIGHT; sh.fragmentShader = 'uniform sampler2D uGlow; uniform float uNightG;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += texture2D( uGlow, vMapUv ).rgb * uNightG * 1.15 * smoothstep( 110.0, 330.0, length( vViewPosition ) );'); }
   };
   m.customProgramCacheKey = () => (glow ? 'curv-drape-glow' : 'curv-drape');
-  return cutGround(m);
+  return groundDetail(cutGround(m));
 }
 
 // Map image per level: zoom of the vector tiles painted, and image size (smaller on phones). Level 1 shows every street.
@@ -107,7 +108,7 @@ export class Terrain {
     this.water = water;
     this.coast = water ? new PreciseCoast(scene,water,applyCurvature) : null;
     this.coast?.setFrame(frame);
-    this.material = this._withSea(cutGround(applyCurvature(new THREE.MeshLambertMaterial({ vertexColors: true }))));
+    this.material = this._withSea(groundDetail(cutGround(applyCurvature(new THREE.MeshLambertMaterial({ vertexColors: true })))));
     this._c = new THREE.Color();
     this.budget = 2;this.tasks=new Map();this.revisions=new Map();this.timeSlice=typeof document!=='undefined'?(PC_FAST?5:9):Infinity;
     this.dirty = new Set(); // chunks whose ground got finer data since they were built
@@ -185,7 +186,7 @@ export class Terrain {
       const stamp=recs.map(r=>r.key+':'+r.tile.arrays.r_v.length).sort().join('|');
       if(this.previewKeys.get(key)===stamp)continue;
       const token={frame:this.frame,stamp};this.previewKeys.set(key,stamp);this.previewJobs.set(key,token);
-      this.previewDrape.paint({kind:'decoded',x0:w.ix*L.size,z0:w.iz*L.size,S:L.size,px:DRAPE[0].px,records:decodedPaintRecords(recs)})
+      this.previewDrape.paint({edge:true,kind:'decoded',x0:w.ix*L.size,z0:w.iz*L.size,S:L.size,px:DRAPE[0].px,records:decodedPaintRecords(recs)})
         .then(res=>{if(this.previewJobs.get(key)!==token||this.frame!==token.frame){res.bitmap?.close?.();return;}
           if(this.drapes.get(key)?.vectorPreview){res.bitmap?.close?.();return;}
           this._applyPreview(key,res);
@@ -209,7 +210,7 @@ export class Terrain {
       const previous=this.drapes.get(key);
       const job = { ...previous, loading: true },frame=this.frame;
       this.drapes.set(key, job); this.drapeInflight++;
-      this.drape.paint({ origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size, px: D.px, zoom: D.zoom, glow: D.glow, sea: w.k >= 2, streetMeshes:w.k===0,progressive:PC_FAST,fast:PC_FAST },PC_FAST?res=>{
+      this.drape.paint({ edge: true, origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size, px: D.px, zoom: D.zoom, glow: D.glow, sea: w.k >= 2, streetMeshes:w.k===0,progressive:PC_FAST,fast:PC_FAST },PC_FAST?res=>{
           if(this.drapes.get(key)!==job||frame!==this.frame){res.bitmap?.close?.();return;}
           this._applyPreview(key,res,job);job.vectorPreview=true;
         }:null)
@@ -402,6 +403,11 @@ export class Terrain {
     }
     yield;g.computeVertexNormals();
     const nrm = g.attributes.normal.array;
+    { // the outer row of points only knows its own side: read the ground just past the edge, or the light changes in a line where two squares meet
+      const step = S / n, at = (x, z) => { const ll = this.frame.toLL(x, z); return Math.max(0, this.hf.heightAt(ll.lat, ll.lon)); }, H = (i, j) => (i < 0 || j < 0 || i > n || j > n ? at(cx - S / 2 + i * step, cz - S / 2 + j * step) : Math.max(0, hs[j * N + i]));
+      const edge = (i, j) => { const nx = H(i - 1, j) - H(i + 1, j), nz = H(i, j - 1) - H(i, j + 1), l = Math.hypot(nx, 2 * step, nz), q = (j * N + i) * 3; nrm[q] = nx / l; nrm[q + 1] = (2 * step) / l; nrm[q + 2] = nz / l; };
+      for (let i = 0; i <= n; i++) { if (i % 24 === 0) yield; edge(i, 0); edge(i, n); if (i && i < n) { edge(0, i); edge(n, i); } }
+    }
     for (let q = 0; q < N * N; q++) {
       if(q%1024===0)yield;
       biomeColor(this._c, lat[q], lon[q], hs[q], nrm[q * 3 + 1], nyb[q]);

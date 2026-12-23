@@ -129,3 +129,18 @@ export function aerialZoom(B, mpp, maxTiles = 64, max = 16) {
 }
 /** Lat/lon of a web-map tile's corner (x, y may be fractional). */
 export function tileCornerLL(z, x, y) { const n = 2 ** z; return { lon: (x / n) * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI }; }
+
+/**
+ * Tone for the satellite mosaic, in place (RGBA bytes). Its dark ground is too dark and its deserts and beaches are burnt out to near white:
+ * lift the darks, hold the brights back, and give burnt-out warm ground its sand colour again. Snow (no warmth) stays white.
+ */
+export function satTone(d) {
+  for (let i = 0; i < d.length; i += 4) {
+    let r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+    r += 0.45 * r * (1 - r); g += 0.45 * g * (1 - g); b += 0.45 * b * (1 - b);
+    const L = 0.3 * r + 0.59 * g + 0.11 * b, t = Math.max(0, Math.min(1, (L - 0.62) / 0.36)), warm = Math.max(0, Math.min(1, (r - b) * 9));
+    const k = t * t * (3 - 2 * t) * warm;
+    d[i] = 255 * (r + (0.8 * L - r) * k); d[i + 1] = 255 * (g + (0.69 * L - g) * k); d[i + 2] = 255 * (b + (0.53 * L - b) * k);
+  }
+  return d;
+}

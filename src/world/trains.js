@@ -77,7 +77,7 @@ export class Trains {
   _blocked = (l, s, dir) => { const Z = this.g.bridges?.zones ?? []; if (l.kind === 4) for (let d = 3; d < 26; d += 4) { const a = along(l, s + dir * d); for (const c of this.g.traffic.cars) if (!c.gone && Math.abs(c.x - a[0]) < 2.3 && Math.abs(c.z - a[2]) < 2.3 && Math.abs(c.y - a[1]) < 3) return d + 9; } if (!Z.length) return null; for (let d = 0; d < 500; d += 12) { const a = along(l, s + dir * d); if (Z.some((q) => inZone(q, a[0], a[2], a[1], 4))) return d; if (s + dir * d < 0 || s + dir * d > l.L) break; } return null; };
   update(dt) {
     const g = this.g, fs = g.fs, on = !g.space?.active && !g.underwater?.active; this.root.visible = on && g.camera.position.y < 9000; if (!on) return; if ((this.t -= dt) <= 0) { this.t = 1.2; if (Math.hypot(fs.vx || 0, fs.vz || 0) < 900) this._load(); this._trouble(); }
-    if (!this.rail.trains.length && !this.rail.lines.length) return; this._heroes(dt); this.rail.update(dt, { hour: g.clock.hour, blocked: this._blocked }); if ((this.xt = (this.xt ?? 0) - dt) <= 0) { this.xt = 0.25; this._crossings(); } this._draw(); this._ride(dt);
+    if (!this.rail.trains.length && !this.rail.lines.length) return; this._heroes(dt); this.rail.update(dt, { hour: g.clock.civilHour, blocked: this._blocked }); if ((this.xt = (this.xt ?? 0) - dt) <= 0) { this.xt = 0.25; this._crossings(); } this._draw(); this._ride(dt);
   }
   _draw() {
     const cam = this.g.camera.position, n = {}, o = this.o, at = []; for (const k in this.meshes) n[k] = 0; this.near = 1e9;
@@ -91,8 +91,27 @@ export class Trains {
   _crossings() { const g = this.g, fs = g.fs, T = g.traffic; for (const t of this.rail.trains) { const f = along(t.line, t.s); if (Math.hypot(f[0] - fs.x, f[2] - fs.z) > 900 || t.kind === 4) continue; const from = -t.len, to = t.v * 6 + 25, pts = []; for (let d = from; d < to; d += 9) { const s = t.s + t.dir * d; if (s > 0 && s < t.line.L) pts.push(along(t.line, s)); } for (const a of T.cars) { if (a.detached || Math.abs(a.y - f[1]) > 9) continue; for (const p of pts) { const d = Math.hypot(a.x - p[0], a.z - p[2]); if (d < 15 && Math.abs(a.y - p[1]) < 2.4) { if (d > 4.6 && (p[0] - a.x) * (a.hx || 0) + (p[2] - a.z) * (a.hz || 0) > 0) { a.stopT = Math.max(a.stopT || 0, 0.6); a.speed *= 0.4; } break; } } } } }
   /** A hero in front of a train, or into the side of one. */
   _heroes(dt) {
+    this._solid(dt);
     const g = this.g, fs = g.fs; if (this.riding || fs.phasing > 0) return; for (const t of this.rail.trains) { const K = KIND[t.kind], f = along(t.line, t.s), dx = fs.x - f[0], dz = fs.z - f[2], lon = (dx * f[3] + dz * f[4]) * t.dir, lat = Math.abs(dx * -f[4] + dz * f[3]); if (lat > K.w / 2 + 0.9 || fs.y > f[1] + 4.3 || fs.y < f[1] - 1.5 || lon < -3 || lon > 2.6 || t.v < 0.2) continue; t.push = t.kind === 7 ? 3.2 : 6.5; const v = t.v * t.dir; fs.x += f[3] * ((2 - lon) * t.dir * 0.5 + v * dt); fs.z += f[4] * ((2 - lon) * t.dir * 0.5 + v * dt); fs.vx = fs.vz = 0; g.fx.emit('spark', [f[0], f[1] + 0.3, f[2]], 5, [f[3] * v * 0.3, 2, f[4] * v * 0.3], 2); if (!t.told) { t.told = true; g.ui?.toast?.(t.runaway ? 'Dig in. It is slowing.' : `You are stopping the ${K.name}.`, 3); } }
     for (const t of this.rail.trains) if (t.saved) { t.saved = false; g.ui?.toast?.('The train is stopped. Everyone aboard is safe.', 5); const p = along(t.line, t.s); g.bus.emit('train:saved', { pos: [p[0], p[1], p[2]] }); }
+  }
+  /** Carriages are solid: fly into the side and you stop (and at speed the driver brakes hard); come down on the roof and you ride along. */
+  _solid(dt) {
+    const g = this.g, fs = g.fs, last = this._was; this._was = [fs.x, fs.y, fs.z]; if (this.riding || fs.phasing > 0 || fs.ghost || this.near > 400) return;
+    const moved = last ? Math.hypot(fs.x - last[0], fs.y - last[1], fs.z - last[2]) : 0, n = moved > 1 && moved < 60 ? Math.ceil(moved / 1.1) : 1, at = [];
+    for (const t of this.rail.trains) {
+      const K = KIND[t.kind], top = t.kind === 4 ? 3.6 : 4.1; if (t.jolt > 0) { t.jolt -= dt; t.push = 5; }
+      for (let i = 0; i < t.n; i++) {
+        if (!this.rail.car(t, i, at) || Math.abs(fs.x - at[0]) + Math.abs(fs.z - at[2]) > 60 + moved) continue; const c = Math.cos(at[3]), s = Math.sin(at[3]);
+        for (let q = 1; q <= n; q++) {
+          const k = q / n, x = n > 1 ? last[0] + (fs.x - last[0]) * k : fs.x, y = n > 1 ? last[1] + (fs.y - last[1]) * k : fs.y, z = n > 1 ? last[2] + (fs.z - last[2]) * k : fs.z, dx = x - at[0], dz = z - at[2], u = dx * c - dz * s, v = dx * s + dz * c, hw = K.w / 2 + 0.42;
+          if (Math.abs(u) > K.len / 2 + 0.2 || Math.abs(v) > hw || y - 1 > at[1] + top || y + 0.85 < at[1]) continue;
+          if (y - 1 > at[1] + top - 0.9 && (fs.vy ?? 0) <= 0.5) { const f = along(t.line, t.s), w = t.v * t.dir * dt; fs.x += f[3] * w; fs.z += f[4] * w; fs.y = at[1] + top + 1; fs.vy = 0; fs.grounded = true; this._was = null; return; } // on the roof
+          const side = v < 0 ? -1 : 1, nx = s * side, nz = c * side, out = hw - Math.abs(v) + 0.02, vn = -(fs.vx * nx + fs.vz * nz); fs.x = x + nx * out; fs.y = y; fs.z = z + nz * out; this._was = null; if (vn > 0) { fs.vx += nx * vn; fs.vz += nz * vn; }
+          if (vn > 25 && !(t.jolt > 0)) { t.jolt = 4; g.fx?.emit?.('spark', [fs.x, fs.y, fs.z], 18, [nx * 6, 3, nz * 6], 3); g.audio?.sfx?.('impact'); g.ui?.toast?.(`You hit the ${K.name}. The driver is braking hard.`, 4); g.bus?.emit?.('train:hit', { v: vn }); } return;
+        }
+      }
+    }
   }
   /** Rarely, a train loses its brakes near you. force: tests and rehearsal. */
   _trouble(force = false) { const g = this.g, fs = g.fs; if (this.run) { const t = this.run; if (!t.runaway) this.run = null; else if (t.gone || !this.rail.trains.includes(t)) { this.run = null; g.ui?.toast?.('The runaway left the tracks further down the line.', 5); g.bus.emit('train:lost', {}); } return false; } if (!force && (this.riding || g.director?.active?.length || Math.random() > 0.0016)) return false;

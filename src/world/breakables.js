@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { flora, blossom } from '../data/flora.js';
+import { foliage } from './foliage.js';
+import { flora, blossom, seedOf } from '../data/flora.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RigidWorld, qaxis, qrot } from '../sim/rigid.js';
 import { PLANT, foliageContact, plantHit, shockAt, vehicleWeight } from '../sim/breakables.js';
@@ -8,7 +9,8 @@ import { photoStreetTrees } from '../data/photo-street-trees.js';
 import { sceneryRoadClear, buildingClearForTree, sceneryMapKey } from './scenery-clearance.js';
 
 const clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
-const hash=(x,z,k=0)=>{const n=Math.sin(x*127.1+z*311.7+k*72.9)*43758.5453;return n-Math.floor(n);};
+let SEED=0; // set from the place on Earth, so two cities never grow the same row of trees
+const hash=(x,z,k=0)=>{const n=Math.sin(x*127.1+z*311.7+(k+SEED)*72.9)*43758.5453;return n-Math.floor(n);};
 const unit=new THREE.Vector3(0,1,0);
 export const BREAK_YARD={lat:40.77597,lon:-73.97267};
 function inside(x,z,v,a,b){
@@ -132,8 +134,9 @@ export class Breakables{
   this.glass=new THREE.MeshStandardMaterial({color:0x82c2cb,metalness:.28,roughness:.21,transparent:true,opacity:.68,side:THREE.DoubleSide});
   this.shard=new THREE.TetrahedronGeometry(.65);
   this.temp=new THREE.Object3D();this.color=new THREE.Color();
+  this.leafy=foliage(this.green.clone());
   this.groups=Object.fromEntries(Object.keys(PLANT).map(k=>[k,botany(k).map((geo,i)=>{
-   const m=new THREE.InstancedMesh(geo,i?this.green:this.trunk,low?240:460);
+   const m=new THREE.InstancedMesh(geo,i?(/^(broadleaf|brush|cherry|umbrella|gum)$/.test(k)?this.leafy:this.green):this.trunk,low?240:460);
    m.frustumCulled=false;m.count=0;m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.root.add(m);return m;
   })]));
   this.plants=[];this.damage=new Map();this.parts=[];this.pulses=[];this.t=0;
@@ -151,7 +154,7 @@ export class Breakables{
  }
  refresh(fs,lat){
   const lon=this.g.state.hero.lon;
-  if(this.t<(this.next??0))return;this.next=this.t+.55;
+  if(this.t<(this.next??0))return;this.next=this.t+.55;SEED=seedOf(this.g.frame);
   const x0=Math.round(fs.x/28),z0=Math.round(fs.z/28),near=this.g.stream.near(fs.x,fs.z,180);
   const signature=x0+':'+z0+':'+sceneryMapKey(near)+':'+(this.g.town?.street.version??0)+':'+(this.g.suburbs?.cover.version??0);
   if(signature===this.center)return;this.center=signature;
@@ -356,7 +359,7 @@ export class Breakables{
    const fade=p.kind==='broadleaf'||p.kind==='brush'||p.kind==='cherry'?clamp(season,0,1)*(1-this.bloom):0;
    const colors={palm:[.17,.43,.13],pine:[.10,.27,.14],broadleaf:[.18,.36,.12],brush:[.29,.43,.13],umbrella:[.27,.36,.13],column:[.09,.21,.11],gum:[.30,.38,.24],cactus:[.20,.36,.17],cherry:[.22+.62*this.bloom,.38+.18*this.bloom,.14+.52*this.bloom]};
    const [r,g,blue]=colors[p.kind];const variation=.78+.39*hash(p.x,p.z,1);
-   this.color.setRGB((r+.34*fade)*variation,(g-.15*fade)*variation,blue*variation);l.setColorAt(i,this.color);
+   {const gold=Math.min(1,fade*1.6)*(1-Math.max(0,fade-.55)*2),bare=clamp((fade-.55)/.35,0,1);this.color.setRGB((r+.34*gold+(.21-r)*bare)*variation,(g-.1*gold+(.17-g)*bare)*variation,(blue+(.13-blue)*bare)*variation);}l.setColorAt(i,this.color);
   }
   this.stumps.instanceMatrix.needsUpdate=true;
   for(const [kind,[b,l]] of Object.entries(this.groups)){

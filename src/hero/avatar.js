@@ -1,19 +1,83 @@
-// The hero's body: a cel-shaded original character built from primitives, plus a verlet-simulated cape.
+// The hero's body: an original character sculpted in code (body-shape.js), plus a verlet-simulated cape.
 // Local model frame: origin at the hero's centre (feet at y = -1.0), front faces -z, up is +y.
 import * as THREE from 'three';
 import { HERO } from '../config/hero.js';
+import { LOW_POWER } from '../core/device.js';
+import { sculpt, HEAD } from './body-shape.js';
 
-function toonGradient() {
-  const t = new THREE.DataTexture(new Uint8Array([70, 150, 255]), 3, 1, THREE.RedFormat);
-  t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true;
-  return t;
-}
-
-function star4(r, inner) {
-  const s = new THREE.Shape();
-  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 - Math.PI / 2, rr = i % 2 ? inner : r; s[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr); }
-  s.closePath();
-  return new THREE.ShapeGeometry(s);
+// Which cloth, skin or paint covers each point, decided in the shader from the point's place on the resting body, so every edge is crisp.
+const PAINT = {
+  torso: `float up_ = vRest.y - .6; float neck_ = (1. - smoothstep(.0845, .0865, length(vRest.xz - vec2(0., .02)))) * step(.0, up_); float tw_ = 0.;
+    if (uCut > .5 && uCut < 1.5) tw_ = smoothstep(.0015, 0., .118 + .22 * abs(vRest.y - .16) - ax_);
+    else if (uCut > 1.5 && uCut < 2.5) tw_ = smoothstep(0., .0015, vRest.y - .37 - .42 * ax_ + .1 * step(0., vRest.z));
+    else if (uCut > 2.5 && uCut < 3.5) tw_ = smoothstep(.0015, 0., ax_ - .05 - .09 * max(0., vRest.y - .3));
+    else if (uCut > 3.5 && uCut < 4.5) tw_ = smoothstep(0., .0015, vRest.x * sign(-vRest.z) + .75 * (vRest.y - .28));
+    col_ = mix(uSuit, uTwo, tw_); float seam_ = uCiv > .5 ? 0. : (1. - smoothstep(.0, .012, abs(tw_ - .5) - .36)) * step(.01, tw_) * step(tw_, .99); col_ *= 1. - .4 * seam_;
+    if (vRest.y < -.02) col_ = mix(col_, uLegs, uCiv);
+    if (uCiv > .5 && vRest.z < 0.) { float open_ = .012 + .2 * max(0., vRest.y - .1); col_ = mix(col_, uAccent, step(ax_, open_) * step(.03, vRest.y)); col_ *= 1. - .35 * step(abs(ax_ - open_), .003) * step(.03, vRest.y); }
+    col_ = mix(col_, uSkin, neck_); rough_ = mix(.62, .5, neck_); cloth_ = 1. - neck_;
+    float belt_ = 1. - step(.0262, abs(vRest.y - .005)); vec3 bc_ = mix(uAccent * .82, vec3(.05, .025, .014), uCiv); col_ = mix(col_, bc_, belt_); rough_ = mix(rough_, .34, belt_); cloth_ *= 1. - belt_; float bk_ = belt_ * (1. - step(.036, length(vRest.xy - vec2(0., .005)))); col_ = mix(col_, mix(uAccent * 1.1, vec3(.5, .47, .4), uCiv), bk_);
+    if (vRest.z < 0. && uEmblem > -.5) { float s_ = emb(uEmblem, vec2(-vRest.x, vRest.y - .425)), w_ = fwidth(s_) + 1e-5; col_ = mix(col_, uSuit * .4, 1. - smoothstep(.0055 - w_, .0055 + w_, s_)); float in_ = 1. - smoothstep(-w_, w_, s_); col_ = mix(col_, uAccent, in_); rough_ = mix(rough_, .36, in_); cloth_ *= 1. - in_; glow_ = in_ * uGlow; }
+    metal_ = uMetal * (1. - neck_);`,
+  arm: `float g_ = 1. - step(-.4782, vRest.y), cuff_ = g_ * step(-.492, vRest.y); float tw_ = 0.; if (uCut > 1.5 && uCut < 2.5) tw_ = step(-.13, vRest.y); else if (uCut > .5 && uCut < 1.5) tw_ = step(ax_, .014) * step(vRest.y, -.02); vec3 sl_ = mix(uSuit, uTwo, tw_); rough_ = .62; cloth_ = 1. - g_;
+    if (uCut > 4.5 && uCiv < .5) { float bare_ = step(vRest.y, -.105); sl_ = mix(uSuit, uSkin, bare_); rough_ = mix(.62, .5, bare_); cloth_ *= 1. - bare_; }
+    col_ = mix(mix(sl_, uBoots, g_), uAccent, cuff_); rough_ = mix(rough_, .45, g_); if (uCiv > .5) { float hand_ = step(vRest.y, -.565); col_ = mix(uSuit, uSkin, hand_); cloth_ = 1. - hand_; rough_ = .55; } metal_ = uMetal;`,
+  leg: `float t_ = vRest.y + vRest.z * .12, g_ = 1. - step(-.6122, t_), cuff_ = g_ * step(-.627, t_), sole_ = 1. - step(-.9, vRest.y); float tw_ = uCut > .5 && uCut < 1.5 ? step(abs(vRest.z), .02) * step(0., vRest.x * uSide) : 0.; col_ = mix(mix(mix(uLegs, uTwo, tw_), uBoots, g_), uAccent, cuff_); if (uCiv > .5) { float sh_ = step(vRest.y, -.835); col_ = mix(uLegs, uBoots, sh_); g_ = sh_; } col_ *= 1. - .55 * sole_; rough_ = mix(.62, .42, g_); cloth_ = 1. - g_; metal_ = uMetal;`,
+  face: `col_ = uSkin; rough_ = .52; float front_ = step(vRest.z, -.03);
+    col_ *= mix(vec3(1.), vec3(1.05, .9, .87), (1. - smoothstep(.012, .034, length(vec2(ax_ - .043, vRest.y + .026)))) * front_ * .5);
+    vec2 l_ = vec2(ax_, vRest.y + .069); float lip_ = (1. - smoothstep(.75, 1.05, length(l_ / vec2(.0225, .0115 - .1 * ax_)))) * front_; col_ = mix(col_, col_ * mix(vec3(.84, .56, .54), vec3(.95, .42, .42), uBodyB), lip_ * .8);
+    float bx_ = clamp((ax_ - .011) / .036, 0., 1.), by_ = .0195 + .0065 * sin(bx_ * 2.3) + .002 * uBodyB; float brow_ = (1. - smoothstep(.0022, .0042 - .001 * uBodyB, abs(vRest.y - by_) + .0016 * bx_ + .0007 * uBodyB)) * step(.011, ax_) * step(ax_, .048) * front_; col_ = mix(col_, uHair * .8, brow_ * .92);
+    vec3 e_ = vec3(ax_ - .0305, vRest.y, vRest.z + .0675); float eye_ = step(length(e_), .0134) * step(vRest.z, -.07);
+    float lid_ = max(smoothstep(.0040, .0054, vRest.y + .16 * max(0., .03 - ax_)), smoothstep(-.0052, -.0062, vRest.y) * .5);
+    if (eye_ > .5) { float r_ = length(e_.xy); vec3 iris_ = mix(uEye, uEye * .35, smoothstep(.0035, .0058, r_)); col_ = mix(vec3(.74, .72, .7), iris_, 1. - smoothstep(.0057, .0064, r_)); col_ = mix(col_, vec3(.012), 1. - smoothstep(.0021, .0027, r_)); col_ = mix(col_, vec3(1.), 1. - smoothstep(.0008, .0014, length(e_.xy - vec2(-.0022, .0026)))); col_ = mix(col_, uHair * .25, lid_); rough_ = .12; }
+    else col_ *= 1. - (.45 + .2 * uBodyB) * (1. - smoothstep(.0135, .019, length(e_))) * front_;
+    if (uMask > .5) { // 1 cowl, 2 living shadow, 3 helmet with a visor, 4 full mask with lenses, 5 eye mask, 6 scarf over nose and mouth
+      float on_ = uMask > 5.5 ? step(vRest.y, -.021 - .1 * max(0., ax_ - .03)) : uMask > 4.5 ? front_ * smoothstep(.0165, .0155, abs(vRest.y - .004 - .25 * max(0., ax_ - .03))) * step(ax_, .066) : uMask < 1.5 ? step(-.024 - .35 * max(0., .02 - ax_) - .9 * max(0., ax_ - .038), vRest.y) : 1.;
+      float neckline_ = step(-.135, vRest.y); on_ *= max(neckline_, step(1.5, uMask)); col_ = mix(col_, mix(uSuit, uTwo, step(4.5, uMask) * step(uMask, 5.5)), on_); rough_ = mix(rough_, .5, on_); cloth_ = on_ * step(uMask, 1.5);
+      vec2 q_ = vec2(ax_ - .034, vRest.y - .003); q_ = vec2(q_.x * .95 + q_.y * .3, q_.y * .95 - q_.x * .3); float lens_ = length(q_ / vec2(.0225, .0135));
+      if (uMask > 5.5) { cloth_ = on_; } else if (uMask < 1.5 || uMask > 4.5) { if (eye_ > .5) { col_ = mix(vec3(.86, .9, .93), vec3(.01), lid_); glow_ = .25 * (1. - lid_); } }
+      else if (uMask < 2.5) { rough_ = .8; if (front_ > .5 && length(q_ / vec2(.015, .0065)) < 1.) { col_ = uAccent; glow_ = 2.2; } }
+      else if (uMask < 3.5) { metal_ = 1.; rough_ = .3; col_ = uSuit; float v_ = abs(vRest.y - .001 + .1 * ax_); if (front_ > .5 && ax_ < .058) { col_ = mix(col_, uSuit * .12, step(v_, .0125)); if (v_ < .0072) { col_ = uAccent; glow_ = 2.; metal_ = 0.; } } col_ *= 1. - .5 * step(abs(vRest.y + .052 + .2 * ax_), .0012) * front_; }
+      else if (front_ > .5 && lens_ < 1.16) { col_ = lens_ < 1. ? uAccent : vec3(.012); rough_ = .12; glow_ = lens_ < 1. ? .12 : 0.; } }`,
+  hair: `col_ = uHair * (.82 + .3 * sin(vRest.x * 420. + vRest.z * 90.) * sin(vRest.x * 130. - vRest.z * 60.)); rough_ = .42;`,
+};
+// Emblems: distance in metres to an original mark, negative inside. One for each hero type.
+const EMBLEM = `float dsk(vec2 p, float r) { return length(p) - r; }
+float seg2(vec2 p, vec2 a, vec2 b, float w) { vec2 q = p - a, d = b - a; return length(q - d * clamp(dot(q, d) / dot(d, d), 0., 1.)) - w; }
+float emb(float k, vec2 p) { vec2 a = abs(p); float r = length(p);
+  if (k < .5) return (pow(a.x, .52) + pow(a.y, .52) - .318) * .19;                                                          // compass star
+  if (k < 1.5) return min(max(abs(p.x - .008 - .3 * p.y) - .5 * (.008 + .3 * (.062 - p.y)), max(-p.y - .006, p.y - .062)), max(abs(p.x + .006 - .3 * p.y) - .42 * (.066 + p.y) * .6, max(p.y - .01, -p.y - .066))); // bolt
+  if (k < 2.5) return min(max(min(abs(p.y - .013 - .009 * sin(p.x * 105.)), abs(p.y + .017 - .009 * sin(p.x * 105. + 1.6))) - .0065, r - .052), abs(r - .056) - .004); // swell
+  if (k < 3.5) return min(max(abs(length(p - vec2(-.018, 0.)) - .03) - .0042, -max(abs(length(p - vec2(.018, 0.)) - .03) - .0075, -p.y)), max(abs(length(p - vec2(.018, 0.)) - .03) - .0042, -max(abs(length(p + vec2(.018, 0.)) - .03) - .0075, p.y))); // two linked rings
+  if (k < 4.5) return max(max(a.x * .82 + p.y * -.57 - .036, p.y - .046), -max(max(a.x * .82 + p.y * -.57 - .015, p.y - .028), -9.)); // wedge
+  if (k < 5.5) return min(max(max(dsk(p + vec2(0., .04), .07), dsk(p - vec2(0., .04), .07)), -max(dsk(p + vec2(0., .04), .061), dsk(p - vec2(0., .04), .061))), dsk(p, .013)); // eye
+  if (k < 6.5) { float c = abs(p.x + a.y * .8 - .012); return max(min(c - .0075, abs(p.x + a.y * .8 + .018) - .0075), a.y - .046); } // double chevron
+  if (k < 7.5) return min(max(dsk(p + vec2(0., .018), .036), -dsk(p + vec2(-.004, .03), .016)), max(max(abs(p.x + .007 * sin(p.y * 70.)) - .5 * (.066 - p.y) * .58, p.y - .066), -p.y - .004)); // flame
+  if (k < 8.5) return min(dsk(p, .021), abs(r - .042) - .0055);                                                              // core
+  if (k < 9.5) return max(dsk(p, .05), -dsk(p - vec2(.02, .012), .043));                                                      // crescent
+  if (k < 10.5) { float t = atan(p.y, p.x); t = mod(t + .5236, 1.0472) - .5236; vec2 q = r * vec2(cos(t), abs(sin(t))); return min(seg2(q, vec2(0.), vec2(.058, 0.), .0042), seg2(q, vec2(.032, 0.), vec2(.045, .014), .0036)); } // snow crystal
+  if (k < 11.5) { vec2 q = vec2(p.x * .8 - p.y * .6, p.y * .8 + p.x * .6); return max(max(dsk(q - vec2(.034, 0.), .062), dsk(q + vec2(.034, 0.), .062)), -(abs(q.x) - .0022)); } // leaf
+  if (k < 12.5) return min(length((p + vec2(0., .016)) / vec2(1.15, .9)) - .024, min(dsk(vec2(a.x - .037, p.y - .006), .0115), dsk(vec2(a.x - .015, p.y - .03), .0125))); // paw
+  if (k < 13.5) { float d = a.x * 1.25 + a.y; return min(abs(d - .056) * .62 - .0036, (d - .028) * .62); }                    // diamond
+  if (k < 14.5) { float i = floor(p.x / .018 + .5), h = i == 0. ? .05 : abs(i) == 1. ? .032 : .018; return max(max(abs(p.x - i * .018) - .0055, a.y - h), a.x - .046); } // sound bars
+  if (k < 15.5) { vec2 q = vec2(p.x - p.y * .45, p.y); float i = clamp(floor(q.x / .026 + .5), -1., 1.); return max(abs(q.x - i * .026) - .0062, abs(q.y) - .046 + .012 * abs(i)); } // three strokes
+  return min(abs(r - .05) - .0035, min(abs(r - .031) - .003, dsk(p - vec2(.022, .022), .009)));                               // orbit
+}`;
+// What sets each type apart: emblem, cut of the suit (1 side panels, 2 yoke, 3 centre panel, 4 diagonal, 5 bare arms), mask, hair, eyes.
+const KIT_LOOK = {
+  flier: [0, 0, 0, 'hair', 0x4f86b8], runner: [6, 1, 5, 'crop', 0x6a8a4a], swimmer: [2, 2, 0, 'long', 0x3aa08a], crawler: [3, 3, 6, 'crop', 0x4a3020], giant: [4, 5, 0, 'crop', 0x5a3a20], mystic: [5, 3, 0, 'long', 0x9a7a3a], blinker: [13, 4, 5, 'spiky', 0x2fb8a8],
+  psychic: [8, 2, 0, 'long', 0x9a6ad0], flame: [7, 4, 0, 'spiky', 0xc0702a], armored: [8, 1, 3, 'crop', 0x4f86b8], gravity: [16, 3, 5, 'crop', 0x9a6ad0], skater: [10, 2, 0, 'hair', 0x8ac8e8], storm: [1, 4, 0, 'spiky', 0x9fd8ff], ki: [8, 5, 0, 'spiky', 0x2a1a10],
+  beast: [12, 5, 0, 'long', 0xc0a030], phantom: [9, 1, 5, 'long', 0xa8b8e8], vigilante: [15, 1, 5, 'crop', 0x4a5a6a], sylvan: [11, 5, 0, 'long', 0x5a9a4a], shade: [9, 0, 2, 'crop', 0x7a5cff], sonic: [14, 1, 0, 'hair', 0x3aa08a], shrinker: [13, 3, 4, 'crop', 0x5a3a20],
+};
+export const HAIR_STYLES = ['hair', 'crop', 'long', 'spiky'];
+const GEO = new Map(); // one copy of each sculpted part, shared by every hero shown
+function partGeometry(name, left = false) {
+  const key = name + (left ? '-' : ''); if (GEO.has(key)) return GEO.get(key);
+  let s = sculpt(name, LOW_POWER ? 0.72 : 1); if (left) { const f = (a) => a.map((v, i) => (i % 3 ? v : -v)), idx = s.idx.slice(); for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } s = { pos: f(s.pos), nor: f(s.nor), idx }; } // the left limb is the right one in a mirror
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(s.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.nor, 3)); g.setIndex(new THREE.BufferAttribute(s.idx, 1));
+  const joint = { arm: [-0.32, 0.055], leg: [-0.42, 0.07] }[name]; // the elbow and the knee bend softly
+  if (joint) { const n = s.pos.length / 3, si = new Uint8Array(n * 4), sw = new Float32Array(n * 4); for (let i = 0; i < n; i++) { const t = Math.max(0, Math.min(1, (joint[0] + joint[1] - s.pos[i * 3 + 1]) / (joint[1] * 2))), w = t * t * (3 - 2 * t); si[i * 4 + 1] = 1; sw[i * 4] = 1 - w; sw[i * 4 + 1] = w; } g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); }
+  GEO.set(key, g); return g;
 }
 
 export class Avatar {
@@ -22,50 +86,34 @@ export class Avatar {
     this.groundAt = groundAt;
     this.root = new THREE.Group(); this.root.rotation.order = 'YXZ'; // yaw, then pitch
     this.bank = new THREE.Group(); this.root.add(this.bank);        // roll about the body axis
-    this.gradient = toonGradient();
-    this.mats = new Map(); // costume colour → its materials, so the hero can change into civilian clothes
-    const toon = (c) => { const m = new THREE.MeshToonMaterial({ color: c, gradientMap: this.gradient }); if (!this.mats.has(c)) this.mats.set(c, []); this.mats.get(c).push(m); return m; };
-    this.outlineMat = new THREE.MeshBasicMaterial({ color: 0x07090f, side: THREE.BackSide });
-    const part = (geo, color, x, y, z, parent = this.bank, outline = 1.07) => {
-      const m = new THREE.Mesh(geo, toon(color)); m.position.set(x, y, z); parent.add(m);
-      if (outline) { const o = new THREE.Mesh(geo, this.outlineMat); o.scale.setScalar(outline); m.add(o); }
+    this.mats = new Map(); // costume colour → the uniforms that hold it, so the hero can change into civilian clothes
+    const U = this.paint = { uSuit: { value: new THREE.Color(HERO.suit) }, uAccent: { value: new THREE.Color(HERO.accent) }, uBoots: { value: new THREE.Color(HERO.boots) }, uSkin: { value: new THREE.Color(HERO.skin) }, uHair: { value: new THREE.Color(HERO.hair) }, uEye: { value: new THREE.Color(0x4f86b8) }, uEmblem: { value: 0 }, uTwo: { value: new THREE.Color(0x2c4690) }, uLegs: { value: new THREE.Color(HERO.suit) }, uCut: { value: 0 }, uMask: { value: 0 }, uMetal: { value: 0 }, uGlow: { value: 0 }, uCiv: { value: 0 }, uBodyB: { value: 0 } };
+    for (const [c, u] of [[HERO.suit, U.uSuit], [HERO.accent, U.uAccent], [HERO.boots, U.uBoots], [HERO.skin, U.uSkin], [HERO.hair, U.uHair]]) this.mats.set(c, [{ color: u.value }]);
+    const body = this._body = (name, parent, at = [0, 0, 0], skin = null, left = false) => {
+      const paint = name.replace(/B$/, '').replace(/^(crop|long|spiky)$/, 'hair'), mat = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0 });
+      mat.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, U, { uSide: { value: left ? -1 : 1 } });
+        sh.vertexShader = 'varying vec3 vRest;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRest = position;');
+        sh.fragmentShader = 'varying vec3 vRest; uniform vec3 uSuit, uAccent, uBoots, uSkin, uHair, uEye, uTwo, uLegs; uniform float uEmblem, uCut, uMask, uMetal, uGlow, uCiv, uBodyB, uSide;\n' + EMBLEM + '\n' + sh.fragmentShader
+          .replace('#include <color_fragment>', `vec3 col_ = uSuit; float rough_ = .6, cloth_ = 0., metal_ = 0., glow_ = 0., ax_ = abs(vRest.x); { ${PAINT[paint]} } float near_ = 1. - smoothstep(.6, 3., length(vViewPosition)); col_ *= 1. - cloth_ * near_ * .16 * step(.5, fract((vRest.x + vRest.y) * 180.)) * step(.5, fract((vRest.y - vRest.x) * 180.)); diffuseColor.rgb = col_;`)
+          .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(rough_, .3, metal_);')
+          .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal_ * .55;')
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += col_ * glow_ + (col_ * .09 + .004) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.5);'); // cloth catches light at its edge
+      };
+      mat.customProgramCacheKey = () => 'hero-' + paint;
+      const m = skin ? new THREE.SkinnedMesh(partGeometry(name, left), mat) : new THREE.Mesh(partGeometry(name), mat); m.position.set(...at); m.frustumCulled = false; m.castShadow = true; parent.add(m);
+      if (skin) { this.root.updateMatrixWorld(true); m.bind(new THREE.Skeleton(skin), m.matrixWorld); }
       return m;
     };
-    const cap = (r, len) => new THREE.CapsuleGeometry(r, len, 4, 12);
-    const blob = (r, sx, sy, sz) => { const g = new THREE.SphereGeometry(r, 18, 14); g.scale(sx, sy, sz); return g; };
-    // heroic proportions, about 1.9 m: broad chest and shoulders, narrow waist, real neck, jaw and hair
-    part(blob(1, 0.2, 0.15, 0.15), HERO.suit, 0, -0.05, 0);                          // pelvis
-    part(cap(0.165, 0.18), HERO.suit, 0, 0.14, 0).scale.set(1.05, 1, 0.92);           // waist
-    part(blob(1, 0.31, 0.22, 0.19), HERO.suit, 0, 0.42, 0.01);                        // chest
-    for (const sx of [-1, 1]) part(blob(0.11, 1, 0.9, 1), HERO.suit, sx * 0.31, 0.53, 0.01); // shoulders
-    part(new THREE.TorusGeometry(0.19, 0.035, 6, 20), HERO.accent, 0, 0.0, 0).rotation.x = Math.PI / 2; // belt
-    part(new THREE.CylinderGeometry(0.068, 0.078, 0.14, 12), HERO.skin, 0, 0.66, 0.0, this.bank, 0); // neck
-    part(blob(0.125, 1, 1.15, 1.08), HERO.skin, 0, 0.82, -0.005);                     // head
-    part(blob(0.1, 1, 0.55, 0.95), HERO.skin, 0, 0.735, -0.025, this.bank, 0);        // jaw
-    const hair = part(blob(0.133, 1, 0.9, 1.1), HERO.hair, 0, 0.865, 0.02, this.bank, 0); hair.scale.y = 0.75;
-    const fringe = part(blob(0.05, 1.4, 0.7, 1), HERO.hair, 0.02, 0.93, -0.09, this.bank, 0);        // front of the hair
-    this.hairParts = [hair, fringe]; this._parts = { part, blob, cap, toon };
-    const emblem = new THREE.Mesh(star4(0.12, 0.042), new THREE.MeshBasicMaterial({ color: HERO.accent, side: THREE.DoubleSide }));
-    emblem.position.set(0, 0.44, -0.2); emblem.rotation.y = Math.PI; this.bank.add(emblem); this.emblem = emblem;
-    const mkArm = (sx) => { // shoulder pivot -> upper arm -> elbow pivot -> forearm and glove
-      const piv = new THREE.Group(); piv.position.set(sx * 0.34, 0.53, 0.01); this.bank.add(piv);
-      part(cap(0.078, 0.22), HERO.suit, 0, -0.16, 0, piv);
-      const elbow = new THREE.Group(); elbow.position.set(0, -0.32, 0); piv.add(elbow);
-      part(cap(0.066, 0.2), HERO.suit, 0, -0.14, 0, elbow);
-      part(blob(0.072, 1, 1.15, 0.95), HERO.boots, 0, -0.3, 0, elbow);              // glove
-      piv.userData.elbow = elbow; return piv;
+    this.torsoMesh = body('torso', this.bank); this.faceMesh = body('face', this.bank, [0, HEAD.y, HEAD.z]); this.hairMesh = body('hair', this.bank, [0, HEAD.y, HEAD.z]); for (const m of [this.faceMesh, this.hairMesh]) m.scale.setScalar(HEAD.k);
+    const limb = (name, sx, x, y, z, bend) => { // shoulder or hip pivot → elbow or knee pivot; the skin runs over both
+      const piv = new THREE.Group(); piv.position.set(sx * x, y, z); this.bank.add(piv);
+      const low = new THREE.Group(); low.position.set(0, bend, 0); piv.add(low);
+      body(name, piv, [0, 0, 0], [piv, low], sx < 0);
+      piv.userData[name === 'arm' ? 'elbow' : 'knee'] = low; return piv;
     };
-    const mkLeg = (sx) => { // hip pivot -> thigh -> knee pivot -> shin and boot
-      const piv = new THREE.Group(); piv.position.set(sx * 0.11, -0.08, 0); this.bank.add(piv);
-      part(cap(0.1, 0.28), HERO.suit, 0, -0.2, 0, piv);
-      const knee = new THREE.Group(); knee.position.set(0, -0.42, 0); piv.add(knee);
-      part(cap(0.078, 0.24), HERO.suit, 0, -0.16, 0, knee);
-      part(new THREE.CylinderGeometry(0.088, 0.1, 0.24, 12), HERO.boots, 0, -0.33, 0, knee);
-      const foot = part(blob(0.08, 1, 0.55, 1.7), HERO.boots, 0, -0.46, -0.06, knee); foot.rotation.x = 0.05;
-      piv.userData.knee = knee; return piv;
-    };
-    this.armL = mkArm(-1); this.armR = mkArm(1); this.legL = mkLeg(-1); this.legR = mkLeg(1);
-    this.root.traverse((o) => { if (o.isMesh && o.material !== this.outlineMat) o.castShadow = true; });
+    this.armL = limb('arm', -1, 0.312, 0.53, 0.01, -0.32); this.armR = limb('arm', 1, 0.312, 0.53, 0.01, -0.32);
+    this.legL = limb('leg', -1, 0.1, -0.08, 0, -0.42); this.legR = limb('leg', 1, 0.1, -0.08, 0, -0.42);
     scene.add(this.root);
     this._fly = 0; this._phase = 0; this._swim=0;this._kick=0;this._swimPitch=0;
     this._initCape(scene);
@@ -105,13 +153,18 @@ export class Avatar {
   /** Forget the cape's history (teleports, frame re-anchors). */
   reset() { this.cape.ready = false;this._swim=0;this._kick=0;this._swimPitch=0; }
 
+  /** How far behind the body's middle its back reaches (m) at height y in its own frame, outline and belt included. */
+  static back(y) { const c = (y - 0.42) / 0.24, chest = Math.abs(c) < 1 ? 0.212 * Math.sqrt(1 - c * c) : 0, belt = Math.abs(y) < 0.075 ? 0.15 : 0; return Math.max(chest, belt, y > 0.06 && y < 0.36 ? 0.178 : 0, y < 0.62 && y > -0.2 ? 0.17 : y <= -0.2 ? 0.125 : 0.05) + 0.012; }
+
   /** body: world-space collision spheres [[x,y,z,r], ...]; wind: real wind [x,z] m/s. */
-  _stepCape(dt, s, anchorL, anchorR, body, wind) {
+  _stepCape(dt, s, anchorL, anchorR, body, wind, F) {
     const C = this.cape, { ROWS, COLS, seg, p, q } = C, N = ROWS * COLS;
+    // the cloth stays on the hero's back: nothing passes through the torso or swings round to the chest. F: the body frame, [ox oy oz, x axis, y axis, z axis (behind), scale]
+    const keep = (i) => { const dx = p[i] - F[0], dy = p[i + 1] - F[1], dz = p[i + 2] - F[2], z = dx * F[9] + dy * F[10] + dz * F[11], y = dx * F[6] + dy * F[7] + dz * F[8], side = Math.abs(dx * F[3] + dy * F[4] + dz * F[5]) / F[12] - 0.33, w = Avatar.back(y / F[12]) * F[12] * (side > 0 ? Math.max(0, 1 - side / 0.3) : 1); if (z < w) { const k = w - z; p[i] += F[9] * k; p[i + 1] += F[10] * k; p[i + 2] += F[11] * k; const v = (p[i] - q[i]) * F[9] + (p[i + 1] - q[i + 1]) * F[10] + (p[i + 2] - q[i + 2]) * F[11]; if (v > 0) { q[i] += F[9] * v; q[i + 1] += F[10] * v; q[i + 2] += F[11] * v; } } };
     if (!C.ready) { // hang straight down from the shoulders, behind the body
       for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
         const t = c / (COLS - 1), i = (r * COLS + c) * 3;
-        p[i] = anchorL[0] + (anchorR[0] - anchorL[0]) * t; p[i + 1] = anchorL[1] - r * seg; p[i + 2] = anchorL[2] + (anchorR[2] - anchorL[2]) * t;
+        p[i] = anchorL[0] + (anchorR[0] - anchorL[0]) * t; p[i + 1] = anchorL[1] - r * seg; p[i + 2] = anchorL[2] + (anchorR[2] - anchorL[2]) * t; for (let a = 0; a < 3; a++) p[i + a] += F[9 + a] * 0.05 * Math.min(1, r / 2);
         q[i] = p[i]; q[i + 1] = p[i + 1]; q[i + 2] = p[i + 2];
       }
       C.ready = true; C.acc = 0; C.prev = null;
@@ -155,12 +208,14 @@ export class Avatar {
         for (let k = COLS; k < N; k++) { // the body: the cape slides over back, hips and legs instead of through them
           const i = k * 3;
           for (const [bx, by, bz, br] of body) { const dx = p[i] - bx, dy = p[i + 1] - by, dz = p[i + 2] - bz, d = Math.hypot(dx, dy, dz); if (d < br && d > 1e-6) { const f = br / d; p[i] = bx + dx * f; p[i + 1] = by + dy * f; p[i + 2] = bz + dz * f; } }
+          keep(i);
         }
       }
       for (let c = 0; c < COLS; c++) pin(c);
       for (let r = 1; r < ROWS; r++) for (let c = 0; c < COLS; c++) { // strain limit, top down: move the lower particle (and its history, so no energy is added)
         const a = ((r - 1) * COLS + c) * 3, b = (r * COLS + c) * 3, dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], dz = p[b + 2] - p[a + 2], d = Math.hypot(dx, dy, dz), mx2 = seg * 1.1;
         if (d > mx2) { const f = mx2 / d, nx = p[a] + dx * f, ny = p[a + 1] + dy * f, nz = p[a + 2] + dz * f; q[b] += nx - p[b]; q[b + 1] += ny - p[b + 1]; q[b + 2] += nz - p[b + 2]; p[b] = nx; p[b + 1] = ny; p[b + 2] = nz; }
+        keep(b);
       }
     }
     const pos = this.capeMesh.geometry.attributes.position.array, bs = this.buildings;
@@ -178,55 +233,56 @@ export class Avatar {
   /** Civilian clothes: jacket and jeans instead of the suit, no emblem, no cape. */
   setCivilian(on) {
     if (this.civilian === on) return; this.civilian = on;
-    const L = this.look || {}, swap = (from, now, to) => { for (const m of this.mats.get(from) || []) m.color.setHex(on ? to : now); };
-    swap(HERO.suit, L.suit ?? HERO.suit, 0x3b4656); swap(HERO.boots, L.boots ?? HERO.boots, 0x6b4a33); swap(HERO.accent, L.accent ?? HERO.accent, 0xe8e2d6);
-    if (this.emblem) this.emblem.visible = !on; if (this.capeMesh) this.capeMesh.visible = !on && L.cape !== false;
+    const L = this.look || {}, U = this.paint, set = (u, now, to) => u.value.setHex(on ? to : now);
+    set(U.uSuit, L.suit ?? HERO.suit, 0x3b4656); set(U.uBoots, L.boots ?? HERO.boots, 0x6b4a33); set(U.uAccent, L.accent ?? HERO.accent, 0xe8e2d6); set(U.uLegs, L.suit ?? HERO.suit, 0x2b3a55);
+    U.uCiv.value = on ? 1 : 0; U.uEmblem.value = on ? -1 : L.emblem ?? 0; U.uMask.value = on ? 0 : L.mask ?? 0; U.uMetal.value = on ? 0 : L.metal ?? 0;
+    this.hairMesh.visible = on || !(L.mask >= 1 && L.mask <= 4); if (this.gear) this.gear.visible = !on; for (const m of this._armGear || []) m.visible = !on;
+    if (this.capeMesh) this.capeMesh.visible = !on && L.cape !== false;
   }
 
   /** The created character's colours, size and cape (hero/archetypes.js). Materials are found by the default colour they were built with. */
   setLook(ch, a) {
     const c = ch.colors, dark = (v) => { const k = new THREE.Color(v).multiplyScalar(0.45); return k.getHex(); };
-    this.look = { suit: c.suit, accent: c.accent, boots: dark(c.suit), cape: ch.cape };
-    const set = (from, to) => { for (const m of this.mats.get(from) || []) m.color.setHex(to); };
-    set(HERO.suit, c.suit); set(HERO.accent, c.accent); set(HERO.boots, this.look.boots); set(HERO.skin, ch.skin ?? HERO.skin); set(HERO.hair, ch.hair ?? HERO.hair);
+    const [emblem, cut, mask, cutHair, eye] = KIT_LOOK[a?.style] || KIT_LOOK.flier, U = this.paint, B = ch.body === 'b';
+    this.look = { suit: c.suit, accent: c.accent, boots: dark(c.suit), cape: ch.cape, emblem, mask, metal: a?.style === 'armored' ? 1 : 0 };
+    U.uSkin.value.setHex(ch.skin ?? HERO.skin); U.uHair.value.setHex(ch.hair ?? HERO.hair); U.uEye.value.setHex(eye); U.uCut.value = cut; U.uGlow.value = ['armored', 'storm', 'flame', 'gravity', 'shade'].includes(a?.style) ? 0.9 : 0; U.uBodyB.value = B ? 1 : 0;
+    const two = new THREE.Color(c.suit), lum = two.r * 0.3 + two.g * 0.59 + two.b * 0.11; if (lum < 0.09) two.multiplyScalar(1.9).lerp(new THREE.Color(c.accent), 0.09); else two.multiplyScalar(0.42); U.uTwo.value.copy(two);
+    const wear = (m, name) => { const g = partGeometry(name); if (m.geometry !== g) m.geometry = g; }; wear(this.torsoMesh, B ? 'torsoB' : 'torso'); wear(this.faceMesh, B ? 'faceB' : 'face'); wear(this.hairMesh, HAIR_STYLES.includes(ch.hairCut) ? ch.hairCut : B && cutHair === 'hair' ? 'long' : cutHair);
+    const lean = B ? 0.84 : 1; for (const [piv, x] of [[this.armL, -0.312], [this.armR, 0.312], [this.legL, -0.1], [this.legR, 0.1]]) { piv.scale.set(lean, 1, lean); piv.position.x = x * (B && Math.abs(x) > 0.2 ? 0.86 : 1); }
     const w = { slim: 0.88, athletic: 1, heavy: 1.16 }[ch.build] || 1; this.bank.scale.set(w, 1, w * (ch.build === 'heavy' ? 1.08 : 1)); // body build
-    if (this.emblem) this.emblem.material.color.setHex(c.accent);
     if (this.capeMesh) { // the cape's vertex colours are the default cream; tint by the ratio so shading and trim survive
       this.capeMesh.visible = ch.cape && !this.civilian;
       const base = new THREE.Color(HERO.cape), want = new THREE.Color(c.cape);
       this.capeMesh.material.color.setRGB(want.r / Math.max(0.05, base.r), want.g / Math.max(0.05, base.g), want.b / Math.max(0.05, base.b));
     }
     this.kitScale = (a?.scale || 1) * (ch.height || 1);
-    this._lookColors = c; this._gear(a?.style, c);
+    this._lookColors = c; this._gear(a?.style, c); const civ = !!this.civilian; this.civilian = null; this.setCivilian(civ);
   }
 
   /** Costume pieces that make a hero type read at a glance: armour plates, ice crystals, storm spikes, orbiting gravity stones. */
   _gear(style, c) {
     if (this.gear) { this.bank.remove(this.gear); this.gear.traverse((o) => { o.geometry?.dispose?.(); }); this.gear = null; } this.orbs = null; this.aura = null; this.wings = null; this.tail = null; this.smoke = false;
-    for (const h of this.hairParts || []) h.visible = style !== 'armored';
-    if (!this._parts || !['armored', 'skater', 'storm', 'gravity', 'ki', 'beast', 'phantom', 'vigilante', 'sylvan', 'shade', 'sonic', 'shrinker'].includes(style)) return;
+    for (const m of this._armGear || []) { m.parent?.remove(m); m.geometry.dispose(); } this._armGear = []; const onArm = (arm, m) => { arm.userData.elbow.add(m); this._armGear.push(m); return m; };
+    if (!['armored', 'skater', 'storm', 'gravity', 'ki', 'beast', 'phantom', 'vigilante', 'sylvan', 'shade', 'sonic', 'shrinker'].includes(style)) return;
     const G = this.gear = new THREE.Group(); this.bank.add(G);
-    const toon = (col) => new THREE.MeshToonMaterial({ color: col, gradientMap: this.gradient }), glow = (col) => new THREE.MeshBasicMaterial({ color: col });
-    const add = (geo, mat, x, y, z, outline = 1.06) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; G.add(m); if (outline) { const o = new THREE.Mesh(geo, this.outlineMat); o.scale.setScalar(outline); m.add(o); } return m; };
+    const toon = (col) => new THREE.MeshStandardMaterial({ color: col, roughness: style === 'armored' ? 0.32 : 0.55, metalness: style === 'armored' ? 0.55 : 0 }), glow = (col) => new THREE.MeshBasicMaterial({ color: col });
+    const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; G.add(m); return m; };
     const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
     if (style === 'armored') { // a full suit: helmet with a lit visor slit, chest plate, big shoulder plates, gauntlets
       const plate = toon(c.suit), trim = toon(c.trim ?? 0x2a2f36);
-      add(new THREE.SphereGeometry(0.15, 18, 14), plate, 0, 0.83, -0.005).scale.set(1, 1.12, 1.1);
-      add(box(0.2, 0.035, 0.05), glow(c.accent), 0, 0.84, -0.145, 0); // visor slit
-      add(box(0.5, 0.34, 0.12), plate, 0, 0.43, -0.13).rotation.x = 0.05;
-      for (const sx of [-1, 1]) { add(box(0.2, 0.09, 0.26), trim, sx * 0.34, 0.6, 0.01).rotation.z = sx * -0.25; add(box(0.03, 0.12, 0.03), glow(c.accent), sx * 0.12, 0.45, -0.2, 0); }
-      add(box(0.36, 0.08, 0.26), trim, 0, 0.02, 0); // armoured belt
+      add(new THREE.SphereGeometry(1, 24, 16), plate, 0, 0.415, -0.07).scale.set(0.215, 0.15, 0.115); // breastplate, over the suit's own muscles
+      for (const sx of [-1, 1]) { const m = add(new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), trim, sx * 0.315, 0.525, 0.01); m.scale.set(0.115, 0.13, 0.12); m.rotation.z = sx * -0.35; }
+      for (const sx of [-1, 1]) add(new THREE.CapsuleGeometry(0.012, 0.09, 4, 8), glow(c.accent), sx * 0.12, 0.42, -0.165);
+      for (const [arm, sx] of [[this.armL, -1], [this.armR, 1]]) { const m = onArm(arm, new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.09, 4, 14), trim)); m.position.set(sx * 0.008, -0.08, 0); m.scale.z = 0.95; }
     } else if (style === 'skater') { // a crown of ice crystals and frost at the shoulders
-      const ice = new THREE.MeshToonMaterial({ color: 0xd6f4ff, gradientMap: this.gradient, emissive: 0x3a7fa8, emissiveIntensity: 0.4 });
+      const ice = new THREE.MeshStandardMaterial({ color: 0xd6f4ff, roughness: 0.15, emissive: 0x3a7fa8, emissiveIntensity: 0.4 });
       for (let k = -2; k <= 2; k++) add(new THREE.ConeGeometry(0.025, 0.12 + (2 - Math.abs(k)) * 0.04, 5), ice, k * 0.05, 0.98 + (2 - Math.abs(k)) * 0.015, -0.07 + Math.abs(k) * 0.02, 0).rotation.z = -k * 0.25;
       for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) add(new THREE.ConeGeometry(0.03, 0.14, 5), ice, sx * (0.3 + k * 0.04), 0.62 + k * 0.03, 0.02, 0).rotation.z = sx * (-0.6 - k * 0.3);
-    } else if (style === 'storm') { // hair standing on end with static, a bolt on each forearm
-      const hair = toon(0xf2f6ff);
-      for (let k = 0; k < 7; k++) { const an = (k / 7) * Math.PI * 2; add(new THREE.ConeGeometry(0.035, 0.16, 5), hair, Math.cos(an) * 0.07, 0.95, Math.sin(an) * 0.07, 0).rotation.set(Math.sin(an) * 0.6, 0, -Math.cos(an) * 0.6); }
-      for (const [arm, sx] of [[this.armL, -1], [this.armR, 1]]) { const m = new THREE.Mesh(box(0.025, 0.16, 0.03), glow(c.accent)); m.position.set(sx * 0.07, -0.12, 0); m.rotation.z = 0.5; arm.userData.elbow.add(m); G.userData.extra = (G.userData.extra || []).concat([m]); }
+    } else if (style === 'storm') { // a bolt on each forearm
+      for (const [arm, sx] of [[this.armL, -1], [this.armR, 1]]) { const m = new THREE.Mesh(box(0.025, 0.16, 0.03), glow(c.accent)); m.position.set(sx * 0.07, -0.12, 0); m.rotation.z = 0.5; onArm(arm, m); }
     } else if (style === 'ki') { // a fighter's sash and wristbands, and an aura that flickers around the body
-      const band = toon(c.trim ?? 0x1e2a5a); add(new THREE.TorusGeometry(0.17, 0.035, 8, 20), band, 0, 0.12, 0).rotation.x = Math.PI / 2;
-      for (const arm of [this.armL, this.armR]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.08, 10), band); m.position.y = -0.25; arm.userData.elbow.add(m); }
+      const band = toon(c.trim ?? 0x1e2a5a), sash = add(new THREE.TorusGeometry(0.148, 0.03, 10, 28), band, 0, 0.1, 0); sash.rotation.x = Math.PI / 2; sash.scale.set(1, 0.74, 1.3);
+      for (const arm of [this.armL, this.armR]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.043, 0.07, 14), band); m.position.y = -0.14; onArm(arm, m); }
       this.aura = new THREE.Mesh(new THREE.SphereGeometry(0.7, 18, 14), new THREE.MeshBasicMaterial({ color: c.accent, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false })); this.aura.scale.set(0.8, 1.3, 0.8); this.aura.position.y = 0.4; G.add(this.aura);
     } else if (style === 'beast') { // ears and a tail; the hawk gets wings, the bear a heavy hide
       const fur = toon(c.suit), form = this.form || 'cheetah';
@@ -235,30 +291,23 @@ export class Avatar {
       if (form === 'hawk') for (const sx of [-1, 1]) { const w = add(new THREE.BoxGeometry(0.7, 0.02, 0.3), toon(c.accent), sx * 0.45, 0.55, 0.06); w.rotation.z = sx * 0.15; (this.wings ||= []).push(w); }
       if (form === 'bear') add(new THREE.SphereGeometry(0.33, 14, 10), fur, 0, 0.45, 0.02).scale.set(1, 1.1, 0.8);
     } else if (style === 'phantom') { // a hood and a trailing hem that fades into nothing
-      const cloth = toon(c.suit); add(new THREE.SphereGeometry(0.155, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), cloth, 0, 0.86, 0.02).scale.set(1, 1.15, 1.15);
+      const hood = add(partGeometry('long'), toon(c.suit), 0, HEAD.y, HEAD.z); hood.scale.set(1.36, 1.24, 1.3); hood.position.z += 0.012;
       const hem = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.7, 16, 1, true), new THREE.MeshBasicMaterial({ color: c.accent, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false })); hem.position.y = -0.15; hem.rotation.x = Math.PI; G.add(hem);
-    } else if (style === 'vigilante') { // a cowl with short ears, a utility belt, gauntlet fins
-      const dark = toon(c.suit), gold = toon(c.accent); add(new THREE.SphereGeometry(0.15, 16, 12), dark, 0, 0.84, 0.01).scale.set(1, 1.1, 1.08);
-      for (const sx of [-1, 1]) add(new THREE.ConeGeometry(0.025, 0.09, 4), dark, sx * 0.07, 0.98, 0.02, 0);
-      add(new THREE.TorusGeometry(0.17, 0.03, 6, 18), gold, 0, 0.08, 0).rotation.x = Math.PI / 2;
-      for (let k = 0; k < 5; k++) { const an = -1.2 + k * 0.6; add(box(0.05, 0.06, 0.04), gold, Math.sin(an) * 0.18, 0.08, -Math.cos(an) * 0.18, 0); }
+    } else if (style === 'vigilante') { // a deep hood, a utility belt, gauntlet fins
+      const dark = toon(c.suit), gold = toon(c.accent);
+      const hood = add(partGeometry('long'), dark, 0, HEAD.y, HEAD.z + 0.012); hood.scale.set(1.36, 1.24, 1.3);
+      for (let k = 0; k < 5; k++) { const an = -1.2 + k * 0.6; add(box(0.045, 0.055, 0.03), gold, Math.sin(an) * 0.19, 0.0, -Math.cos(an) * 0.135).rotation.y = -an; }
     } else if (style === 'sylvan') { // a crown of leaves, leaves at the shoulders
       const leaf = toon(c.accent);
       for (let k = 0; k < 8; k++) { const an = (k / 8) * Math.PI * 2; const m = add(new THREE.ConeGeometry(0.03, 0.1, 4), leaf, Math.cos(an) * 0.13, 0.94, Math.sin(an) * 0.13, 0); m.rotation.set(Math.sin(an) * 0.5, 0, -Math.cos(an) * 0.5); }
       for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) add(new THREE.SphereGeometry(0.06, 6, 4), leaf, sx * (0.28 + k * 0.03), 0.62 - k * 0.02, (k - 1) * 0.06, 0).scale.set(1.4, 0.4, 1);
     } else if (style === 'shade') { // a mask of black smoke with two violet eyes
-      add(new THREE.SphereGeometry(0.15, 16, 12), toon(0x050308), 0, 0.85, 0.005).scale.set(1, 1.1, 1.1);
-      for (const sx of [-1, 1]) add(new THREE.SphereGeometry(0.02, 8, 6), new THREE.MeshBasicMaterial({ color: c.accent }), sx * 0.05, 0.86, -0.145, 0);
       this.smoke = true;
     } else if (style === 'sonic') { // headphones and a ring speaker on the chest
       const dark = toon(c.trim ?? 0xe8f0ef); for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 14), dark, sx * 0.14, 0.86, 0, 0).rotation.z = Math.PI / 2;
       add(new THREE.TorusGeometry(0.15, 0.015, 6, 20, Math.PI), dark, 0, 0.9, 0, 0);
-      add(new THREE.TorusGeometry(0.07, 0.015, 8, 20), new THREE.MeshBasicMaterial({ color: c.accent }), 0, 0.45, -0.17, 0);
-    } else if (style === 'shrinker') { // a helmet with two antennae and big lenses
-      const shell = toon(c.suit); add(new THREE.SphereGeometry(0.15, 16, 12), shell, 0, 0.85, 0).scale.set(1, 1.05, 1.08);
-      for (const sx of [-1, 1]) { add(new THREE.SphereGeometry(0.045, 10, 8), new THREE.MeshBasicMaterial({ color: c.accent }), sx * 0.055, 0.86, -0.13, 0); const an = add(new THREE.CylinderGeometry(0.006, 0.006, 0.18, 4), toon(c.trim ?? 0x2a2a30), sx * 0.06, 1.03, 0, 0); an.rotation.z = -sx * 0.4; }
     } else if (style === 'gravity') { // three dark stones circling the body: the gravity it carries
-      this.orbs = []; const stone = new THREE.MeshToonMaterial({ color: 0x1a1024, gradientMap: this.gradient, emissive: c.accent, emissiveIntensity: 0.35 });
+      this.orbs = []; const stone = new THREE.MeshStandardMaterial({ color: 0x1a1024, roughness: 0.5, emissive: c.accent, emissiveIntensity: 0.35 });
       for (let k = 0; k < 3; k++) { const m = add(new THREE.IcosahedronGeometry(0.07, 0), stone, 0, 0.4, 0); this.orbs.push(m); }
     }
   }
@@ -322,11 +371,12 @@ export class Avatar {
     }else this.bank.rotation.z=0;
     if (w < 0.5) this._stylePose(dt, s, f);
     this.root.updateMatrixWorld(true);
-    const a = new THREE.Vector3(-0.26, 0.55, 0.19), b = new THREE.Vector3(0.26, 0.55, 0.19); // cape pins just behind the shoulders
+    const a = new THREE.Vector3(-0.27, 0.565, 0.2), b = new THREE.Vector3(0.27, 0.565, 0.2); // cape pins just behind the shoulders
     this.bank.localToWorld(a); this.bank.localToWorld(b);
     // collision spheres in the body frame: upper back, lower back, hips, thighs, shins (local y up the body, +z behind)
     const body = (this._bodyS ||= [[0, 0.42, 0, 0.2], [0, 0.18, 0, 0.19], [0, -0.05, 0, 0.19], [-0.11, -0.3, 0, 0.12], [0.11, -0.3, 0, 0.12], [-0.11, -0.58, 0, 0.11], [0.11, -0.58, 0, 0.11], [-0.11, -0.82, 0, 0.1], [0.11, -0.82, 0, 0.1]]).map(([x, y, z, r]) => { const v = new THREE.Vector3(x, y, z); this.bank.localToWorld(v); return [v.x, v.y, v.z, r]; });
-    this._stepCape(dt, s, [a.x, a.y, a.z], [b.x, b.y, b.z], body, s.wind);
+    const M = this.bank.matrixWorld.elements, K = Math.hypot(M[0], M[1], M[2]) || 1, F = [M[12], M[13], M[14], ...[0, 1, 2, 4, 5, 6, 8, 9, 10].map((i) => M[i] / K), K];
+    this._stepCape(dt, s, [a.x, a.y, a.z], [b.x, b.y, b.z], body, s.wind, F);
   }
 
   /** A short action pose: punch, smash, clap, cast, shoot, push, hold, spin. */
@@ -400,5 +450,5 @@ export class Avatar {
     }
   }
 
-  setVisible(v) { this.root.visible = v; this.capeMesh.visible = v && !this.civilian; }
+  setVisible(v) { this.root.visible = v; this.capeMesh.visible = v && !this.civilian && this.look?.cape !== false; }
 }

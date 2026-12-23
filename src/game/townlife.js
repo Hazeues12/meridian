@@ -33,7 +33,7 @@ export class TownLife {
     for (const rec of recs) for (const r of [rec, rec.extra, rec.est]) for (let k = 0; k < (r?.blk.n ?? 0); k++) { const i = r.blk.start + k; if (!B.alive[i] || busy.has(i)) continue; const q = 4 * i, x = (B.bb[q] + B.bb[q + 2]) / 2, z = (B.bb[q + 1] + B.bb[q + 3]) / 2, d = Math.hypot(x - fs.x, z - fs.z); if (d > 650) continue;
       const area = (B.bb[q + 2] - B.bb[q]) * (B.bb[q + 3] - B.bb[q + 1]) * 0.7, h = B.top[i] - B.base[i]; if (area < 30 || h < 2.6) continue; if (area > 700 && h < 14) { if (jobs.length < 60) jobs.push({ x, z, cat: 'office', name: 'the works' }); continue; } homes.push({ d, x, z, i, key: r.tile.keys[k], area, floors: Math.max(1, Math.round(h / 3.4)) }); }
     homes.sort((a, b) => a.d - b.d); homes.length = Math.min(homes.length, 1500); const ll = g.frame.toLL(fs.x, fs.z);
-    this.people.hour = g.clock.hour; this.people.settle(homes, jobs, this.region.id, g.populationDensity?.(ll.lat, ll.lon) || 3000, g.transit?.places() ?? []); for (const a of g.traffic.peds) if (!a.keep) this.people.bind(a);
+    this.people.hour = g.clock.civilHour; this.people.settle(homes, jobs, this.region.id, g.populationDensity?.(ll.lat, ll.lon) || 3000, g.transit?.places() ?? []); for (const a of g.traffic.peds) if (!a.keep) this.people.bind(a);
   }
 
   update(dt) {
@@ -43,11 +43,11 @@ export class TownLife {
     this.signals.update(dt, T, fs, this.street.version);
     this.signalView.toLocal = (a, o) => g.frame.toLocal(a, o);
     this.signalView.update(dt, this.signals, cam, { ground, region: this.region, above, city:g.city });
-    this.signs.update(dt, cam, { stream: g.stream, B: g.buildings, hour: g.clock.hour, region: this.region.id, above, hidden, traffic: T, ground, frame: g.frame, city:g.city, news: g.news?.map?.((n) => n.text ?? n.headline ?? n.title ?? (typeof n === 'string' ? n : '')).filter(Boolean) });
+    this.signs.update(dt, cam, { stream: g.stream, B: g.buildings, hour: g.clock.civilHour, region: this.region.id, above, hidden, traffic: T, ground, frame: g.frame, city:g.city, news: g.news?.map?.((n) => n.text ?? n.headline ?? n.title ?? (typeof n === 'string' ? n : '')).filter(Boolean) });
     this.civic.update(dt, cam, { street: this.street, stream: g.stream, signs: this.signs, B: g.buildings, ground, above, hidden });
     this.far.update(dt, T, fs, { ground, clear: T.pedClear, above, hidden });
     const a = this.at, n = g.stream.near(fs.x, fs.z, 650).reduce((q, r) => q + 1 + (r.extra ? 1 : 0) + (r.est ? 1 : 0), 0); if ((this.t -= dt) <= 0) { this.t = this.stabilityTier>=2?3:1.5; if (above < 400 && (!a || Math.hypot(fs.x - a.x, fs.z - a.z) > 380 || a.n !== n || a.stream !== this.street.frame)) { this.at = { x: fs.x, z: fs.z, n, stream: this.street.frame }; this._settle(fs); } }
-    this.people.sweep(g.clock.hour); const lit = Math.min(1, this.signs.stats.shops / (LOW_POWER ? 50 : 130)); this.glow = (this.glow ?? 0) + (lit - (this.glow ?? 0)) * Math.min(1, dt * 0.8); // shopfronts light the street
+    this.people.sweep(g.clock.civilHour); const lit = Math.min(1, this.signs.stats.shops / (LOW_POWER ? 50 : 130)); this.glow = (this.glow ?? 0) + (lit - (this.glow ?? 0)) * Math.min(1, dt * 0.8); // shopfronts light the street
     if ((this.tidy -= dt) <= 0) { // walkers who have arrived go indoors; people whose walker is gone are free to go out again
       this.tidy = 0.6; for (let i = T.peds.length - 1; i >= 0; i--) { const p = T.peds[i]; if (!p.dest || p.keep || p.wait || p.rag || p.detached || p.talkT > 0) continue; if (Math.hypot(p.x - p.dest.x, p.z - p.dest.z) < 12) { if (g.transit?.join(p, p.dest)) continue; if (p.citizen) p.citizen.ped = null; T.peds.splice(i, 1); this.arrived = (this.arrived || 0) + 1; } }
       const on = new Set(T.peds); for (const p of this.people.people) if (p.ped && !on.has(p.ped)) p.ped = null;
@@ -60,7 +60,7 @@ export class TownLife {
     const g = this.g; this.here = null; if (fs.mode === 'fly' || g.driving || above > 25) return; const s = this.signs.front(fs.x, fs.z, fs.y, 5.5); if (!s) return; this.here = s; const now = performance.now(); if (now - (this.seen.get(s.name) ?? -1e9) < 90000 || (g.ui?.toastT ?? 0) > 0.5) return; this.seen.set(s.name, now); if (this.seen.size > 200) this.seen.clear();
     const p = this.info(s); g.ui?.toast(`${p.name} · ${p.kind} · ${p.repairs ? 'closed for repairs' : p.open ? 'open' : 'closed'}, ${p.hours}${p.items.length ? ` · ${p.items[0].name} ${p.items[0].left === 0 ? 'sold out' : p.items[0].tag}` : ''}`, 4);
   }
-  info(s) { if (this.g.market) return this.g.market.info(s); return profile(s, this.region.id, this.g.clock.hour); }
+  info(s) { if (this.g.market) return this.g.market.info(s); return profile(s, this.region.id, this.g.clock.civilHour); }
   /** What building i is used for at the spot you walk in: a mapped business or public building, or null for homes and offices. */
   useOf(i, x, z) { const list = this.signs.shopsIn(this.g.stream, this.g.buildings, i, x, z), s = list[0]; if (!s) return null; if (Math.hypot(s.x - x, s.z - z) > 45 && !['hospital', 'school', 'museum', 'hotel', 'worship', 'library'].includes(s.cat)) return null; return { ...this.info(s), cat: s.cat, room: CATS[s.cat].room }; }
   economy() { return economyOf(this.region.id); }
@@ -70,7 +70,7 @@ export class TownLife {
     const g = this.g, fs = g.fs; if (fs.mode === 'fly' || g.driving || g.interior.active) return false; let best = null, bd = 2.8;
     for (const a of g.traffic.peds) { if (a.dead || a.rag || a.keep || a.detached || a.panicT > 0) continue; const d = Math.hypot(a.x - fs.x, a.z - fs.z); if (d < bd && Math.abs(a.y - fs.y) < 3) { bd = d; best = a; } }
     if (!best) return false; for (const i of g.director.active()) { const zone = g.director.rescueAt(i, fs); if (zone?.atAltitude && i.status === 'open' && zone.distance < 60) return false; }
-    const p = best.citizen || this.people.bind(best); if (!p) return false; best.talkT = 4; const w = this.people.chat(p, g.clock.hour, g.clock.t / 86400, (g.state.met ??= {})); this.last = w;
+    const p = best.citizen || this.people.bind(best); if (!p) return false; best.talkT = 4; const w = this.people.chat(p, g.clock.civilHour, g.clock.t / 86400, (g.state.met ??= {})); this.last = w;
     g.ui?.toast(`${w.name}, ${w.age}, ${w.role}. “${w.line}”${w.to ? ` Off to ${w.to}.` : ''}`, 6); return true;
   }
 }

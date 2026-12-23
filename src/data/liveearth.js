@@ -1,14 +1,15 @@
 // Live Earth (opt-in): real public feeds turn into missions where those events are happening.
-// USGS earthquakes (worldwide) and US National Weather Service warnings. Both are free, need no key and allow browsers.
+// USGS earthquakes (worldwide), US National Weather Service warnings, and NASA EONET's wildfires, volcanoes and tropical storms (worldwide). All are free, need no key and allow browsers.
 // Wording stays neutral: these are real events that may be hurting real people today.
 export const QUAKE_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson';
 export const NWS_URL = 'https://api.weather.gov/alerts/active?status=actual&message_type=alert&event=Tornado%20Warning,Flash%20Flood%20Warning,Hurricane%20Warning,Storm%20Surge%20Warning';
+export const EONET_URL = 'https://eonet.gsfc.nasa.gov/api/v3/events?status=open&days=14&category=wildfires,severeStorms,volcanoes';
 export const MIN_MAG = 5.0, POLL_MS = 10 * 60e3, ENGAGE_KM = 25;
 
 const fin = (v) => Number.isFinite(v);
 export const KIND_OF_EVENT = { 'Tornado Warning': 'tornado', 'Flash Flood Warning': 'flashflood', 'Hurricane Warning': 'hurricane', 'Storm Surge Warning': 'surge' };
 /** Which emergencies a real event becomes when the hero gets there. */
-export const WAVE_OF = { quake: ['collapse', 'collapse', 'falling', 'fire'], tornado: ['storm', 'collapse', 'crash'], flashflood: ['flood', 'flood', 'crash'], hurricane: ['storm', 'storm', 'flood'], surge: ['storm', 'flood'] };
+export const WAVE_OF = { quake: ['collapse', 'collapse', 'falling', 'fire'], tornado: ['storm', 'collapse', 'crash'], flashflood: ['flood', 'flood', 'crash'], hurricane: ['storm', 'storm', 'flood'], surge: ['storm', 'flood'], wildfire: ['fire', 'fire', 'crash'], cyclone: ['storm', 'storm', 'flood'], volcano: ['fire', 'collapse', 'falling'] };
 
 export function parseQuakes(json, now = Date.now()) {
   const out = [];
@@ -39,6 +40,19 @@ export function parseAlerts(json) {
   return out;
 }
 
+const EONET_KIND = { wildfires: 'wildfire', severeStorms: 'cyclone', volcanoes: 'volcano' };
+/** NASA EONET: where each open event was last seen. Planned burns are left out: nobody needs rescuing from those. */
+export function parseEonet(json, now = Date.now()) {
+  const out = [];
+  for (const e of json?.events || []) {
+    const kind = EONET_KIND[e?.categories?.[0]?.id], G = Array.isArray(e?.geometry) ? e.geometry : [], g = G[G.length - 1]; if (!kind || !g || /prescribed|\bRX\b/i.test(e.title || '')) continue;
+    let c = g.type === 'Point' ? g.coordinates : null; if (!c) { const m = centroid(g); c = m && [m.lon, m.lat]; } if (!c || !fin(c[0]) || !fin(c[1])) continue;
+    const t = Date.parse(g.date); if (fin(t) && now - t > 14 * 864e5) continue;
+    const [name, ...rest] = String(e.title || kind).split(','); out.push({ id: `eonet:${e.id}`, kind, lat: c[1], lon: c[0], title: name.trim(), place: rest.join(',').trim() || (kind === 'cyclone' ? 'at sea' : 'location on the map'), source: 'NASA EONET', url: null, time: fin(t) ? t : null });
+  }
+  return out.slice(0, 60);
+}
+
 export class LiveEarth {
   constructor(st, fetchFn = (typeof fetch === 'function' ? fetch.bind(globalThis) : null)) {
     this.s = st && typeof st === 'object' ? st : {};
@@ -50,9 +64,9 @@ export class LiveEarth {
   async poll(now = Date.now()) {
     if (!this.on || this.busy || !this.fetch || now - this.lastPoll < POLL_MS) return false;
     this.busy = true; this.lastPoll = now;
-    const get = async (url, parse) => { try { const r = await this.fetch(url, { headers: { Accept: 'application/geo+json' } }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return parse(await r.json()); } catch (e) { this.error = String(e?.message || e); return []; } };
-    const [q, a] = await Promise.all([get(QUAKE_URL, (j) => parseQuakes(j, now)), get(NWS_URL, parseAlerts)]);
-    this.events = [...q, ...a].filter((e) => !this.s.done.includes(e.id)); this.busy = false;
+    const get = async (url, parse) => { try { const r = await this.fetch(url, url === EONET_URL ? {} : { headers: { Accept: 'application/geo+json' } }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return parse(await r.json()); } catch (e) { this.error = String(e?.message || e); return []; } };
+    const [q, a, n] = await Promise.all([get(QUAKE_URL, (j) => parseQuakes(j, now)), get(NWS_URL, parseAlerts), get(EONET_URL, (j) => parseEonet(j, now))]);
+    this.events = [...q, ...a, ...n].filter((e) => !this.s.done.includes(e.id)); this.busy = false;
     return true;
   }
   /** Mark an event handled so it never spawns twice. */

@@ -1,5 +1,5 @@
 // What prices are written in, country by country (ISO 3166 number -> symbol, units to one US dollar, decimals).
-// Rates are rounded typical ones, fixed in the game: they are for flavour, not a live exchange rate.
+// The rates here are rounded typical ones; online, applyRates() swaps in the day's real ones.
 const EUR = ['€', 0.9, 2], USD = ['$', 1, 2], CFA = ['CFA ', 600, 0], XCD = ['EC$', 2.7, 2], AUD = ['A$', 1.5, 2], NZD = ['NZ$', 1.7, 2], XPF = ['F ', 110, 0], DKK = ['kr ', 6.8, 0];
 const T = {
   124: ['C$', 1.38, 2], 484: ['MX$', 18, 0], 76: ['R$', 5.5, 2], 32: ['AR$', 1300, 0], 152: ['CLP$', 950, 0], 170: ['COL$', 4100, 0], 604: ['S/', 3.7, 2], 858: ['$U ', 40, 0], 600: ['₲', 7600, 0], 68: ['Bs ', 6.9, 2], 188: ['₡', 510, 0], 320: ['Q', 7.7, 2], 340: ['L ', 25, 0], 558: ['C$', 37, 0], 214: ['RD$', 60, 0], 388: ['J$', 158, 0], 332: ['G ', 131, 0], 192: ['₱', 24, 0], 780: ['TT$', 6.8, 2], 44: ['B$', 1, 2], 52: ['Bds$', 2, 2], 84: ['BZ$', 2, 2], 328: ['G$', 209, 0], 740: ['SRD ', 37, 0],
@@ -17,4 +17,20 @@ export const currencyOf = (country) => { const [sign, rate, dp] = T[country] ?? 
 export function money(usd, country) {
   const { sign, rate, dp } = currencyOf(country), v = usd * rate, step = dp ? (v < 20 ? 0.05 : v < 200 ? 0.5 : 5) : 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, v))) - 1), r = Math.max(dp ? 0.05 : 1, Math.round(v / step) * step);
   return sign + r.toLocaleString('en-US', { minimumFractionDigits: dp ? Math.min(2, dp) : 0, maximumFractionDigits: dp ? Math.min(2, dp) : 0 });
+}
+
+// ISO currency code -> one country that uses it, to match a rates feed to the table above.
+const CODE = { CAD: 124, MXN: 484, BRL: 76, ARS: 32, CLP: 152, COP: 170, PEN: 604, UYU: 858, PYG: 600, BOB: 68, CRC: 188, GTQ: 320, HNL: 340, NIO: 558, DOP: 214, JMD: 388, HTG: 332, CUP: 192, TTD: 780, BSD: 44, BBD: 52, BZD: 84, GYD: 328, SRD: 740, GBP: 826, SEK: 752, NOK: 578, ISK: 352, PLN: 616, CZK: 203, HUF: 348, RON: 642, RSD: 688, ALL: 8, MKD: 807, BAM: 70, MDL: 498, UAH: 804, BYN: 112, RUB: 643, TRY: 792, JPY: 392, CNY: 156, TWD: 158, HKD: 344, MOP: 446, KRW: 410, INR: 356, PKR: 586, BDT: 50, LKR: 144, NPR: 524, BTN: 64, MVR: 462, THB: 764, VND: 704, IDR: 360, MYR: 458, SGD: 702, PHP: 608, KHR: 116, LAK: 418, MMK: 104, MNT: 496, KZT: 398, UZS: 860, KGS: 417, TJS: 762, TMT: 795, GEL: 268, AMD: 51, AZN: 31, ILS: 376, JOD: 400, LBP: 422, SAR: 682, AED: 784, QAR: 634, KWD: 414, BHD: 48, OMR: 512, YER: 887, IQD: 368, AFN: 4, EGP: 818, MAD: 504, DZD: 12, TND: 788, LYD: 434, NGN: 566, GHS: 288, KES: 404, TZS: 834, UGX: 800, RWF: 646, ETB: 231, ZAR: 710, NAD: 516, BWP: 72, LSL: 426, SZL: 748, ZMW: 894, MWK: 454, MZN: 508, AOA: 24, CDF: 180, MGA: 450, MUR: 480, SCR: 690, SDG: 729, GMD: 270, GNF: 324, LRD: 430, SLE: 694, MRU: 478, SOS: 706, DJF: 262, ERN: 232, BIF: 108, CVE: 132, KMF: 174, STN: 678, PGK: 598, FJD: 242, WST: 882, TOP: 776, VUV: 548, SBD: 90, EUR: 250, XOF: 120, XCD: 28, AUD: 36, NZD: 554, XPF: 258, DKK: 208, CHF: 756 };
+export const RATES_URL = 'https://open.er-api.com/v6/latest/USD'; // free without a key; asks for a credit link (Menu, About) and at most one call a day or so
+export const fx = { date: null };
+/** Swap in real rates: units of each currency to one US dollar. A rate more than about 4 times off ours is taken for a mistake and left out. Returns how many changed. */
+export function applyRates(json) {
+  const R = json?.rates; if (!R || (json.base_code ?? 'USD') !== 'USD') return 0; let n = 0;
+  for (const [code, id] of Object.entries(CODE)) { const r = +R[code], t = T[id]; if (!t || !(r > 0) || r / t[1] > 4 || r / t[1] < 0.25) continue; t[1] = r; n++; }
+  if (n) fx.date = String(json.time_last_update_utc || '').slice(5, 16) || 'today'; return n;
+}
+/** Today's rates, kept in the browser for a day. */
+export async function loadRates(get = (u) => fetch(u, { signal: AbortSignal.timeout(12000) }), store = globalThis.localStorage, now = Date.now()) {
+  try { const c = JSON.parse(store?.getItem('meridian.fx') || 'null'); if (c && now - c.at < 864e5 && applyRates(c.j)) return true; } catch { /* no storage */ }
+  try { const r = await get(RATES_URL); if (!r.ok) return false; const j = await r.json(); if (!applyRates(j)) return false; try { store?.setItem('meridian.fx', JSON.stringify({ at: now, j: { base_code: 'USD', rates: j.rates, time_last_update_utc: j.time_last_update_utc } })); } catch { /* full */ } return true; } catch { return false; }
 }

@@ -9,7 +9,7 @@ import { LOCAL, best } from './localmap.js'; import { localVector } from './loca
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { Frame } from '../core/geo.js';
-import { paintPatch, tilesFor, tileXY2LL, inAerialCoverage, aerialZoom, tileCornerLL, aerialSource, SAT_URL } from './drape.js';
+import { paintPatch, tilesFor, tileXY2LL, inAerialCoverage, aerialZoom, tileCornerLL, aerialSource, SAT_URL, satTone } from './drape.js';
 
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
 let template = null, templateP = null;
@@ -159,12 +159,9 @@ async function paintAerial(ctx, B, frame, x0, z0, S, px, maxTiles = 64, base = n
     const a=tileCornerLL(z,t.x,t.y), b=tileCornerLL(z,t.x+1,t.y+1);
     const p=frame.toLocal(a.lat,unwrapNear(a.lon,(B.west+B.east)/2)), q=frame.toLocal(b.lat,unwrapNear(b.lon,(B.west+B.east)/2));
     const dx=(p.x-x0)*k, dy=(p.z-z0)*k, dw=(q.x-p.x)*k, dh=(q.z-p.z)*k;
-    ctx.drawImage(bmp,dx,dy,dw,dh);
-    if(src.url===SAT_URL){
-      ctx.save();
-      try{ctx.globalCompositeOperation='screen';ctx.globalAlpha=.45;ctx.drawImage(bmp,dx,dy,dw,dh);}
-      finally{ctx.restore();}
-    }
+    if(src.url!==SAT_URL){ctx.drawImage(bmp,dx,dy,dw,dh);return;}
+    const c=new OffscreenCanvas(bmp.width,bmp.height),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(bmp,0,0);
+    const im=g.getImageData(0,0,c.width,c.height);satTone(im.data);g.putImageData(im,0,0);ctx.drawImage(c,dx,dy,dw,dh);
   }))));
   const ok=got.filter(Boolean).length;
   if (!ok) { aerialDown++; if (aerialDown >= 4) aerialRetry = Date.now() + 120000; return 'fail'; }

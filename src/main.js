@@ -74,6 +74,8 @@ import { Bolts } from './fx/bolts.js';
 import { Arcs } from './sim/arcs.js';
 import { Plot } from './sim/plot.js';
 import { Market } from './world/market.js';
+import { loadRates } from './data/currency.js';
+import { LOCAL } from './data/localmap.js';
 import { WorldStream, mergeRoads, mergeRoadsSteps } from './world/stream.js';
 import { BakedTiles } from './data/bakedtiles.js';
 import { TileClient } from './data/tileclient.js';
@@ -188,11 +190,11 @@ export class Game {
     this.hf = new HeightField(this.packs.world, this.packs.nyc);
     this.hf.bathymetry=initial?.[1]??new Bathymetry();
     if(!initial)fullSurvey.then(([pop,depth])=>{
-      this.populationDensity=pop;this.hf.bathymetry=depth;
+      this.populationDensity=pop;this.hf.bathymetry=depth;if(this.elev)this.elev.density=pop;
       if(this._trafficAt)this._trafficAt.n=-1;
       this.terrain?.refreshAll?.();
     });
-    this.elev = new ElevationStream({ onTile: (B) => { this.terrain?.invalidate(B); this.stream?.reseat(B); this.farCity?.reground(); } }); // real ground anywhere, when online
+    this.elev = new ElevationStream({ onTile: (B) => { this.terrain?.invalidate(B); this.stream?.reseat(B); this.farCity?.reground(); } }); this.elev.density = this.populationDensity; // real ground anywhere, when online
     this.hf.stream = this.elev;
     this.clock = new GameClock();
     this.nycOrigin = this.packs.nyc?.header.origin ?? { lat: 40.758, lon: -73.9855 };
@@ -421,7 +423,7 @@ export class Game {
     this.streetKit.painted = false; this.lampLight = new LampLight(this); this.facadeKit = new FacadeKit(this, { low: LOW_POWER }); this.trains = new Trains(this, { low: LOW_POWER }); this.tunnels = new Tunnels(this, { low: LOW_POWER }); this.metro = new Metro(this, { low: LOW_POWER }); this.parking = new Parking(this, { low: LOW_POWER }); this.transit = new Transit(this, { low: LOW_POWER }); this.bus.on('train:saved', (e) => { this.rep.record({ kind: 'rescue', district: dist(e.pos[0], e.pos[2]), weight: 7, t: this.clock.t }); pushNews('Runaway train stopped by hand. Nobody hurt.'); this.heroics?.growth.add('strength', 70); }); this.bus.on('train:lost', () => { this.rep.record({ kind: 'miss', district: dist(this.fs.x, this.fs.z), weight: 3, t: this.clock.t }); pushNews('A runaway train has derailed outside the station.'); });
     this.bridges = new BridgeBreak(this); this.landmarks = new Landmarks(this); this.airportTerminals=new AirportTerminals(this); // famous landmarks you can break (world/landmarks.js)
     this.training = new Training(this); // each hero's guided first outing (sim/training.js)
-    this.plot = new Plot(this); this.market = new Market(this, { low: LOW_POWER });
+    this.plot = new Plot(this); this.market = new Market(this, { low: LOW_POWER }); if (!LOCAL && !navigator.webdriver) setTimeout(() => loadRates(), 15000); // today's exchange rates, once the map is in
     this.arcs = new Arcs(this); // story missions across real cities, one per villain (sim/arcs.js)
     this.nav = new Nav(this); // fly to any real place along the great circle (sim/nav.js)
     this.seaState = new SeaState(); // real wave height and direction (sim/seastate.js)
@@ -760,7 +762,7 @@ export class Game {
     }
     if (this.ui) this.ui.update(dt, inp); this.touch?.update(); // menu and map toggles live here; the world stands still while one is open
     if (this.paused) { if (!this.skipRender) this.gfx.render(this.sky.uniforms.uNight.value); return; }
-    this.clock.lon = this.state.hero.lon; this.clock.advance(dt);
+    this.clock.lon = this.state.hero.lon; this.clock.lat = this.state.hero.lat; this.clock.advance(dt);
     this.waterAction.advance(dt);
     this.coastal.advance(dt,this.weather.wind);this.coastalView.update(this.coastal);
     if (inp.civilian) this.toggleCivilian();
@@ -807,7 +809,7 @@ export class Game {
     }
     this._advanceTrafficData();
     if(this.crowdBudget.update(dtRaw)){this.traffic.maxPeds=this.crowdBudget.target;this.traffic.maxCars=this.crowdBudget.carTarget;this.traffic.cand.t=-1e9;}
-    this.traffic.hour = this.clock.hour; this.traffic.update(dt, fs); this.crowd.night=this.sky.uniforms.uNight.value;this.crowd.update(dt, fs);
+    this.traffic.hour = this.clock.civilHour; this.traffic.update(dt, fs); this.crowd.night=this.sky.uniforms.uNight.value;this.crowd.update(dt, fs);
     this.town.update(dt);
     this.breakables.update(dt,fs,hero.lat,this.weather.wind,this.clock.winter(hero.lat));
     this.wildlife.update(dt, hero); this.aviation.update(dt, hero, this.clock.sunElevation(hero.lat)); this.aviation.trackCamera(dt, hero, fs, this.aim, inp);

@@ -179,6 +179,6 @@ export class HeroicsUI {
     tog('captions', 'Captions for super-hearing', 'While listening (V), show what you hear, how far, and which way.');
     tog('colorSafe', 'Colour-blind safe markers', 'Emergency markers in orange and blue instead of red and green.');
     if (o.rumble === undefined) o.rumble = true; tog('rumble', 'Controller rumble', 'Vibration on big hits and sonic booms (controllers that support it).');
-    tog('liveEarth', 'Live Earth (real events)', 'Real earthquakes (USGS) and US weather warnings (National Weather Service) become relief missions where they are happening. Checked every 10 minutes while online. These are real events that may be hurting real people.');
+    tog('liveEarth', 'Live Earth (real events)', 'Real earthquakes (USGS), wildfires, volcanoes and tropical storms (NASA EONET) and US weather warnings (National Weather Service) become relief missions where they are happening. Checked every 10 minutes while online. These are real events that may be hurting real people.');
   }
 }

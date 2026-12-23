@@ -17,7 +17,7 @@ export class Parking {
   }
   reset() { this.list = []; this.pads=[]; this.activeSlots=new Map();this.bays=0; this.at = null; this.real.clear(); this.gone.clear(); this.cars.begin(); this.cars.end(); this.paint.visible = false; this.pad.visible=false; }
   _plan() {
-    const g = this.g, f = g.fs, T = g.traffic, ll = g.frame.toLL(f.x, f.z), reg = regionAt(ll.lat, ll.lon), B = g.buildings, ground = (x, z) => g.terrain.surfaceAt(x, z), hour = g.clock.hour, dens = g.populationDensity?.(ll.lat, ll.lon) || 800;
+    const g = this.g, f = g.fs, T = g.traffic, ll = g.frame.toLL(f.x, f.z), reg = regionAt(ll.lat, ll.lon), B = g.buildings, ground = (x, z) => g.terrain.surfaceAt(x, z), hour = g.clock.civilHour, dens = g.populationDensity?.(ll.lat, ll.lon) || 800;
     const recs=[...g.city.recs.values()].filter(a=>a.b&&Math.hypot(a.b.cx-f.x,a.b.cz-f.z)<this.R+a.b.r+20);
     const clear = (x,z,q) => {
       const y=ground(x,z),points=parkingPoints(q,6,2.7);
@@ -69,6 +69,6 @@ export class Parking {
   update(dt) {
     const g = this.g, f = g.fs, above = g.camera.position.y - g.terrain.surfaceAt(f.x, f.z), show = !g.space?.active && !g.underwater?.active && !g.interior?.active && above < 420 && !g.tunnels?.under && !!g.traffic; this.cars.root.visible = show; this.paint.visible = show && this.bays > 0; this.pad.visible=show&&!!this.pads?.length; if (!show) return;
     if ((this.t -= dt) > 0) return; this.t = 0.3; const a = this.at, V = g.city.renderVersion; if (Math.hypot(f.vx, f.vz) > 260) return; let draw = false;
-    if (!a || a.T !== g.traffic || Math.hypot(f.x - a.x, f.z - a.z) > 70 || Math.abs(a.hour - g.clock.hour) > 1.2 || ((a.r!==V||a.surface!==g.terrain.surfaceVersion||a.plants!==g.breakables?.plants||a.props!==g.streetKit?.rows) && performance.now()-(this.when??0)>3000)) { this._plan(); this.when = performance.now(); draw = true; } if (this._swap()) draw = true; if (draw || this.shown !== this.gone.size) { this.shown = this.gone.size; this._draw(); }
+    if (!a || a.T !== g.traffic || Math.hypot(f.x - a.x, f.z - a.z) > 70 || Math.abs(a.hour - g.clock.civilHour) > 1.2 || ((a.r!==V||a.surface!==g.terrain.surfaceVersion||a.plants!==g.breakables?.plants||a.props!==g.streetKit?.rows) && performance.now()-(this.when??0)>3000)) { this._plan(); this.when = performance.now(); draw = true; } if (this._swap()) draw = true; if (draw || this.shown !== this.gone.size) { this.shown = this.gone.size; this._draw(); }
   }
 }

@@ -4,6 +4,7 @@ import { TOUCH } from '../core/device.js';
 import { ARCHETYPES, ARCHETYPE, ensureCharacter } from '../hero/archetypes.js';
 
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+const pick = (cls, list, now) => list.map(([v, label]) => `<div><button class="pick-${cls}" data-v="${v}" aria-pressed="${now === v}" style="width:100%;padding:9px 0;border-radius:10px;border:1.5px solid ${now === v ? '#f0c24b' : 'rgba(255,255,255,.2)'};background:rgba(255,255,255,.05);color:#fff;font:inherit;font-size:13px">${label}</button></div>`).join('');
 const escapeHTML = value => String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const num = (s) => parseInt(String(s).replace('#', ''), 16);
 
@@ -24,6 +25,7 @@ const CSS = `
 #mcreate input[type=color]{width:100%;height:40px;border:none;border-radius:10px;background:none;padding:0;cursor:pointer}
 #mcreate .row{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px}
 #mcreate .go{position:fixed;right:22px;bottom:20px;width:min(396px,calc(100% - 44px));padding:15px;border:none;border-radius:14px;background:#f0c24b;color:#141414;font:700 16px system-ui,sans-serif;cursor:pointer;pointer-events:auto;box-shadow:0 6px 24px #0008}
+#mcreate .panel::after{content:'';position:fixed;right:0;bottom:0;width:min(440px,100%);height:96px;background:linear-gradient(180deg,rgba(6,10,20,0),rgba(6,10,20,.96) 45%);pointer-events:none}
 #mcreate .note{font-size:11px;opacity:.55;margin-top:14px}
 @media (max-width:620px){#mcreate .panel{background:linear-gradient(180deg,rgba(6,10,20,0) 0,rgba(6,10,20,.88) 34%);padding-top:38vh}
 #mcreate .grid{grid-template-columns:1fr 1fr 1fr}#mcreate .card span{display:none}#mcreate .card{min-height:0;padding:9px 6px;text-align:center}}
@@ -46,24 +48,26 @@ export class Creator {
   _render() {
     const d = this.draft, a = ARCHETYPE[d.archetype];
     this.el.innerHTML = `<div class="panel"><h1>Create your hero</h1><p class="sub">Choose what kind of hero you are. You can change this later from Menu → Options. ${TOUCH?'After starting, use the left stick and drag the open screen to look around. Open Map to travel, or Menu → Controls for training.':'After starting, use WASD or arrow keys to move. Open M for the map or Tab → Controls for training.'}</p>
-      <div class="grid">${ARCHETYPES.map((x) => `<button class="card${x.id === d.archetype ? ' on' : ''}" data-id="${x.id}"><b><i class="sw" style="background:${hex(x.colors.suit)}"></i>${x.name}</b><span>${x.kind}</span></button>`).join('')}</div>
       <div class="about"><b>${a.name}: ${a.kind}</b><br>${a.blurb}<div class="k">${a.controls}</div></div>
+      <div class="grid">${ARCHETYPES.map((x) => `<button class="card${x.id === d.archetype ? ' on' : ''}" data-id="${x.id}"><b><i class="sw" style="background:${hex(x.colors.suit)}"></i>${x.name}</b><span>${x.kind}</span></button>`).join('')}</div>
       <label for="mcname">Hero name</label><input id="mcname" type="text" maxlength="24" value="${escapeHTML(d.name)}">
       <label>Colours</label><div class="cols"><div><input type="color" data-c="suit" value="${hex(d.colors.suit)}">Suit</div><div><input type="color" data-c="accent" value="${hex(d.colors.accent)}">Trim</div><div><input type="color" data-c="cape" value="${hex(d.colors.cape)}">Cape</div></div>
       <div class="row"><input id="mccape" type="checkbox" ${d.cape ? 'checked' : ''}><label for="mccape" style="margin:0;opacity:1">Wear a cape</label></div>
       <label>Skin</label><div class="cols">${[0xf3d2b8, 0xe0ac86, 0xc68a5e, 0x9c6640, 0x6e4428, 0x4a2c18].map((t) => `<div><button class="skin" data-skin="${t}" style="width:100%;height:34px;border-radius:10px;border:2px solid ${d.skin === t ? '#f0c24b' : 'transparent'};background:${hex(t)}"></button></div>`).join('')}</div>
-      <label>Hair</label><div class="cols"><div><input type="color" data-h="hair" value="${hex(d.hair)}"></div><div style="flex:3"></div></div>
+      <label>Hair</label><div class="cols"><div><input type="color" data-h="hair" value="${hex(d.hair)}"></div>${pick('cut', [['auto', 'Default'], ['hair', 'Swept'], ['crop', 'Cropped'], ['long', 'Long'], ['spiky', 'Spiky']], d.hairCut)}</div>
+      <label>Body</label><div class="cols">${pick('body', [['a', 'Broad'], ['b', 'Curved']], d.body)}</div>
       <label>Build</label><div class="cols">${['slim', 'athletic', 'heavy'].map((b) => `<div><button class="build" data-build="${b}" style="width:100%;padding:9px 0;border-radius:10px;border:1.5px solid ${d.build === b ? '#f0c24b' : 'rgba(255,255,255,.2)'};background:rgba(255,255,255,.05);color:#fff;font:inherit">${b[0].toUpperCase() + b.slice(1)}</button></div>`).join('')}</div>
       <label for="mcheight">Height: <span id="mchv">${Math.round(1.88 * d.height * 100)} cm</span></label><input id="mcheight" type="range" min="0.88" max="1.12" step="0.01" value="${d.height}" style="width:100%">
       <p class="note">Every hero here is an original character. More hero types are on the way.</p></div>
       <button class="go">Start as ${escapeHTML(d.name)}</button>`;
     this.el.querySelectorAll('.card').forEach((b) => b.onclick = () => { // a new type brings its own default name and colours
       const keepName = d.name !== ARCHETYPE[d.archetype].name;
-      this.draft = ensureCharacter({ archetype: b.dataset.id, name: keepName ? d.name : undefined, skin: d.skin, hair: d.hair, build: d.build, height: d.height }); this._render(); this.g.kits?.apply(this.draft);
+      this.draft = ensureCharacter({ archetype: b.dataset.id, name: keepName ? d.name : undefined, skin: d.skin, hair: d.hair, hairCut: d.hairCut, body: d.body, build: d.build, height: d.height }); this._render(); this.g.kits?.apply(this.draft);
     });
     this.el.querySelector('#mcname').oninput = (e) => { this.draft.name = e.target.value.slice(0, 24) || a.name; this.el.querySelector('.go').textContent = 'Start as ' + this.draft.name; };
     this.el.querySelectorAll('input[type=color]').forEach((i) => i.oninput = () => { this.draft.colors[i.dataset.c] = num(i.value); this.g.kits?.apply(this.draft); });
     this.el.querySelectorAll('.skin').forEach((b) => b.onclick = () => { this.draft.skin = +b.dataset.skin; this._render(); this.g.kits?.apply(this.draft); });
+    for (const [cls, key] of [['cut', 'hairCut'], ['body', 'body']]) this.el.querySelectorAll('.pick-' + cls).forEach((b) => b.onclick = () => { this.draft[key] = b.dataset.v; this._render(); this.g.kits?.apply(this.draft); });
     this.el.querySelectorAll('.build').forEach((b) => b.onclick = () => { this.draft.build = b.dataset.build; this._render(); this.g.kits?.apply(this.draft); });
     this.el.querySelector('[data-h="hair"]').oninput = (e) => { this.draft.hair = num(e.target.value); this.g.kits?.apply(this.draft); };
     this.el.querySelector('#mcheight').oninput = (e) => { this.draft.height = +e.target.value; this.el.querySelector('#mchv').textContent = `${Math.round(1.88 * this.draft.height * 100)} cm`; this.g.kits?.apply(this.draft); };

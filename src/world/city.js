@@ -1,3 +1,4 @@
+import { groundDetail } from './ground-detail.js';
 import {CityMeshClient} from './city-mesh-client.js';
 import { cutGround } from './ground-cut.js';
 import { photoDistrictsForTile } from '../data/district-materials.js';
@@ -346,7 +347,7 @@ export class City {
     this.xray = { value: new THREE.Vector4(0, 0, 0, 0) }; // xyz = centre, w = radius (0 = off)
     this.holes = { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4(0, 0, 0, 0)) }; this.holeN = 0;this.holeCount={value:0};
     this.matB = buildingMaterial(nightUniform, this.xray, this.holes,this.holeCount);
-    this.matF = flatMaterial();
+    this.matF = groundDetail(flatMaterial());
     this.matRoad=cutGround(roadMaterial());
     if (water) {
       this.matWater = flatMaterial();

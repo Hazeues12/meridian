@@ -41,6 +41,7 @@ export class DrapeClient {
     this._stop(new Error('Map frame changed'));this.aerialState='none';this._start();
   }
   paint(job,preview=null){
+    if(job.edge&&job.px>1){const d=job.S/(job.px-1)/2;job={...job,x0:job.x0-d,z0:job.z0-d,S:job.S+2*d};} // edge pixels centred on the border: neighbouring squares then agree there and no seam shows
     if(!this.ok)return Promise.reject(new Error('no drape worker'));
     const id=++this.seq;
     return new Promise((res,rej)=>{

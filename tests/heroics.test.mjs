@@ -128,5 +128,5 @@ test('live earth: polls only when on, and never repeats a handled event', async 
   const calls = [], fetchFn = async (url) => { calls.push(url); return { ok: true, json: async () => (url.includes('usgs') ? { features: [{ id: 'q', properties: { mag: 6, time: Date.now() }, geometry: { coordinates: [10, 10] } }] } : { features: [] }) }; };
   const st = {}, E = new LiveEarth(st, fetchFn);
   assert.equal(await E.poll(), false); E.on = true; assert.equal(await E.poll(), true); assert.equal(E.events.length, 1);
-  E.done(E.events[0].id); E.lastPoll = -1e12; await E.poll(); assert.equal(E.events.length, 0); assert.equal(calls.length, 4);
+  E.done(E.events[0].id); E.lastPoll = -1e12; await E.poll(); assert.equal(E.events.length, 0); assert.equal(calls.length, 6);
 });

@@ -19,7 +19,7 @@ export class Market {
   now(s) { return this.g.clock.utcMs / 3.6e6 + (s ? this.ll(s).lon : this.g.clock.lon) / 15; }
   /** profile() with what is really on the shelf, and prices as the shop writes them. */
   info(s) {
-    const p = profile(s, this.country, this.g.clock.hour); if (!sells(s.cat)) { for (const i of p.items) i.tag = money(i.price, this.country); return p; } const key = this.key(s), now = this.now(s), st = this.econ.stock(s, key, now); p.items = p.items.map((it, i) => { const usd = Math.round(this.econ.price(it.price, st[i].left, st[i].cap) * 100) / 100; return { ...it, price: usd, tag: money(usd, this.country), left: st[i].left, low: st[i].left / st[i].cap < 0.3 }; });
+    const p = profile(s, this.country, this.g.clock.civilHour); if (!sells(s.cat)) { for (const i of p.items) i.tag = money(i.price, this.country); return p; } const key = this.key(s), now = this.now(s), st = this.econ.stock(s, key, now); p.items = p.items.map((it, i) => { const usd = Math.round(this.econ.price(it.price, st[i].left, st[i].cap) * 100) / 100; return { ...it, price: usd, tag: money(usd, this.country), left: st[i].left, low: st[i].left / st[i].cap < 0.3 }; });
     if (this.econ.closed(key, now)) { p.open = false; p.repairs = true; p.line = 'Closed for repairs. Mind the rubble.'; } p.shop = s; p.staff = this.staff(s); const own = this.econ.s.owned[key]; if (own) p.own = own.n; return p;
   }
   /** Who is working there right now: people of the town, by name. */
@@ -49,7 +49,7 @@ export class Market {
   // ---------- courier runs ----------
   /** Up to three runs on offer near you. */
   offers() {
-    const g = this.g, f = g.fs, all = g.town.signs.near(g.stream, f.x, f.z, 700).filter(([, s]) => sells(s.cat) && s.at && isOpen(s.cat, g.clock.hour)), from = all.filter(([d, s]) => d < 320 && ['grocery', 'bakery', 'restaurant', 'fastfood', 'electronics', 'pharmacy', 'books', 'clothes', 'shop', 'convenience', 'cafe'].includes(s.cat)), out = []; if (from.length < 1 || all.length < 3) return out;
+    const g = this.g, f = g.fs, all = g.town.signs.near(g.stream, f.x, f.z, 700).filter(([, s]) => sells(s.cat) && s.at && isOpen(s.cat, g.clock.civilHour)), from = all.filter(([d, s]) => d < 320 && ['grocery', 'bakery', 'restaurant', 'fastfood', 'electronics', 'pharmacy', 'books', 'clothes', 'shop', 'convenience', 'cafe'].includes(s.cat)), out = []; if (from.length < 1 || all.length < 3) return out;
     const day = Math.floor(this.now() / 2); for (let k = 0; k < 3; k++) { const [, a] = from[(day * 7 + k * 3) % from.length], far = all.filter(([, s]) => { const d = Math.hypot(s.x - a.x, s.z - a.z); return d > 140 + k * 90 && d < 900; }); if (!far.length) continue; const [, b] = far[(day * 13 + k * 17) % far.length]; if (out.some((o) => o.a === a && o.b === b)) continue; const m = Math.hypot(b.x - a.x, b.z - a.z), rushed = k === 2, t = runTerms(m, this.country, rushed); out.push({ a, b, m, rushed, ...t, tag: money(t.pay, this.country) }); }
     return out;
   }
