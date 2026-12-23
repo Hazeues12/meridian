@@ -3,20 +3,23 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {deflateSync} from 'node:zlib';
+import {createHash,webcrypto} from 'node:crypto';
+const hash=s=>createHash('sha256').update(s).digest('hex');
+const hashes=(files,value)=>Object.fromEntries(files.map(f=>[f,hash(value)]));
 import {inlineStarterTile,setInlineStarterMap} from '../src/data/starter-map.js';
 
 test('offline worker saves a complete release, handles reload, and ignores other sites',async()=>{
  const root='https://example.test/meridian/';
  const files=['index.html','data/world.pack.z','data/nyc.pack.z','data/starter-map/vector/14/1/2.pbf'];
  const cacheNames=new Map(),events={};let network=true,failInstall=false,downloaded=[];
- const net=async()=>{assert.ok(network,'unexpected network access');return new Response('live');};
+ const net=async req=>{assert.ok(network,'unexpected network access');if(req instanceof Request){if(failInstall)throw Error('disconnected');downloaded.push(req.url);return new Response('saved');}return new Response('live');};
  const caches={open:async k=>{
    const store=cacheNames.get(k)??new Map();cacheNames.set(k,store);
    return {addAll:async list=>{if(failInstall) throw Error('disconnected'); for(const req of list){downloaded.push(req.url);store.set(req.url,'saved');}},match:async key=>store.has(key)?new Response(store.get(key)):undefined,put:async(key,response)=>store.set(key,await response.text())};
  },keys:async()=>[...cacheNames.keys()],delete:async key=>cacheNames.delete(key)};
  const self={navigator:{get onLine(){return network;}},registration:{scope:root},addEventListener:(key,fn)=>{events[key]=fn;},clients:{claim:async()=>{}},skipWaiting:async()=>{}};
- const text=readFileSync(new URL('../src/offline/sw.template.js',import.meta.url),'utf8').replace('__OFFLINE_RELEASE__','"test"').replace('__OFFLINE_FILES__',JSON.stringify(files)).replace('__OFFLINE_CORE__',JSON.stringify(files.slice(0,2)));
- runInNewContext(text,{self,caches,URL,Request,AbortSignal,fetch:net});
+ const text=readFileSync(new URL('../src/offline/sw.template.js',import.meta.url),'utf8').replace('__OFFLINE_RELEASE__','"test"').replace('__OFFLINE_FILES__',JSON.stringify(files)).replace('__OFFLINE_CORE__',JSON.stringify(files.slice(0,2))).replace('__OFFLINE_HASHES__',JSON.stringify(hashes(files,'saved')));
+ runInNewContext(text,{self,caches,URL,Request,AbortSignal,crypto:webcrypto,fetch:net});
  const run=(type,extra={})=>{let output;events[type]({...extra,waitUntil:p=>{output=p;},respondWith:p=>{output=p;}});return output;};
  failInstall=true;
  await assert.rejects(run('install'));
@@ -47,7 +50,7 @@ test('offline worker saves a complete release, handles reload, and ignores other
  failInstall=true;
  await run('message',{data:'meridian-offline-prepare',ports:[{postMessage:r=>{report=r;}}]});
  assert.equal(report.ready,false);assert.equal(shell.size,files.length-1);
- failInstall=false;
+ failInstall=false;network=true;
  await run('message',{data:'meridian-offline-prepare',ports:[{postMessage:r=>{report=r;}}]});
  assert.equal(report.ready,true);assert.deepEqual(downloaded,[root+files[1]]);assert.equal(shell.size,files.length);
 });
@@ -127,12 +130,32 @@ test('pinned map count and clear respect game URL scope and preserve shell and r
 
 test('automatic core install does not download whole world packs and remains separate from explicit full install',async()=>{
  const root='https://example.test/meridian/',files=['index.html','engine.js','world.pack.z','nyc.pack.z','street/one.bin'],core=files.slice(0,3);
- const events={},stores=new Map(),requests=[];
+ const events={},stores=new Map(),requests=[],modes=[];
  const self={location:{href:root+'sw.js?core=1'},navigator:{onLine:true},registration:{scope:root},addEventListener:(k,f)=>events[k]=f,skipWaiting:async()=>{},clients:{claim:async()=>{}}};
- const caches={open:async k=>{let m=stores.get(k);if(!m)stores.set(k,m=new Map());return {addAll:async req=>{for(const r of req){requests.push(r.url);m.set(r.url,'ready');}},match:async url=>m.has(url)?new Response(m.get(url)):undefined};},keys:async()=>[...stores.keys()],delete:async k=>stores.delete(k)};
- const text=readFileSync(new URL('../src/offline/sw.template.js',import.meta.url),'utf8').replace('__OFFLINE_RELEASE__','"v"').replace('__OFFLINE_FILES__',JSON.stringify(files)).replace('__OFFLINE_CORE__',JSON.stringify(core));
- runInNewContext(text,{self,caches,URL,Request,AbortSignal,fetch:async()=>new Response('available')});
+ const caches={open:async k=>{let m=stores.get(k);if(!m)stores.set(k,m=new Map());return {addAll:async req=>{for(const r of req){requests.push(r.url);m.set(r.url,'ready');}},match:async url=>m.has(url)?new Response(m.get(url)):undefined,put:async(url,response)=>m.set(url,await response.text())};},keys:async()=>[...stores.keys()],delete:async k=>stores.delete(k)};
+ const text=readFileSync(new URL('../src/offline/sw.template.js',import.meta.url),'utf8').replace('__OFFLINE_RELEASE__','"v"').replace('__OFFLINE_FILES__',JSON.stringify(files)).replace('__OFFLINE_CORE__',JSON.stringify(core)).replace('__OFFLINE_HASHES__',JSON.stringify(hashes(files,'ready')));
+ runInNewContext(text,{self,caches,URL,Request,AbortSignal,crypto:webcrypto,fetch:async req=>{requests.push(req.url);modes.push(req.cache);return new Response(req.url.endsWith('engine.js')&&req.cache==='force-cache'?'stale engine':'ready');}});
  const run=(type,extra={})=>{let result;events[type]({...extra,waitUntil:p=>result=p,respondWith:p=>result=p});return result;};
- await run('install');assert.deepEqual(requests,core.map(n=>root+n));assert.deepEqual([...stores.keys()],['meridian-shell-/meridian/:v:core']);
+ await run('install');assert.deepEqual(requests,[...core.map(n=>root+n),root+'engine.js']);assert.deepEqual(modes,['reload','force-cache','force-cache','reload']);assert.deepEqual([...stores.keys()],['meridian-shell-/meridian/:v:core']);
  let status;await run('message',{data:'meridian-offline-status',ports:[{postMessage:v=>status=v}]});assert.equal(status.core,true);assert.equal(status.ready,false);assert.equal(status.missing,2);
+});
+
+test('offline upgrade reuses only matching bytes, detects changed stable paths, and preserves the old pack on failure',async()=>{
+ const root='https://example.test/meridian/',prefix='meridian-shell-/meridian/:', old=prefix+'legacy',current=prefix+'next', foreign='meridian-shell-/other/:old';
+ const files=['index.html','engine.new.js','data/world.pack.z','data/nyc.pack.z','tex/stable.jpg','street/corrupt.bin','street/new.bin'];
+ const bodies=Object.fromEntries(files.map(f=>[f,'new:'+f]));bodies['data/world.pack.z']='same world';bodies['tex/stable.jpg']='same texture';
+ const stores=new Map([[old,new Map([[root+'index.html','old shell'],[root+'data/world.pack.z','same world'],[root+'data/nyc.pack.z','old nyc'],[root+'tex/stable.jpg','same texture'],[root+'street/corrupt.bin','wrong bytes']])],[foreign,new Map([[root+'street/new.bin',bodies['street/new.bin']]])]]);
+ const events={},requests=[];let fail=true;let promoted=0;
+ const caches={open:async k=>{let m=stores.get(k);if(!m)stores.set(k,m=new Map());return {match:async u=>m.has(u)?new Response(m.get(u)):undefined,put:async(u,r)=>m.set(u,await r.text())};},keys:async()=>[...stores.keys()],delete:async k=>stores.delete(k)};
+ const self={location:{href:root+'sw.js'},navigator:{onLine:true},registration:{scope:root},addEventListener:(k,f)=>events[k]=f,skipWaiting:async()=>{promoted++;},clients:{claim:async()=>{}}};
+ const text=readFileSync(new URL('../src/offline/sw.template.js',import.meta.url),'utf8').replace('__OFFLINE_RELEASE__','"next"').replace('__OFFLINE_FILES__',JSON.stringify(files)).replace('__OFFLINE_CORE__',JSON.stringify(files.slice(0,3))).replace('__OFFLINE_HASHES__',JSON.stringify(Object.fromEntries(files.map(f=>[f,hash(bodies[f])]))));
+ runInNewContext(text,{self,caches,URL,Request,AbortSignal,crypto:webcrypto,fetch:async req=>{requests.push(req.url);const f=req.url.slice(root.length);return new Response(fail&&f==='street/new.bin'?'stale server response':bodies[f]);}});
+ const run=(type,extra={})=>{let result;events[type]({...extra,waitUntil:p=>result=p,respondWith:p=>result=p});return result;};
+ await assert.rejects(run('install'),/changed during download/);
+ assert.equal(promoted,0);assert.ok(stores.has(old));assert.ok(!stores.has(current));assert.ok(stores.has(foreign));
+ fail=false;requests.length=0;await run('install');
+ assert.equal(promoted,1);assert.ok(stores.has(old),'old pack survives until activation');
+ assert.deepEqual(requests.map(u=>u.slice(root.length)).sort(),['index.html','engine.new.js','data/nyc.pack.z','street/corrupt.bin','street/new.bin'].sort());
+ for(const f of files)assert.equal(stores.get(current).get(root+f),bodies[f]);
+ await run('activate');assert.ok(!stores.has(old));assert.ok(stores.has(foreign));
 });

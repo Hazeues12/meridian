@@ -146,7 +146,8 @@ if(WEB) {
     ...fs.readdirSync('public/tex').filter(n=>/\.(jpg|png)$/.test(n)).sort().map(n=>'tex/'+n)];
   const template=fs.readFileSync('src/offline/sw.template.js','utf8');
   const h=createHash('sha256').update(template);
-  for(const name of files) h.update(name).update(fs.readFileSync(dir+name));
-  fs.writeFileSync(dir+'sw.js',template.replace('__OFFLINE_RELEASE__',JSON.stringify(h.digest('hex').slice(0,20))).replace('__OFFLINE_FILES__',JSON.stringify(files)).replace('__OFFLINE_CORE__',JSON.stringify(['index.html',...hostedAssets,worldPath])));
+  const hashes={};
+  for(const name of files){const bytes=fs.readFileSync(dir+name);h.update(name).update(bytes);hashes[name]=createHash('sha256').update(bytes).digest('hex');}
+  fs.writeFileSync(dir+'sw.js',template.replace('__OFFLINE_RELEASE__',JSON.stringify(h.digest('hex').slice(0,20))).replace('__OFFLINE_FILES__',JSON.stringify(files)).replace('__OFFLINE_CORE__',JSON.stringify(['index.html',...hostedAssets,worldPath])).replace('__OFFLINE_HASHES__',JSON.stringify(hashes)));
 }
 console.log(`${out}: ${(html.length / 1e6).toFixed(1)} MB (js ${(js.length / 1e3).toFixed(0)} KB)`);
