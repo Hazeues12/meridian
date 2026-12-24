@@ -49,7 +49,6 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, name: Windows, args: '--bundles nsis' }
-          - { os: macos-latest, name: Mac, args: '--bundles dmg --target universal-apple-darwin' }
           - { os: ubuntu-22.04, name: Linux, args: '--bundles appimage' }
     runs-on: ${{ matrix.os }}
     defaults: { run: { working-directory: app, shell: bash } }
@@ -59,15 +58,13 @@ jobs:
         with: { node-version: 22 }
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -yqq libwebkit2gtk-4.1-dev librsvg2-dev patchelf libayatana-appindicator3-dev libfuse2
-      - if: runner.os == 'macOS'
-        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - uses: actions/download-artifact@v4
         with: { name: www, path: app/www }
       - run: npm ci
       - run: npx tauri icon assets/icon-only.png
       - run: npx tauri build ${{ matrix.args }}
       - run: |
-          cd src-tauri/target; case ${{ matrix.name }} in Windows) f=$(find . -name '*-setup.exe' | head -1); o=Meridian-Windows-Setup.exe;; Mac) f=$(find . -name '*.dmg' | head -1); o=Meridian-Mac.dmg;; Linux) f=$(find . -name '*.AppImage' | head -1); o=Meridian-Linux.AppImage;; esac; mkdir -p "$GITHUB_WORKSPACE/out"; cp "$f" "$GITHUB_WORKSPACE/out/$o"
+          cd src-tauri/target; case ${{ matrix.name }} in Windows) f=$(find . -name '*-setup.exe' | head -1); o=Meridian-Windows-Setup.exe;; Linux) f=$(find . -name '*.AppImage' | head -1); o=Meridian-Linux.AppImage;; esac; mkdir -p "$GITHUB_WORKSPACE/out"; cp "$f" "$GITHUB_WORKSPACE/out/$o"
       - uses: actions/upload-artifact@v4
         with: { name: 'out-${{ matrix.name }}', path: out, retention-days: 3 }
   release:
@@ -83,6 +80,25 @@ jobs:
         run: |
           ls -l out; T=apps-1.0.${{ github.run_number }}
           gh release create "$T" out/Meridian-* --target "$GITHUB_SHA" --title "Meridian 1.0.${{ github.run_number }}" --notes-file app/RELEASE.md
+  # A Mac can take a long time to come free, so it adds its copy to the release afterwards.
+  mac:
+    needs: [files, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    runs-on: macos-latest
+    permissions: { contents: write }
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - uses: actions/download-artifact@v4
+        with: { name: www, path: app/www }
+      - run: npm ci
+      - run: npx tauri icon assets/icon-only.png
+      - run: npx tauri build --bundles dmg --target universal-apple-darwin
+      - run: cp "$(find src-tauri/target -name '*.dmg' | head -1)" Meridian-Mac.dmg && gh release upload "apps-1.0.${{ github.run_number }}" Meridian-Mac.dmg --clobber
+        env: { GH_TOKEN: '${{ github.token }}' }
   itch:
     needs: files
     runs-on: ubuntu-latest
