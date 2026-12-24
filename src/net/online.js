@@ -1,6 +1,7 @@
 // Other players' heroes in your sky. Off until you switch it on (Menu, Online). Strangers appear with a codename and can only wave; friends share a room code.
 // Positions go out five times a second near someone and every two seconds when you are alone, and are smoothed here from a short delay.
 import * as THREE from 'three';
+import { disposeMeshRoots } from '../core/dispose-meshes.js';
 import { Avatar } from '../hero/avatar.js'; import { ARCHETYPE, ensureCharacter } from '../hero/archetypes.js'; import { Beam } from '../fx/beams.js'; import { TOUCH, LOW_POWER } from '../core/device.js'; import { LOCAL } from '../data/localmap.js'; import { CURV } from '../world/terrain.js';
 const local = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).get('world'); // a test server, on this machine only
 export const SERVER = local && /^ws:\/\/127\.0\.0\.1:\d+\//.test(local) ? local : 'wss://meridian-world.earland12.workers.dev/play';
@@ -54,7 +55,7 @@ export class Online {
   lookChanged() { this._send(['l', this._look()]); }
   reframe() { for (const p of this.people.values()) for (const q of p.at) { const o = this.g.frame.toLocal(q.lat, q.lon); q.x = o.x; q.z = o.z; } }
   _gone(id) { const p = this.people.get(id); if (!p) return; this._undress(p); this.people.delete(id); }
-  _undress(p) { if (p.av) { p.av.setVisible(false); const s = this.g.scene; s.remove(p.av.root); s.remove(p.av.capeMesh); p.av.root.traverse((o) => { if (o.isMesh && o.material !== p.av.capeMesh.material) o.skeleton?.dispose?.(); }); p.av.capeMesh.geometry.dispose(); p.av = null; } if (p.beam) { this.g.scene.remove(p.beam.mesh); p.beam = null; } p.tag?.remove(); p.tag = null; }
+  _undress(p) { if (p.av) { p.av.dispose(); p.av = null; } if (p.beam) { disposeMeshRoots([p.beam.mesh]); p.beam = null; } p.tag?.remove(); p.tag = null; }
   update(dt) {
     const g = this.g, f = g.fs; this.clock += dt; if (this.state !== 'on') return; const away = g.space?.active || g.interior?.active;
     if ((this.t -= dt) <= 0 && !document.hidden) {

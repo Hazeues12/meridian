@@ -1,6 +1,7 @@
 // The hero's body: an original character sculpted in code (body-shape.js), plus a verlet-simulated cape.
 // Local model frame: origin at the hero's centre (feet at y = -1.0), front faces -z, up is +y.
 import * as THREE from 'three';
+import { disposeMeshRoots } from '../core/dispose-meshes.js';
 import { HERO } from '../config/hero.js';
 import { LOW_POWER } from '../core/device.js';
 import { sculpt, HEAD } from './body-shape.js';
@@ -159,6 +160,9 @@ export class Avatar {
     scene.add(this.capeMesh);
   }
 
+  /** Retire this avatar without disposing the shared sculpt cache. */
+  dispose() { if (this.disposed) return; this.disposed = true; disposeMeshRoots([this.root, this.capeMesh], new Set(GEO.values())); }
+
   /** Forget the cape's history (teleports, frame re-anchors). */
   reset() { this.cape.ready = false;this._swim=0;this._kick=0;this._swimPitch=0; }
 
@@ -270,8 +274,8 @@ export class Avatar {
 
   /** Costume pieces that make a hero type read at a glance: armour plates, ice crystals, storm spikes, orbiting gravity stones. */
   _gear(style, c) {
-    if (this.gear) { this.bank.remove(this.gear); this.gear.traverse((o) => { o.geometry?.dispose?.(); }); this.gear = null; } this.orbs = null; this.aura = null; this.wings = null; this.tail = null; this.smoke = false;
-    for (const m of this._armGear || []) { m.parent?.remove(m); m.geometry.dispose(); } this._armGear = []; const onArm = (arm, m) => { arm.userData.elbow.add(m); this._armGear.push(m); return m; };
+    disposeMeshRoots([this.gear, ...(this._armGear || [])]); this.gear = null; this.orbs = null; this.aura = null; this.wings = null; this.tail = null; this.smoke = false;
+    this._armGear = []; const onArm = (arm, m) => { arm.userData.elbow.add(m); this._armGear.push(m); return m; };
     if (!['armored', 'skater', 'storm', 'gravity', 'ki', 'beast', 'phantom', 'vigilante', 'sylvan', 'shade', 'sonic', 'shrinker'].includes(style)) return;
     const G = this.gear = new THREE.Group(); this.bank.add(G);
     const toon = (col) => new THREE.MeshStandardMaterial({ color: col, roughness: style === 'armored' ? 0.32 : 0.55, metalness: style === 'armored' ? 0.55 : 0 }), glow = (col) => new THREE.MeshBasicMaterial({ color: col });
