@@ -1,3 +1,4 @@
+import { CityShade } from './world/shade.js';
 import {prepareCoreCache} from './offline/install.js';
 import {PerfReport} from './core/perf-report.js';
 import {inNycLaunch} from './data/nyc-launch.js';
@@ -12,7 +13,7 @@ import { SeaCities } from './world/sea-cities.js';
 import { Japan } from './world/japan.js';
 import { Suburbs } from './world/suburbs.js'; import { carves, deckFloor } from './world/bridge-deck.js'; import { BridgeBreak } from './world/bridge-break.js'; import { halfWidth, chainBridges } from './world/citygeo.js';
 import { Forest } from './world/forest.js';
-import { Blasts } from './fx/blast.js'; import { Online } from './net/online.js'; import { GroundShade } from './world/ground-shade.js';
+import { Blasts } from './fx/blast.js'; import { Online } from './net/online.js'; import { GroundShade } from './world/ground-shade.js'; import { Grass } from './world/grass.js';
 import { OceanLife } from './world/ocean-life.js';
 import {miamiCauseway} from './world/miami-causeways.js';
 import { Bathymetry,loadBathymetry } from './data/bathymetry.js';
@@ -311,7 +312,7 @@ export class Game {
     this.marine = new MarineView(this.scene,this.frame,(lat,lon)=>this.hf.isLand(lat,lon),LOW_POWER);
     this.impacts = []; // hero impact events from this frame
     this.bus = createBus();
-    this.fx = new Particles(this.scene); this.blasts = new Blasts(this.scene, this.fx, { low: LOW_POWER, groundAt: (x, z) => this.terrain.surfaceAt?.(x, z) ?? this.terrain.groundAt(x, z) }); this.fx.onBoom = (p, n, s) => { this.blasts.fire(p, n, s); this.online?.boom(p, n, s); }; this.fx.uniforms.uMaxPx.value = LOW_POWER ? 240 : 520; this.gfx.shocks = this.blasts.shocks; this.groundShade = new GroundShade(this); this.bolts = new Bolts(this.scene); this.beam = new Beam(this.scene);
+    this.fx = new Particles(this.scene); this.blasts = new Blasts(this.scene, this.fx, { low: LOW_POWER, groundAt: (x, z) => this.terrain.surfaceAt?.(x, z) ?? this.terrain.groundAt(x, z) }); this.fx.onBoom = (p, n, s) => { this.blasts.fire(p, n, s); this.online?.boom(p, n, s); }; this.fx.uniforms.uMaxPx.value = LOW_POWER ? 240 : 520; this.gfx.shocks = this.blasts.shocks; this.groundShade = new GroundShade(this); this.cityShade = new CityShade(this); this.grass = new Grass(this, { low: LOW_POWER, light: LIGHT && TOUCH }); this.bolts = new Bolts(this.scene); this.beam = new Beam(this.scene);
     this.physics = new Physics(this.env, (e) => this.powers.onImpact(e));
     const keyOf = (i) => { const k = this.stream.keyOf(i)??this.airportTerminals?.keyOf(i)??this.japan?.keyOf(i); if (k) this.destroyed.add(k); return k; };
     const fallen = makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf, blameless: () => !!this.online?.quiet, debris: () => this.debris, onUnsupported: (j, info) => this.damage.collapse(j, [info.x, this.buildings.bot[j], info.z], info.push) }); this.damage = new DamageModel(this.buildings, (info) => { if (!this.bridges?.broke(info)) fallen(info); });
@@ -473,7 +474,7 @@ export class Game {
     this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.japan?.reset();this.seaWall?.reset();this.seaCities?.reset();this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.metro?.reset();this.parking?.reset();this.transit?.reset();this.market?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
-    this.avatar.reset(); this.blasts?.reset(); this.online?.reframe(); this.chase.reset();
+    this.avatar.reset(); this.blasts?.reset(); this.online?.reframe(); this.cityShade?.reset?.(); this.grass?.reset(); this.chase.reset();
     this._chicagoRun=null;this._bridgeSite=null;
     this.director.reset(); // incident actors live in the old frame's coordinates, so they end here
     this.powers.held=null;this.powers.heldBuilding=null;
@@ -872,7 +873,7 @@ export class Game {
     }
     fs.wetColumn=fs.depth>.06?diveWater:null;
     fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
-    this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.uniforms.uSunV.value.copy(this.sky.sunDir).transformDirection(this.camera.matrixWorldInverse); this.fx.uniforms.uLight.value = 1 - 0.78 * this.sky.uniforms.uNight.value; this.fx.update(dt); this.blasts.update(dt, this.sky.uniforms.uNight.value); this.groundShade.update(dt); this.gfx.speed = this.space?.active ? 0 : Math.hypot(fs.vx, fs.vy, fs.vz); this.bolts.update(dt);
+    this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.uniforms.uSunV.value.copy(this.sky.sunDir).transformDirection(this.camera.matrixWorldInverse); this.fx.uniforms.uLight.value = 1 - 0.78 * this.sky.uniforms.uNight.value; this.fx.update(dt); this.blasts.update(dt, this.sky.uniforms.uNight.value); this.groundShade.update(dt); this.cityShade.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vy, fs.vz)); if (!this.skipRender || this.drawGrass) this.grass.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vz)); this.gfx.speed = this.space?.active ? 0 : Math.hypot(fs.vx, fs.vy, fs.vz); this.bolts.update(dt);
     this.city.xray.value.set(fs.x, fs.y, fs.z, this.powers.xray ? 70 : 0);
     if (this.powers.xray) { // people still in danger inside emergency buildings show red
       const trapped = new Map();

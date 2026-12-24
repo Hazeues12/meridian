@@ -16,4 +16,4 @@ public class MainActivity extends BridgeActivity {
 }
 `);
 fs.copyFileSync('debug.keystore', A + 'debug.keystore'); let g = fs.readFileSync(A + 'build.gradle', 'utf8'); g = g.replace(/versionCode\s*=?\s*\d+/, (m) => m.replace(/\d+$/, v)).replace(/versionName\s*=?\s*"[^"]*"/, (m) => m.replace(/"[^"]*"/, `"1.0.${v}"`)); if (!g.includes(`versionName`) || !/buildTypes\s*\{/.test(g)) throw Error('build.gradle changed shape');
-g = g.replace(/buildTypes\s*\{/, `signingConfigs { debug { storeFile file('debug.keystore'); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } }\n    buildTypes {`); fs.writeFileSync(A + 'build.gradle', g); console.log('android ready, version', v);
+g = g.replace(/buildTypes\s*\{/, `signingConfigs { debug { storeFile file('debug.keystore'); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } }\n    buildTypes {`); g = g.replace(/dependencies\s*\{/, `dependencies {\n    implementation "androidx.core:core:$androidxCoreVersion"`); fs.writeFileSync(A + 'build.gradle', g); console.log('android ready, version', v);

@@ -8,9 +8,9 @@ const EXT = 4096; // MVT tile extent used by OpenMapTiles
 
 // colours: muted, aerial-photo-like so it sits well in 3D, but readable like a road map from the air
 export const STYLE = {
-  landcover: { wood: ['#38552b', 0.85], forest: ['#38552b', 0.85], grass: ['#7f9a55', 0.55], farmland: ['#a5a26b', 0.75], wetland: ['#5c7a5f', 0.6], sand: ['#d7c79a', 0.85], beach: ['#e0d2a6', 0.9], ice: ['#eef2f6', 0.95], glacier: ['#eef2f6', 0.95], rock: ['#8c8681', 0.85] },
+  landcover: { wood: ['#38552b', 0.85], forest: ['#38552b', 0.85], grass: ['#5c7a38', 0.78], farmland: ['#a5a26b', 0.75], wetland: ['#5c7a5f', 0.6], sand: ['#d7c79a', 0.85], beach: ['#e0d2a6', 0.9], ice: ['#eef2f6', 0.95], glacier: ['#eef2f6', 0.95], rock: ['#8c8681', 0.85] },
   landuse: { residential: ['#958f86', 0.8], suburb: ['#958f86', 0.65], neighbourhood: ['#958f86', 0.65], quarter: ['#958f86', 0.65], commercial: ['#a0968d', 0.85], retail: ['#a0968d', 0.85], industrial: ['#8a8784', 0.85], railway: ['#87827c', 0.8], garages: ['#8a8784', 0.8], cemetery: ['#6d8a5c', 0.8], military: ['#868b6e', 0.6], quarry: ['#a09684', 0.85], school: ['#a39b8f', 0.8], university: ['#a39b8f', 0.8], college: ['#a39b8f', 0.8], hospital: ['#a39b8f', 0.8], stadium: ['#7f9a55', 0.8], pitch: ['#6f9a4d', 0.85], playground: ['#7f9a55', 0.7], dam: ['#9a958f', 0.9], theme_park: ['#8f9a6a', 0.7], zoo: ['#7f9a55', 0.7], kindergarten: ['#a39b8f', 0.8] },
-  park: ['#4e6f3a', 0.3],          // protected areas and parks (huge at low zoom, so only a light tint)
+  park: ['#46672f', 0.38],          // protected areas and parks (huge at low zoom, so only a light tint)
   water: ['#2a6588', 0.92],
   aeroway: { runway: '#5a5c5f', taxiway: '#6a6c6e', apron: '#7a7b7c', aerodrome: '#8f9184' },
   building: '#b4ada3',
