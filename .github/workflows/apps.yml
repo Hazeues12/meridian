@@ -39,7 +39,7 @@ jobs:
       - run: npm ci
       - run: npx cap add android && npx capacitor-assets generate --android --iconBackgroundColor '#0b1a3a' --iconBackgroundColorDark '#0b1a3a' --splashBackgroundColor '#0b1220' --splashBackgroundColorDark '#0b1220'
       - run: node android-setup.mjs ${{ github.run_number }} && npx cap sync android
-      - run: cd android && ./gradlew assembleDebug --no-daemon -q && cp app/build/outputs/apk/debug/app-debug.apk ../../Meridian-Android.apk
+      - run: cd android && for t in 1 2 3 4; do ./gradlew assembleDebug --no-daemon -q && break; [ $t = 4 ] && exit 1; sleep $((t * 60)); done; cp app/build/outputs/apk/debug/app-debug.apk ../../Meridian-Android.apk
       - uses: actions/upload-artifact@v4
         with: { name: out-android, path: Meridian-Android.apk, retention-days: 3 }
   desktop:
