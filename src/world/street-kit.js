@@ -1,6 +1,7 @@
 // Original low-poly roadside objects. This decor uses the loaded road network
 // for context; it is not a survey of individual lamp, rack or bench locations.
 import * as THREE from 'three';
+import { rawColour } from './raw-colour.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const HALF={2:5.5,3:4.5,4:3.75,5:3};
@@ -172,7 +173,7 @@ export class StreetKit{
   // Soft ground spill is batched with a single additive material. Real
   // shadow-casting lights everywhere would overwhelm a phone.
   const shape=new THREE.PlaneGeometry(1,1);shape.rotateX(-Math.PI/2);
-  const spillMaterial=new THREE.ShaderMaterial({
+  const spillMaterial=rawColour(new THREE.ShaderMaterial({
    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
    uniforms:{uNight:this.night},
    vertexShader:`varying vec2 vTex;
@@ -190,7 +191,7 @@ export class StreetKit{
     float light=pow(1.-smoothstep(.04,1.,r),1.65)*smoothstep(.43,.80,uNight)*.29;
     gl_FragColor=vec4(.92,.65,.28,light);
     }`,
-  });
+  }));
   const spill=this.spill=new THREE.InstancedMesh(shape,spillMaterial,this.limit);
   spill.name='Street lamp pools';spill.count=0;spill.frustumCulled=false;spill.renderOrder=3;this.root.add(spill);
  }

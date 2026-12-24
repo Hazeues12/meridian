@@ -1,12 +1,9 @@
 // Rendering quality. Low keeps phones fast; Medium adds sun shadows near the hero, filmic tone mapping and sky reflections;
-// High adds sharper, farther shadows, full-resolution rendering and bloom so lit windows glow at night.
+// High adds sharper, farther shadows, full-resolution rendering and bloom so lit windows glow at night. Both finish the picture in world/post.js.
 import { WaterLens } from './water-lens.js';
 import { TOUCH } from '../core/device.js';
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { Post } from './post.js';
 
 export const QUALITY = [
   { name: 'Low', shadows: 0, ratio: TOUCH ? 1.4 : 1, bloom: false },
@@ -39,27 +36,22 @@ export class Renderer {
       for(const m of this.envTargets){m.envMap=null;m.needsUpdate=true;}
       this.env.dispose();this.env=null;this.envT=5;this.pmrem.dispose();this.pmrem=new THREE.PMREMGenerator(r);
     }
+    for (const m of this.envTargets) { m.userData.metal ??= m.metalness; m.metalness = level ? m.userData.metal : Math.min(0.12, m.userData.metal); } // metal with nothing to reflect turns black
     r.setPixelRatio(Math.min(devicePixelRatio || 1, q.ratio));
     const shadows = q.shadows > 0;
     if (r.shadowMap.enabled !== shadows) { r.shadowMap.enabled = shadows; r.shadowMap.type = THREE.PCFShadowMap; this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); }); }
     const sun = this.sky.sun; sun.castShadow = shadows;
     if(!shadows){sun.shadow.map?.dispose();sun.shadow.map=null;sun.shadow.mapPass?.dispose();sun.shadow.mapPass=null;}
-    if(!q.bloom&&this.composer){for(const pass of this.composer.passes)pass.dispose?.();this.composer.dispose();this.composer=null;this.bloom=null;}
+    if (this.post && (level === 0 || !!this.post.bloom !== q.bloom)) { this.post.dispose(); this.post = null; }
     if (shadows) {
       sun.shadow.mapSize.set(q.shadows, q.shadows); sun.shadow.map?.dispose(); sun.shadow.map = null;
       const c = sun.shadow.camera; c.left = c.bottom = -q.shadowR; c.right = c.top = q.shadowR; c.near = 10; c.far = 6000; c.updateProjectionMatrix();
-      sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+      sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6; sun.shadow.intensity = 0.82; // some light always bounces in
     }
-    if (q.bloom && !this.composer) {
-      this.composer = new EffectComposer(r);
-      this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.35, 0.92); this.composer.addPass(this.bloom);
-      this.composer.addPass(new OutputPass());
-      this.resize();
-    }
+    if (level > 0 && !this.post) this.post = new Post(r, { bloom: q.bloom });
   }
 
-  resize() { const w = innerWidth, h = innerHeight; this.composer?.setSize(w, h); this.composer?.setPixelRatio(this.renderer.getPixelRatio()); }
+  resize() {} // the picture passes follow the canvas by themselves
 
   /** Shadows follow the hero; reflections follow the sky (refreshed every few seconds). */
   update(dt, hx, hy, hz) {
@@ -84,7 +76,7 @@ export class Renderer {
     const empty=this.emptyBatches??=[];empty.length=0;
     this.scene.traverseVisible(o=>{if(o.isInstancedMesh&&o.count===0&&!o.children.length){empty.push(o);o.visible=false;}});
     try{
-    if (this.q.bloom && this.composer && night > 0.25) { this.bloom.strength = 0.1 + 0.3 * night; this.composer.render(); } else this.renderer.render(this.scene, this.camera);
+    if (this.post) this.post.render(this.scene, this.camera, { sunDir: this.sky.sunDir, day: Math.max(0, Math.min(1, this.sky.sunDir.y * 5 + 0.25)), night, speed: this.speed ?? 0, clear: this.clear ?? 1, shocks: this.shocks }); else this.renderer.render(this.scene, this.camera);
     this.waterLens.render(this.renderer,this.camera,this.waterTransition);
     }finally{for(const o of empty)o.visible=true;empty.length=0;}
   }

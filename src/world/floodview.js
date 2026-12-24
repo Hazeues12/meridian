@@ -2,6 +2,7 @@
 // so it fills low ground and stops at rising ground on its own (the terrain hides it where land is higher).
 // Freeze breath lowers the incident's hazard; the water freezes from the edge inward as it does, and stays as ice.
 import * as THREE from 'three';
+import { rawColour } from './raw-colour.js';
 import { CURV } from './terrain.js';
 
 const KIND = {
@@ -52,8 +53,8 @@ export class FloodView {
 
   _make(kind) {
     const K = KIND[kind];
-    const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, extensions: { derivatives: true },
-      uniforms: { uTime: { value: 0 }, uWave: { value: kind === 'storm' ? 0.45 : 0.08 }, uColor: { value: new THREE.Color(...K.color) }, uIce: { value: 0 }, uAlpha: { value: 0 }, uNight: this.night } });
+    const mat = rawColour(new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, extensions: { derivatives: true },
+      uniforms: { uTime: { value: 0 }, uWave: { value: kind === 'storm' ? 0.45 : 0.08 }, uColor: { value: new THREE.Color(...K.color) }, uIce: { value: 0 }, uAlpha: { value: 0 }, uNight: this.night } }));
     const mesh = new THREE.Mesh(this.geo, mat); mesh.renderOrder = 2; mesh.frustumCulled = false; mesh.name = `${kind}-water`;
     const g = new THREE.Group(); g.add(mesh);
     let column = null;

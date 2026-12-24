@@ -77,6 +77,7 @@ const KIT_LOOK = {
   psychic: [8, 2, 0, 'long', 0x9a6ad0], flame: [7, 4, 0, 'spiky', 0xc0702a], armored: [8, 1, 3, 'crop', 0x4f86b8], gravity: [16, 3, 5, 'crop', 0x9a6ad0], skater: [10, 2, 0, 'hair', 0x8ac8e8], storm: [1, 4, 0, 'spiky', 0x9fd8ff], ki: [8, 5, 0, 'spiky', 0x2a1a10],
   beast: [12, 5, 0, 'long', 0xc0a030], phantom: [9, 1, 5, 'long', 0xa8b8e8], vigilante: [15, 1, 5, 'crop', 0x4a5a6a], sylvan: [11, 5, 0, 'long', 0x5a9a4a], shade: [9, 0, 2, 'crop', 0x7a5cff], sonic: [14, 1, 0, 'hair', 0x3aa08a], shrinker: [13, 3, 4, 'crop', 0x5a3a20],
 };
+import { Motion, moveFor, POSE } from './motion.js';
 export const HAIR_STYLES = ['hair', 'crop', 'long', 'spiky'];
 const GEO = new Map(); // one copy of each sculpted part, shared by every hero shown
 function partGeometry(name, left = false) {
@@ -342,8 +343,9 @@ export class Avatar {
     if (this.orbs) { const t = (this._orbT = (this._orbT || 0) + dt); this.orbs.forEach((m, k) => { const an = t * 1.6 + k * 2.094; m.position.set(Math.cos(an) * 0.55, 0.35 + Math.sin(t * 2 + k) * 0.25, Math.sin(an) * 0.55); m.rotation.set(t * 2, t * 3, 0); }); }
     const flying = s.mode === 'fly' && !(s.grounded && s.hSpeed < 3);
     this._fly += ((flying ? 1 : 0) - this._fly) * (1 - Math.exp(-9 * dt));
-    this._phase += dt * (s.hSpeed > 0.5 && !flying ? 1.2 + s.hSpeed * 0.28 : 0.5);
+    this._moving = s.hSpeed || 0; this._phase += dt * (s.hSpeed > 0.5 && !flying ? 1.2 + s.hSpeed * 0.28 : 0.5);
     const f = this._fly;
+    this.bank.rotation.set(0, 0, 0); this.bank.position.set(0, 0, 0); for (const l of [this.armL, this.armR, this.legL, this.legR]) l.rotation.set(0, 0, 0);
     this.root.position.set(s.x, s.y, s.z);
     if (this.kitScale && this.root.scale.x !== this.kitScale) this.root.scale.setScalar(this.kitScale);
     this.root.rotation.y = -s.yaw;
@@ -393,6 +395,7 @@ export class Avatar {
       this.legR.userData.knee.rotation.x+=(-.16-Math.max(0,cross)*amp-this.legR.userData.knee.rotation.x)*w;
     }else this.bank.rotation.z=0;
     if (w < 0.5) this._stylePose(dt, s, f);
+    this._clip(dt, s, w);
     this.root.updateMatrixWorld(true);
     const a = new THREE.Vector3(-0.27, 0.565, 0.2), b = new THREE.Vector3(0.27, 0.565, 0.2); // cape pins just behind the shoulders
     this.bank.localToWorld(a); this.bank.localToWorld(b);
@@ -402,75 +405,47 @@ export class Avatar {
     this._stepCape(dt, s, [a.x, a.y, a.z], [b.x, b.y, b.z], body, s.wind, F);
   }
 
-  /** A short action pose: punch, smash, clap, cast, shoot, push, hold, spin. */
-  act(name) { this._act = { name, t: name === 'hold' || name === 'spin' ? 0.12 : 0.3 }; this.onAct?.(name); }
+  /** Lay the captured movement over the pose above: standing, walking, running, hovering, climbing, landing and striking. */
+  _clip(dt, s, wet) {
+    const M = (this.motion ||= new Motion()), K = this.root.scale.x || 1, flying = this._fly > 0.5, want = wet > 0.5 ? null : moveFor(this.style, { v: s.hSpeed || 0, flying, grounded: s.grounded, hover: this._hover, climbing: s.climbing, swinging: s.swinging, vy: s.vy || 0, her: this.look?.build === 'her' || this.look?.her, form: this.form });
+    if (s.grounded && this._air && wet < 0.5 && (s.hSpeed || 0) < 6) { if (this._air < -22) M.play('land', { rate: 1.1 }); else if (this._air < -9) M.play('landsoft', { rate: 1.5 }); } this._air = s.grounded ? 0 : Math.min(-0.01, s.vy || 0);
+    if (M.shot && /^land/.test(M.shot.name) && (!s.grounded || s.hSpeed > 3)) M.stop();
+    const k = (this._clipW = (this._clipW ?? 1) + ((want ? 1 : 0) - (this._clipW ?? 1)) * (1 - Math.exp(-9 * dt))), P = M.step(dt, want || M.name, (s.hSpeed || 0) / K, !want), arms = Math.max(k, M.shot ? Math.min(1, M.shot.t / 0.07, Math.max(0, (M.shot.secs + M.shot.hold - M.shot.t) / 0.16)) : 0);
+    if (arms < 0.004) return; const q = (this._cq ||= new THREE.Quaternion());
+    if (k > 0.004) { this.root.rotation.x *= 1 - k * (want === 'glide' || M.name === 'glide' ? 0.75 : 1); q.fromArray(P, 0); this.bank.quaternion.slerp(q, k); this.bank.position.y = P[4] * k; }
+    const limb = (piv, low, o, w) => { q.fromArray(P, o); piv.quaternion.slerp(q, w); low.rotation.x += (P[o + 4] - low.rotation.x) * w; };
+    limb(this.armL, this.armL.userData.elbow, 5, arms); limb(this.armR, this.armR.userData.elbow, 10, arms); limb(this.legL, this.legL.userData.knee, 15, k); limb(this.legR, this.legR.userData.knee, 20, k);
+  }
 
-  /** Each hero type stands, runs and uses its powers in its own way (hero/archetypes.js style). */
+  /** A short action: punch, smash, clap, cast, shoot, push, hold, spin. */
+  act(name) {
+    this._act = { name, t: name === 'hold' || name === 'spin' ? 0.12 : 0.3 }; this.onAct?.(name); const M = (this.motion ||= new Motion()), S = M.shot;
+    const pick = name === 'punch' ? ['cross', 'jab', 'hook'][this._blow = ((this._blow ?? -1) + 1) % 3] : { smash: 'pound', cast: 'spell', shoot: 'spell', push: 'blast', hold: 'blast', clap: 'clap' }[name]; if (!pick) return;
+    if (name === 'hold' && S?.name === 'blast') { S.t = Math.min(S.t, S.secs * 0.6); return; } // held for as long as the power runs
+    M.play(pick, { rate: { punch: 1.25, clap: 2.6 }[name] ?? 1.15, upper: this._moving > 2 || name !== 'smash' && name !== 'punch', hold: 0.06 });
+  }
+
+  /** Flying and gliding poses that belong to one hero type; standing, running and hovering come from captured movement (_clip). */
   _stylePose(dt, s, f) {
     const st = this.style, A = this._act; if (A) { A.t -= dt; if (A.t <= 0) this._act = null; }
-    const L = this.legL, R = this.legR, aL = this.armL, aR = this.armR, t = (this._clk = (this._clk || 0) + dt);
-    const ground = f < 0.5, run = Math.min(1, (s.hSpeed || 0) / 12);
-    if (st === 'runner' && ground && run > 0.3) { // sprinter: deep forward lean, high knees, arms driving
-      const ph = this._phase * 3.2; this.root.rotation.x = -0.45 * run;
-      aL.rotation.x = Math.sin(ph) * 1.4; aR.rotation.x = -Math.sin(ph) * 1.4; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 1.5;
-      L.rotation.x = -Math.sin(ph) * 1.2 - 0.3; R.rotation.x = Math.sin(ph) * 1.2 - 0.3; L.userData.knee.rotation.x = -1.3 - Math.max(0, Math.sin(ph)); R.userData.knee.rotation.x = -1.3 - Math.max(0, -Math.sin(ph));
-    } else if (st === 'giant' && ground) { // heavy, wide, hunched, fists low
-      this.root.rotation.x = -0.18; aL.rotation.z = 0.45; aR.rotation.z = -0.45; aL.userData.elbow.rotation.x += 0.4; aR.userData.elbow.rotation.x += 0.4;
-      L.rotation.z = -0.12; R.rotation.z = 0.12; L.userData.knee.rotation.x -= 0.25; R.userData.knee.rotation.x -= 0.25;
-    } else if (st === 'crawler') { // low and springy; on a wall, all fours
-      if (s.climbing) { this.root.rotation.x = -1.35; aL.rotation.x = 2.6 + Math.sin(t * 9) * 0.4; aR.rotation.x = 2.6 - Math.sin(t * 9) * 0.4; L.rotation.x = 0.6; R.rotation.x = 0.6; L.userData.knee.rotation.x = -1.6; R.userData.knee.rotation.x = -1.6; }
-      else if (ground) { L.userData.knee.rotation.x -= 0.5; R.userData.knee.rotation.x -= 0.5; L.rotation.x -= 0.35; R.rotation.x -= 0.35; this.root.rotation.x = -0.25; }
-      else if (s.swinging) { aR.rotation.x = 3.0; aR.userData.elbow.rotation.x = 0.1; L.userData.knee.rotation.x = -1.1; R.userData.knee.rotation.x = -0.4; }
-    } else if (st === 'mystic' && !ground) { // floating cross-legged, palms open
-      L.rotation.x = -1.4; R.rotation.x = -1.4; L.rotation.z = -0.6; R.rotation.z = 0.6; L.userData.knee.rotation.x = -2.2; R.userData.knee.rotation.x = -2.2;
-      aL.rotation.x = 0.5; aR.rotation.x = 0.5; aL.rotation.z = 0.7; aR.rotation.z = -0.7; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 0.9;
-      this.root.rotation.x = -0.12 * Math.min(1, (s.hSpeed || 0) / 30); this.root.position.y += Math.sin(t * 1.6) * 0.12;
-    } else if (st === 'psychic' && !ground) { // upright, one hand at the temple, the other reaching out
-      aL.rotation.x = 2.4; aL.rotation.z = 0.5; aL.userData.elbow.rotation.x = 2.2; aR.rotation.x = 1.4; aR.userData.elbow.rotation.x = 0.2;
-      L.rotation.x = 0.1; R.rotation.x = -0.15; L.userData.knee.rotation.x = -0.2; R.userData.knee.rotation.x = -0.5; this.root.position.y += Math.sin(t * 2.2) * 0.08;
-    } else if (st === 'flame' && !ground && (s.hSpeed || 0) > 20) { // a fireball in flight: tucked, arms back
+    const L = this.legL, R = this.legR, aL = this.armL, aR = this.armR, t = (this._clk = (this._clk || 0) + dt), ground = f < 0.5, run = Math.min(1, (s.hSpeed || 0) / 12);
+    if (st === 'flame' && !ground && (s.hSpeed || 0) > 20) { // a fireball in flight: tucked, arms back
       aL.rotation.x = -0.6; aR.rotation.x = -0.6; aL.rotation.z = 0.3; aR.rotation.z = -0.3; L.userData.knee.rotation.x = -0.8; R.userData.knee.rotation.x = -0.5;
-    } else if (st === 'swimmer' && ground) { // broad, rolling stance
-      aL.rotation.z = 0.25; aR.rotation.z = -0.25; this.bank.rotation.z = Math.sin(this._phase * 1.6) * 0.06 * run;
     } else if (st === 'armored') { // a suit: square shoulders; in flight, palms down and back like thrusters
       if (!ground) { aL.rotation.x = -0.35; aR.rotation.x = -0.35; aL.rotation.z = 0.35; aR.rotation.z = -0.35; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 0.05; L.rotation.x = 0.08; R.rotation.x = 0.02; L.userData.knee.rotation.x = -0.1; R.userData.knee.rotation.x = -0.15; }
-      else { aL.rotation.z = 0.18; aR.rotation.z = -0.18; this.root.rotation.x *= 0.5; } // heavy, upright walk
-    } else if (st === 'gravity' && !ground) { // falling in any direction: limbs spread, as if floating in water
-      aL.rotation.z = 1.0 + Math.sin(t * 1.3) * 0.1; aR.rotation.z = -1.0 - Math.sin(t * 1.3) * 0.1; aL.rotation.x = aR.rotation.x = 0.3; L.rotation.z = -0.25; R.rotation.z = 0.25; L.userData.knee.rotation.x = R.userData.knee.rotation.x = -0.35; this.root.position.y += Math.sin(t * 1.1) * 0.15;
     } else if (st === 'skater' && ground && run > 0.3) { // long skating strides: deep side-to-side push, arms swinging across
       const ph = this._phase * 1.4; this.root.rotation.x = -0.4 * run; this.bank.rotation.z = Math.sin(ph) * 0.18 * run;
       L.rotation.z = -Math.max(0, Math.sin(ph)) * 0.6; R.rotation.z = Math.max(0, -Math.sin(ph)) * 0.6; L.userData.knee.rotation.x = R.userData.knee.rotation.x = -0.7;
       aL.rotation.x = Math.sin(ph) * 0.9; aR.rotation.x = -Math.sin(ph) * 0.9; aL.rotation.z = 0.3; aR.rotation.z = -0.3;
-    } else if (st === 'storm') { // crouched and twitching with static
-      if (ground) { L.userData.knee.rotation.x -= 0.3; R.userData.knee.rotation.x -= 0.3; aL.rotation.z = 0.5; aR.rotation.z = -0.5; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 0.6 + Math.sin(t * 31) * 0.05; }
-      else { aL.rotation.x = aR.rotation.x = 2.8; aL.rotation.z = 0.3; aR.rotation.z = -0.3; } // arms up in the air, reaching for the clouds
-    } else if (st === 'ki') { // flying fist-first, legs together; on the ground a fighting stance
-      if (!ground) { aR.rotation.x = 2.9; aL.rotation.x = 0.4; aL.rotation.z = 0.25; L.rotation.x = R.rotation.x = 0.15; L.userData.knee.rotation.x = -0.25; R.userData.knee.rotation.x = -0.05; }
-      else if (run < 0.3) { aL.rotation.x = -1.2; aR.rotation.x = -0.9; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = -1.6; L.rotation.z = -0.25; R.rotation.z = 0.25; L.userData.knee.rotation.x = R.userData.knee.rotation.x = -0.35; }
-    } else if (st === 'beast') { // the cheetah runs low, the bear hunches, the hawk spreads its arms like wings
-      const f = this.form || 'cheetah';
-      if (f === 'hawk' && !ground) { aL.rotation.z = 1.4; aR.rotation.z = -1.4; this.root.rotation.x = -1.1; L.rotation.x = R.rotation.x = 0.3; }
-      else if (f === 'cheetah' && ground && run > 0.3) { this.root.rotation.x = -0.9 * run; aL.rotation.x = Math.sin(this._phase * 2) * 1.2 - 0.6; aR.rotation.x = -Math.sin(this._phase * 2) * 1.2 - 0.6; }
-      else if (f === 'bear') { this.root.rotation.x = -0.35; aL.rotation.z = 0.5; aR.rotation.z = -0.5; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = -0.8; }
-    } else if (st === 'phantom' && !ground) { // drifting, arms loose, feet trailing
-      aL.rotation.z = 0.5; aR.rotation.z = -0.5; aL.rotation.x = aR.rotation.x = 0.2 + Math.sin(t * 1.5) * 0.1; L.rotation.x = R.rotation.x = 0.4; L.userData.knee.rotation.x = R.userData.knee.rotation.x = -0.5; this.root.position.y += Math.sin(t * 1.2) * 0.08;
-    } else if (st === 'vigilante' && !ground) { // gliding: arms out holding the cape wide
-      aL.rotation.z = 1.35; aR.rotation.z = -1.35; aL.rotation.x = aR.rotation.x = 0.25; this.root.rotation.x = -0.6; L.rotation.x = R.rotation.x = 0.2;
-    } else if (st === 'sylvan' && !ground) { aL.rotation.x = aR.rotation.x = 2.4; aL.rotation.z = 0.3; aR.rotation.z = -0.3; L.userData.knee.rotation.x = R.userData.knee.rotation.x = -0.6; // climbing the vine hand over hand
-    } else if (st === 'shade' && ground && run > 0.3) { this.root.rotation.x = -0.55 * run; aL.rotation.x = aR.rotation.x = 1.0; aL.rotation.z = 0.6; aR.rotation.z = -0.6; // a low, arms-back sprint
+    } else if (st === 'storm' && !ground) { // arms up, reaching for the clouds
+      aL.rotation.x = aR.rotation.x = 2.8; aL.rotation.z = 0.3; aR.rotation.z = -0.3;
+    } else if (st === 'ki' && !ground) { // fist first, legs together
+      aR.rotation.x = 2.9; aL.rotation.x = 0.4; aL.rotation.z = 0.25; L.rotation.x = R.rotation.x = 0.15; L.userData.knee.rotation.x = -0.25; R.userData.knee.rotation.x = -0.05;
+    } else if (st === 'beast' && this.form === 'hawk' && !ground) { aL.rotation.z = 1.4; aR.rotation.z = -1.4; this.root.rotation.x = -1.1; L.rotation.x = R.rotation.x = 0.3; // arms spread like wings
+    } else if (st === 'vigilante' && !ground) { aL.rotation.z = 1.35; aR.rotation.z = -1.35; aL.rotation.x = aR.rotation.x = 0.25; this.root.rotation.x = -0.6; L.rotation.x = R.rotation.x = 0.2; // arms out, holding the cape wide
     } else if (st === 'sonic' && !ground) { aL.rotation.z = 1.0; aR.rotation.z = -1.0; L.userData.knee.rotation.x = R.userData.knee.rotation.x = -1.2; // tucked in the air after a boom
-    } else if (st === 'blinker' && ground) { // crouched, ready to vanish
-      L.userData.knee.rotation.x -= 0.35; R.userData.knee.rotation.x -= 0.35; aL.rotation.x = 0.6; aR.rotation.x = 0.9; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 1.2;
     }
-    if (A) { // action poses on top
-      const k = Math.min(1, A.t / 0.15);
-      if (A.name === 'punch') { const side = (this._punchSide = !this._punchSide) ? aR : aL; side.rotation.x = 1.6; side.userData.elbow.rotation.x = 0; }
-      else if (A.name === 'smash') { aL.rotation.x = aR.rotation.x = 3.0 * k - 0.4 * (1 - k); aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 0.3; this.root.rotation.x = -0.4 * (1 - k); }
-      else if (A.name === 'clap') { aL.rotation.x = aR.rotation.x = 1.5; aL.rotation.z = -0.1 + 0.9 * k; aR.rotation.z = 0.1 - 0.9 * k; }
-      else if (A.name === 'cast' || A.name === 'shoot' || A.name === 'hold') { aR.rotation.x = 1.55; aR.userData.elbow.rotation.x = 0; if (A.name !== 'shoot') { aL.rotation.x = 1.5; aL.userData.elbow.rotation.x = 0.1; } }
-      else if (A.name === 'push') { aL.rotation.x = aR.rotation.x = 1.55; aL.userData.elbow.rotation.x = aR.userData.elbow.rotation.x = 0; aL.rotation.z = 0.15; aR.rotation.z = -0.15; }
-      else if (A.name === 'spin') { aL.rotation.z = 1.3; aR.rotation.z = -1.3; }
-    }
+    if (A?.name === 'spin') { aL.rotation.z = 1.3; aR.rotation.z = -1.3; }
   }
 
   setVisible(v) { this.root.visible = v; this.capeMesh.visible = v && !this.civilian && this.look?.cape !== false; }

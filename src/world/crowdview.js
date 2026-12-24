@@ -255,7 +255,7 @@ export class CrowdView {
       if (near + far + k >= this.maxPeds) break;
       const age = a.citizen?.age ?? 0; if (!a.look || a.lookAge !== age) { a.look = lookOf(a.id, age); a.lookAge = age; }
       const look = a.look, run = a.panicT > 0; if (a.rag) { if (k < 64) this._drawRag(a, k++, look); continue; }
-      const v = a.dead || a.frozenT > 0 ? 0 : a.speed ?? 0, want = v > 0.2 ? Math.min(1, 0.45 + v * 0.42) : 0; a.stride = (a.stride ?? want) + (want - (a.stride ?? want)) * Math.min(1, dt * 6); a.step = ((a.step ?? a.phase ?? a.id) + v * dt * (run ? 2.5 : 4.3) / look.scale) % 6283.18; // feet keep pace with the ground
+      const v = a.dead || a.frozenT > 0 ? 0 : a.speed ?? 0, want = v > 0.2 ? Math.min(1, 0.45 + v * 0.42) : 0; a.stride = (a.stride ?? want) + (want - (a.stride ?? want)) * Math.min(1, dt * 6); a.step = ((a.step ?? a.phase ?? a.id) + v * dt * (run ? 3.1 : 5.6) / look.scale) % 6283.18; // feet keep pace with the ground
       e.set(0, -Math.atan2(a.hx, -a.hz), 0); q.setFromEuler(e); p.set(a.x, a.y, a.z); s.setScalar(look.scale); m.compose(p, q, s); s.set(1, 1, 1);
       const tint = a.frozenT > 0 ? 0xa9d8f0 : 0, L = a.suspect ? (a.darkLook ??= { ...look, top: 0x17171b, coat: 0x17171b, bottom: 0x1d1d22, flags: (look.flags & ~7) | 5 }) : look;
       if (near < this.nearCap && Math.hypot(a.x - hero.x, a.z - hero.z) < reach) close.put(near++, m, L, a.step, a.stride, run ? 1 : 0, tint); else light.put(far++, m, L, a.step, a.stride, run ? 1 : 0, tint);

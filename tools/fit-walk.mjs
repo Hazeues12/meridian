@@ -1,0 +1,7 @@
+// Turns the captured walk and jog (data/moves.js) into a few numbers the crowd's shader can run: node tools/fit-walk.mjs
+// Each joint angle is a short Fourier series of the step phase; the right side is the left half a step later.
+import * as THREE from 'three'; import { sample } from '../src/hero/motion.js';
+const N = 64, H = 3, fit = (f) => { const c = [f.reduce((a, b) => a + b) / N]; for (let h = 1; h <= H; h++) { let a = 0, b = 0; f.forEach((v, i) => { a += v * Math.cos(h * i / N * 2 * Math.PI) * 2 / N; b += v * Math.sin(h * i / N * 2 * Math.PI) * 2 / N; }); c.push(a, b); } return c; };
+const curves = (name, shift) => { const hip = [], knee = [], sh = [], el = [], bob = []; for (let i = 0; i < N; i++) { const p = sample(name, i / N + shift), T = new THREE.Quaternion().fromArray(p, 0), d = (o, w) => { const v = new THREE.Vector3(0, -1, 0).applyQuaternion(new THREE.Quaternion().fromArray(p, o)); if (w) v.applyQuaternion(T); return Math.atan2(-v.z, -v.y); }; hip.push(d(15, 1)); knee.push(-p[19]); sh.push(d(5, 0)); el.push(p[9]); bob.push(p[4]); } return { hip: fit(hip), knee: fit(knee), sh: fit(sh), el: fit(el), bob: fit(bob) }; };
+for (const [n, name] of [['w', 'walk'], ['r', 'jog']]) { const c = curves(name, 0), s = Math.atan2(c.hip[1], c.hip[2]) / (2 * Math.PI), k = curves(name, -s + 0.5); // line it up so the left leg starts mid-stance, going back
+  for (const j in k) console.log(n + '_' + j, k[j].map((v) => +v.toFixed(3)).join(', ')); }

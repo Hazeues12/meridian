@@ -1,5 +1,6 @@
 // One GPU Points object, CPU-simulated ring buffer. Kinds are plain data so adding an effect is one table row.
 import * as THREE from 'three';
+import { rawColour } from '../world/raw-colour.js';
 
 export const KINDS = {
   spray: {life:[.36,1.40],size:[.17,1.02],grow:.21,drag:1.1,g:18,c0:[.87,.98,.99],c1:[.46,.78,.89],a:.85,add:0},
@@ -24,20 +25,22 @@ export const KINDS = {
 const KIND_LIST = Object.keys(KINDS);
 
 const vert = `
-attribute float aSize; attribute vec4 aColor; attribute float aWater;
-varying vec4 vColor; varying float vWater;
-uniform float uScale;
+attribute float aSize; attribute vec4 aColor; attribute float aWater; attribute float aSeed; attribute float aAge;
+varying vec4 vColor; varying float vWater; varying float vSeed; varying float vAge;
+uniform float uScale, uMaxPx;
 #include <common>
 #include <logdepthbuf_pars_vertex>
 void main() {
-  vColor = aColor; vWater=aWater;
+  vColor = aColor; vWater=aWater; vSeed = aSeed; vAge = aAge;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = clamp(aSize * uScale / max(1.0, -mv.z), 0.0, 220.0);
+  gl_PointSize = clamp(aSize * uScale / max(1.0, -mv.z), 0.0, aWater > 2.5 ? uMaxPx : 220.0);
+  if (aColor.a <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   #include <logdepthbuf_vertex>
 }`;
 const frag = `
-varying vec4 vColor; varying float vWater;
+varying vec4 vColor; varying float vWater; varying float vSeed; varying float vAge;
+uniform sampler2D uNoise; uniform vec3 uSunV; uniform float uLight;
 #include <common>
 #include <logdepthbuf_pars_fragment>
 void main() {
@@ -46,7 +49,13 @@ void main() {
   if (d > 1.0) discard;
   float shape=(1.-d)*(1.-d);
   vec3 color=vColor.rgb;
-  if(vWater>1.5){
+  if (vWater > 2.5) { // smoke, dust and flame: a puff with a ragged edge that wears away from the outside, lit by the sun
+    float a_ = vSeed * 6.283 + vAge * (vSeed - .5) * 1.6; vec2 q = mat2(cos(a_), sin(a_), -sin(a_), cos(a_)) * c;
+    vec2 n2 = texture2D(uNoise, q * .62 + vec2(vSeed * 7.3, vSeed * 3.1 - vAge * .12)).rg, n3 = texture2D(uNoise, q * 1.45 + vec2(vSeed * 2.7 + vAge * .1, vSeed * 5.9)).rg; float n = n2.r * .65 + n3.g * .35, body = 1. - d + (n - .5) * 1.25;
+    if (vWater > 3.5) { float heat = clamp(body * 1.15 - vAge * .75, 0., 1.); shape = smoothstep(.08, .5, heat); color = mix(vec3(.55, .06, .01), vec3(1.5, .52, .08), smoothstep(.12, .5, heat)); color = mix(color, vec3(2.2, 1.7, .85), smoothstep(.55, .95, heat)); }
+    else { shape = smoothstep(.12 + vAge * .3, .62 + vAge * .38, body); vec3 nrm = normalize(vec3(c.x, -c.y, .32) * 2. + vec3(n2.r - n2.g, n3.r - n3.g, 0.) * .9); float l = dot(nrm, uSunV); color *= (.62 + .55 * max(0., l) - .16 * max(0., -l)) * uLight; }
+  }
+  else if(vWater>1.5){
     float ring=smoothstep(.27,.70,d)*(1.-smoothstep(.77,1.,d));
     float glint=exp(-dot(c-vec2(-.19,.22),c-vec2(-.19,.22))*92.);
     shape=.09*(1.-d)+ring*.63+glint*.63;
@@ -58,20 +67,29 @@ void main() {
   gl_FragColor=vec4(color,vColor.a*shape);
 }`;
 
+/** Two soft fractal noises in one small tiling picture, shared by every puff. */
+function noisePicture(N = 128) {
+  const val = (seed, P) => { const g = Float32Array.from({ length: P * P }, (_, i) => { const s = Math.sin(i * 127.1 + seed * 311.7) * 43758.5453; return s - Math.floor(s); }); return (x, y) => { const X = x * P, Y = y * P, i = Math.floor(X), j = Math.floor(Y); let u = X - i, v = Y - j; u *= u * (3 - 2 * u); v *= v * (3 - 2 * v); const a = (p, q) => g[(q % P) * P + (p % P)]; return (a(i, j) * (1 - u) + a(i + 1, j) * u) * (1 - v) + (a(i, j + 1) * (1 - u) + a(i + 1, j + 1) * u) * v; }; };
+  const oct = [4, 8, 16, 32].map((P, k) => [val(k + 1, P), val(k + 21, P), 0.5 ** (k + 1) * 1.067]), d = new Uint8Array(N * N * 4); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let a = 0, b = 0; for (const [f, h, w] of oct) { a += f(x / N, y / N) * w; b += h(x / N, y / N) * w; } const i = (y * N + x) * 4; d[i] = a * 255; d[i + 1] = b * 255; d[i + 3] = 255; }
+  const t = new THREE.DataTexture(d, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+}
+const PUFF = { smoke: 3, dust: 3, fire: 4 };
+
 export class Particles {
   constructor(scene, capacity = 7000) {
     this.cap = capacity; this.head = 0;
     this.pos = new Float32Array(capacity * 3); this.vel = new Float32Array(capacity * 3);
     this.age = new Float32Array(capacity).fill(1e9); this.life = new Float32Array(capacity).fill(1);
     this.kind = new Uint8Array(capacity); this.size0 = new Float32Array(capacity);
-    this.aSize = new Float32Array(capacity); this.aWater=new Float32Array(capacity); this.aColor = new Float32Array(capacity * 4);
+    this.aSize = new Float32Array(capacity); this.aWater=new Float32Array(capacity); this.aAge = new Float32Array(capacity); this.aColor = new Float32Array(capacity * 4);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aSize', new THREE.BufferAttribute(this.aSize, 1).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aWater',new THREE.BufferAttribute(this.aWater,1).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(Float32Array.from({ length: capacity }, (_, i) => (i * 0.61803) % 1), 1)); geo.setAttribute('aAge', new THREE.BufferAttribute(this.aAge, 1).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aColor', new THREE.BufferAttribute(this.aColor, 4).setUsage(THREE.DynamicDrawUsage));
-    this.uniforms = { uScale: { value: 600 } };
-    const mk = (additive) => new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, uniforms: this.uniforms, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
+    this.uniforms = { uScale: { value: 600 }, uMaxPx: { value: 260 }, uNoise: { value: noisePicture() }, uSunV: { value: new THREE.Vector3(0.3, 0.8, 0.5) }, uLight: { value: 1 } };
+    const mk = (additive) => rawColour(new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, uniforms: this.uniforms, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending }));
     // two draw calls over the same buffers: additive kinds and normal-blended kinds (the other kind's alpha is zeroed per frame via sorting by index range is overkill; use two attribute sets)
     this.geoAdd = geo; this.matAdd = mk(true);
     this.points = new THREE.Points(geo, this.matAdd); this.points.frustumCulled = false; scene.add(this.points);
@@ -79,7 +97,7 @@ export class Particles {
     this.aColorN = new Float32Array(capacity * 4);
     const geoN = new THREE.BufferGeometry();
     geoN.setAttribute('position', geo.getAttribute('position')); geoN.setAttribute('aSize', geo.getAttribute('aSize'));
-    geoN.setAttribute('aWater',geo.getAttribute('aWater'));
+    geoN.setAttribute('aWater',geo.getAttribute('aWater')); geoN.setAttribute('aSeed', geo.getAttribute('aSeed')); geoN.setAttribute('aAge', geo.getAttribute('aAge'));
     geoN.setAttribute('aColor', new THREE.BufferAttribute(this.aColorN, 4).setUsage(THREE.DynamicDrawUsage));
     this.pointsN = new THREE.Points(geoN, mk(false)); this.pointsN.frustumCulled = false; scene.add(this.pointsN);
     this.rand = Math.random;
@@ -91,6 +109,7 @@ export class Particles {
   emit(kind, pos, n = 1, v = [0, 0, 0], spread = 1) {
     const ki = KIND_LIST.indexOf(kind), K = KINDS[kind];
     if (ki < 0) return;
+    if (kind === 'boom' && this.onBoom) { this.onBoom(pos, n, spread); n = Math.min(2, n); } // the blast itself is drawn by fx/blast.js; a flash or two stays
     for (let j = 0; j < n; j++) {
       const i = this.head; this.head = (this.head + 1) % this.cap;
       const r = this.rand;
@@ -98,7 +117,7 @@ export class Particles {
       const sp = kind === 'spark' ? 18 : kind === 'boom' ? 6 : 3;
       this.vel[3 * i] = v[0] + (r() - 0.5) * sp * spread; this.vel[3 * i + 1] = v[1] + (r() - 0.2) * sp * spread; this.vel[3 * i + 2] = v[2] + (r() - 0.5) * sp * spread;
       this.age[i] = 0; this.life[i] = K.life[0] + r() * (K.life[1] - K.life[0]);
-      this.aWater[i]=kind==='bubble'?2:kind==='spray'?1:0; this.kind[i] = ki; this.size0[i] = K.size[0] + r() * (K.size[1] - K.size[0]);
+      this.aWater[i]=PUFF[kind]??(kind==='bubble'?2:kind==='spray'?1:0); this.kind[i] = ki; this.size0[i] = K.size[0] + r() * (K.size[1] - K.size[0]);
     }
   }
 
@@ -117,10 +136,10 @@ export class Particles {
       const col = K.add ? this.aColor : this.aColorN, other = K.add ? this.aColorN : this.aColor;
       col[ci] = K.c0[0] + (K.c1[0] - K.c0[0]) * t; col[ci + 1] = K.c0[1] + (K.c1[1] - K.c0[1]) * t; col[ci + 2] = K.c0[2] + (K.c1[2] - K.c0[2]) * t;
       col[ci + 3] = K.a * (t < 0.1 ? t / 0.1 : 1 - (t - 0.1) / 0.9); other[ci + 3] = 0;
-      this.aSize[i] = this.size0[i] * (1 + K.grow * t);
+      this.aAge[i] = t; this.aSize[i] = this.size0[i] * (1 + K.grow * t);
     }
     this.geoAdd.getAttribute('position').needsUpdate = true; this.geoAdd.getAttribute('aSize').needsUpdate = true;
-    this.geoAdd.getAttribute('aWater').needsUpdate=true;this.geoAdd.getAttribute('aColor').needsUpdate = true; this.pointsN.geometry.getAttribute('aColor').needsUpdate = true;
+    this.geoAdd.getAttribute('aWater').needsUpdate=true;this.geoAdd.getAttribute('aAge').needsUpdate=true;this.geoAdd.getAttribute('aColor').needsUpdate = true; this.pointsN.geometry.getAttribute('aColor').needsUpdate = true;
   }
 
   /** Shift every live particle (local-frame re-anchor). */

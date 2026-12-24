@@ -2,6 +2,7 @@
 // with the wind (real wind when live). Puffs have a little physics: fly through one and it is shoved aside and drifts back,
 // and the view fills with mist while you are inside. Lit by the sun (bright tops, grey bases), dark and low in storms.
 import * as THREE from 'three';
+import { rawColour } from './raw-colour.js';
 import { LOW_POWER } from '../core/device.js';
 import PUFFS from '../data/local/puffs.js';
 
@@ -30,7 +31,7 @@ export class Clouds {
     this.order = Uint16Array.from({ length: n }, (_, i) => i); this.far = new Float32Array(n); this.sortT = 0;
     geo.setAttribute('aC', this.aC); geo.setAttribute('aS', this.aS); geo.instanceCount = n;
     this.u = { map: { value: puffTexture() }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uShade: { value: new THREE.Color(0.7, 0.72, 0.78) }, uFogCol: { value: new THREE.Color() }, uFogD: { value: 1 / 30000 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uBase: { value: 1600 } };
-    this.mat = new THREE.ShaderMaterial({
+    this.mat = rawColour(new THREE.ShaderMaterial({
       uniforms: this.u, transparent: true, depthWrite: false,
       vertexShader: `#include <common>
         #include <logdepthbuf_pars_vertex>
@@ -58,11 +59,11 @@ export class Clouds {
           gl_FragColor = vec4(mix(col, uFogCol, f * 0.8), t.a * vA * near);
           if (gl_FragColor.a < 0.004) discard;
         }`,
-    });
+    }));
     this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; scene.add(this.mesh);
     // overcast deck: a layer of noise-shaped cloud that closes in as cover rises past ~60%, grey from below, white from above
     this.du = { uCover: { value: 0 }, uOff: { value: new THREE.Vector2() }, uTop: { value: new THREE.Color(1, 1, 1) }, uBot: { value: new THREE.Color(0.6, 0.62, 0.66) }, uBelow: { value: 1 }, uFogCol: this.u.uFogCol, uFogD: this.u.uFogD };
-    this.deck = new THREE.Mesh(new THREE.PlaneGeometry(2 * FIELD * 1.4, 2 * FIELD * 1.4).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    this.deck = new THREE.Mesh(new THREE.PlaneGeometry(2 * FIELD * 1.4, 2 * FIELD * 1.4).rotateX(-Math.PI / 2), rawColour(new THREE.ShaderMaterial({
       uniforms: this.du, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       vertexShader: `#include <common>
         #include <logdepthbuf_pars_vertex>
@@ -85,7 +86,7 @@ export class Clouds {
           gl_FragColor = vec4(mix(col, uFogCol, f * 0.7), dens * 0.96 * smoothstep(5.0, 80.0, vD));
           if (gl_FragColor.a < 0.004) discard;
         }`,
-    }));
+    })));
     this.deck.frustumCulled = false; this.deck.renderOrder = 4; scene.add(this.deck); this.off = new THREE.Vector2();
     this.inside = 0; this.base = 1600; this.cover = 0;
   }

@@ -84,14 +84,20 @@ const DECL = `attribute vec3 aKind; attribute vec4 aTone, aPose; attribute vec3 
 vec3 tone_(float v) { return vec3(floor(v / 65536.), mod(floor(v / 256.), 256.), mod(v, 256.)) / 255.; }
 bool bit_(float f, float b) { return mod(floor(f / b), 2.) > .5; }
 void bend_(inout vec3 p, inout vec3 n, float y0, float z0, float a) { float c = cos(a), s = sin(a), y = p.y - y0, z = p.z - z0; p.y = y0 + y * c - z * s; p.z = z0 + y * s + z * c; n.yz = vec2(n.y * c - n.z * s, n.y * s + n.z * c); }
+// a captured walk and jog as short curves of the step phase (tools/fit-walk.mjs, Mesh2Motion CC0): positive swings forward
+float hip_(float p, float r) { vec4 a = mix(vec4(0.205, 0., -0.427, -0.043), vec4(0.374, 0., -1.001, 0.182), r); vec3 b = mix(vec3(0.116, 0.039, -0.078), vec3(0.219, 0.067, -0.135), r); return a.x + dot(a.yz, vec2(cos(p), sin(p))) + a.w * cos(2. * p) + b.x * sin(2. * p) + b.y * cos(3. * p) + b.z * sin(3. * p); }
+float knee_(float p, float r) { vec4 a = mix(vec4(0.604, -0.416, -0.226, 0.112), vec4(1.124, -0.404, -0.198, 0.461), r); vec3 b = mix(vec3(0.188, 0.038, -0.171), vec3(0.335, 0.083, 0.027), r); return a.x + dot(a.yz, vec2(cos(p), sin(p))) + a.w * cos(2. * p) + b.x * sin(2. * p) + b.y * cos(3. * p) + b.z * sin(3. * p); }
+float arm_(float p, float r) { vec4 a = mix(vec4(-0.057, -0.118, 0.21, -0.022), vec4(-0.387, -0.249, 0.438, 0.038), r); vec3 b = mix(vec3(-0.033, 0.006, 0.011), vec3(-0.066, -0.007, 0.064), r); return a.x + dot(a.yz, vec2(cos(p), sin(p))) + a.w * cos(2. * p) + b.x * sin(2. * p) + b.y * cos(3. * p) + b.z * sin(3. * p); }
+float elb_(float p, float r) { vec4 a = mix(vec4(0.649, -0.064, 0.051, 0.004), vec4(1.545, -0.123, 0.033, -0.012), r); vec3 b = mix(vec3(0.002, 0.001, 0.), vec3(0.025, 0.01, 0.003), r); return a.x + dot(a.yz, vec2(cos(p), sin(p))) + a.w * cos(2. * p) + b.x * sin(2. * p) + b.y * cos(3. * p) + b.z * sin(3. * p); }
+float bob_(float p, float r) { vec4 a = mix(vec4(-0.039, 0.004, -0.001, 0.014), vec4(-0.137, -0.003, 0., -0.109), r); vec3 b = mix(vec3(0.014, 0.003, 0.002), vec3(-0.039, 0., -0.001), r); return a.x + dot(a.yz, vec2(cos(p), sin(p))) + a.w * cos(2. * p) + b.x * sin(2. * p) + b.y * cos(3. * p) + b.z * sin(3. * p); }
 /** pose: x step phase, y stride (0 standing), z how hard they run, w what they wear. */
 void pose_(inout vec3 p, inout vec3 n, float build) {
   float f = aPose.w, hair = mod(f, 8.), limb = aKind.y, var = aKind.z, st = aPose.y, run = aPose.z; bool show = var < .5 || (var < 5.5 ? abs(var - hair) < .5 : var < 6.5 ? bit_(f, 8.) : var < 7.5 ? bit_(f, 16.) : bit_(f, 32.));
   if (!show) { p = vec3(0., -9., 0.); return; }
   float w = 1.; if (limb < .5 || limb > 5.5) { w = build > .5 ? mix(1.05, .88, smoothstep(.95, 1.3, p.y)) - .07 * exp(-pow((p.y - 1.08) / .08, 2.)) : 1.03; p.x *= w; if (build > .5 && p.z < 0. && limb < .5) p.z *= 1. + .16 * exp(-pow((p.y - 1.25) / .06, 2.)); } else if (limb < 2.5) p.x += build > .5 ? -sign(p.x) * .02 : sign(p.x) * .006;
-  float side = (limb == 1. || limb == 4.) ? 1. : -1., ph = aPose.x, sw = sin(ph) * side;
-  if (limb > .5 && limb < 2.5) { float a = -sw * st * (run > .5 ? 1.0 : .62), e = mix(.16, .5, st) * (.75 - .35 * sw) + run * 1.25; float k = smoothstep(1.17, 1.09, p.y); bend_(p, n, ${JOINT.elbow}, 0., -e * k); bend_(p, n, ${JOINT.shoulder}, .006, a); }
-  else if (limb > 2.5 && limb < 4.5) { float a = sw * st * (run > .5 ? .95 : .56) - run * .12, c = cos(ph) * side, k = max(0., -c) * st * (run > .5 ? 1.75 : 1.02) + .06 * st; float z = smoothstep(.56, .44, p.y); if (p.y < .13) bend_(p, n, .08, .0, clamp(-a * .5 + k * .3, -.45, .45) * smoothstep(.13, .07, p.y)); bend_(p, n, ${JOINT.knee}, -.004, k * z); bend_(p, n, ${JOINT.hip}, .006, -a * smoothstep(.98, .84, p.y)); }
+  float side = (limb == 1. || limb == 4.) ? 1. : -1., ph = aPose.x, rn = step(.5, run), q = side > 0. ? ph : ph + 3.14159265;
+  if (limb > .5 && limb < 2.5) { float a = arm_(q, rn) * st, e = mix(.16, elb_(q, rn) * mix(.62, 1., rn), st), k = smoothstep(1.17, 1.09, p.y); bend_(p, n, ${JOINT.elbow}, 0., e * k); bend_(p, n, ${JOINT.shoulder}, .006, a); }
+  else if (limb > 2.5 && limb < 4.5) { float a = hip_(q, rn) * st, k = max(.03, knee_(q, rn)) * st, z = smoothstep(.56, .44, p.y); if (p.y < .13) bend_(p, n, .08, .0, clamp((k - a) * .7, -.45, .6) * smoothstep(.13, .07, p.y)); bend_(p, n, ${JOINT.knee}, -.004, -k * z); bend_(p, n, ${JOINT.hip}, .006, a * smoothstep(.98, .84, p.y)); }
   else if (limb > 5.5) { float k = smoothstep(.95, .55, p.y); p.z += k * st * .05 * sin(ph) * sign(p.x) * -1.; p.z *= 1. + k * st * (.45 + .45 * abs(sin(ph))); }
   if (limb > 4.5 && limb < 5.5) {
     // A continuous morph shared by skin, hair, eyes and lips. Jaw/chin and
@@ -111,7 +117,7 @@ void pose_(inout vec3 p, inout vec3 n, float build) {
     if(aKind.x==9. || aKind.x==15.)p.y+=(aFace.w-.48)*.005*clamp(abs(p.x)/.022,0.,1.);
   }
   if (run > .5 && (limb < 2.5 || limb > 4.5)) bend_(p, n, .9, 0., -.16);
-  p.y += (abs(cos(ph)) - .6) * .045 * st;
+  p.y += (bob_(ph, rn) * .9 + rn * .05) * st;
 }
 vec3 wear_() { float k = aKind.x, f = aPose.w; vec3 skin = tone_(aTone.z), top = tone_(aTone.x), bot = tone_(aTone.y); return k < .5 ? skin : k < 1.5 ? (bit_(f, 16.) && aKind.y > .5 ? tone_(aTone2.x) : top) : k < 2.5 ? (bit_(f, 8.) && aKind.y > 2.5 && aKind.y < 4.5 ? skin : bot) : k < 3.5 ? tone_(aTone.w) : k < 4.5 ? mix(vec3(.05), bot * .5, .3) : k < 5.5 ? vec3(.03, .025, .02) : k < 6.5 ? tone_(aTone2.y) : k < 7.5 ? (bit_(f, 64.) ? (bit_(f, 16.) ? tone_(aTone2.x) : top) : skin) : k < 8.5 ? (bit_(f, 128.) ? skin : bot) : k < 9.5 ? skin * vec3(.86,.66,.61) : k < 10.5 ? tone_(aTone2.x) :
     k < 11.5 ? vec3(.86,.84,.79) : k < 12.5 ? mix(vec3(.23,.13,.07),vec3(.27,.43,.40),smoothstep(.65,.98,aFace.z)) :
@@ -125,7 +131,7 @@ function dress(s, shade, clock) {
   else s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = position, m_ = vec3(0., 1., 0.); pose_(transformed, m_, aTone2.z); vTone = m_;');
 }
 export function peopleMaterials() {
-  const clock={value:0}; const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }); mat.onBeforeCompile = (s) => dress(s, true,clock); mat.customProgramCacheKey = () => 'people-face-v1'; const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); depth.onBeforeCompile = (s) => dress(s, false,clock); depth.customProgramCacheKey = () => 'peopledepth-face-v1'; return { mat, depth,clock };
+  const clock={value:0}; const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }); mat.onBeforeCompile = (s) => dress(s, true,clock); mat.customProgramCacheKey = () => 'people-face-v2'; const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); depth.onBeforeCompile = (s) => dress(s, false,clock); depth.customProgramCacheKey = () => 'peopledepth-face-v2'; return { mat, depth,clock };
 }
 /** Up to cap people in one mesh. put(k, matrix, look, phase, stride, run, tint) dresses and poses number k. */
 export class PeopleMesh {

@@ -27,5 +27,8 @@
     "topojson-client": "^3.1.0",
     "world-atlas": "^2.0.2"
   },
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "@dgreenheck/ez-tree": "^1.1.0"
+  }
 }

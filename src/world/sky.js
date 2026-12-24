@@ -1,6 +1,7 @@
 import {airProfile,aerialPerspective} from '../vendor/allweather/air.js';
 // Sky dome, sun/moon lights and fog driven by the one game clock.
 import * as THREE from 'three';
+import { rawColour } from './raw-colour.js';
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -19,7 +20,7 @@ export class Sky {
       uNight: { value: 0 },
       uTime: { value: 0 },
     };
-    const mat = new THREE.ShaderMaterial({
+    const mat = rawColour(new THREE.ShaderMaterial({
       uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
       vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: `
@@ -46,7 +47,7 @@ export class Sky {
           col=mix(col,mist,uAirMix);
           gl_FragColor = vec4(mix(col,linearToOutputTexel(vec4(uWaterFog,1.0)).rgb,uWaterBlend), 1.0);
         }`,
-    });
+    }));
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), mat);
     this.dome.renderOrder = -1000; this.dome.frustumCulled = false;
     scene.add(this.dome);

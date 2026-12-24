@@ -81,7 +81,7 @@ function moveWithCollision(s, h, env, events, groundMode) {
   }
 }
 
-function floorAt(s, env) {
+export function floorAt(s, env) {
   let f = env.groundAt(s.x, s.z);
   if (env.buildingsActive && env.buildings) {
     const top = env.buildings.topAt(s.x, s.z);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { foliage } from './foliage.js';
+import { VARIANTS, treeParts, leafCards } from './tree-kit.js';
 import { flora, blossom, seedOf } from '../data/flora.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RigidWorld, qaxis, qrot } from '../sim/rigid.js';
@@ -42,67 +42,24 @@ function limb(a,b,r0,r1){
  const from=new THREE.Vector3(...a),to=new THREE.Vector3(...b),d=to.clone().sub(from);
  return new THREE.CylinderGeometry(r1,r0,d.length(),6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(unit,d.clone().normalize())).translate(...from.lerp(to,.5).toArray());
 }
-/** Shapes that belong to a region: a flat-topped crown, a dark spire, a tall pale gum, an armed cactus. */
+/** Two shapes the tree kit does not grow: a dark cypress spire and an armed cactus. */
 function regional(kind,ico){
  const wood=[],leaf=[],T=Math.PI*2;
- if(kind==='umbrella'){wood.push(limb([0,0,0],[.03,.5,0],.04,.026));for(let i=0;i<6;i++){const a=i*T/6+.4,x=Math.cos(a),z=Math.sin(a);wood.push(limb([.03,.48,0],[x*.33,.84,z*.33],.018,.006));leaf.push(ico(x*.31,.87+(i%2)*.03,z*.31,.25,.075,.25,i));}leaf.push(ico(0,.91,0,.32,.08,.32,9));}
- else if(kind==='column'){wood.push(limb([0,0,0],[0,.3,0],.03,.02));for(let i=0;i<5;i++)leaf.push(ico(.012*(i%2?1:-1),.2+i*.165,.01*(i%3-1),[.095,.115,.105,.08,.045][i],.15,[.095,.115,.105,.08,.045][i],i));}
- else if(kind==='gum'){wood.push(limb([0,0,0],[.05,.45,.02],.04,.028),limb([.05,.45,.02],[-.02,.88,.05],.027,.008));for(let i=0;i<6;i++){const a=i*2.4,h=.56+i*.065,x=Math.cos(a)*.2,z=Math.sin(a)*.2;wood.push(limb([.03,h-.16,.03],[x,h,z],.015,.005));leaf.push(ico(x*1.15,h+.03,z*1.15,.15,.085,.14,i),ico(x*.8,h+.1,z*1.25,.1,.06,.11,i+20,0));}}
+ if(kind==='column'){wood.push(limb([0,0,0],[0,.3,0],.03,.02));for(let i=0;i<5;i++)leaf.push(ico(.012*(i%2?1:-1),.2+i*.165,.01*(i%3-1),[.095,.115,.105,.08,.045][i],.15,[.095,.115,.105,.08,.045][i],i));}
  else{wood.push(limb([0,0,0],[0,.05,0],.03,.03));const arm=(a,b,r)=>{leaf.push(limb(a,b,r,r*.92),ico(...b,r*.92,r*.92,r*.92,3,1));};arm([0,0,0],[0,.95,0],.075);arm([0,.42,0],[.2,.46,0],.045);arm([.2,.46,0],[.21,.76,0],.045);arm([0,.52,0],[-.17,.55,.04],.042);arm([-.17,.55,.04],[-.18,.8,.04],.042);}
  return [wood,leaf];
 }
-export function botany(kind){
- const brush=kind==='brush',pine=kind==='pine',palm=kind==='palm',local=['umbrella','column','gum','cactus'].includes(kind);
- let wood=[limb([0,0,0],[.018,brush?.59:palm?.94:.84,0],brush?.033:.058,.012)];let leaf=[];
+export function botany(kind,variant=0){
+ if(VARIANTS[kind]){const t=treeParts(VARIANTS[kind][variant]);return [t.wood.clone(),t.leaf.clone()];}
  const ico=(x,y,z,sx,sy,sz,seed=0,detail=1)=>{
   const geo=new THREE.IcosahedronGeometry(1,detail),p=geo.attributes.position;
   for(let i=0;i<p.count;i++){
    const X=p.getX(i),Y=p.getY(i),Z=p.getZ(i),r=.91+.19*hash(X+seed,Z+Y*.79,7);
    p.setXYZ(i,X*r,Y*r,Z*r);
   }
-  // Keep the sphere's smooth radial normals instead of faceting the crown into rocks.
   return posed(geo,x,y,z,sx,sy,sz);
  };
- if(local)[wood,leaf]=regional(kind,ico);
- else if(pine){
-  for(let i=0;i<5;i++){
-   const width=.29-i*.046,y=.42+i*.12;
-   // Interpenetrating, asymmetric bough masses instead of disconnected cones.
-   const g=new THREE.ConeGeometry(width,.39,12,2);
-   const p=g.attributes.position;
-   for(let j=0;j<p.count;j++){
-    const X=p.getX(j),Y=p.getY(j),Z=p.getZ(j),a=Math.atan2(Z,X);
-    const r=1+.18*Math.cos(a*5+i*1.9)+.09*Math.sin(a*3+i);
-    p.setXYZ(j,X*r,Y-.035*Math.cos(a*5+i)*Math.min(1,Math.hypot(X,Z)/width),Z*r);
-   }
-   g.computeVertexNormals();g.rotateY(i*.58);g.translate(0,y,0);leaf.push(g);
-   for(let k=0;k<5;k++){
-    const a=k*2*Math.PI/5+i*.83;leaf.push(ico(Math.cos(a)*width*.74,y-.105,Math.sin(a)*width*.74,width*.39,.068,width*.36,i*7+k+61,0));
-   }
-  }
- }else{
-  for(let i=0;i<(palm?8:5);i++){
-   const a=i*2.39996,x=Math.cos(a),z=Math.sin(a);
-   if(palm){
-    const f=new THREE.BufferGeometry();
-    f.setAttribute('position',new THREE.Float32BufferAttribute([.018,.94,0,x*.19-z*.05,.91,z*.19+x*.05,x*.38,.78,z*.38,.018,.94,0,x*.38,.78,z*.38,x*.19+z*.05,.9,z*.19-x*.05],3));
-    f.setAttribute('normal',new THREE.Float32BufferAttribute(Array.from({length:6},()=>[0,1,0]).flat(),3));
-    f.setAttribute('uv',new THREE.Float32BufferAttribute(new Array(12).fill(0),2));
-    leaf.push(f);
-   }else{
-    const spread=brush?.37:.24,h=brush?.48:.71+i%2*.07;
-    wood.push(limb([0,brush?.12:.40,0],[x*spread,h,z*spread],brush?.024:.024,.006));
-    const rad=brush?.29:.18;
-    leaf.push(ico(x*spread,h+.04,z*spread,rad,rad*(.91+.23*hash(x,z,i)),rad*1.13,i));
-    // Broken silhouettes and smaller leaf masses, not identical perfect spheres.
-    for(let j=0;j<3;j++){
-      const a2=a+(j-1)*.71,spread2=spread+rad*(.45+.19*j),sy=rad*(.48+.11*j);
-      leaf.push(ico(Math.cos(a2)*spread2,h+.02+(j%2)*rad*.58,Math.sin(a2)*spread2,sy,sy*.82,sy*1.07,i*3+j+11,0));
-    }
-   }
-  }
-  if(!palm)leaf.push(ico(.025,brush?.69:.88,-.04,brush?.29:.22,.18,brush?.27:.22,43));
- }
+ const [wood,leaf]=regional(kind,ico);
  const merge=arr=>{
   const all=arr.map(g=>g.index?g.toNonIndexed():g);
   const out=mergeGeometries(all);for(const g of new Set([...arr,...all]))g.dispose();return out;
@@ -121,9 +78,10 @@ import { treeChance, plantCrown } from '../data/canopy.js';
 export class Breakables{
  constructor(game,low){
   this.g=game;this.low=low;this.root=new THREE.Group();game.scene.add(this.root);
-  this.trunk=new THREE.MeshStandardMaterial({color:0x675040,roughness:.97});
+  this.trunk=new THREE.MeshStandardMaterial({color:0x5f5245,roughness:.97});
   this.green=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.94,side:THREE.DoubleSide,vertexColors:true});
-  this.crowns=Object.fromEntries(['pine','palm','broadleaf'].map((type,i)=>[type,new THREE.MeshStandardMaterial({color:[0x416739,0x628e36,0x56823b][i],roughness:.92,side:THREE.DoubleSide,vertexColors:true})]));
+  this.leafy=leafCards(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.9}));
+  this.crowns=Object.fromEntries(Object.keys(PLANT).map(k=>{const c={pine:0x24472a,palm:0x3f7030,column:0x24472a,cactus:0x416739}[k]??0x3f6a2c;return [k,VARIANTS[k]?leafCards(new THREE.MeshStandardMaterial({color:c,roughness:.92})):new THREE.MeshStandardMaterial({color:c,roughness:.92,side:THREE.DoubleSide,vertexColors:true})];}));
   this.stumps=new THREE.InstancedMesh(new THREE.CylinderGeometry(.85,1,1,8),this.trunk,low?72:140);
   this.stumps.count=0;this.stumps.frustumCulled=false;this.root.add(this.stumps);
   this.wood=new THREE.CylinderGeometry(.76,1,1,7);
@@ -135,17 +93,18 @@ export class Breakables{
   this.glass=new THREE.MeshStandardMaterial({color:0x82c2cb,metalness:.28,roughness:.21,transparent:true,opacity:.68,side:THREE.DoubleSide});
   this.shard=new THREE.TetrahedronGeometry(.65);
   this.temp=new THREE.Object3D();this.color=new THREE.Color();
-  this.leafy=foliage(this.green.clone());
-  this.groups=Object.fromEntries(Object.keys(PLANT).map(k=>[k,botany(k).map((geo,i)=>{
-   const m=new THREE.InstancedMesh(geo,i?(/^(broadleaf|brush|cherry|umbrella|gum)$/.test(k)?this.leafy:this.green):this.trunk,low?240:460);
-   m.frustumCulled=false;m.count=0;m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.root.add(m);return m;
-  })]));
+  // A few differently grown trees per kind, so a row of them is not one tree repeated. groups[kind] is the first of them.
+  this.sets=Object.fromEntries(Object.keys(PLANT).map(k=>[k,(VARIANTS[k]||[k]).map((_,n)=>botany(k,n).map((geo,i)=>{
+   const m=new THREE.InstancedMesh(geo,i?(VARIANTS[k]?this.leafy:this.green):this.trunk,low?240:460);
+   m.frustumCulled=false;m.count=0;m.castShadow=m.receiveShadow=true;m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.root.add(m);return m;
+  }))]));
+  this.groups=Object.fromEntries(Object.entries(this.sets).map(([k,v])=>[k,v[0]]));
   this.plants=[];this.damage=new Map();this.parts=[];this.pulses=[];this.t=0;
   this.world=new RigidWorld({...game.env,onGround:(b,e)=>{if(e>100&&b.data?.type==='trunk'&&!b.data.landed){b.data.landed=true;game.fx.emit('dust',b.p,7,[0,2,0],2);}}});
  }
  reset(){
   this.clearParts();this.plants=[];this.damage.clear();this.pulses.length=0;this.center=null;this.next=0;this.yard=null;this.stumps.count=0;
-  for(const pair of Object.values(this.groups))for(const m of pair)m.count=0;
+  for(const pair of Object.values(this.sets).flat())for(const m of pair)m.count=0;
  }
  clearParts(){for(const p of this.parts)this._drop(p);this.parts.length=0;this.world.acc=0;}
  _drop(p){this.root.remove(p.mesh);this.world.remove(p.b);for(const m of p.owned||[])m.dispose();}
@@ -324,6 +283,7 @@ export class Breakables{
   if(hot)this.queue([a.x,y+1,a.z],24,19,a);
  }
  update(dt,fs,lat,wind,season=0){
+  if(Math.abs(lat)<27)season=0; // evergreen in the tropics
   this.t+=dt;this.bloom=blossom(lat,this.g.clock?.dayOfYear??0);this.refresh(fs,lat);
   if(this.yard?.at!=null&&this.yard.at<=this.t){
    const a=this.yard;a.at=null;const pt=[a.x,this.g.env.groundAt(a.x,a.z-11)+.7,a.z-11];
@@ -340,12 +300,11 @@ export class Breakables{
    }
    p.mesh.position.set(...b.p);p.mesh.quaternion.set(...b.q);
   }
-  const seen={};
-  for(const kind of Object.keys(PLANT))seen[kind]=0;
+  for(const pair of Object.values(this.sets).flat())pair.n=0;
   const v=this.temp;this.stumps.count=0;
   for(const p of this.plants){
    if(!p.broken)p.y=this.g.terrain.surfaceAt(p.x,p.z);
-   const [b,l]=this.groups[p.kind],i=seen[p.kind]++;
+   const set=this.sets[p.kind],pair=set[Math.floor(hash(p.x,p.z,3)*set.length)],[b,l]=pair,i=pair.n++;
    if(i>=b.instanceMatrix.count)continue;
    const t=this.t*2.1+p.x*.43-p.z*.27,flex=PLANT[p.kind].heave;
    for(const a of ['x','z']){
@@ -363,13 +322,15 @@ export class Breakables{
    v.scale.setScalar(p.broken?.0001:p.h);
    v.updateMatrix();b.setMatrixAt(i,v.matrix);l.setMatrixAt(i,v.matrix);
    const fade=p.kind==='broadleaf'||p.kind==='brush'||p.kind==='cherry'?clamp(season,0,1)*(1-this.bloom):0;
-   const colors={palm:[.17,.43,.13],pine:[.10,.27,.14],broadleaf:[.18,.36,.12],brush:[.29,.43,.13],umbrella:[.27,.36,.13],column:[.09,.21,.11],gum:[.30,.38,.24],cactus:[.20,.36,.17],cherry:[.22+.62*this.bloom,.38+.18*this.bloom,.14+.52*this.bloom]};
+   const colors={palm:[.17,.43,.13],pine:[.10,.27,.14],broadleaf:[.18,.36,.12],brush:[.29,.43,.13],umbrella:[.27,.36,.13],column:[.09,.21,.11],gum:[.24,.36,.17],cactus:[.20,.36,.17],cherry:[.22+.62*this.bloom,.38+.18*this.bloom,.14+.52*this.bloom]};
    const [r,g,blue]=colors[p.kind];const variation=.78+.39*hash(p.x,p.z,1);
-   {const gold=Math.min(1,fade*1.6)*(1-Math.max(0,fade-.55)*2),bare=clamp((fade-.55)/.35,0,1);this.color.setRGB((r+.27*gold+(.21-r)*bare)*variation,(g-.07*gold+(.17-g)*bare)*variation,(blue-.075*gold+(.13-blue)*bare)*variation);}l.setColorAt(i,this.color);
+   {const gold=Math.min(1,fade*1.6)*(1-clamp((fade-.45)/.25,0,1)),bare=clamp((fade-.45)/.25,0,1);this.color.setRGB((r+.27*gold+(.21-r)*bare)*variation,(g-.07*gold+(.17-g)*bare)*variation,(blue-.075*gold+(.13-blue)*bare)*variation);}l.setColorAt(i,this.color);
   }
   this.stumps.instanceMatrix.needsUpdate=true;
-  for(const [kind,[b,l]] of Object.entries(this.groups)){
-   b.count=l.count=Math.min(seen[kind],b.instanceMatrix.count);
+  // bare winter crowns need fewer twigs than a summer crown needs leaves
+  const thin=clamp(season,0,1)*(1-this.bloom)>.6;if(thin!==this.thin){this.thin=thin;for(const k of ['broadleaf','brush','cherry'])for(const [,l] of this.sets[k])l.geometry.setDrawRange(0,thin?Math.ceil(l.geometry.index.count/6*.45)*6:Infinity);}
+  for(const pair of Object.values(this.sets).flat()){
+   const [b,l]=pair;b.count=l.count=Math.min(pair.n,b.instanceMatrix.count);
    b.instanceMatrix.needsUpdate=l.instanceMatrix.needsUpdate=true;if(l.instanceColor)l.instanceColor.needsUpdate=true;
   }
  }
