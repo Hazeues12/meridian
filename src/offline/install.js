@@ -1,4 +1,4 @@
-const supported=()=>typeof document!=='undefined' && globalThis.__MERIDIAN_HOSTED__===true && 'serviceWorker' in navigator;
+const supported=()=>typeof document!=='undefined' && globalThis.__MERIDIAN_HOSTED__===true && !globalThis.__MERIDIAN_APP__ && 'serviceWorker' in navigator;
 
 async function status(worker, command='meridian-offline-status',timeout=8000) {
   return new Promise((resolve,reject)=>{

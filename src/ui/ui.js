@@ -161,7 +161,7 @@ const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: t
 
 export class UI {
   constructor(game) {
-    this.g = game; this.open = null; this.tab = 'dispatch'; this.t = 0; this.toastT = 0; this.hintT = 30; this.mmT = 0; this.placeT = 0; this.place = ''; this._roadName=''; this.adminLabels=new AdminLabelIndex(window.__MERIDIAN_HOSTED__?document.baseURI:null); this.range = { shell: 'medium', veh: 'medium', zone: 'front', slope: 30, v: null, log: [] }; this.lifeLog = [];
+    this.g = game; this.open = null; this.tab = 'dispatch'; this.t = 0; this.toastT = 0; this.hintT = 30; this.mmT = 0; this.placeT = 0; this.place = ''; this._roadName=''; this.adminLabels=new AdminLabelIndex(window.__MERIDIAN_HOSTED__?(window.__MERIDIAN_BASE__??document.baseURI):null); this.range = { shell: 'medium', veh: 'medium', zone: 'front', slope: 30, v: null, log: [] }; this.lifeLog = [];
     document.head.append(h('style', {}, CSS));
     this._hud(); this._menu(); this._mapUi(); this._marineUi();
     this.ext = new HeroicsUI(this, h); game.photo = new PhotoMode(game); // threats, phone, powers, alerts; photo mode (P)
@@ -1023,7 +1023,7 @@ export class UI {
       if (best) go(best.lat, best.lon, `${best.name}, ${best.country}`); else go(lat, lon, `${lat.toFixed(1)}, ${lon.toFixed(1)}`);
     });
     const pointList=h('div',{class:'map-actions','aria-label':'Mapped destinations'}),list = h('div'), mapStatus = h('div', { class: 'muted', role: 'status' });
-    this._expandedPlaces??=createExpandedSearch({base:window.__MERIDIAN_HOSTED__?document.baseURI:null});
+    this._expandedPlaces??=createExpandedSearch({base:window.__MERIDIAN_HOSTED__?(window.__MERIDIAN_BASE__??document.baseURI):null});
     let queryClock=0,searchTimer;
     const renderMatches=matches=>list.replaceChildren(...matches.map(ct=>{
       const label=[...new Set([ct.name,ct.region,ct.country].filter(Boolean))].join(', ');
@@ -1033,7 +1033,7 @@ export class UI {
     }));
     const nearby=()=>g.stream.publicPlacesNear?.(g.fs.x,g.fs.z,1600,60)??[];
     const visitLandmark=L=>{const H=Math.max(...L.parts.map(p=>p.y1)),distance=Math.max(120,H*1.65);g.teleport(L.lat-distance/111320,L.lon,Math.max(90,H*1.1+45));g.fs.yaw=g.aim.yaw=g.state.hero.yaw=0;g.aim.pitch=-.46;this.toast(L.name+', '+L.country,3);this.setOpen(null);};
-    this._publicPlaceSearch??=createPublicPlaceSearch(window.__MERIDIAN_HOSTED__?document.baseURI:null);
+    this._publicPlaceSearch??=createPublicPlaceSearch(window.__MERIDIAN_HOSTED__?(window.__MERIDIAN_BASE__??document.baseURI):null);
     const visitPublic=p=>{
       if(g.stream?.tileAt(p.lat,p.lon).length){
         const q=g.frame.toLocal(p.lat,p.lon),ground=g.env.groundAt(q.x,q.z),roof=g.buildings.topAt(q.x,q.z);

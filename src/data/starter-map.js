@@ -15,6 +15,7 @@ export function starterMapURL(kind, z, x, y, base) {
   return new URL(`data/starter-map/${key}.${kind === 'terrain' ? 'png' : 'pbf'}`, base);
 }
 export function starterMapBase() {
+  if (globalThis.__MERIDIAN_BASE__) return globalThis.__MERIDIAN_BASE__; // the phone and desktop apps carry the core and read the big map files from the website
   return typeof document !== 'undefined' && /^https?:/.test(document.baseURI) ? document.baseURI : null;
 }
 export async function fetchStarterMap(kind,z,x,y,base,signal) {

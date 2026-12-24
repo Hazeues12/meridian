@@ -1,0 +1,1 @@
+{ "appId": "io.github.hazeues12.meridian", "appName": "Meridian", "webDir": "www", "backgroundColor": "#0b1220", "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false } }

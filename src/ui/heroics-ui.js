@@ -1,7 +1,7 @@
 // The heroics layer on screen: the alert card (national threats, world-ending events), a status line for the
 // district, the sun and your care, captions for super-hearing, and the Threats, Phone and Powers tabs.
 import { CAST, ACTS } from '../sim/story.js';
-import { MOVE_WORD, kitWords } from '../hero/archetypes.js';
+import { ARCHETYPE, MOVE_WORD, kitWords } from '../hero/archetypes.js';
 import { TREES, MASTERY, xpForLevel, pathsOf, PATH_LEVELS } from '../hero/skills.js';
 import { SECRETS } from '../sim/secrets.js';
 import { VILLAINS, VILLAIN } from '../data/villains.js';
@@ -25,8 +25,19 @@ export class HeroicsUI {
     if (ui.hud.classList.contains('touch')) { this.alertEl.style.bottom = 'auto'; this.alertEl.style.top = '240px'; this.decide.style.bottom = 'auto'; this.decide.style.top = '330px'; } // phones: keep clear of the thumb controls
     ui.hud.append(this.alertEl, this.decide); document.body.append(this.caption);
   }
-  tabs() { return [['missions', `Missions${this.g.arcs?.active() ? ' •' : ''}`], ['threats', 'Threats'], ['phone', `Phone${this.g.heroics.story.s.choices.length ? ' (!)' : ''}`], ['powers', 'Powers'], ['skills', `Skills${this.g.kits?.skills.of(this.g.kits.a.id).points ? ' (!)' : ''}`]]; }
-  draw(id, b) { if (id === 'missions') return this._missions(b), true; if (id === 'threats') return this._threats(b), true; if (id === 'phone') return this._phone(b), true; if (id === 'powers') return this._powers(b), true; if (id === 'skills') return this._skills(b), true; return false; }
+  tabs() { return [['missions', `Missions${this.g.arcs?.active() ? ' •' : ''}`], ['threats', 'Threats'], ['phone', `Phone${this.g.heroics.story.s.choices.length ? ' (!)' : ''}`], ['powers', 'Powers'], ['skills', `Skills${this.g.kits?.skills.of(this.g.kits.a.id).points ? ' (!)' : ''}`], ['online', this.g.online?.state === 'on' ? 'Online •' : 'Online']]; }
+  draw(id, b) { if (id === 'missions') return this._missions(b), true; if (id === 'threats') return this._threats(b), true; if (id === 'phone') return this._phone(b), true; if (id === 'powers') return this._powers(b), true; if (id === 'skills') return this._skills(b), true; if (id === 'online') return this._online(b), true; return false; }
+
+  /** Play with others: the shared world for everyone, or a private room by code. */
+  _online(b) {
+    const g = this.g, h = this.h, O = g.online, again = () => { if (this.ui.tab === 'online' && g.ui?.open === 'menu') this.ui.renderMenu(); }, row = (...x) => h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0' }, ...x), on = O.state === 'on';
+    b.append(h('h3', {}, 'Play online'), h('p', { class: 'muted' }, on ? (O.room ? `You are in room ${O.room} as ${O.name}. Friends join with the same code.` : `You are in the shared world as ${O.name}.`) : O.state === 'joining' ? 'Joining…' : O.why || 'See other players\' heroes fly over the same real Earth. Free, no account.'));
+    if (O.state === 'off') { const box = h('input', { type: 'text', maxlength: 8, placeholder: 'Room code', 'aria-label': 'Room code', autocapitalize: 'characters', style: 'width:130px;padding:9px;border-radius:8px;border:1px solid #4a659c;background:#0d1830;color:#fff;text-transform:uppercase' }), go = (r) => { O.start(r); setTimeout(again, 1500); again(); };
+      b.append(row(h('button', { onclick: () => go('') }, 'Join the shared world')), row(box, h('button', { onclick: () => { const c = box.value.trim().toUpperCase(); if (/^[A-Z0-9]{4,8}$/.test(c)) go(c); else this.ui.toast('A room code is 4 to 8 letters or numbers', 3); } }, 'Join a room'), h('button', { onclick: () => go(Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join('')) }, 'Make a new room'))); }
+    else b.append(row(h('button', { onclick: () => { O.stop(); again(); } }, 'Leave'), on ? h('button', { onclick: () => { O._send(['r']); setTimeout(again, 700); } }, 'Who is playing?') : null));
+    if (on && O.roster) b.append(...(O.roster.length ? O.roster.map(([id, name, lat, lon, type]) => row(h('span', {}, `${name} (${ARCHETYPE[type]?.name ?? 'Hero'})`), h('button', { onclick: () => { g.teleport(lat, lon, 400); g.ui.setOpen(null); } }, 'Fly to them'))) : [h('p', { class: 'muted' }, 'Nobody else is on right now.')]));
+    b.append(h('p', { class: 'muted' }, 'The shared world: up to 80 heroes. Others see your hero, what it does and a made-up codename, never the name you typed. There is no chat, only set phrases, and nobody can knock down buildings in your city. In a private room (up to 12) friends see your hero\'s name, and buildings that fall, fall for everyone there and stay down in your own save. Missions, crimes, traffic and saves are your own. Nothing about you is stored.'));
+  }
 
   /** Story missions: one per villain, across real cities. Start one, see where it stands, or give it up. */
   _missions(b) {

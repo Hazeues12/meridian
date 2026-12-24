@@ -1,0 +1,11 @@
+# Deploy by hand: cd server && npx wrangler deploy
+name = "meridian-world"
+main = "worker.js"
+compatibility_date = "2026-08-01"
+workers_dev = true
+[[durable_objects.bindings]]
+name = "EARTH"
+class_name = "Earth"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Earth"]

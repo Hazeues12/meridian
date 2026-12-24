@@ -1,0 +1,99 @@
+# Builds the Android, Windows, Mac and Linux copies and puts them on the Releases page; sends the browser copy to itch.io once its key is set.
+# Run it: Actions -> Apps -> Run workflow, or push a tag like v1.0.2.
+# itch.io setup (one time): Settings -> Secrets and variables -> Actions: secret BUTLER_API_KEY, variable ITCH_GAME = yourname/meridian
+name: Apps
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:web
+      - run: node tools/build-app.mjs
+      - run: cd app/www && zip -qr ../../meridian-itch.zip .
+      - uses: actions/upload-artifact@v4
+        with: { name: www, path: app/www, retention-days: 3 }
+      - uses: actions/upload-artifact@v4
+        with: { name: out-itch, path: meridian-itch.zip, retention-days: 3 }
+  android:
+    needs: files
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/download-artifact@v4
+        with: { name: www, path: app/www }
+      - run: npm ci
+      - run: npx cap add android && npx capacitor-assets generate --android --iconBackgroundColor '#0b1a3a' --iconBackgroundColorDark '#0b1a3a' --splashBackgroundColor '#0b1220' --splashBackgroundColorDark '#0b1220'
+      - run: node android-setup.mjs ${{ github.run_number }} && npx cap sync android
+      - run: cd android && ./gradlew assembleDebug --no-daemon -q && cp app/build/outputs/apk/debug/app-debug.apk ../../Meridian-Android.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: out-android, path: Meridian-Android.apk, retention-days: 3 }
+  desktop:
+    needs: files
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: Windows, args: '--bundles nsis' }
+          - { os: macos-latest, name: Mac, args: '--bundles dmg --target universal-apple-darwin' }
+          - { os: ubuntu-22.04, name: Linux, args: '--bundles appimage' }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { working-directory: app, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -yqq libwebkit2gtk-4.1-dev librsvg2-dev patchelf libayatana-appindicator3-dev libfuse2
+      - if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - uses: actions/download-artifact@v4
+        with: { name: www, path: app/www }
+      - run: npm ci
+      - run: npx tauri icon assets/icon-only.png
+      - run: npx tauri build ${{ matrix.args }}
+      - run: |
+          cd src-tauri/target; case ${{ matrix.name }} in Windows) f=$(find . -name '*-setup.exe' | head -1); o=Meridian-Windows-Setup.exe;; Mac) f=$(find . -name '*.dmg' | head -1); o=Meridian-Mac.dmg;; Linux) f=$(find . -name '*.AppImage' | head -1); o=Meridian-Linux.AppImage;; esac; mkdir -p "$GITHUB_WORKSPACE/out"; cp "$f" "$GITHUB_WORKSPACE/out/$o"
+      - uses: actions/upload-artifact@v4
+        with: { name: 'out-${{ matrix.name }}', path: out, retention-days: 3 }
+  release:
+    needs: [files, android, desktop]
+    if: ${{ !cancelled() && needs.files.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: out-*, path: out, merge-multiple: true }
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          ls -l out; T=apps-1.0.${{ github.run_number }}
+          gh release create "$T" out/Meridian-* --target "$GITHUB_SHA" --title "Meridian 1.0.${{ github.run_number }}" --notes-file app/RELEASE.md
+  itch:
+    needs: files
+    runs-on: ubuntu-latest
+    env: { KEY: '${{ secrets.BUTLER_API_KEY }}', GAME: '${{ vars.ITCH_GAME }}' }
+    steps:
+      - if: env.KEY == '' || env.GAME == ''
+        run: echo "itch.io is not set up yet, skipping"
+      - if: env.KEY != '' && env.GAME != ''
+        uses: actions/download-artifact@v4
+        with: { name: out-itch }
+      - if: env.KEY != '' && env.GAME != ''
+        run: |
+          curl -fsSL -o butler.zip https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default && unzip -q butler.zip && chmod +x butler
+          BUTLER_API_KEY="$KEY" ./butler push meridian-itch.zip "$GAME:html5" --userversion "1.0.${{ github.run_number }}"

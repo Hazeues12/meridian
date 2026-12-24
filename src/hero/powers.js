@@ -197,7 +197,7 @@ export class Powers {
 }
 
 /** The callback DamageModel calls when a building falls: hides it, throws debris, records it in the save. */
-export function makeCollapseHandler({ state, index, city, physics, fx, bus, rng = Math.random, keyOf = null, debris = null, onUnsupported = null }) {
+export function makeCollapseHandler({ state, index, city, physics, fx, bus, rng = Math.random, keyOf = null, debris = null, onUnsupported = null, blameless = () => false }) {
   return (info) => {
     let unsupported = null;
     // the building breaks into storey blocks with real physics (world/debris.js); if it cannot be cut, the old crumple animation
@@ -207,7 +207,7 @@ export function makeCollapseHandler({ state, index, city, physics, fx, bus, rng 
     const d = state.world.destroyed || (state.world.destroyed = []);
     const key = keyOf ? keyOf(info.id) : info.id; // streamed buildings are saved by location, since slot ids change as tiles load
     if (key != null && d.length < 5000 && !d.includes(key)) d.push(key);
-    state.stats.destroyed++;
+    if (!blameless()) state.stats.destroyed++;
     const n = blocks ? 6 : Math.min(26, Math.max(6, Math.round(info.h / 6)));
     for (let k = 0; k < n; k++) physics?.add({ pos: [info.x + (rng() - 0.5) * 10, info.top - rng() * Math.min(info.h, 40), info.z + (rng() - 0.5) * 10], vel: [(rng() - 0.5) * 24, rng() * 8, (rng() - 0.5) * 24], radius: 0.8 + rng() * 1.4, mass: 4, kind: 'debris', bounce: 0.25 });
     const c = [info.x, info.base + Math.min(info.h * 0.5, 30), info.z];

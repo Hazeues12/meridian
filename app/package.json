@@ -1,0 +1,8 @@
+{
+  "name": "meridian-app",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": { "tauri": "tauri" },
+  "dependencies": { "@capacitor/android": "9.2.1", "@capacitor/core": "9.2.1", "@capacitor/ios": "9.2.1" },
+  "devDependencies": { "@capacitor/assets": "^3.0.5", "@capacitor/cli": "9.2.1", "@tauri-apps/cli": "2.13.1" }
+}

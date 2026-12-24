@@ -30,6 +30,7 @@ let launchMapKeys=mapManifest.entries;
 if(WEB){
  const dir=out.replace(/[^/]+$/,'');
  fs.mkdirSync(dir+'data',{recursive:true});
+ fs.cpSync('public/app',dir+'app',{recursive:true});
  fs.cpSync(mapSource,dir+'data/starter-map',{recursive:true});
  mapManifest=await bakeJapanStarters(dir+'data/starter-map',mapManifest);
  launchMapKeys=mapManifest.entries;
@@ -134,7 +135,7 @@ if (!WEB) { const near = fs.readdirSync('public/street').filter(f => /^(150|151)
 const notices=['allweather','weeds','watery'].map(id=>fs.readFileSync(`src/vendor/${id}/LICENSE`,'utf8')).join('\n');
 const html = `<!doctype html><!-- Third-party notices
 ${notices}
---><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Meridian</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1a3a'/%3E%3Cpath d='M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z' fill='%23f0c24b'/%3E%3C/svg%3E"><meta name="description" content="Fly an original superhero over the real Earth: real buildings, roads and terrain streamed from OpenStreetMap.">
+--><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${WEB?'<link rel="manifest" href="app/manifest.webmanifest"><link rel="apple-touch-icon" href="app/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#0b1220">':''}<title>Meridian</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1a3a'/%3E%3Cpath d='M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z' fill='%23f0c24b'/%3E%3C/svg%3E"><meta name="description" content="Fly an original superhero over the real Earth: real buildings, roads and terrain streamed from OpenStreetMap.">
 <style>html,body{margin:0;height:100%;background:#0b1220;overflow:hidden;font-family:system-ui,sans-serif}</style></head><body>
 ${WEB?`<main id="mboot" role="status" style="position:fixed;inset:0;display:grid;place-content:center;text-align:center;color:#eceff8"><h1 style="letter-spacing:.14em;margin:0 0 12px">MERIDIAN</h1><div>Loading Earth…</div></main><script defer src="${hostedAssets[0]}"></script><script>${data}</script>`:`<script>${data}</script><script>${js}</script>`}</body></html>`;
 fs.mkdirSync(out.replace(/[^/]+$/, '') || '.', { recursive: true });

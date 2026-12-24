@@ -7,6 +7,15 @@ and the table below says honestly which parts are fully playable and which are s
 The hero is original. Superman, his symbol, Metropolis and the Daily Planet belong to DC, so none of them are used.
 Edit `src/config/hero.js` to rename the hero or change the look.
 
+
+## Play it anywhere
+
+- Website: https://hazeues12.github.io/meridian/ (on an iPhone: Share, Add to Home Screen)
+- Android, Windows, Mac, Linux: the [Releases](https://github.com/Hazeues12/meridian/releases) page, built by `.github/workflows/apps.yml` from `app/` (Capacitor and Tauri, both MIT/Apache-2.0)
+- itch.io: set the secret `BUTLER_API_KEY` and the variable `ITCH_GAME` (steps at the top of `apps.yml`)
+- Online play: the free server is in `server/`
+- `app/debug.keystore` is the ordinary Android debug key, public on purpose, so test copies update in place. A Play Store release needs its own private key, kept out of the repository.
+
 ## Play
 
 Two builds:
@@ -109,6 +118,8 @@ The [starter manifest](data/starter-map/manifest.json) lists the exact source sn
 | partial | Packed Earth in the Claude app copy | The copy inside the Claude app may not download maps, so real data travels with it: satellite ground for the whole planet (sharpest over big cities and the United States), NASA city lights, elevation, water, motorways and main roads, place names, and people per square kilometre. New York and about 45 big cities have their real streets and mapped buildings; where the map lacks houses there, estimated ones line the real streets. Everywhere else the side streets, houses and blocks are ESTIMATES placed from the real population of each square kilometre, and the status card says so. The live site has the real street map everywhere. |
 | live | City lights on the ground at night | Towns, streets and motorways glow from low flight to the edge of space. Brightness comes from the NASA Black Marble 2016 satellite picture; close up it is gathered onto the mapped roads. It is light painted on the ground, not separate lamps that cast light on walls. |
 | live | Place names from the air | Names of cities, towns and villages float over them once you are about 450 m up; only big cities from very high. Switch off in Options. |
+| live | Play online | Menu, Online: other players' heroes in the same sky, with their look, moves, powers and set phrases. The shared world shows codenames only and holds up to 80; private rooms by code hold 12, show hero names and share fallen buildings. Off until you turn it on. Missions, crimes, traffic and weather are each player's own. It runs on a free server with a daily allowance and closes until midnight UTC if that runs out. Not available in the Claude app copy. |
+| partial | Phone and computer apps | Android, Windows, Mac and Linux copies are built by GitHub and put on its Releases page. They are not signed by a paid developer account, so each system asks before installing, and they have not been tried on real devices by the maker. iPhone: Add to Home Screen from the website. The itch.io upload is ready and needs the owner's key. |
 | live | Grown trees | Ten branching trees (three broadleaved, two pines, cherry, gum, palm, flat-topped acacia, bush), eight of them grown with EZ-Tree, stand near you and in the distance. They turn gold and drop to bare twigs with the season outside the tropics. Kinds follow the region, not the mapped species of each tree. |
 | live | Captured body movement | Standing, walking, running, hovering, floating cross-legged, climbing, swinging, punching, casting and landing use Mesh2Motion clips; step length matches ground speed. Hero types move differently. The crowd walks and runs on curves fitted to the same clips. Hands and feet do not bend, and fast flight keeps its own poses. |
 | live | Explosions | A blast has a flash on the street, a burning fireball, a pressure wave, a dust ring, sparks, smoke lit by the sun and a scorch mark that fades after about 26 seconds. The scorch is a flat mark, not a crater. |

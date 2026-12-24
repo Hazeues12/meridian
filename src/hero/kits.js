@@ -55,7 +55,7 @@ export class Kits {
     this.abilities.reset(); if (g.avatar) { g.avatar.style = a.style; g.avatar.onAct = (n) => g.audio?.sfx?.(({ velocity: { punch: 'punch', spin: 'whirl' }, tidecaller: { push: 'wave' }, weaver: { shoot: 'web' }, colossus: { smash: 'smash', clap: 'clap' }, arcanist: { cast: 'cast' }, blink: { punch: 'blink' }, kinetic: { push: 'push', hold: 'hold' }, pyre: { shoot: 'fireball', hold: 'absorb' }, bastion: { shoot: 'pulse', cast: 'missile' }, fulcrum: { cast: 'grav', hold: 'hold' }, rime: { shoot: 'ice', push: 'frost' }, arclight: { cast: 'zap', push: 'emp' }, kaida: { shoot: 'pulse', cast: 'zap' }, wildform: { punch: 'punch', push: 'smash' }, veil: { punch: 'blink', push: 'cast' }, nightjar: { punch: 'punch', push: 'frost' }, verdant: { shoot: 'web', cast: 'web' }, umbra: { cast: 'grav', push: 'grav' }, echo: { push: 'emp', cast: 'clap' }, minim: { shoot: 'pulse', hold: 'smash' } })[a.id]?.[n]); } if (g.chase) g.chase.scale = a.scale || 1;
     this.abilities.reset(); if (g.avatar) g.avatar.style = a.style; if (g.chase) g.chase.scale = a.scale || 1;
     if (g.beam?.mesh) g.beam.mesh.material.color.setHex(a.beam.color);
-    g.avatar?.setLook?.(ch, a);
+    g.avatar?.setLook?.(ch, a); g.online?.lookChanged();
     g.ui?.setKit?.(a);
     g.touch?.setKit?.(a, padFor(a), hasSenses(a));
     return ch;
