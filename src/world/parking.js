@@ -20,6 +20,7 @@ export class Parking {
     const g = this.g, f = g.fs, T = g.traffic, ll = g.frame.toLL(f.x, f.z), reg = regionAt(ll.lat, ll.lon), B = g.buildings, ground = (x, z) => g.terrain.surfaceAt(x, z), hour = g.clock.civilHour, dens = g.populationDensity?.(ll.lat, ll.lon) || 800;
     const recs=[...g.city.recs.values()].filter(a=>a.b&&Math.hypot(a.b.cx-f.x,a.b.cz-f.z)<this.R+a.b.r+20);
     const clear = (x,z,q) => {
+      if (q.bay) return Number.isFinite(ground(x, z)) && B.containsAt(x, ground(x, z) + .8, z) < 0 && g.tunnels?.cutAt(x, z) == null && !(g.streetKit?.rows ?? []).some((o) => o.kind === 'hydrant' && Math.hypot(o.x - x, o.z - z) < 4.5);
       const y=ground(x,z),points=parkingPoints(q,6,2.7);
       if(!Number.isFinite(y))return false;
       for(const [a,b] of points){
@@ -38,7 +39,7 @@ export class Parking {
     const lot = lotSpaces(aisles, f.x, f.z, this.R, lotShare(hour), clear, Math.round(this.cap * 0.55)), kerb = kerbSpaces(T, f.x, f.z, this.R, kerbShare(dens, reg.id, hour), reg.side ?? 1, this.cap - lot.spaces.length,(x,z,q)=>clear(x,z,q)&&!lot.bays.some(b=>parkingOverlap(b,q)));
     // Lay out pavement before paint. No painted lines floating on grass or
     // beyond the footprint of the simulated parking bay.
-    const pads=[...lot.bays,...kerb], pavement=[];
+    const pads=[...lot.bays,...kerb.filter((q)=>!q.bay)], pavement=[];
     for(const q of pads){
       const P=(a,b)=>[q.x+q.hx*a-q.hz*b,q.z+q.hz*a+q.hx*b];
       surfaceTriangles([P(-3,-1.35),P(3,-1.35),P(3,1.35),P(-3,1.35)],NEAR_SURFACE_STEP,(...pts)=>{
@@ -46,7 +47,7 @@ export class Parking {
       });
     }
     const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.Float32BufferAttribute(pavement,3));pg.computeVertexNormals();this.pad.geometry.dispose();this.pad.geometry=pg;this.pad.visible=pads.length>0;
-    this.pads=pads;
+    this.pads=pads;this.bayMap=T.bay;
     this.list = [...lot.spaces, ...kerb]; for (const q of this.list) { const m = pickCar(q.seed % 99991, 5, reg.style, reg.id); q.id = LITE.includes(m.model.id) ? m.model.id : 'sedan'; q.paint = m.paint; q.y = ground(q.x, q.z) + roadLift(6); const h = ground(q.x + q.hx * 1.4, q.z + q.hz * 1.4) - ground(q.x - q.hx * 1.4, q.z - q.hz * 1.4); q.pitch = Math.atan(h / 2.8); }
     const pos = []; for (const [a, b, c, d] of lot.lines) { const L = Math.hypot(c - a, d - b), nx = (-(d - b) / L) * 0.055, nz = ((c - a) / L) * 0.055; surfaceTriangles([[a + nx, b + nz], [c + nx, d + nz], [c - nx, d - nz], [a - nx, b - nz]], NEAR_SURFACE_STEP, (...pts) => { for (const [x, z] of pts) pos.push(x, ground(x, z) + roadLift(6) + 0.03, z); }); }
     const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.computeVertexNormals(); this.paint.geometry.dispose(); this.paint.geometry = G; this.bays = lot.bays.length; this.activeSlots=new Map(this.list.map(q=>[q.seed,q])); this.at = { x: f.x, z: f.z, T, hour, n: aisles.length, r: g.city.renderVersion, surface:g.terrain.surfaceVersion, plants:g.breakables?.plants, props:g.streetKit?.rows };
@@ -69,6 +70,6 @@ export class Parking {
   update(dt) {
     const g = this.g, f = g.fs, above = g.camera.position.y - g.terrain.surfaceAt(f.x, f.z), show = !g.space?.active && !g.underwater?.active && !g.interior?.active && above < 420 && !g.tunnels?.under && !!g.traffic; this.cars.root.visible = show; this.paint.visible = show && this.bays > 0; this.pad.visible=show&&!!this.pads?.length; if (!show) return;
     if ((this.t -= dt) > 0) return; this.t = 0.3; const a = this.at, V = g.city.renderVersion; if (Math.hypot(f.vx, f.vz) > 260) return; let draw = false;
-    if (!a || a.T !== g.traffic || Math.hypot(f.x - a.x, f.z - a.z) > 70 || Math.abs(a.hour - g.clock.civilHour) > 1.2 || ((a.r!==V||a.surface!==g.terrain.surfaceVersion||a.plants!==g.breakables?.plants||a.props!==g.streetKit?.rows) && performance.now()-(this.when??0)>3000)) { this._plan(); this.when = performance.now(); draw = true; } if (this._swap()) draw = true; if (draw || this.shown !== this.gone.size) { this.shown = this.gone.size; this._draw(); }
+    if (!a || a.T !== g.traffic || this.bayMap !== g.traffic.bay || Math.hypot(f.x - a.x, f.z - a.z) > 70 || Math.abs(a.hour - g.clock.civilHour) > 1.2 || ((a.r!==V||a.surface!==g.terrain.surfaceVersion||a.plants!==g.breakables?.plants||a.props!==g.streetKit?.rows) && performance.now()-(this.when??0)>3000)) { this._plan(); this.when = performance.now(); draw = true; } if (this._swap()) draw = true; if (draw || this.shown !== this.gone.size) { this.shown = this.gone.size; this._draw(); }
   }
 }

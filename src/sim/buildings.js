@@ -22,7 +22,7 @@ export class BuildingIndex {
     this.grid = new Map(); // cell key -> array of slots
     this.free = [];this.freeVertices=[]; // independent reusable slot and vertex ranges
     this._stamp = 0;
-    this.blocks = new Set();this.courtyards=new Map();this.architecture=new Map();this.roofPlans=new Map();this.exact=new Map();
+    this.blocks = new Set();this.courtyards=new Map();this.architecture=new Map();this.fronts=new Map();this.roofPlans=new Map();this.exact=new Map();
     if (pack) this.addBlock(pack.arrays, groundAt);
   }
 
@@ -131,7 +131,7 @@ export class BuildingIndex {
     if (!this.blocks.delete(blk)) return;
     const touched = new Set();
     for (let i = blk.start; i < blk.start + blk.n; i++) {
-      this.valid[i] = 0; this.alive[i] = 0; this.courtyards.delete(i);this.architecture.delete(i);this.roofPlans.delete(i);this.exact.delete(i);
+      this.valid[i] = 0; this.alive[i] = 0; this.courtyards.delete(i);this.architecture.delete(i);this.fronts.delete(i);this.roofPlans.delete(i);this.exact.delete(i);
       const b = 4 * i;
       for (let cz = Math.floor(this.bb[b + 1] / CELL); cz <= Math.floor(this.bb[b + 3] / CELL); cz++) for (let cx = Math.floor(this.bb[b] / CELL); cx <= Math.floor(this.bb[b + 2] / CELL); cx++) touched.add(this._key(cx, cz));
     }
@@ -140,7 +140,7 @@ export class BuildingIndex {
   }
 
   /** Remove everything (frame change). */
-  clear() { this.grid.clear(); this.free = [];this.freeVertices=[]; this.blocks.clear(); this.courtyards.clear(); this.architecture.clear(); this.roofPlans.clear(); this.exact.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
+  clear() { this.grid.clear(); this.free = [];this.freeVertices=[]; this.blocks.clear(); this.courtyards.clear(); this.architecture.clear(); this.fronts.clear(); this.roofPlans.clear(); this.exact.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
 
   kill(i) { this.alive[i] = 0; }
   revive(i) { this.alive[i] = 1; }

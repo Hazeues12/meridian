@@ -42,6 +42,7 @@ export function rubbleGeometry(I, i) {
   return { geo: g, cx, cz };
 }
 
+import { ROW_GLSL } from './row-plan.js';
 import { LOW_POWER, LIGHT, PC_FAST } from '../core/device.js';
 export const NEAR = LIGHT ? 900 : LOW_POWER ? 1300 : 2200, FAR = LIGHT ? 2600 : LOW_POWER ? 4000 : 7000; // lighter mode after a crash loads far less // detail-0 radius / outer load radius (meters); phones load far less
 
@@ -49,10 +50,58 @@ export const ROOF_TONE = { value: new THREE.Vector4(0.43, 0.42, 0.4, 0) }; // rg
 export const LED = { value: 0 }; // seconds, for the lights that run on tall buildings at night
 // vLPos: metres from the middle of the map cell. Distances along a wall are measured in it: far from the map's origin the world position times a
 // slightly noisy wall direction is off by metres, and every window would shimmer.
-const WINDOWS_VERT_DECL = 'varying vec3 vWPos, vLPos; attribute vec3 aBH; flat varying vec3 vBH;';
+const WINDOWS_VERT_DECL = 'varying vec3 vWPos, vLPos; attribute vec3 aBH; flat varying vec3 vBH; attribute vec4 aWL; varying float vAlong; flat varying vec3 vWall;';
 export const MAX_HOLES = 24;
-const WINDOWS_FRAG_DECL = `varying vec3 vWPos, vLPos; flat varying vec3 vBH; uniform float uNight, uLed; uniform vec4 uTone; uniform vec4 uXray; uniform int uHoleCount; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
-float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }`;
+const WINDOWS_FRAG_DECL = `varying vec3 vWPos, vLPos; flat varying vec3 vBH; varying float vAlong; flat varying vec3 vWall; uniform float uNight, uLed; uniform vec4 uTone; uniform vec4 uXray; uniform int uHoleCount; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
+float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+${ROW_GLSL}`;
+// A New York front, laid out by row-plan.js: courses of brick, stone sills and lintels, sash windows set back in the wall, a cornice, a shopfront or a stoop floor.
+// The same few numbers place the real sills, doors and stoops of world/ny-front.js on top of it.
+const ROW_BODY = `
+  float kind = mod(wcode, 8.), shopR = mod(floor(wcode / 8.), 2.), ageR = mod(floor(wcode / 16.), 8.), nF = max(1., mod(floor(wcode / 128.), 128.)), stoop = floor(wcode / 16384.);
+  float sd = mod(vWall.z, 256.), matR = floor(vWall.z / 256.), u = vAlong, topH = H < 8. ? .6 : 1., low = stoop > .5 ? 1.15 : shopR > .5 ? 4.2 : .35, fh = (H - low - topH) / nF;
+  float want = kind < 1.5 ? 1.95 : kind > 2.5 && kind < 3.5 ? 2.9 : 2.5, nB = max(1., floor((WL - .5) / want)), pitch = (WL - .5) / nB, loft = kind > 2.5 && kind < 3.5 ? 1. : 0.;
+  float ww = loft > .5 ? pitch * .76 : min(kind < 1.5 ? 1. : 1.35, pitch * .66), y0 = loft > .5 ? .22 : .25, y1 = loft > .5 ? .9 : .85;
+  cell = vec2((u - .25) / pitch, (yb - low) / fh); f = fract(cell); id = floor(cell) + vec2(sd * 3., floor(vBH.x)); shop = 0.; win = 0.;
+  float px = max(fwidth(u), fwidth(yb)), fine = 1. - smoothstep(.012, .05, px), mid = 1. - smoothstep(.05, .22, px), blind = kind < 1.5 && WL > 11.5 ? step(.5, h21(id * 1.3 + 4.7)) : 1.; // a long side wall of a row house is mostly bare brick
+  vec3 wallC = mix(mix(diffuseColor.rgb / .97, diffuseColor.rgb, .5), diffuseColor.rgb, 1.);
+  vec3 trimC = matR == 2. ? wallC * 1.12 : rowTrim(rowPick(sd, 1.)), frameC = rowFrame(rowPick(sd, 2.)), corn = matR == 2. ? wallC * .8 : rowCornice(rowPick(sd, 3.));
+  { // brick by brick, or blocks of stone, or boards
+    float big = h21(floor(vec2(u, yb) * .7) + sd) * .5 + h21(floor(vec2(u + 3., yb) * 1.9) + sd) * .5;
+    if (matR == 1. || matR == 4.) { vec2 b = vec2(u / .215, yb / .075); b.x += .5 * mod(floor(b.y), 2.); vec2 bf = fract(b); float r1 = h21(floor(b) + sd), m = max(step(bf.x, .055), step(bf.y, .16));
+      vec3 br = wallC * (.78 + .44 * r1) * mix(vec3(1.), vec3(1.1, .92, .86), step(.86, h21(floor(b) * 1.7 + 2.))); wallC = mix(wallC * (.9 + .16 * big), mix(br, mix(wallC, vec3(.36, .33, .30), .55) * .92, m), fine); }
+    else if (matR == 5.) { float bd = fract(yb / .13); wallC *= mix(1., .82 + .22 * bd, mid); }
+    else { vec2 b = vec2(u / (matR == 2. ? .9 : .75), yb / .42); b.x += .5 * mod(floor(b.y), 2.); vec2 bf = fract(b); float joint = max(step(bf.x, .014), step(bf.y, .03)); wallC *= (.93 + .1 * h21(floor(b) + sd)) * (1. - .28 * joint * mid) * (.96 + .08 * big); }
+    float run = h21(vec2(floor(u * 5.), sd)); wallC *= 1. - .16 * run * smoothstep(.0, .8, fract((yb - low) / fh + .75)) * mid; // rain streaks under the sills
+    wallC *= .80 + .20 * smoothstep(0., 2.2, yb);
+  }
+  float side0 = u - .25, inB = step(0., side0) * step(side0, WL - .5) * step(1.5, WL) * step(low, yb) * step(yb, H - topH) * blind;
+  float xm = (f.x - .5) * pitch, ym = f.y * fh, a0 = y0 * fh, a1 = y1 * fh;
+  if (stoop > .5 && cell.y < 1. && cell.y > 0.) a0 = .12 * fh; // tall parlour windows
+  if (inB > .5) {
+    float cap = step(abs(xm), ww * .5 + .13) * step(a1, ym) * step(ym, a1 + .22), sill = step(abs(xm), ww * .5 + .11) * step(a0 - .13, ym) * step(ym, a0);
+    wallC = mix(wallC, trimC * (.92 + .08 * h21(id)), max(cap, sill) * (matR == 5. ? .6 : 1.) * (1. - loft * .7)); wallC *= 1. - .35 * step(abs(xm), ww * .5 + .11) * step(a0 - .22, ym) * step(ym, a0 - .13) * mid;
+    if (abs(xm) < ww * .5 && ym > a0 && ym < a1) {
+      vec3 Vr = normalize(vWPos - cameraPosition); vec2 sz = vec2(ww, a1 - a0), q = vec2(xm + ww * .5, ym - a0), sh = vec2(dot(Vr, tng), Vr.y) / max(.08, dot(Vr, -wn)) * .14; vec2 q2 = q + sh * mid; // the sash sits 14 cm back in the wall
+      if (q2.x < 0. || q2.x > sz.x || q2.y < 0. || q2.y > sz.y) { wallC = q2.y < 0. ? trimC * 1.05 : wallC * (q2.y > sz.y ? .3 : .62); }
+      else {
+        float bar = max(max(step(q2.x, .06), step(sz.x - .06, q2.x)), max(step(q2.y, .07), step(sz.y - .06, q2.y))), midY = sz.y * .5; bar = max(bar, step(abs(q2.y - midY), .028));
+        vec2 nm = loft > .5 ? vec2(4., 4.) : ageR < 1.5 ? vec2(3., 4.) : ageR < 3.5 && sd > 90. ? vec2(2., 2.) : vec2(1., 2.); vec2 mf = abs(fract(q2 / sz * nm + .5) - .5) * sz / nm; bar = max(bar, (nm.x > 1.5 || nm.y > 2.5 ? step(min(nm.x > 1.5 ? mf.x : 9., nm.y > 2.5 ? mf.y : 9.), .013) : 0.) * (1. - smoothstep(.02, .05, px)));
+        vec3 fr = loft > .5 ? vec3(.03, .032, .035) : frameC; wallC = fr * (q2.y > midY ? 1. : .82) * (1. - .45 * smoothstep(sz.y - .3, sz.y, q2.y)); win = 1. - bar; wuv = q2 / sz; wsz = sz; rowGlass = 1. - .5 * smoothstep(sz.y - .35, sz.y, q2.y);
+      }
+    }
+  }
+  if (stoop > .5 && yb < low) { // the basement: rougher stone, small barred windows
+    vec3 bs = matR == 2. ? wallC * .86 : mix(wallC, vec3(.17, .13, .105), .7); wallC = bs * (.9 + .12 * h21(floor(vec2(u * 1.6, yb * 2.6)) + sd)); float bx = abs((fract((u - .25) / pitch) - .5) * pitch); if (bx < ww * .45 && yb > .22 && yb < .9 && blind > .5) { wallC = vec3(.02); win = 0.; if (fract((u) / .13) < .16) wallC = vec3(.05); } wallC = mix(wallC, trimC, step(low - .12, yb));
+  }
+  if (shopR > .5 && yb < 4.2) { // shopfront: painted timber, stall riser, plate glass, transom lights, fascia
+    vec3 sc = rowShop(rowPick(sd, 4.)); float np = max(1., floor(WL / 2.3)), pw = WL / np, sx = mod(u, pw), e = min(sx, pw - sx); wallC = sc * (.9 + .15 * step(.5, fract(yb * 2.)) * step(yb, .5)); if (e > .07 && yb > .55 && yb < 3.25 && abs(yb - 2.55) > .035) { win = 1.; f = vec2(sx / pw, (yb - .55) / 2.7); wuv = f; wsz = vec2(pw, 2.7); id = vec2(floor(u / pw) + sd, floor(vBH.x)); rowGlass = .8; }
+    if (yb > 3.3) wallC = sc * (yb > 4.05 ? 1.6 : 1.); if (WL > 11.5 && kind < 1.5) { }
+  }
+  if (H - yb < topH) { float cy = (H - yb) / topH; vec3 cc = corn * (cy < .22 ? 1.12 : cy < .34 ? .55 : 1.); if (cy > .34 && cy < .8) cc *= mix(.85, step(.42, fract(u / .42)) * .5 + .62, mid); if (cy > .8) cc *= .8; wallC = matR == 5. || kind > 3.5 ? mix(wallC, cc, .55) : cc; win = 0.; }
+  else if (H - yb < topH + .35) wallC *= .62 + .38 * smoothstep(0., .35, H - yb - topH); // the cornice's shadow
+  diffuseColor.rgb = wallC; win *= wall;
+`;
 const WINDOWS_FRAG_BODY = `
 {
   { // holes the hero punched through walls: cut them out, scorch the rim
@@ -101,12 +150,15 @@ const WINDOWS_FRAG_BODY = `
   if (wall > 0.0) {
     vec3 tng = normalize(vec3(-wn.z, 0.0, wn.x));
     // facade style from the building's real height: glass curtain walls on towers, punched windows on offices and flats, small windows on houses
-    float H = vBH.y, yb = vWPos.y - vBH.x, glassT = materialCode==6.?1.:materialCode>0.?0.:step(55.0, H), house = step(1.5, vBH.z), shed = step(0.5, vBH.z) * (1.0 - house); // style: inferred from size (house, warehouse/factory, other)
+    float H = vBH.y, yb = vWPos.y - vBH.x, glassT = materialCode==6.?1.:materialCode>0.||(vWall.x > 0. && mod(vWall.y, 8.) < 6.5)?0.:step(55.0, H), house = step(1.5, vBH.z), shed = step(0.5, vBH.z) * (1.0 - house); // style: inferred from size (house, warehouse/factory, other)
     vec2 csz = glassT > 0.5 ? vec2(1.8, 3.8) : house > 0.5 ? vec2(3.0, 3.0) : vec2(3.6, 3.4);
-    vec2 cell = vec2(dot(vLPos, tng) / csz.x, (H > 0.0 ? yb : vWPos.y) / csz.y);
+    float WL = vWall.x, wcode = vWall.y, row = WL > 0. && mod(wcode, 8.) < 6.5 ? 1. : 0., fit = WL > 0. && glassT < .5 ? 1. : 0.;
+    float bayW = csz.x; if (fit > .5) bayW = max(.6, WL - .6) / max(1., floor((WL - .6) / csz.x + .25)); // whole windows, spaced to fit this wall
+    vec2 cell = vec2(fit > .5 ? (vAlong - .3) / bayW + floor(vBH.x) * 7. : dot(vLPos, tng) / csz.x, (H > 0.0 ? yb : vWPos.y) / csz.y); if (fit > .5) csz.x = bayW;
     vec2 f = fract(cell), id = floor(cell);
     vec4 wr = glassT > 0.5 ? vec4(0.05, 0.95, 0.12, 0.94) : house > 0.5 ? vec4(0.28, 0.72, 0.32, 0.78) : vec4(0.16, 0.84, 0.2, 0.8);
     float win = step(wr.x, f.x) * step(f.x, wr.y) * step(wr.z, f.y) * step(f.y, wr.w);
+    if (fit > .5) win *= step(.3, vAlong) * step(vAlong, WL - .3) * step(1.5, WL);
     float top = H > 0.0 ? step(H - yb, 1.1) : 0.0;                  // parapet and cornice: no windows in the top metre
     float shop = H > 0.0 ? (1.0 - house) * step(yb, 4.6) : 0.0;     // shops and lobbies on the ground floor
     win *= 1.0 - top;
@@ -142,10 +194,13 @@ const WINDOWS_FRAG_BODY = `
       if (glassT > 0.5) base = mix(base, vec3(0.34, 0.38, 0.43), 0.6); // curtain-wall mullions read as metal
       if (shed > 0.5) { base = mix(base, vec3(0.66, 0.68, 0.7), 0.45) * (0.93 + 0.07 * step(0.5, fract(dot(vLPos, tng) / 0.35))); // ribbed metal cladding
         base = mix(base, vec3(0.42, 0.44, 0.46) * (0.9 + 0.1 * step(0.5, fract(yb * 3.0))), door); }                          // roller doors
-      diffuseColor.rgb = base;
+      if (row < .5) diffuseColor.rgb = base;
     }
+    vec2 wuv = vec2((f.x - 0.16) / 0.68, (f.y - 0.2) / 0.6), wsz = vec2(csz.x * .68, csz.y * .6);
+    float rowGlass = .5;
+    if (row > .5) { ${ROW_BODY} }
     float aa = 1.0 - smoothstep(0.12, 0.42, max(fwidth(cell.x), fwidth(cell.y)));
-    win = mix(0.5, win, aa);
+    if (row < .5) win = mix(0.5, win, aa);
     float seed = h21(id + floor(vWPos.xz * 0.02));
     vec3 glass = mix(vec3(0.10, 0.15, 0.21), vec3(0.24, 0.33, 0.42), seed);
     float camD = length(vWPos - cameraPosition), near = 1.0 - smoothstep(500.0, 2600.0, camD);
@@ -157,9 +212,9 @@ const WINDOWS_FRAG_BODY = `
     if (camD < ${PC_FAST?'100.0':'450.0'} && win > 0.5 && aa > 0.97) { // rooms behind windows only when a window is big on screen; smaller, they turn to speckle
       // interior mapping: trace the view ray into a box-shaped room behind this window (3.6 m wide, 3.4 m tall, 4.5 m deep)
       vec3 V = normalize(vWPos - cameraPosition);
-      vec3 d = vec3(dot(V, tng) / 3.6 / 0.68, V.y / 3.4 / 0.6, dot(V, -wn) / 4.5);
+      vec3 d = vec3(dot(V, tng) / wsz.x, V.y / wsz.y, dot(V, -wn) / 4.5);
       if (d.z > 0.001) {
-        vec2 w = vec2((f.x - 0.16) / 0.68, (f.y - 0.2) / 0.6);
+        vec2 w = wuv;
         float tx = d.x > 0.0 ? (1.0 - w.x) / d.x : (d.x < 0.0 ? -w.x / d.x : 1e9);
         float ty = d.y > 0.0 ? (1.0 - w.y) / d.y : (d.y < 0.0 ? -w.y / d.y : 1e9);
         float tz = 1.0 / d.z, t = min(tx, min(ty, tz));
@@ -179,7 +234,7 @@ const WINDOWS_FRAG_BODY = `
         glow = room * lightCol * 1.3;
       }
     }
-    diffuseColor.rgb = mix(diffuseColor.rgb, pane, win * wall * 0.85 * near);
+    if (row > .5 && camD > ${PC_FAST?'100.0':'450.0'}) pane = mix(vec3(.05, .065, .08), vec3(.16, .2, .24), seed); diffuseColor.rgb = mix(diffuseColor.rgb, pane * (row > .5 ? rowGlass : 1.), win * wall * (row > .5 ? .97 : .85) * near);
     if (glassT > 0.5) { // glass towers: tinted curtain walls at every distance (teal, blue, silver or bronze), mirroring the sky mostly at grazing angles
       // Stable facade tint; per-pane variation is restrained, not a
       // randomly colored checkerboard of glass tiles.
@@ -233,14 +288,14 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_VERT_DECL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vLPos = transformed; vBH = aBH;`)
+      vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vLPos = transformed; vBH = aBH; vAlong = aWL.x * .02; vWall = vec3(aWL.y * .02, aWL.zw);`)
       // maps often stack a part exactly on its outline: draw the lower one a hair nearer, so the two walls stop flickering through each other
       .replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\nvFragDepth *= 1.0 - exp(-aBH.y / 40.0) * 0.005;\n#endif');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + NEAR_DECL + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'cityg';
+  m.customProgramCacheKey = () => 'cityg4';
   return m;
 }
 
@@ -267,17 +322,24 @@ function flatMaterial() {
 function roadMaterial(){
  const m=flatMaterial(),curvature=m.onBeforeCompile;
  m.polygonOffset=true;m.polygonOffsetFactor=-.4;m.polygonOffsetUnits=-1;
- m.customProgramCacheKey=()=>'surface-road';
+ m.customProgramCacheKey=()=>'surface-road4';
  m.onBeforeCompile=(sh)=>{
   curvature(sh);
   sh.vertexShader='attribute vec4 aRoadPaint;varying vec4 vRoadPaint;varying vec2 streetXZ;\n'+sh.vertexShader.replace('#include <project_vertex>',`streetXZ=(modelMatrix*vec4(position,1.)).xz;vRoadPaint=aRoadPaint;
     #include <project_vertex>`);
-  sh.fragmentShader='varying vec4 vRoadPaint;varying vec2 streetXZ;\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+  sh.fragmentShader='varying vec4 vRoadPaint;varying vec2 streetXZ;\nfloat rdH(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}\nfloat rdN(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(rdH(i),rdH(i+vec2(1.,0.)),f.x),mix(rdH(i+vec2(0.,1.)),rdH(i+vec2(1.,1.)),f.x),f.y);}\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     vec2 grainGrid=streetXZ*20.;
     float grain=fract(sin(dot(floor(grainGrid),vec2(23.47,87.13)))*28657.619)-.5;
     float stipple=1.-smoothstep(.23,.95,max(fwidth(grainGrid.x),fwidth(grainGrid.y)));
     float asphaltPatch=.96+.035*sin(streetXZ.x*.13+sin(streetXZ.y*.17))+.033*cos(streetXZ.y*.21);
     diffuseColor.rgb*=asphaltPatch+.065*grain*stipple;
+    // Worn asphalt: relaid utility cuts with tar edges, wandering cracks sealed and unsealed, wheel tracks, oil down the middle, manhole covers.
+    {float px=max(fwidth(streetXZ.x),fwidth(streetXZ.y)),nr=1.-smoothstep(.015,.07,px),md=1.-smoothstep(.08,.5,px),big=rdN(streetXZ*.31)*.6+rdN(streetXZ*1.1)*.4;vec3 rc=diffuseColor.rgb;rc*=.84+.32*big;
+     if(vRoadPaint.w>.5&&md>0.){vec2 q=vRoadPaint.xy;float w=vRoadPaint.w,lane=abs(abs(q.x)-w*.45);rc*=1.+.07*(1.-smoothstep(.25,.7,abs(lane-.75)))*md;rc*=1.-.13*(1.-smoothstep(.1,.55,lane))*(.5+rdN(q*vec2(1.,.15)))*md;
+      vec2 cell=floor(vec2(q.x/2.6+40.,q.y/7.)),f=vec2(fract(q.x/2.6+40.),fract(q.y/7.));float pick=rdH(cell+3.3);if(pick>.78){vec2 a=vec2(.1+.2*rdH(cell),.12+.25*rdH(cell+5.)),b=vec2(.7+.25*rdH(cell+8.),.55+.4*rdH(cell+11.));vec2 e2=min(f-a,b-f)*vec2(2.6,7.);float e=min(e2.x,e2.y);if(e>0.)rc*=mix(1.,pick>.9?.72:1.22,md);rc*=1.-.5*(1.-smoothstep(.02,.055,abs(e)))*md;}
+      vec2 mc=vec2(floor(q.y/31.),7.);float mx=(rdH(mc)-.5)*w,my=(floor(q.y/31.)+.2+.6*rdH(mc+2.))*31.,mr=length(q-vec2(mx,my));if(mr<.42){float tread=step(.5,fract(q.x*9.))*step(.5,fract(q.y*9.));rc=vec3(.062,.06,.058)*(1.+.7*tread*nr);if(mr>.36)rc*=.55;}}
+     vec2 wv=streetXZ*vec2(1.,1.)+(vec2(rdN(streetXZ*2.3),rdN(streetXZ*2.3+17.))-.5)*.8+(vec2(rdN(streetXZ*7.),rdN(streetXZ*7.+31.))-.5)*.22;vec2 wc=floor(wv/2.3),wf=wv/2.3-wc;float d1=9.,d2=9.;for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){vec2 o=vec2(float(i),float(j)),cp=o+vec2(rdH(wc+o),rdH(wc+o+47.))-wf;float dd=dot(cp,cp);if(dd<d1){d2=d1;d1=dd;}else if(dd<d2)d2=dd;} // cracked into plates, only where the surface is tired
+     float ed=sqrt(d2)-sqrt(d1),tired=smoothstep(.48,.66,rdN(streetXZ*.11+3.)*.65+rdN(streetXZ*.5)*.35);rc*=1.-.5*(1.-smoothstep(.006,.022+px*.4,ed))*tired*nr;rc*=vec3(.94,.90,.84)*(1.-.10*smoothstep(.6,.85,rdN(streetXZ*2.6+90.)*.7+rdN(streetXZ*9.)*.3)*md);diffuseColor.rgb=rc;}
     float code=floor(vRoadPaint.z+.0001), halfW=vRoadPaint.w, across=vRoadPaint.x;
     float family=floor(max(0.,code-1.)/4.);
     float kind=code<.5?0.:mod(code-1.,4.)+1.;
@@ -306,15 +368,15 @@ function roadMaterial(){
 function concat(parts) {
   let nv = 0, ni = 0, nr = 0;
   for (const p of parts) { nv += p.pos.length; ni += p.idx ? p.idx.length : 0; nr += p.ranges ? p.ranges.length : 0; }
-  const pos = new Float32Array(nv), col = new Uint8Array(nv), idx = new Uint32Array(ni), ranges = new Uint32Array(nr), hasBH = parts.every((p) => p.bh), bh = hasBH ? new Float32Array(nv) : null;
+  const pos = new Float32Array(nv), col = new Uint8Array(nv), idx = new Uint32Array(ni), ranges = new Uint32Array(nr), hasBH = parts.every((p) => p.bh), bh = hasBH ? new Float32Array(nv) : null, wl = parts.every((p) => p.wl) ? new Uint16Array(nv / 3 * 4) : null;
   let vo = 0, io = 0, ro = 0;
   for (const p of parts) {
-    pos.set(p.pos, vo); col.set(p.col, vo); if (bh) bh.set(p.bh, vo);
+    pos.set(p.pos, vo); col.set(p.col, vo); if (bh) bh.set(p.bh, vo); if (wl) wl.set(p.wl, vo / 3 * 4);
     if (p.idx) { for (let k = 0; k < p.idx.length; k++) idx[io + k] = p.idx[k] + vo / 3; }
     if (p.ranges) { for (let k = 0; k < p.ranges.length; k += 2) { ranges[ro + k] = p.ranges[k] + io; ranges[ro + k + 1] = p.ranges[k + 1]; } ro += p.ranges.length; }
     vo += p.pos.length; io += p.idx ? p.idx.length : 0;
   }
-  return { pos, col, idx, ranges, bh };
+  return { pos, col, idx, ranges, bh, wl };
 }
 
 /** Join non-indexed flat-polygon geometries (every typed-array attribute they share). */
@@ -486,6 +548,7 @@ export class City {
       if (geo.roadPaint) g.setAttribute('aRoadPaint',new THREE.BufferAttribute(geo.roadPaint,4));
       if (geo.water) g.setAttribute('aWater', new THREE.BufferAttribute(geo.water, 3));
       if (geo.bh) g.setAttribute('aBH', new THREE.BufferAttribute(geo.bh, 3));
+      if (geo.wl) g.setAttribute('aWL', new THREE.BufferAttribute(geo.wl, 4));
       if (indexed) g.setIndex(new THREE.BufferAttribute(geo.idx, 1));
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 150, 0), r);
       const m = new THREE.Mesh(g, mat);

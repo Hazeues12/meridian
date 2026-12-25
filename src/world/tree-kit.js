@@ -82,7 +82,7 @@ export function leafCards(m, { wood = 0x6a5440 } = {}) {
   m.map = leafSheet(); m.side = THREE.DoubleSide; m.vertexColors = true; m.alphaTest = 0.4; const before = m.onBeforeCompile, key = m.customProgramCacheKey?.bind(m), W = new THREE.Color(wood);
   m.onBeforeCompile = (s, r) => {
     before?.call(m, s, r);
-    s.fragmentShader = s.fragmentShader
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularF90 = .05; // leaves against the sun must not flash white')
       .replace('#include <map_fragment>', `vec3 k_ = vColor.rgb; float bare_ = step(k_.g * 1.05, k_.r) * (1. - smoothstep(.46, .6, (k_.r - k_.b) / max(k_.r, .01))); bool wood_ = vMapUv.x < -.5; vec2 lu_ = vMapUv;
         vec2 px_ = vMapUv * vec2(768., 512.); float lod_ = max(0., .5 * log2(max(dot(dFdx(px_), dFdx(px_)), dot(dFdy(px_), dFdy(px_)))));
         if (bare_ > .5 && vMapUv.y > .5 && vMapUv.x < .6667) lu_ = vec2(fract(vMapUv.x * 3.) / 3., vMapUv.y - .5);
@@ -91,5 +91,5 @@ export function leafCards(m, { wood = 0x6a5440 } = {}) {
       .replace('#include <alphatest_fragment>', 'if (diffuseColor.a < .4) discard; diffuseColor.a = 1.;')
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
   };
-  m.customProgramCacheKey = () => (key ? key() : '') + '+cards' + wood; return m;
+  m.customProgramCacheKey = () => (key ? key() : '') + '+cards2' + wood; return m;
 }

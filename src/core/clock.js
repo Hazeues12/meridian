@@ -38,11 +38,12 @@ export class GameClock {
   }
 
   /** Season at a latitude: 0 = height of summer, 1 = depth of winter (tropics stay near 0). */
-  winter(latDeg) {
+  winter(latDeg, real = false) {
     const north = Math.cos(((2 * Math.PI) / 365) * (this.dayOfYear + 10)); // +1 at the December solstice
     const w = 0.5 + 0.5 * (latDeg >= 0 ? north : -north);
     const band = Math.min(1, Math.max(0, (Math.abs(latDeg) - 20) / 20)); // no real winter in the tropics
-    return w * band;
+    const own = real ? undefined : { summer: 0, autumn: 0.44, winter: 1 }[this.season]; // the player's own choice in Options, trees and ground only
+    return (own ?? w) * band;
   }
 
   /** Local clock time where the hero is: { hours, minutes, label } using the time zone and daylight saving. */

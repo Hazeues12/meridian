@@ -42,16 +42,16 @@ export class Grass {
   reset() { this.at = null; this.mesh.visible = false; this.wait = 0.5; }
   update(dt, x, y, z, speed) {
     const g = this.g, T = g.terrain, high = y - T.groundAt(x, z), on = this.ok && high < 45 && speed < 60 && !g.space?.active && !g.underwater?.active && !g.interior?.active && !(g.stability?.tier >= 2) && g.state.flags.grass !== false; this.mesh.visible = !!(on && this.at); if (!on) return; this.wait -= dt;
-    const sun = g.sky.sunDir.y, a = this.at; if (this.wait <= 0 && (!a || Math.hypot(x - a.x, z - a.z) > 14 || Math.abs(sun - a.sun) > 0.03 || a.age > [1.5, 3, 6, 12][this.looks] || a.age > 25)) { this.wait = 0.8; this.looks = a && Math.hypot(x - a.x, z - a.z) < 60 ? this.looks + 1 : 0; // the first few again soon: maps and photos are still arriving
+    const sun = g.sky.sunDir.y, a = this.at; if (this.wait <= 0 && (!a || Math.hypot(x - a.x, z - a.z) > 14 || Math.abs(sun - a.sun) > 0.03 || a.age > [1.5, 3, 6, 12][this.looks] || a.age > 25 || a.walk !== g.sidewalks?.version)) { this.wait = 0.8; this.looks = a && Math.hypot(x - a.x, z - a.z) < 60 ? this.looks + 1 : 0; // the first few again soon: maps and photos are still arriving
       this._look(x, z, T.surfaceAt?.(x, z) ?? T.groundAt(x, z), sun); } if (this.at) this.at.age += dt;
     const u = this.u, w = g.weather?.wind, wx = w?.x ?? 1, wz = w?.z ?? 0, k = Math.min(1, 0.12 + Math.hypot(wx, wz) * 0.07) / Math.max(0.5, Math.hypot(wx, wz)); u.uT.value += dt; u.uEye.value.set(x, y, z, 0); const down = high < 3 ? 1 : high < 14 ? (14 - high) / 11 * 0.7 : 0; u.uWind.value.set(wx * k, wz * k, down, high > 2.2 && high < 14 ? 4 : 0); // hovering low, your downwash lays it flat in a ring
     u.uTall.value = 1 - 0.45 * Math.abs(g.clock?.winter?.(g.state.hero.lat) ?? 0);
   }
   /** Photograph the ground here from above: terrain, roads and buildings only, lit as they are now. */
   _look(x, z, y, sun) {
-    const g = this.g, r = g.renderer, s = g.scene, keep = new Set([g.terrain.group, g.city.group, g.streetKit?.root, g.suburbs?.root]), hid = []; for (const o of s.children) if (o.visible && !o.isLight && !keep.has(o) && !(o === g.sky.sun?.target)) { hid.push(o); o.visible = false; }
+    const g = this.g, r = g.renderer, s = g.scene, keep = new Set([g.terrain.group, g.city.group, g.streetKit?.root, g.suburbs?.root, g.sidewalks?.mesh]), hid = []; for (const o of s.children) if (o.visible && !o.isLight && !keep.has(o) && !(o === g.sky.sun?.target)) { hid.push(o); o.visible = false; }
     const top = y + 60, c = this.cam; c.position.set(x, top, z); c.updateMatrixWorld(); const was = r.getRenderTarget(), fog = s.fog, auto = r.info.autoReset, sh = r.shadowMap.autoUpdate; s.fog = null; r.info.autoReset = false; r.shadowMap.autoUpdate = false; const night = g.sky.uniforms.uNight; void night;
     try { r.setRenderTarget(this.rt); r.clear(); r.render(s, c); } finally { r.setRenderTarget(was); s.fog = fog; r.info.autoReset = auto; r.shadowMap.autoUpdate = sh; for (const o of hid) o.visible = true; }
-    this.u.uBox.value.set(x - GRASS_SPAN / 2, z - GRASS_SPAN / 2, GRASS_SPAN, top); this.at = { x, z, sun, age: 0 };
+    this.u.uBox.value.set(x - GRASS_SPAN / 2, z - GRASS_SPAN / 2, GRASS_SPAN, top); this.at = { x, z, sun, age: 0, walk: g.sidewalks?.version };
   }
 }

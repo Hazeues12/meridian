@@ -116,7 +116,7 @@ export class Breakables{
   const lon=this.g.state.hero.lon;
   if(this.t<(this.next??0))return;this.next=this.t+.55;SEED=seedOf(this.g.frame);
   const x0=Math.round(fs.x/28),z0=Math.round(fs.z/28),near=this.g.stream.near(fs.x,fs.z,180);
-  const signature=x0+':'+z0+':'+sceneryMapKey(near)+':'+(this.g.town?.street.version??0)+':'+(this.g.suburbs?.cover.version??0)+':'+(this.g.terrain.canopyVersion??0);
+  const signature=x0+':'+z0+':'+sceneryMapKey(near)+':'+(this.g.town?.street.version??0)+':'+(this.g.suburbs?.cover.version??0)+':'+(this.g.terrain.canopyVersion??0)+':'+(this.g.ny?.version??0)+':'+(this.g.sidewalks?.version??0);
   if(signature===this.center)return;this.center=signature;
   const data=near.map(q=>({a:q.tile.arrays,b:q.b,p:polys(q.tile.arrays)})),out=[];
   const step=this.low?12:10, reach=this.low?110:150, count=this.low?215:390;
@@ -145,7 +145,12 @@ export class Breakables{
    const t=plantCrown(cx,cz,4.5+size*6.5+hash(a,b,5)*2.6,(x,z,h)=>sceneryRoadClear(near,x,z,.4)&&buildingClearForTree(this.g.buildings,x,y,z,h));
    if(t&&!out.some(q=>Math.hypot(q.x-t.x,q.z-t.z)<2.6))out.push(this._plant('c'+a+','+b,t.x,t.z,flora(lat,lon,hash(a,b,9),true),t.h));}
   // Street trees at their real mapped positions, where the city has mapped them.
-  if(this.g.town){const real=this.g.town.street.near('trees',fs.x,fs.z,reach);
+  const census=this.g.ny?.treesNear(fs.x,fs.z,reach);
+  if(census){ // New York counted every street tree: its place, species and trunk
+   for(let k=out.length-1;k>=0;k--)if(this.g.sidewalks.offRoad(out[k].x,out[k].z)<9)out.splice(k,1);
+   for(const [x0,z0,sp,cm] of census){if(out.length>=(this.low?230:440))break;const at=this.g.sidewalks.treeSpot(x0,z0),x=at?at[0]:x0,z=at?at[1]:z0,y=this.g.terrain.surfaceAt(x,z);if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z)||!sceneryRoadClear(near,x,z,.3))continue;
+    const kind=sp===6&&this.bloom>.05?'cherry':sp===10?'pine':'broadleaf',h=Math.min(kind==='cherry'?7:17,3.6+cm*.17),p=this._plant('n'+Math.round(x0*2)+','+Math.round(z0*2),x,z,kind,h);p.sp=sp;p.pit=at?at[2]:0;out.push(p);}
+  } else if(this.g.town){const real=this.g.town.street.near('trees',fs.x,fs.z,reach);
    for(const [x,z] of real){if(out.length>=(this.low?230:440))break;const y=this.g.terrain.surfaceAt(x,z);if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))continue;
     const r=hash(Math.round(x),Math.round(z),8);const kind=flora(lat,lon,r,true),h=5+r*5.5;
     // The trunk must stay clear of the rendered carriageway even when a
@@ -324,7 +329,7 @@ export class Breakables{
    const fade=p.kind==='broadleaf'||p.kind==='brush'||p.kind==='cherry'?clamp(season,0,1)*(1-this.bloom):0;
    const colors={palm:[.17,.43,.13],pine:[.10,.27,.14],broadleaf:[.18,.36,.12],brush:[.29,.43,.13],umbrella:[.27,.36,.13],column:[.09,.21,.11],gum:[.24,.36,.17],cactus:[.20,.36,.17],cherry:[.22+.62*this.bloom,.38+.18*this.bloom,.14+.52*this.bloom]};
    const [r,g,blue]=colors[p.kind];const variation=.78+.39*hash(p.x,p.z,1);
-   {const gold=Math.min(1,fade*1.6)*(1-clamp((fade-.45)/.25,0,1)),bare=clamp((fade-.45)/.25,0,1);this.color.setRGB((r+.27*gold+(.21-r)*bare)*variation,(g-.07*gold+(.17-g)*bare)*variation,(blue-.075*gold+(.13-blue)*bare)*variation);}l.setColorAt(i,this.color);
+   {const gold=Math.min(1,fade*2.3)*(1-clamp((fade-.45)/.25,0,1)),bare=clamp((fade-.45)/.25,0,1);const t=hash(p.x,p.z,4),A=t<.2?[.52,.20,.05]:t<.62?[.60,.36,.06]:t<.86?[.62,.46,.10]:[.34,.36,.10],k2=gold*(.55+.45*hash(p.x,p.z,6)),m=(a,i,w)=>(a+(A[i]-a)*k2+(w-a-(A[i]-a)*k2)*bare)*variation;this.color.setRGB(m(r,0,.21),m(g,1,.17),m(blue,2,.13));}l.setColorAt(i,this.color);
   }
   this.stumps.instanceMatrix.needsUpdate=true;
   // bare winter crowns need fewer twigs than a summer crown needs leaves

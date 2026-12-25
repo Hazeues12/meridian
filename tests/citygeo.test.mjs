@@ -29,7 +29,7 @@ test('tessellate splits long triangles and preserves area', () => {
   assert.ok(Math.abs(area - 5000) < 1, String(area));
   for (let i = 0; i < out.length; i += 6) for (const [a, b] of [[0, 2], [2, 4], [4, 0]]) assert.ok(Math.hypot(out[i + a] - out[i + b], out[i + a + 1] - out[i + b + 1]) <= 30.0001);
 });
-test('rectangle building: 2n vertices, roof faces up, walls face outward, either winding', () => {
+test('rectangle building: four corners a wall and a roof ring, roof faces up, walls face outward, either winding', () => {
   for (const flip of [false, true]) {
     const fake = {
       count: 1, vo: new Uint32Array([0]), vn: new Uint16Array([4]), xz: new Float32Array(flip ? [0, 0, 0, 10, 20, 10, 20, 0] : [0, 0, 20, 0, 20, 10, 0, 10]),
@@ -37,7 +37,8 @@ test('rectangle building: 2n vertices, roof faces up, walls face outward, either
       bb: new Float32Array([0, 0, 20, 10]),
     };
     const g = buildBuildings(fake, [0], { cx: 0, cz: 0 });
-    assert.equal(g.pos.length / 3, 8);
+    assert.equal(g.pos.length / 3, 4 * 4 + 4); // every wall has its own corners, so windows can be fitted to it
+    assert.deepEqual([...g.wl.slice(0, 8)].filter((v, k) => k % 4 === 1), [g.wl[1], g.wl[1]]);
     assert.equal(g.idx.length, 6 * 4 + 3 * 2);
     const P = (k) => [g.pos[3 * k], g.pos[3 * k + 1], g.pos[3 * k + 2]];
     let up = 0, outward = 0;

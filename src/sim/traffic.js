@@ -222,7 +222,7 @@ export class Traffic {
     const { rv } = this, ax = rv[2 * v], az = rv[2 * v + 1], bx = rv[2 * v + 2], bz = rv[2 * v + 3];
     const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1e-6, hx = (dx / len) * dir, hz = (dz / len) * dir;
     const p=this.segPoly[v],cls=this.cls[p],lanes=this.lanes?.[p]??0,form=this.form?.[p]??0,oneway=!!this.dir?.[p];
-    const half = roadHalfWidth(cls,lanes,form,oneway), off = a.kind === 'car' ? laneOffset(cls,lanes,form,oneway,a.laneIndex??0) : this.foot[this.segPoly[v]] === 2 ? (a.pathOffset ?? .4) : half + (a.pathOffset ?? 1.4), side = a.kind === 'car' ? (this.profileOf(v)?.side??1) : a.side;
+    const half = roadHalfWidth(cls,lanes,form,oneway), off = a.kind === 'car' ? laneOffset(cls,lanes,form,oneway,a.laneIndex??0) : this.foot[this.segPoly[v]] === 2 ? (a.pathOffset ?? .4) : half + (this.bay?.get(v) ?? 0) + (a.pathOffset ?? 1.4), side = a.kind === 'car' ? (this.profileOf(v)?.side??1) : a.side;
     const rx = -hz * side, rz = hx * side; // right of heading (x east, z south)
     if(a.kind==='car'&&!a.service&&!a.incident&&a.v!==undefined&&this.segPoly[a.v]!==p){
       const speed=this.speedLimit?.[v]||CLASS_SPEED[cls]||8;

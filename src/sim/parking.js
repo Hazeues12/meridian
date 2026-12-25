@@ -27,18 +27,18 @@ export const lotShare = (hour) => 0.12 + 0.6 * Math.exp(-(((hour - 13.5) / 4.6) 
 
 /** Kerb spaces on the roads near (x, z): [{ x, z, hx, hz, seed, cls }]. T: the road network of sim/traffic.js. */
 export function kerbSpaces(T, x, z, R, share, side = 1, cap = 400, clear = () => true) {
-  const out = [], { rv } = T, G = 128, pitch = 6.5, seen = new Set();
+  const out = [], { rv } = T, G = 128, seen = new Set();
   for (let gx = Math.floor((x - R) / G); gx <= Math.floor((x + R) / G); gx++) for (let gz = Math.floor((z - R) / G); gz <= Math.floor((z + R) / G); gz++) for (const v of T.grid.get(gx * 65537 + gz) ?? []) {
     if(seen.has(v))continue;seen.add(v);
     const p = T.segPoly[v], c = T.cls[p]; if ((c !== 5 && c !== 4) || T.flags?.[p] || T.form?.[p] || T.surface?.[p] === 2 || !T.foot[p] || (T.layer?.[p] ?? 0) !== 0 || T.shut?.has(v)) continue;
     const ax = rv[2 * v], az = rv[2 * v + 1], bx = rv[2 * v + 2], bz = rv[2 * v + 3], L = Math.hypot(bx - ax, bz - az); if (L < 9) continue; const ux = (bx - ax) / L, uz = (bz - az) / L;
-    const joint = (px, pz) => ((T.ends.get(T._key(px, pz))?.length ?? 0) > 2 ? 11 : 1.5), a = joint(ax, az) + 2.4, b = L - joint(bx, bz) - 2.4, half = roadHalfWidth(c, T.lanes?.[p] ?? 0, 0, !!T.dir?.[p]), way = T.dir?.[p] || 0;
+    const joint = (px, pz) => ((T.ends.get(T._key(px, pz))?.length ?? 0) > 2 ? 11 : 1.5), a = joint(ax, az) + 2.4, b = L - joint(bx, bz) - 2.4, half = roadHalfWidth(c, T.lanes?.[p] ?? 0, 0, !!T.dir?.[p]), way = T.dir?.[p] || 0, bay = T.bay?.get(v) ?? 0, pitch = bay ? 5.9 : 6.5;
     for (const e of [-1, 1]) for (let s = a; s <= b; s += pitch) {
       // The original centre at half+.2 put most of the car on the
       // carriageway and across the simulated pedestrian path. Use a setback
       // bay outside the footway; reject it unless the full site is clear.
-      const lat = e * (half + 3.65), px = ax + ux * s - uz * lat, pz = az + uz * s + ux * lat, seed = at(px, pz), d = Math.hypot(px - x, pz - z); if (d > R || H(seed) > share) continue;
-      const dir = way || (e * side > 0 ? 1 : -1), q={ x: px, z: pz, hx: ux * dir, hz: uz * dir, seed: seed >>> 0, cls: c, d }; if(clear(px,pz,q))out.push(q); // nose the way the traffic runs on that side
+      const lat = e * (half + (bay ? bay / 2 + 0.08 : 3.65)), px = ax + ux * s - uz * lat, pz = az + uz * s + ux * lat, seed = at(px, pz), d = Math.hypot(px - x, pz - z); if (d > R || H(seed) > (bay ? 0.93 : share)) continue;
+      const dir = way || (e * side > 0 ? 1 : -1), q={ x: px, z: pz, hx: ux * dir, hz: uz * dir, seed: seed >>> 0, cls: c, d, bay: !!bay }; if(clear(px,pz,q))out.push(q); // nose the way the traffic runs on that side
     }
   }
   out.sort((p, q) => p.seed - q.seed); const valid=[];for(const q of out){if(!valid.some(p=>parkingOverlap(p,q)))valid.push(q);}valid.sort((p,q)=>p.d-q.d);return valid.slice(0,cap);

@@ -19,12 +19,12 @@ test('twenty-two independent photo districts affect only nearby mapped low-rises
   assert.deepEqual(ds.map(d=>d.id),[d.id]);
   const g=buildBuildings(block(0,0),[0],{cx:0,cz:0,frame,districts:ds});
   const generic=buildBuildings(block(0,0),[0],{cx:0,cz:0,frame});
-  assert.ok(matches(d.walls,color(g,4)),d.id+' facade');
-  assert.ok(matches(d.roofs,color(g,8)),d.id+' roof');
+  assert.ok(matches(d.walls,color(g,2)),d.id+' facade');
+  assert.ok(matches(d.roofs,color(g,16)),d.id+' roof');
   if(!d.flatRoofs){assert.deepEqual(g.pos,generic.pos);assert.deepEqual(g.idx,generic.idx);assert.deepEqual(g.ranges,generic.ranges);}
   assert.ok(Math.abs(g.bh[2]-(2+(d.material??0)*.01))<1e-5,d.id+' material channel');
   const tagged=buildBuildings(block(0,0,8,0x7e96b2),[0],{cx:0,cz:0,frame,districts:ds});
-  assert.deepEqual(color(tagged,4),toLinear([126,150,178])); // a mapped colour is a screen colour: lit surfaces need it in linear light
+  assert.deepEqual(color(tagged,2),toLinear([126,150,178])); // a mapped colour is a screen colour: lit surfaces need it in linear light
   const tall=block(0,0,43);
   assert.deepEqual(buildBuildings(tall,[0],{cx:0,cz:0,frame,districts:ds}),buildBuildings(tall,[0],{cx:0,cz:0,frame}));
   assert.deepEqual(photoDistrictsForTile(frame,bounds(9000,0)),[]);
@@ -43,7 +43,7 @@ test('generic Southern Hemisphere roof pitch no longer inherits US clay colors f
   const frame=new Frame(lat,lon);
   for(let z=0;z<60;z+=4){
    const g=buildBuildings(block(0,z),[0],{cx:0,cz:z,frame});
-   assert.ok(matches(roofsAt(frame.toLL(0,z).lat,frame.toLL(0,z).lon)??shingles,color(g,8)),String([lat,lon,z])); // measured there, or plain shingle; never the US list by latitude
+   assert.ok(matches(roofsAt(frame.toLL(0,z).lat,frame.toLL(0,z).lon)??shingles,color(g,16)),String([lat,lon,z])); // measured there, or plain shingle; never the US list by latitude
   }
  }
 });

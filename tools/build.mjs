@@ -131,7 +131,7 @@ if(h.lat>=b.south&&h.lat<=b.north&&h.lon>=b.west&&h.lon<b.east&&!saved?.world?.d
 }}catch{}
 window.__MERIDIAN_SURVEY_START__=()=>fetch("${survey}",{priority:"low"}).then(r=>r.ok?r.json():null).catch(()=>null);`;
 }
-if (!WEB) { const near = fs.readdirSync('public/street').filter(f => /^(150|151)-(191|192|193)\.bin$/.test(f)); data += 'window.__MERIDIAN_STREET__=' + JSON.stringify(Object.fromEntries(near.map(f => [f.slice(0, -4), fs.readFileSync('public/street/' + f).toString('base64')]))) + ';'; } // New York's street furniture works without a network
+if (!WEB) { const near = fs.readdirSync('public/street').filter(f => /^(150|151)-(191|192|193)\.bin$/.test(f)); data += 'window.__MERIDIAN_STREET__=' + JSON.stringify(Object.fromEntries(near.map(f => [f.slice(0, -4), fs.readFileSync('public/street/' + f).toString('base64')]))) + ';';   if (fs.existsSync('public/street/ny')) { const lon = x => x / 16384 * 360 - 180, lat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 16384))) * 180 / Math.PI, core = fs.readdirSync('public/street/ny').filter(f => { const [x, y] = f.slice(0, -4).split('-').map(Number), a = lat(y + .5), o = lon(x + .5); return a > 40.695 && a < 40.80 && o > -74.02 && o < -73.93; }); data += 'window.__MERIDIAN_NY__=' + JSON.stringify(Object.fromEntries(core.map(f => [f.slice(0, -4), fs.readFileSync('public/street/ny/' + f).toString('base64')]))) + ';'; console.log('inline New York lots:', core.length); } } // New York's street furniture works without a network
 const notices=['allweather','weeds','watery'].map(id=>fs.readFileSync(`src/vendor/${id}/LICENSE`,'utf8')).join('\n');
 const html = `<!doctype html><!-- Third-party notices
 ${notices}
