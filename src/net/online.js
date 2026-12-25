@@ -6,7 +6,8 @@ import { Avatar } from '../hero/avatar.js'; import { ARCHETYPE, ensureCharacter 
 const local = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).get('world'); // a test server, on this machine only
 export const SERVER = local && /^ws:\/\/127\.0\.0\.1:\d+\//.test(local) ? local : 'wss://meridian-world.earland12.workers.dev/play';
 export const EMOTES = ['Wave', 'Follow me', 'Need help!', 'Nice save!', 'Race?', 'Thank you', 'Over here', 'Good game'];
-const WHY = { today: 'The shared world has used up its free time for today. It opens again at midnight UTC.', full: 'The shared world is full right now. Try again soon.', room: 'That room is full.', off: 'Could not reach the shared world.' }, DELAY = 0.28;
+const WHY = { today: 'The shared world has used up its free time for today. It opens again at midnight UTC.', full: 'The shared world is full right now. Try again soon.', room: 'That room is full.', off: 'Could not reach the shared world.', timeout: 'The shared world did not answer in time.' }, DELAY = 0.28;
+export const JOIN_TIMEOUT_MS = 12000;
 const F = { fly: 1, ground: 2, climb: 4, swing: 8, wet: 16, beam: 32, shadow: 64 };
 const turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 /** Where a hero was at time t, from the last few reports: between two of them, or carried on for a moment past the newest. */
@@ -19,7 +20,7 @@ export class Online {
   constructor(g, { url = SERVER, Socket = globalThis.WebSocket } = {}) {
     this.g = g; this.url = url; this.Socket = Socket; this.state = 'off'; this.people = new Map(); this.near = 0; this.t = 0; this.clock = 0; this.sent = 0; this.tries = 0; this.max = TOUCH || LOW_POWER ? 6 : 14; this.v = new THREE.Vector3();
     g.bus.on('building:collapsed', (e) => { if (this.room && !this.quiet && e.id >= 0 && this.state === 'on') { const q = g.frame.toLL(e.x, e.z); this._send(['k', q.lat, q.lon]); } });
-    if (typeof document !== 'undefined') this._dom(); if (g.state.flags.online && !LOCAL && !navigator.webdriver) setTimeout(() => this.start(g.state.flags.onlineRoom || ''), 6000);
+    if (typeof document !== 'undefined') this._dom(); if (g.state.flags.online && !LOCAL && !globalThis.navigator?.webdriver) { this.want = true; this.bootJoin = setTimeout(() => { this.bootJoin = null; if (this.want && g.state.flags.online) this.start(g.state.flags.onlineRoom || ''); }, 6000); }
   }
   _dom() {
     const d = this.el = document.createElement('div'); d.id = 'monline'; d.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:46;overflow:hidden;font:600 13px system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 1px 4px #000'; document.body.append(d);
@@ -29,18 +30,43 @@ export class Online {
   }
   _bar() { const on = this.state === 'on' && this.people.size && this._close > 0 && !this.g.ui?.open && this.g.ui?.hudOn !== false; this.bar.style.display = on ? 'flex' : 'none'; if (!on) this.openBar = false; const t = this._close === 1 ? '1 hero nearby' : `${this._close} heroes nearby`; if (this.hi.textContent !== t) this.hi.textContent = t; for (const b of this.says) b.style.display = this.openBar ? '' : 'none'; }
   _look() { const c = ensureCharacter(this.g.state.character); return { archetype: c.archetype, colors: c.colors, cape: c.cape, skin: c.skin, hair: c.hair, body: c.body, hairCut: c.hairCut, build: c.build, height: c.height }; }
-  start(room = '') {
-    this.stop(true); this.room = String(room).toUpperCase(); this.want = true; this.why = ''; const F = this.g.state.flags; F.online = true; F.onlineRoom = this.room; if (LOCAL) { this.state = 'off'; this.want = false; this.why = 'The copy inside the Claude app cannot go online. Open the web version to play together.'; return; }
-    this.state = 'joining'; let ws; try { ws = this.ws = new this.Socket(this.url); } catch { this._down('off'); return; }
-    ws.onopen = () => { if (ws === this.ws) this._send(['h', { room: this.room, name: this.room ? ensureCharacter(this.g.state.character).name : '', look: this._look() }], true); }; ws.onmessage = (e) => { if (ws === this.ws) try { this._hear(JSON.parse(e.data)); } catch (err) { console.warn('online', err); } }; ws.onclose = (e) => { if (ws === this.ws) this._down(this.said || WHY[e.reason] ? this.said ?? e.reason : 'off'); }; ws.onerror = () => {};
+  _notify() { this.onChange?.(); }
+  _cancelTimers() {
+    for (const name of ['bootJoin', 'again', 'joinTimer']) { clearTimeout(this[name]); this[name] = null; }
   }
-  stop(keep = false) { if (!keep) { this.want = false; this.g.state.flags.online = false; } clearTimeout(this.again); const w = this.ws; this.ws = null; try { w?.close(1000); } catch { /* already gone */ } for (const id of [...this.people.keys()]) this._gone(id); this.state = 'off'; this.said = null; this._close = 0; if (this.bar) this._bar(); this.why = ''; }
-  _down(why) { const again = this.want; for (const id of [...this.people.keys()]) this._gone(id); this.ws = null; this.state = 'off'; this.why = WHY[why] ?? WHY.off; this.said = null; this._close = 0; if (this.bar) this._bar(); if (again && why !== 'today') { this.tries++; this.again = setTimeout(() => this.want && this.start(this.room), Math.min(60000, 3000 * 2 ** Math.min(5, this.tries))); } }
+  _clearSession() {
+    this._cancelTimers(); const w = this.ws; this.ws = null;
+    try { w?.close(1000); } catch { /* already gone */ }
+    for (const id of [...this.people.keys()]) this._gone(id);
+    this.state = 'off'; this.said = null; this.near = 0; this._close = 0; this.roster = null; this.id = null; this.name = null;
+    if (this.bar) this._bar();
+  }
+  start(room = '', retry = false) {
+    this._clearSession(); if (!retry) this.tries = 0;
+    this.room = String(room).toUpperCase(); this.want = true; this.why = ''; const F = this.g.state.flags; F.online = true; F.onlineRoom = this.room;
+    if (LOCAL) { this.state = 'off'; this.want = false; this.why = 'The copy inside the Claude app cannot go online. Open the web version to play together.'; this._notify(); return; }
+    this.state = 'joining'; let ws; try { ws = this.ws = new this.Socket(this.url); } catch { this._down('off'); return; }
+    this.joinTimer = setTimeout(() => { if (ws === this.ws && this.state === 'joining') this._down('timeout'); }, JOIN_TIMEOUT_MS);
+    ws.onopen = () => { if (ws === this.ws) this._send(['h', { room: this.room, name: this.room ? ensureCharacter(this.g.state.character).name : '', look: this._look() }], true); };
+    ws.onmessage = (e) => { if (ws === this.ws) try { this._hear(JSON.parse(e.data)); } catch (err) { console.warn('online', err); } };
+    ws.onclose = (e) => { if (ws === this.ws) this._down(this.said ?? (WHY[e.reason] ? e.reason : 'off')); };
+    ws.onerror = () => { if (ws === this.ws) this._down(this.said ?? 'off'); };
+    this._notify();
+  }
+  stop(keep = false) {
+    if (!keep) { this.want = false; this.g.state.flags.online = false; this.tries = 0; }
+    this._clearSession(); this.why = ''; this._notify();
+  }
+  _down(why) {
+    this._clearSession(); this.why = WHY[why] ?? WHY.off;
+    if (this.want && why !== 'today') { this.tries++; this.again = setTimeout(() => { this.again = null; if (this.want) this.start(this.room, true); }, Math.min(60000, 3000 * 2 ** Math.min(5, this.tries))); }
+    this._notify();
+  }
   _send(m, first) { const w = this.ws; if (w && w.readyState === 1 && (first || this.state === 'on')) w.send(JSON.stringify(m)); }
   _hear(m) {
     const [k, id] = m, p = this.people.get(id);
-    if (k === 'w') { this.state = 'on'; this.id = id; this.name = m[2]; this.tries = 0; this.why = ''; this.t = 0; this.g.ui?.toast?.(this.room ? `Room ${this.room}: you are in` : `Shared world: you are ${this.name}`, 4); }
-    else if (k === 'x') this.said = id; else if (k === 'n') this.near = id; else if (k === 'l') this._gone(id); else if (k === 'f') { if (p) { this._undress(p); p.at = []; } } else if (k === 'r') { this.roster = id; this.onRoster?.(); }
+    if (k === 'w') { clearTimeout(this.joinTimer); this.joinTimer = null; this.state = 'on'; this.id = id; this.name = m[2]; this.tries = 0; this.why = ''; this.t = 0; this.g.ui?.toast?.(this.room ? `Room ${this.room}: you are in` : `Shared world: you are ${this.name}`, 4); this._notify(); }
+    else if (k === 'x') this.said = id; else if (k === 'n') this.near = id; else if (k === 'l') this._gone(id); else if (k === 'f') { if (p) { this._undress(p); p.at = []; } } else if (k === 'r') { this.roster = id; this.onRoster?.(); this._notify(); }
     else if (k === 'j') { const c = ensureCharacter({ ...m[3], name: m[2] }); if (p) { p.look = c; this._undress(p); } else this.people.set(id, { id, name: m[2], look: c, at: [], say: '', sayT: 0 }); }
     else if (k === 's' && p) { const s = m.slice(2), q = this.g.frame.toLocal(s[0], s[1]); p.at.push({ t: this.clock, lat: s[0], lon: s[1], x: q.x, y: s[2], z: q.z, agl: s[3], vx: s[4], vy: s[5], vz: s[6], yaw: s[7], pitch: s[8], roll: s[9], f: s[10] }); if (p.at.length > 8) p.at.shift(); }
     else if (k === 'a' && p) p.av?.act(m[2]); else if (k === 'e' && p) { p.say = EMOTES[m[2]] ?? ''; p.sayT = 4; if (p.av) p.av.motion?.play({ 0: 'cheer', 3: 'clap', 5: 'clap', 7: 'cheer' }[m[2]] ?? 'spell', { upper: true, rate: 1.2 }); }
