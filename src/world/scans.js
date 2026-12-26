@@ -16,23 +16,67 @@ void scan(int L, vec2 p, vec2 dx, vec2 dy) { vec4 m = SCM[L]; float k = 1. / m.w
 void scanWoven(int L, vec2 p, vec2 dx, vec2 dy) { scan(L, p, dx, dy); if (max(dot(dx, dx), dot(dy, dy)) > 6e-3) return; vec3 a = scC, n = scN; const mat2 R = mat2(.788, .616, -.616, .788); vec2 q = R * p * .73 + 3.7; scan(L, q, R * dx * .73, R * dy * .73); vec2 s = scN.xy * R; scN.xy = s;
   float w = smoothstep(.38, .62, scV(p * .37) + (scN.z - n.z) * .5); scC = mix(a, scC, w); scN = mix(n, scN, w); }
 `;
-/** Loads the scans a layer at a time between frames; the drawn patterns stay until they are in. */
+/** Loads one scan layer at a time; drawn patterns stay until both arrays are uploaded. */
 export class Scans {
-  /** A device that cannot keep up goes back to the drawn patterns. */
-  ease(tier) { SCAN.uScan.value = this.px && tier < 2 ? 1 : 0; }
-  constructor(renderer) { this.r = renderer; this.px = 0; }
+  /** Recovery drops optional GPU allocations and stops in-flight decodes. */
+  ease(tier) {
+    this.tier = tier;
+    if (tier >= 2) {
+      this.pending?.abort();
+      if (this.px) {
+        for (const u of ['uScA', 'uScN']) {
+          const old = SCAN[u].value; SCAN[u].value = none(); old.dispose();
+        }
+        this.px = 0;
+      }
+    }
+    SCAN.uScan.value = this.px && tier < 2 ? 1 : 0;
+  }
+  constructor(renderer) { this.r = renderer; this.px = 0; this.tier = 0; }
   async load(px) {
-    if (this.small) px = 512; // this copy carries only the small set
-    if (this.px >= px || this.busy) return; if (location.protocol === 'file:') { this.failed = 'opened as a file'; return; } this.busy = true; const n = SCANS.length;
+    if (this.small) px = 512;
+    if (this.tier >= 2 || this.px >= px || this.busy || this.failed) return;
+    if (location.protocol === 'file:') { this.failed = 'opened as a file'; return; }
+    this.busy = true;
+    const n = SCANS.length, controller = new AbortController(), signal = controller.signal, out = {};
+    this.pending = controller;
+    const check = () => { if (signal.aborted) throw new Error('scan load canceled'); };
     try {
-      const out = {}; for (const k of ['a', 'n']) {
-        const data = new Uint8Array(px * px * 4 * n), c = document.createElement('canvas'); c.width = c.height = px; const x = c.getContext('2d', { willReadFrequently: true });
-        const pics = SCANS.map((_, i) => fetch(`scan/${px}/${i}${k}.webp`).then((r) => { if (!r.ok) throw new Error('scan ' + r.status); return r.blob(); }).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })));
-        pics.forEach((p) => p.catch(() => {})); for (let i = 0; i < n; i++) { const b = await pics[i]; x.drawImage(b, 0, 0, px, px); b.close(); data.set(x.getImageData(0, 0, px, px).data, i * px * px * 4); await new Promise((r) => setTimeout(r)); }
-        const t = new THREE.DataArrayTexture(data, px, px, n); t.colorSpace = k === 'a' ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(px > 512 ? 8 : 4, this.r.capabilities.getMaxAnisotropy()); t.needsUpdate = true; t.onUpdate = () => { t.source.data = { width: px, height: px, depth: n, data: null }; }; // the graphics card has it: give the memory back
-        out[k] = t; }
-      for (const [u, k] of [['uScA', 'a'], ['uScN', 'n']]) { this.r.initTexture(out[k]); const old = SCAN[u].value; SCAN[u].value = out[k]; old.dispose(); await new Promise((r) => setTimeout(r, 30)); }
+      for (const k of ['a', 'n']) {
+        check();
+        const data = new Uint8Array(px * px * 4 * n), c = document.createElement('canvas');
+        c.width = c.height = px; const x = c.getContext('2d', { willReadFrequently: true });
+        // Do not queue 21 decoded bitmaps alongside the large texture array.
+        for (let i = 0; i < n; i++) {
+          check();
+          const r = await fetch(`scan/${px}/${i}${k}.webp`, {signal});
+          if (!r.ok) throw new Error('scan ' + r.status);
+          const b = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+          try { check(); x.drawImage(b, 0, 0, px, px); data.set(x.getImageData(0, 0, px, px).data, i * px * px * 4); }
+          finally { b.close(); }
+          await new Promise(r => setTimeout(r));
+        }
+        const t = new THREE.DataArrayTexture(data, px, px, n);
+        t.colorSpace = k === 'a' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter;
+        t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+        t.anisotropy = Math.min(px > 512 ? 8 : 4, this.r.capabilities.getMaxAnisotropy());
+        t.needsUpdate = true; t.onUpdate = () => { t.source.data = { width: px, height: px, depth: n, data: null }; };
+        out[k] = t;
+        check(); this.r.initTexture(t); // release CPU array on upload before allocating the next
+        await new Promise(r => setTimeout(r, 30));
+      }
+      check();
+      // Publish both together; a failed or canceled upgrade leaves neither half installed.
+      for (const [u, k] of [['uScA', 'a'], ['uScN', 'n']]) {
+        const old = SCAN[u].value; SCAN[u].value = out[k]; delete out[k]; old.dispose();
+      }
       SCAN.uScan.value = 1; this.px = px;
-    } catch (e) { if (px > 512) this.small = true; else this.failed = String(e); } this.busy = false; // no scans reachable: the drawn patterns stay
+    } catch (e) {
+      if (!signal.aborted) { if (px > 512) this.small = true; else this.failed = String(e); }
+    } finally {
+      for (const t of Object.values(out)) t.dispose();
+      this.pending = null; this.busy = false;
+    }
   }
 }

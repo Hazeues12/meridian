@@ -558,6 +558,7 @@ export class Game {
   }
   _applyStability(){
     const tier=this.stability.tier,q=STABILITY_LEVELS[tier];
+    this.scans?.ease(tier);
     this.city.stabilityTier=tier;this.city.nearRadius=tier?Math.min(NEAR,q.near):NEAR;this.city.farRadius=tier?Math.min(FAR,q.far):FAR;
     this.terrain.stabilityTier=tier;this.farCity.stabilityTier=tier;this.farCity.deferNew=tier>=2;
     this.stream.radius=tier?Math.min(FAR+600,q.stream):FAR+600;this.stream.retentionMargin=q.margin;this.stream.maxInflight=tier?q.inflight:PC_FAST?3:4;this.stream.deferDetail=tier>=2;
@@ -876,7 +877,7 @@ export class Game {
     }
     fs.wetColumn=fs.depth>.06?diveWater:null;
     fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
-    this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.uniforms.uSunV.value.copy(this.sky.sunDir).transformDirection(this.camera.matrixWorldInverse); this.fx.uniforms.uLight.value = 1 - 0.78 * this.sky.uniforms.uNight.value; this.fx.update(dt); this.blasts.update(dt, this.sky.uniforms.uNight.value); this.ny.update(dt, fs.x, fs.z); if (!this.scans.failed && !this.scans.busy) this.scans.load(this.gfx.level === 2 ? 1024 : 512); this.scans.ease(this.stability?.tier ?? 0); this.sidewalks.update(dt, fs.x, fs.z, fs.y - this.terrain.groundAt(fs.x, fs.z)); this.groundShade.update(dt); this.cityShade.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vy, fs.vz)); if (!this.skipRender || this.drawGrass) this.grass.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vz)); this.gfx.speed = this.space?.active ? 0 : Math.hypot(fs.vx, fs.vy, fs.vz); this.bolts.update(dt);
+    this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.uniforms.uSunV.value.copy(this.sky.sunDir).transformDirection(this.camera.matrixWorldInverse); this.fx.uniforms.uLight.value = 1 - 0.78 * this.sky.uniforms.uNight.value; this.fx.update(dt); this.blasts.update(dt, this.sky.uniforms.uNight.value); this.ny.update(dt, fs.x, fs.z); this.scans.ease(this.stability?.tier ?? 0); if (!this.scans.failed && !this.scans.busy && this.stability?.tier !== 2) this.scans.load(this.gfx.level === 2 ? 1024 : 512); this.sidewalks.update(dt, fs.x, fs.z, fs.y - this.terrain.groundAt(fs.x, fs.z)); this.groundShade.update(dt); this.cityShade.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vy, fs.vz)); if (!this.skipRender || this.drawGrass) this.grass.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vz)); this.gfx.speed = this.space?.active ? 0 : Math.hypot(fs.vx, fs.vy, fs.vz); this.bolts.update(dt);
     this.city.xray.value.set(fs.x, fs.y, fs.z, this.powers.xray ? 70 : 0);
     if (this.powers.xray) { // people still in danger inside emergency buildings show red
       const trapped = new Map();
@@ -1302,7 +1303,7 @@ export class Game {
     }
     // Things the frame loop can't see: lost graphics context and errors thrown from UI event handlers.
     this.canvas.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();this._contextLost=true;this.crashWatch?.fail('webgl-context-lost');let saved=false;try{saved=this.save();}catch{}
+      e.preventDefault();this._contextLost=true;this.scans?.ease(2);this.crashWatch?.fail('webgl-context-lost');let saved=false;try{saved=this.save();}catch{}
       banner('Graphics reset detected. Simulation paused. '+(saved?'Progress saved. ':'Last autosave kept. ')+'Waiting for recovery, or reload in recovery mode.',{reload:true});
     });
     this.canvas.addEventListener('webglcontextrestored', () => {

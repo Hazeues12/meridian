@@ -1,0 +1,9 @@
+# Scan texture recovery — December 26, 2026
+
+Base `38da0b3937a1d8d1a3894635c104734ed1cc00f2` (Claude's four recent world-detail commits preserved). New photo material library has 21 albedo and 21 relief layers. Each RGBA texture pair at 512px represents 42 MiB base texels (~56 MiB with mip chains), or 168 MiB (~224 MiB with mip chains) at 1024px. These are calculated allocations, not measured process memory.
+
+Reproduced: the recovery tier disabled shader sampling but still fetched all 42 images and allocated scan arrays; the new test fails on baseline (42 requests instead of zero). Context restoration also cannot reuse arrays whose CPU pixels were released after initial upload. Fix: cancel pending work and dispose optional scan arrays when entering recovery or losing WebGL context, retain the procedural surface materials, decode one image at a time, and publish both new textures together only if still active. Keep original 512/1024 source files unchanged. Resume original loads when stability tier improves. No change to world, game mechanics, save or scan art.
+
+Baseline: 739 unit tests passed. Candidate: 740 passed, including an abort mid-load, re-entry, resource disposal, and no allocation in recovery test. Prior release's map-pressure and online avatar tests also pass on latest base: Chicago–LA–Chicago with no graphics loss; six peer join/leave cycles at 149 geometries after every departure. Browser evidence recorded separately. Physical PC and iPhone not tested; no measured FPS or game-wide crash-rate claim.
+
+Actual Chromium 390×844 phone-sized HTTP-served standalone build, SwiftShader: real 512px files decoded and uploaded, GPU texture count 11 → 9 in recovery → 11 after reload; recovery deferred load at resolution zero, 85 requests including one interrupted initial request and two 42-image loads, zero page/frame errors. No physical hardware or public multiplayer involved.
