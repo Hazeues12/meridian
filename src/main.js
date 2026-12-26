@@ -271,6 +271,7 @@ export class Game {
         return {x:a.x*gust*exposure,z:a.z*gust*exposure};
       },
       oceanBed: (x,z) => { const ll = this.frame.toLL(x,z);return this.hf.oceanBed(ll.lat,ll.lon) },
+      drawnAt:(x,z)=>this.terrain.scenerySurfaceAt(x,z), seaPaintAt:(x,z)=>this.terrain.seaPaintAt(x,z),
       waterColumn:(x,z)=>{
         if(this.tunnels?.inside)return null; // dry inside a tunnel, whatever is overhead
         const ll=this.frame.toLL(x,z);
@@ -947,7 +948,8 @@ export class Game {
     }
     this.shipping.update(dt, hero); this.marine.updateSurface(dt,hero,this.water);
     this.tunnels?.light(); this.audio.update(dt); this.streetSound.update(dt);
-    this.gfx.update(dt, fs.x, fs.y, fs.z);
+    if ((this._litT = (this._litT ?? 0) - dt) <= 0) { this._litT = 0.4; const s = this.sky.sunDir; this.gfx.lit = s.y > 0.02 && !this.under && !this.buildings.raycast(fs.x, fs.y + 1.6, fs.z, fs.x + s.x * 420, fs.y + 1.6 + s.y * 420, fs.z + s.z * 420) ? 1 : 0; }
+    this.gfx.high = this.gfx.sky.sunDir.y > 0.05 ? fs.y - this.terrain.groundAt(fs.x, fs.z) : 0; this.gfx.update(dt, fs.x, fs.y, fs.z);
     if (!this.skipRender) { if (this.space?.active) this.space.render(); else this.gfx.render(this.sky.uniforms.uNight.value); } // tests simulate many frames without drawing them
   }
 
@@ -972,6 +974,7 @@ export class Game {
     const ins = this.clouds.inside;
     if (ins > 0.01) { this.scene.fog.color.lerp(this._white.setRGB(0.86 * v + 0.05, 0.88 * v + 0.05, 0.9 * v + 0.06), ins); this.scene.fog.density = this.scene.fog.density * (1 - ins) + ins / 120; }
     this.sky.sun.intensity = this.sky.sun.intensity * (1 - 0.6 * Math.max(wet, w.snow * 0.8, Math.max(0, w.cloud - 0.4) * 1.1)) + w.flash * 4;
+    this.gfx.wet = (this.gfx.wet ?? 0) + (wet - (this.gfx.wet ?? 0)) * Math.min(1, (this._dt ?? 0.016) * (wet > (this.gfx.wet ?? 0) ? 0.05 : 0.008)); this.gfx.air = this.fs.y > 60000 ? 0 : 1; // streets fill with rain slowly and dry slower
     this.sky.hemi.intensity = this.sky.hemi.intensity * (1 - 0.2 * wet) + w.flash * 2.2 + (1 - day) * (this.town?.glow ?? 0) * 0.85 * Math.max(0, 1 - this.fs.y / 900); // a busy street at night is lit by its own windows and signs
   }
 

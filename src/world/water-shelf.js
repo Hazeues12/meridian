@@ -5,6 +5,7 @@ import {solveShoaling} from '../vendor/watery/shoaling.js';
 import {swashGLSL} from '../vendor/watery/runup.js';
 import {columnGLSL} from '../vendor/watery/column.js';
 import * as THREE from 'three';
+import { SURF_GLSL, SWASH_VERT, swashFrag, shoreDistance } from './surf.js';
 import { waterColumn } from './water-column.js';
 import { localDiveFauna, waterPalette } from '../data/aquatic-habitats.js';
 import { aquaticAssets,makeAquaticRig,poseAquatic } from './aquatic-models.js';
@@ -44,6 +45,8 @@ const WAVES=`
  uniform float uWaterTime,uWaterRough;
  const vec2 basinWind=vec2(.46178,.886995);
  ${swashGLSL}
+ ${SURF_GLSL}
+ varying float vShore;
  uniform vec2 uWaterWind,uFlow;
  // Families of different wavelengths; the second group bends the first.
  float shelfWave(vec2 p,float d,float kind){
@@ -69,7 +72,7 @@ const WAVES=`
  }
 `;
 const SURFACE_VERT=`
- attribute vec3 aBedType;
+ attribute vec3 aBedType;attribute float aShore;
  varying vec3 q; varying vec3 k; varying float aEdge;
  uniform vec4 uShelfBox;
  #include <common>
@@ -77,13 +80,14 @@ const SURFACE_VERT=`
  ${WAVES}
  ${RESPONSE_GLSL}
  void main(){
-  k=aBedType; q=position;
+  k=aBedType; q=position; vShore=aShore;
   vec2 uv=(q.xz-uShelfBox.xy)*uShelfBox.z;
   aEdge=clamp(min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y))*9.,0.,1.);
   float w=(shelfWave(q.xz,k.x,k.y)*k.z+shoreWaves(q.xz,min(3.,k.x*1.7),uWaterTime,2.+uWaterRough*7.).z)*mix(.26,1.,aEdge);
   // A small urban pond is not a sea swell. Keep the reflecting
   // surface above its mapped terrain and keep small ripples in shading.
   q.y+=k.y>3.5?clamp(w*.28,-.035,.045):w;
+  if(k.y<1.5)q.y+=surfHeight(q.xz,vShore,uWaterTime,uWaterRough)*aEdge;
   if(k.y<1.5)q.y+=(clamp(impactWaves(q.xz).x,-1.35,1.35)-.78*surfaceWake(q.xz).x)*smoothstep(.18,1.55,k.x);
   gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
   #include <logdepthbuf_vertex>
@@ -113,6 +117,7 @@ const SURFACE_FRAG=`
   // Ripples are small and irregular rather than the same tiled stripes.
   slopes+=vec2(sin(dot(p,vec2(2.75,.93))-t*3.4+warp.x*2.1),
     cos(dot(p,vec2(-1.31,3.18))+t*2.9+warp.y*2.2))*(.076+.111*r)*lod;
+  if(k.y<1.5&&vShore<62.){vec2 g=vec2(dFdx(vShore),dFdy(vShore));vec3 px=dFdx(q),py=dFdy(q);float det=px.x*py.z-px.z*py.x;if(abs(det)>1e-7){vec2 G=vec2(g.x*py.z-g.y*px.z,g.y*px.x-g.x*py.x)/det;G/=max(.2,length(G));slopes+=G*(surfHeight(p,vShore+.35,t,r)-surfHeight(p,vShore-.35,t,r))/.7;}}
   float calm=step(1.5,k.y);
   if(calm>.5){vec2 D=normalize(uWaterWind+vec2(.0003,.0002));float h=calmH(p,D,t);
    slopes=vec2(calmH(p+vec2(.12,0.),D,t)-h,calmH(p+vec2(0.,.12),D,t)-h)*(.30+.55*r)*(1.-smoothstep(.5,4.,max(length(dFdx(p)),length(dFdy(p)))));}
@@ -139,6 +144,7 @@ const SURFACE_FRAG=`
   float pulse=shoreWaves(p,bank,t,2.+uWaterRough*7.).z;
   float wash=smoothstep(.005,.052,pulse)*(1.-smoothstep(.47,2.18,bank));
   float foam=(k.y<1.5?crest*.65+broken+wash*.39:broken*.29+wash*.12)*(.20+.8*bubbles)*aEdge*(1.-step(3.5,k.y)*.86);
+  if(k.y<1.5)foam=max(foam*smoothstep(3.,14.,vShore),surfFoam(p,vShore,t,r)*1.15*aEdge);
   if(k.y<1.5)foam+=min(.85,surfaceWake(p).y*.92+impactWaves(p).y*.76);
   vec2 rainP=p*1.52,cell=floor(rainP),offset=vec2(hash21(cell+1.9),hash21(cell+34.1));
   float ra=fract(t*(1.3+offset.y*.82)+hash21(cell));
@@ -146,7 +152,7 @@ const SURFACE_FRAG=`
   float rain=(1.-smoothstep(.010,.032,abs(ring-ra*(.26+offset.x*.13))))*(1.-ra)*uWaterRain*lod;
   rain*=smoothstep(.29,.62,noise2(p*.53+t*.45));
   foam=clamp(foam+rain*.12,0.,.94);
-  col=mix(col,vec3(.73,.90,.86),foam);
+  col=mix(col,vec3(.84,.92,.92)*(1.-.8*uWaterNight),foam);
   float alpha=clamp(.12+(1.-shallow)*.76+fresnel*.46+foam*.72,.14,1.);
   alpha=mix(.985,alpha,aEdge);
   if(!above){
@@ -234,9 +240,12 @@ export class WaterShelf {
    g.setIndex(new THREE.BufferAttribute(new Uint16Array(n*n*6),1));g.setDrawRange(0,0);
    return g;
   };
+  this.wet=new Float32Array(N);
   const mk=(vs,fs,alpha)=>new THREE.Mesh(geometry(),new THREE.ShaderMaterial({vertexShader:vs,fragmentShader:fs,uniforms:u,
    side:alpha?THREE.DoubleSide:THREE.FrontSide,depthWrite:!alpha,transparent:alpha}));
   this.surface=mk(SURFACE_VERT,SURFACE_FRAG,true);this.surface.renderOrder=3;this.surface.frustumCulled=false;
+  this.swash=mk(SWASH_VERT,swashFrag('',FOG_GLSL),true);this.swash.material.side=THREE.FrontSide;this.swash.material.polygonOffset=true;this.swash.material.polygonOffsetFactor=-4;this.swash.renderOrder=4;this.swash.frustumCulled=false;this.world.add(this.swash);
+  for(const m of [this.surface,this.swash])m.geometry.setAttribute('aShore',new THREE.BufferAttribute(new Float32Array(N),1));
   this.bed=mk(BED_VERT,BED_FRAG,false);this.bed.frustumCulled=false;
   for(const v of [this.bed,this.surface])this.world.add(v);
   this.fauna=new THREE.Group();this.world.add(this.fauna);
@@ -265,6 +274,7 @@ export class WaterShelf {
    const x=x0+i*this.step,z=z0+j*this.step,w=waterColumn(env,x,z),k=j*N+i;
    const col=w&&w.surface-w.bed>.04?w:null;
    pts[k]=col;
+   this.wet[k]=col&&col.type==='sea'?col.surface-col.bed:NaN;
    if(!col)continue;
    const dd=(x-cx)**2+(z-cz)**2;
    if(dd<nearest){nearest=dd;center=col;}
@@ -272,6 +282,7 @@ export class WaterShelf {
    P.setXYZ(k,x,col.surface+.047,z);B.setXYZ(k,x,col.bed+.052,z);
    const factor=shelfShoal(depth);A.setXYZ(k,depth,TYPE[col.type]??2,factor);H.setXYZ(k,depth,TYPE[col.type]??2,factor);
   }
+  this._swash(env,x0,z0,pts);
   const idx=g.index.array;let q=0;
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
    const v=j*N+i,s=(j*n+i)*4,valid=shelfCell(pts[v],pts[v+1],pts[v+N],pts[v+N+1]);
@@ -300,6 +311,22 @@ export class WaterShelf {
   if(this.pebbles.instanceColor)this.pebbles.instanceColor.needsUpdate=true;
   this.active=q>0;
   this.water.uniforms.uShelfBox.value.set(x0,z0,1/this.span,this.active?1:0);
+ }
+ /** The strip of beach the waves run up: the ground itself, a hand's breadth higher, from a few metres in the water to 15 m up the sand. */
+ _swash(env,x0,z0,pts){
+  const N=this.n+1,W=this.wet,G=this.swash.geometry,P=G.attributes.position,S=G.attributes.aShore,F=this.surface.geometry.attributes.aShore;let level=null;
+  for(const c of pts)if(c?.type==='sea'){level=c.surface;break;}
+  if(level===null){this.swash.visible=false;F.array.fill(64);F.needsUpdate=true;return;}
+  const land=env.drawnAt??env.groundAt,y=new Float32Array(N*N);
+  // The waterline is the one you see: the painted coast, with the corners of its 25 m triangles rounded off.
+  const paint=new Float32Array(N*N),tmp=new Float32Array(N*N);let any=false;
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const k=j*N+i,v=env.seaPaintAt?.(x0+i*this.step,z0+j*this.step);paint[k]=v??(pts[k]?1:0);if(paint[k]<.6)any=true;}
+  if(any)for(let pass=0;pass<4;pass++){const H=pass%2===0;for(let j=0;j<N;j++)for(let i=0;i<N;i++){let a=0,n=0;for(let o=-3;o<=3;o++){const u=H?i+o:i,v=H?j:j+o;if(u<0||v<0||u>=N||v>=N)continue;a+=paint[v*N+u];n++;}tmp[j*N+i]=a/n;}paint.set(tmp);}
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const k=j*N+i,seen=land(x0+i*this.step,z0+j*this.step);W[k]=paint[k]-.58||-1e-4;y[k]=Math.max(level,seen);if(W[k]<0)pts[k]=null;}
+  const d=shoreDistance(W,N,this.step);let q=0;const I=G.index.array;
+  for(let k=0;k<N*N;k++){P.setXYZ(k,x0+(k%N)*this.step,Math.max(level,y[k])+.12,z0+Math.floor(k/N)*this.step);S.array[k]=d[k];F.array[k]=W[k]>0?d[k]:.1;}
+  for(let j=0;j<this.n;j++)for(let i=0;i<this.n;i++){const v=j*N+i,c=[v,v+1,v+N,v+N+1];if(!c.some((o)=>d[o]>-16&&d[o]<11)||c.some((o)=>y[o]-level>3.2))continue;I[q++]=v;I[q++]=v+N;I[q++]=v+1;I[q++]=v+1;I[q++]=v+N;I[q++]=v+N+1;} // no wash up a sea wall or a cliff
+  G.setDrawRange(0,q);G.index.needsUpdate=P.needsUpdate=S.needsUpdate=F.needsUpdate=true;this.swash.visible=q>0;
  }
  _setFish(site,point){
   for(const f of this.fish)this.fauna.remove(f.rig.root);

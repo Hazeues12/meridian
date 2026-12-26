@@ -13,7 +13,7 @@ export function flora(lat, lon, r, street = false) {
   if (IN(lat, lon, 34, 45.6, -10, 37)) return pick(r, [['column', 0.2], ['umbrella', 0.24], ['pine', 0.14]]); // the Mediterranean
   if (IN(lat, lon, 23, 37, -118, -103)) return pick(r, street ? [['palm', 0.4], ['umbrella', 0.35], ['cactus', 0.12]] : [['cactus', 0.52], ['umbrella', 0.4], ['pine', 0.04]]); // the Sonoran and Mojave deserts
   if (IN(lat, lon, 32, 39, -124, -118)) return pick(r, street ? [['palm', 0.35], ['gum', 0.15], ['column', 0.1]] : [['broadleaf', 0.6], ['pine', 0.2], ['gum', 0.12]]); // California
-  if (IN(lat, lon, 24, 31, -98, -79)) return pick(r, [['palm', lat < 27.5 ? 0.62 : 0.3], ['broadleaf', 0.26], ['umbrella', 0.12], ['pine', lat < 27.5 ? 0 : street ? 0.03 : 0.2]]); // the Gulf coast and Florida
+  if (IN(lat, lon, 24, 31, -98, -79)) return pick(r, [['palm', lat < 27.5 ? 0.62 : 0.3], ['broadleaf', 0.26], ['pine', lat < 27.5 ? 0 : street ? 0.03 : 0.2]]); // the Gulf coast and Florida
   if (n < 23.5) return pick(r, [['palm', street ? 0.45 : 0.25], ['broadleaf', 0.7]]);
   if (n > 57) return pick(r, [['pine', street ? 0.35 : 0.78]]); if (n > 48) return pick(r, [['pine', street ? 0.04 : 0.22], ['column', 0.05]]); return pick(r, [['pine', street ? 0.05 : 0.18], ['column', 0.03]]);
 }

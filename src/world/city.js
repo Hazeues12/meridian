@@ -2,6 +2,7 @@ import { groundDetail } from './ground-detail.js';
 import {CityMeshClient} from './city-mesh-client.js';
 import { cutGround } from './ground-cut.js';
 import { NEAR_DECL, nearUniforms } from './near-photo.js';
+import { MIRROR_GLSL, mirrorUniforms } from './mirror.js';
 import { SCAN_GLSL, scanUniforms } from './scans.js';
 import { photoDistrictsForTile } from '../data/district-materials.js';
 import {regionAt} from '../data/world-regions.js';
@@ -158,11 +159,11 @@ const WINDOWS_FRAG_BODY = `
   if (gl_FrontFacing && wn.y > 0.5 && vBH.y > 0.0 && vBH.y < 58.0) { vec4 nq = nearPhoto(vWPos.xz); diffuseColor.rgb = mix(diffuseColor.rgb, nq.rgb * 1.05, nq.a * 0.96); } // close to the hero: every skylight and tile of the real roof
   diffuseColor.rgb *= roofK;
   if (wall > 0.0) {
-    vec3 tng = normalize(vec3(-wn.z, 0.0, wn.x));
+    float wa_ = floor(atan(wn.z, wn.x) * 512. + .5) / 512.; vec3 tng = vec3(-sin(wa_), 0.0, cos(wa_)); // a flat wall's direction, free of rounding noise
     // facade style from the building's real height: glass curtain walls on towers, punched windows on offices and flats, small windows on houses
-    float H = vBH.y, yb = vWPos.y - vBH.x, glassT = materialCode==6.?1.:materialCode>0.||(vWall.x > 0. && mod(vWall.y, 8.) < 6.5)?0.:step(55.0, H), house = step(1.5, vBH.z), shed = step(0.5, vBH.z) * (1.0 - house); // style: inferred from size (house, warehouse/factory, other)
+    float H = vBH.y, yb = vWPos.y - vBH.x, glassT = materialCode==6.?1.:materialCode>0.||(vWall.x > 0. && mod(vWall.y, 8.) < 6.5)||(vWall.x<=0.&&vAlong>1300.)?0.:step(55.0, H)*step(h21(floor(vBH.xy*4.)+5.7),H>130.?.78:.44), house = step(1.5, vBH.z), shed = step(0.5, vBH.z) * (1.0 - house); // style: inferred from size (house, warehouse/factory, other)
     vec2 csz = glassT > 0.5 ? vec2(1.8, 3.8) : house > 0.5 ? vec2(3.0, 3.0) : H < 26. ? vec2(2.7 + .7 * h21(vec2(vBH.x, 3.)), 3.3) : vec2(3.6, 3.4);
-    if (glassT < .5 && shed < .5 && H > 0. && H < 70.) csz.y = (H - .55) / max(1., floor((H - .55) / csz.y + .3)); // whole floors, spaced to fit this height
+    if (glassT < .5 && shed < .5 && H > 0.) csz.y = (H - .55) / max(1., floor((H - .55) / csz.y + .3)); // whole floors, spaced to fit this height
     float WL = vWall.x, wcode = vWall.y, row = WL > 0. && mod(wcode, 8.) < 6.5 ? 1. : 0., fit = WL > 0. && glassT < .5 ? 1. : 0.;
     float bayW = csz.x; if (fit > .5) bayW = max(.6, WL - .6) / max(1., floor((WL - .6) / csz.x + .25)); // whole windows, spaced to fit this wall
     vec2 cell = vec2(fit > .5 ? (vAlong - .3) / bayW + floor(vBH.x) * 7. : dot(vLPos, tng) / csz.x, (H > 0.0 ? yb : vWPos.y) / csz.y); if (fit > .5) csz.x = bayW; float nbay = max(1., floor((WL - .6) / bayW + .5));
@@ -172,7 +173,7 @@ const WINDOWS_FRAG_BODY = `
     float win = step(wr.x, f.x) * step(f.x, wr.y) * step(wr.z, f.y) * step(f.y, wr.w);
     if (fit > .5) win *= step(.3, vAlong) * step(vAlong, WL - .3) * step(1.5, WL);
     float top = H > 0.0 ? step(H - yb, 1.1) : 0.0;                  // parapet and cornice: no windows in the top metre
-    float shop = H > 0.0 ? (1.0 - house) * step(yb, 4.6) * step(H < 6.5 ? .8 : H < 26. ? .5 : .25, h21(floor(vBH.xy * 4.) + 8.3)) : 0.0; // most streets are homes: a front door and windows, not a shop     // shops and lobbies on the ground floor
+    float shop = H > 0.0 && materialCode < 10.5 ? (1.0 - house) * step(yb, 4.6) * step(H < 6.5 ? .8 : H < 26. ? .5 : .25, h21(floor(vBH.xy * 4.) + 8.3)) : 0.0; // most streets are homes: a front door and windows, not a shop     // shops and lobbies on the ground floor
     win *= (1.0 - top) * (H > 0. ? step(0., yb) : 1.);
     if (shop > 0.5) { float sx = fract(dot(vLPos, tng) / 2.4); win = step(0.06, sx) * step(sx, 0.94) * step(0.35, yb) * step(yb, 3.7); }
     float door = 0.0;
@@ -216,8 +217,22 @@ const WINDOWS_FRAG_BODY = `
       if (row < .5) diffuseColor.rgb = base;
     }
     vec2 wuv = vec2((f.x - 0.16) / 0.68, (f.y - 0.2) / 0.6), wsz = vec2(csz.x * .68, csz.y * .6);
-    float rowGlass = .5;
-    if (row > .5) { ${ROW_BODY} }
+    float rowGlass = .5, who0 = h21(floor(vBH.xy * 4.) + 6.1);
+    if (materialCode > 10.5 && wall > .5 && row < .5) { // the old quarters of East Asia, drawn board by board
+      float u = scU + who0 * 3., px3 = max(fwidth(scU), fwidth(yb)), fine = 1. - smoothstep(.02, .07, px3), md3 = 1. - smoothstep(.1, .5, px3), up2 = max(.1, H - yb); win = 0.; vec3 cW = vec3(.075, .045, .028) * (.75 + .5 * h21(vec2(floor(u / .11), 3.))) * (.9 + .2 * scV(vec2(u * 3., yb * .7))), wc = cW; scB *= .2; shop = 0.;
+      if (materialCode < 11.5) { // machiya: fine lattice below, a tiled lip, plaster with slatted 'insect cage' windows above
+        float bay2 = 1.91, b2 = mod(u, bay2), post = 1. - step(.12, min(b2, bay2 - b2)), id2 = h21(vec2(floor(u / bay2), floor(vBH.x) + 2.)), lower = min(2.9, H * .52);
+        if (yb < lower) { wc = yb < .22 ? vec3(.24, .235, .225) : cW; if (post < .5 && yb > .5 && yb < lower - .35) { float sl = step(.45, fract(b2 / (id2 < .5 ? .075 : .11))); wc = mix(cW * .55, mix(vec3(.012, .010, .009) + vec3(1., .72, .38) * uNight * .22, cW * 1.25, sl), fine); if (id2 > .82) { wc = mix(vec3(.05, .06, .13), vec3(.30, .28, .25), step(.96, fract(b2 / .62))); if (yb < 1.5) wc = vec3(.02, .016, .013); } } if (yb > lower - .16) wc = vec3(.055, .057, .062) * (.6 + .8 * step(.35, fract(u / .27))); }
+        else { vec3 pl = who0 < .45 ? vec3(.52, .49, .43) : who0 < .8 ? vec3(.36, .27, .17) : cW * 1.3; wc = pl * (.86 + .22 * scV(vec2(u, yb) * .6)); if (post > .5 || up2 < .2) wc = cW; float q = (yb - lower) / max(.5, H - lower); if (post < .5 && q > .28 && q < .72 && b2 > .3 && b2 < bay2 - .3) wc = mix(cW, mix(vec3(.014) + vec3(1., .72, .38) * uNight * .25, pl * .9, step(.5, fract(b2 / .13))), md3); } }
+      else if (materialCode < 12.5) { // hanok: a stone footing, white plaster in a dark timber frame, papered lattice doors
+        float bay2 = 2.4, b2 = mod(u, bay2), id2 = h21(vec2(floor(u / bay2), floor(vBH.x) + 2.)), post = 1. - step(.16, min(b2, bay2 - b2)); wc = vec3(.60, .585, .55) * (.9 + .16 * scV(vec2(u, yb) * .7)); vec3 tb = vec3(.14, .075, .04) * (.8 + .4 * scV(vec2(u * 5., yb)));
+        if (yb < .95) { vec2 s2 = vec2(u / .34, yb / .235); s2.x += .5 * mod(floor(s2.y), 2.); vec2 s3 = fract(s2); wc = mix(vec3(.25, .24, .23) * (.75 + .5 * h21(floor(s2))), vec3(.55, .54, .51), max(step(s3.x, .1), step(s3.y, .14)) * md3); }
+        else if (post > .5 || abs(yb - 1.05) < .09 || up2 < .3) wc = tb; else if (id2 > .42 && b2 > .45 && b2 < bay2 - .45 && yb > 1.2 && yb < H - .55) { vec2 g2 = abs(fract(vec2(b2 / .17, yb / .24)) - .5); wc = mix(vec3(.62, .57, .47) + vec3(.9, .6, .3) * uNight * .5, tb * 1.2, max(step(.40, g2.x), step(.42, g2.y)) * fine + (1. - fine) * .3); } }
+      else { // siheyuan and lane houses: fine grey brick, red doors, small high windows
+        vec2 s2 = vec2(u / .24, yb / .07); s2.x += .5 * mod(floor(s2.y), 2.); vec2 s3 = fract(s2); wc = vec3(.17, .175, .18) * (.82 + .34 * h21(floor(s2))) * (.85 + .25 * scV(vec2(u, yb) * .35)); wc = mix(wc, vec3(.27, .27, .265), max(step(s3.x, .05), step(s3.y, .14)) * fine * .8); float bay2 = 7.5, b2 = mod(u, bay2), id2 = h21(vec2(floor(u / bay2), floor(vBH.x) + 2.));
+        if (id2 > .45 && abs(b2 - 3.7) < 1. && yb < 2.5) { wc = vec3(.20, .022, .016); if (abs(b2 - 3.7) > .86 || yb > 2.32) wc *= .5; if (abs(b2 - 3.7) < .012) wc *= .2; if (length(vec2(abs(b2 - 3.7) - .16, yb - 1.2)) < .055) wc = vec3(.42, .30, .10); } else if (abs(b2 - 6.3) < .5 && yb > 1.7 && yb < 2.6) { vec2 g2 = abs(fract(vec2(b2 / .2, yb / .2)) - .5); wc = mix(vec3(.02) + vec3(1., .7, .35) * uNight * .3, vec3(.10, .03, .02), max(step(.38, g2.x), step(.38, g2.y)) * fine); } if (up2 < .35) wc = vec3(.09, .06, .045); }
+      diffuseColor.rgb = wc; }
+    else if (row > .5) { ${ROW_BODY} }
     else if (fit > .5 && shop > .5 && camS < 260. && yb > 0. && yb < 4.5) { // street level: plate glass in painted frames between piers of the building's own wall, under a fascia
       float np = max(1., floor(WL / 2.5 + .3)), pw = WL / np, bi = floor(scU / pw), sx = mod(scU, pw), e = min(sx, pw - sx), pier = mod(bi, 3.) < .5 ? step(sx, .5) : 0., un = floor(bi / 3.) + floor(vBH.x) * 3., sh = h21(vec2(un, 11.)), door = step(.8, h21(vec2(bi, vBH.x + 3.))); win = 0.;
       vec3 paint = sh < .3 ? vec3(.03, .032, .035) : sh < .5 ? vec3(.10, .055, .03) : sh < .64 ? vec3(.025, .055, .04) : sh < .76 ? vec3(.12, .02, .018) : sh < .86 ? vec3(.025, .04, .09) : vec3(.42, .40, .36);
@@ -274,10 +289,11 @@ const WINDOWS_FRAG_BODY = `
       }
     }
     if (row > .5 && camD > ${PC_FAST?'100.0':'450.0'}) pane = mix(vec3(.03, .035, .04), vec3(.06, .066, .075), seed); diffuseColor.rgb = mix(diffuseColor.rgb, pane * (row > .5 ? rowGlass : 1.), win * wall * (row > .5 ? .97 : .95) * near);
-    if (glassT < .5 && win > .05 && uNight < .95) { // by day a window is a dark room behind a mirror: the sky and the houses opposite, strongest at a glancing angle
+    if (glassT < .5 && win > .05 && (uNight < .95 || uMirP.w > 0.)) { // by day a window is a dark room behind a mirror: the sky and the houses opposite, strongest at a glancing angle
       vec3 Vw = normalize(vWPos - cameraPosition); vec2 hang = (vec2(h21(id + 1.3), h21(id + 4.1)) - .5) * .05 * near; vec3 Rw = reflect(Vw, normalize(wn + tng * hang.x + vec3(0., hang.y, 0.))); float fr = .10 + .90 * pow(1. - clamp(abs(dot(Vw, wn)), 0., 1.), 4.), turn = atan(Rw.z, Rw.x) * 6. + floor(vBH.x), sk = (.22 + .34 * h21(vec2(floor(turn), 3.))) * clamp(1.15 - yb / 45., .12, 1.);
       vec3 sky = mix(vec3(.72, .80, .88), vec3(.26, .44, .70), pow(clamp(Rw.y, 0., 1.), .6)), opp = mix(vec3(.085, .055, .04), vec3(.13, .12, .105), h21(vec2(floor(turn), 9.))) * (.88 + .16 * step(.55, fract(turn * 3.)) * step(.5, fract(Rw.y * 11.)));
-      totalEmissiveRadiance += mix(sky, opp, 1. - smoothstep(sk - .012, sk + .012, Rw.y)) * fr * win * wall * (1. - uNight) * mix(.45, .85, near);
+      vec4 sm = streetMirror(vWPos, Rw, 0.); vec3 seen = mix(sky, opp, 1. - smoothstep(sk - .012, sk + .012, Rw.y)) * (1. - uNight) * mix(.45, .85, near);
+      totalEmissiveRadiance += mix(seen, sm.rgb, sm.a) * fr * win * wall;
     }
     if (glassT > 0.5) { // glass towers: tinted curtain walls at every distance (teal, blue, silver or bronze), mirroring the sky mostly at grazing angles
       // Stable facade tint; per-pane variation is restrained, not a
@@ -287,7 +303,7 @@ const WINDOWS_FRAG_BODY = `
       tint *= .92 + .14 * h21(id*5.3+2.1);
       diffuseColor.rgb = mix(diffuseColor.rgb, tint * .55, wall * 0.9); // the whole face is glass, near or far (no window speckle)
       // curtain wall: aluminium mullions, an opaque band at each floor slab, and panes that mirror the sky and the skyline opposite
-      float mu = dot(vLPos, tng) / 1.5, fl = yb / 3.8, wM = fwidth(mu), wF = fwidth(fl);
+      float mu = (WL > 0. ? vAlong : dot(vLPos, tng)) / 1.5, fl = yb / 3.8, wM = fwidth(mu), wF = fwidth(fl);
       float bar = (1.0 - smoothstep(0.03, 0.03 + max(wM, 0.004), abs(fract(mu + 0.5) - 0.5))) * (1.0 - smoothstep(0.12, 0.45, wM));
       float ff = fract(fl), band = mix(smoothstep(0.0, max(wF, 0.004), ff) * (1.0 - smoothstep(0.2, 0.2 + max(wF, 0.004), ff)), 0.21, smoothstep(0.25, 0.7, wF));
       vec2 paneId = floor(vec2(mu, fl)); vec3 Vg = normalize(vWPos - cameraPosition);
@@ -297,9 +313,10 @@ const WINDOWS_FRAG_BODY = `
       vec3 sky = mix(vec3(0.74, 0.83, 0.92), vec3(0.20, 0.42, 0.74), pow(clamp(Rg.y, 0.0, 1.0), 0.55)); sky += 0.10 * smoothstep(0.35, 1.0, sin(Rg.x * 7.0 + Rg.y * 11.0) * sin(Rg.z * 6.0 - Rg.y * 5.0));
       sky = mix(sky, vec3(0.30, 0.33, 0.37) * (0.8 + 0.4 * h21(vec2(floor(turn), 1.0))), town * 0.8);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.145, 0.16) + tint * 0.3, band * wall * 0.7);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.36, 0.38), bar * wall * 0.7);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.16, 0.17), bar * wall * 0.8);
+      vec4 sg = streetMirror(vWPos, Rg, 0.);
       float shine = wall * (1.0 - bar * 0.85) * (1.0 - band * 0.55) * (0.10 + 0.66 * fr);
-      totalEmissiveRadiance += sky * shine * day * 0.52 + tint * fr * uNight * 0.05;
+      totalEmissiveRadiance += mix(sky * day * 0.52, sg.rgb * .95, sg.a) * shine + tint * fr * uNight * 0.05;
       #if NUM_DIR_LIGHTS > 0
         totalEmissiveRadiance += directionalLights[0].color * pow(max(dot(Rg, inverseTransformDirection(directionalLights[0].direction, viewMatrix)), 0.0), 260.0) * wall * (1.0 - band) * day * 1.6; // the sun, caught in the glass
       #endif
@@ -329,7 +346,7 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
   const curv = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     curv(shader, r);
-    shader.uniforms.uLed = LED; shader.uniforms.uTone = ROOF_TONE; shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes;shader.uniforms.uHoleCount=holeCount; shader.uniforms.uRoof = roof.tex; shader.uniforms.uRoofBox = roof.box; nearUniforms(shader); scanUniforms(shader);
+    shader.uniforms.uLed = LED; shader.uniforms.uTone = ROOF_TONE; shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes;shader.uniforms.uHoleCount=holeCount; shader.uniforms.uRoof = roof.tex; shader.uniforms.uRoofBox = roof.box; nearUniforms(shader); scanUniforms(shader); mirrorUniforms(shader);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_VERT_DECL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -337,10 +354,10 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
       // maps often stack a part exactly on its outline: draw the lower one a hair nearer, so the two walls stop flickering through each other
       .replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\nvFragDepth *= 1.0 - exp(-aBH.y / 40.0) * 0.005;\n#endif');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + SCAN_GLSL + NEAR_DECL + WINDOWS_FRAG_DECL)
+      .replace('#include <common>', '#include <common>\n' + SCAN_GLSL + MIRROR_GLSL + NEAR_DECL + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'cityg14';
+  m.customProgramCacheKey = () => 'cityg17';
   return m;
 }
 
@@ -367,7 +384,7 @@ function flatMaterial() {
 function roadMaterial(){
  const m=flatMaterial(),curvature=m.onBeforeCompile;
  m.polygonOffset=true;m.polygonOffsetFactor=-.4;m.polygonOffsetUnits=-1;
- m.customProgramCacheKey=()=>'surface-road6';
+ m.customProgramCacheKey=()=>'surface-road7';
  m.onBeforeCompile=(sh)=>{
   curvature(sh);
   sh.vertexShader='attribute vec4 aRoadPaint;varying vec4 vRoadPaint;varying vec2 streetXZ;\n'+sh.vertexShader.replace('#include <project_vertex>',`streetXZ=(modelMatrix*vec4(position,1.)).xz;vRoadPaint=aRoadPaint;
@@ -380,9 +397,9 @@ function roadMaterial(){
     float asphaltPatch=.96+.035*sin(streetXZ.x*.13+sin(streetXZ.y*.17))+.033*cos(streetXZ.y*.21);
     diffuseColor.rgb*=asphaltPatch+.065*grain*stipple*(1.-uScan);
     // Worn asphalt: relaid utility cuts with tar edges, wandering cracks sealed and unsealed, wheel tracks, oil down the middle, manhole covers.
-    {float px=max(fwidth(streetXZ.x),fwidth(streetXZ.y)),nr=1.-smoothstep(.015,.07,px),md=1.-smoothstep(.08,.5,px),big=rdN(streetXZ*.31)*.6+rdN(streetXZ*1.1)*.4;vec3 rc=diffuseColor.rgb;rc*=.84+.32*big;
-     if(vRoadPaint.w>.5&&md>0.){vec2 q=vRoadPaint.xy;float w=vRoadPaint.w,lane=abs(abs(q.x)-w*.45);rc*=1.+.07*(1.-smoothstep(.25,.7,abs(lane-.75)))*md;rc*=1.-.13*(1.-smoothstep(.1,.55,lane))*(.5+rdN(q*vec2(1.,.15)))*md;
-      vec2 cell=floor(vec2(q.x/2.6+40.,q.y/7.)),f=vec2(fract(q.x/2.6+40.),fract(q.y/7.));float pick=rdH(cell+3.3);if(pick>.78){vec2 a=vec2(.1+.2*rdH(cell),.12+.25*rdH(cell+5.)),b=vec2(.7+.25*rdH(cell+8.),.55+.4*rdH(cell+11.));vec2 e2=min(f-a,b-f)*vec2(2.6,7.);float e=min(e2.x,e2.y);if(e>0.)rc*=mix(1.,pick>.9?.72:1.22,md);rc*=1.-(.5-.28*uScan)*(1.-smoothstep(.02,.055,abs(e)))*md;}
+    {float px=max(fwidth(streetXZ.x),fwidth(streetXZ.y)),nr=1.-smoothstep(.015,.07,px),md=1.-smoothstep(.08,.5,px),big=rdN(streetXZ*.31)*.6+rdN(streetXZ*1.1)*.4;vec3 rc=diffuseColor.rgb;rc*=(.84+.32*big)*.60;
+     if(vRoadPaint.w>.5&&md>0.){vec2 q=vRoadPaint.xy;float w=vRoadPaint.w,lane=abs(abs(q.x)-w*.45);rc*=1.+.07*(1.-smoothstep(.25,.7,abs(lane-.75)))*md;rc*=1.-.42*(1.-smoothstep(.0,1.1,w-abs(q.x)))*(.35+.65*rdN(q*vec2(2.,.5)))*md;rc*=1.-.13*(1.-smoothstep(.1,.55,lane))*(.5+rdN(q*vec2(1.,.15)))*md;
+      vec2 cell=floor(vec2(q.x/2.6+40.,q.y/7.)),f=vec2(fract(q.x/2.6+40.),fract(q.y/7.));float pick=rdH(cell+3.3);if(pick>.78){vec2 a=vec2(.1+.2*rdH(cell),.12+.25*rdH(cell+5.)),b=vec2(.7+.25*rdH(cell+8.),.55+.4*rdH(cell+11.));vec2 e2=min(f-a,b-f)*vec2(2.6,7.);float e=min(e2.x,e2.y);if(e>0.)rc*=mix(1.,pick>.9?.62:1.34,md);rc*=1.-(.5-.28*uScan)*(1.-smoothstep(.02,.055,abs(e)))*md;}
       vec2 mc=vec2(floor(q.y/31.),7.);float mx=(rdH(mc)-.5)*w,my=(floor(q.y/31.)+.2+.6*rdH(mc+2.))*31.,mr=length(q-vec2(mx,my));if(mr<.42){float tread=step(.5,fract(q.x*9.))*step(.5,fract(q.y*9.));rc=vec3(.062,.06,.058)*(1.+.7*tread*nr);if(mr>.36)rc*=.55;}}
      vec2 wv=streetXZ*vec2(1.,1.)+(vec2(rdN(streetXZ*2.3),rdN(streetXZ*2.3+17.))-.5)*.8+(vec2(rdN(streetXZ*7.),rdN(streetXZ*7.+31.))-.5)*.22;vec2 wc=floor(wv/2.3),wf=wv/2.3-wc;float d1=9.,d2=9.;for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){vec2 o=vec2(float(i),float(j)),cp=o+vec2(rdH(wc+o),rdH(wc+o+47.))-wf;float dd=dot(cp,cp);if(dd<d1){d2=d1;d1=dd;}else if(dd<d2)d2=dd;} // cracked into plates, only where the surface is tired
      float ed=sqrt(d2)-sqrt(d1),tired=smoothstep(.48,.66,rdN(streetXZ*.11+3.)*.65+rdN(streetXZ*.5)*.35);rc*=1.-(.5-.24*uScan)*(1.-smoothstep(.004,.014+px*.4,ed))*tired*nr*(1.-uScan*.6*step(.5,rdH(wc+3.)));rc*=mix(vec3(.94,.90,.84),vec3(.70,.675,.64),uScan)*(1.-.10*smoothstep(.6,.85,rdN(streetXZ*2.6+90.)*.7+rdN(streetXZ*9.)*.3)*md);diffuseColor.rgb=rc;}

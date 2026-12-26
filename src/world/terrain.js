@@ -256,6 +256,18 @@ export class Terrain {
     return a+b<=1?y(q)*(1-a-b)+y(q+1)*a+y(q+N)*b:y(q+N+1)*(a+b-1)+y(q+N)*(1-a)+y(q+1)*(1-b);
   }
   surfaceAt(x,z){return this._meshHeight(x,z,0)??this.groundAt(x,z);}
+  /** How much of the drawn picture is sea here, 0 to 1: the surveyed coast where there is one, else the terrain's own water paint. */
+  seaPaintAt(x,z){
+    const u=this.coast?.water.uniforms;
+    if(u?.uCoastEnabled.value>.5){const read=(m,r)=>{const a=(x-r.x)*r.z,b=(z-r.y)*r.w,t=m.value?.image;if(!t||a<0||b<0||a>=1||b>=1)return null;const X=a*t.width-.5,Y=b*t.height-.5,i=Math.floor(X),j=Math.floor(Y),f=X-i,g=Y-j,P=(q,w)=>t.data[Math.min(t.height-1,Math.max(0,w))*t.width+Math.min(t.width-1,Math.max(0,q))]/255;return (P(i,j)*(1-f)+P(i+1,j)*f)*(1-g)+(P(i,j+1)*(1-f)+P(i+1,j+1)*f)*g;};
+      const v=read(u.uCoastDetail,u.uCoastDetailRect.value)??read(u.uCoastMask,u.uCoastRect.value);if(v!=null)return v;}
+    for(let k=0;k<LEVELS.length;k++){
+      const S=LEVELS[k].size,n=LEVELS[k].n,N=n+1,ix=Math.floor(x/S),iz=Math.floor(z/S),A=this.chunks.get(`${k}:${ix}:${iz}`)?.geometry.attributes.aWater;if(!A)continue;
+      const u2=(x-ix*S)*n/S,v=(z-iz*S)*n/S,i=Math.min(n-1,Math.max(0,Math.floor(u2))),j=Math.min(n-1,Math.max(0,Math.floor(v))),a=u2-i,b=v-j,q=j*N+i,y=(o)=>A.getX(o);
+      return a+b<=1?y(q)*(1-a-b)+y(q+1)*a+y(q+N)*b:y(q+N+1)*(a+b-1)+y(q+N)*(1-a)+y(q+1)*(1-b);
+    }
+    return null;
+  }
   /** Pure decoration follows the displayed LOD instead of floating above it.
    * Physical movement intentionally keeps the finer ground query. */
   scenerySurfaceAt(x,z){for(let k=0;k<LEVELS.length;k++){const y=this._meshHeight(x,z,k);if(y!=null)return y;}return this.groundAt(x,z);}

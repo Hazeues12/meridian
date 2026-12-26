@@ -92,10 +92,10 @@ export class Sky {
     this.dome.position.copy(cameraPos);
     this.sun.position.copy(cameraPos).addScaledVector(this.sunDir, 3000);
     this.sun.target.position.copy(cameraPos);
-    this.sun.intensity = 3.1 * day + 0.25 * (1 - day);
+    this.sun.intensity = 4.9 * day + 0.25 * (1 - day);
     this.sun.color.setRGB(1, 0.95 - 0.25 * dusk, 0.88 - 0.45 * dusk);
     if (day < 0.15) { this.sun.color.set(0x6f86c8); }
-    this.hemi.intensity = 0.25 + 1.0 * day;
+    this.hemi.intensity = 0.25 + 0.72 * day;
     this.scene.fog.color.copy(hor);
     this.scene.fog.density = 1 / (26000 + Math.max(0, alt) * 14);
   }

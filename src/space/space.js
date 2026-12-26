@@ -147,12 +147,13 @@ export class Space {
     if (this.target && !inp.mouseMoved && !inp.turn) this._steer(dt, P); // the map's "fly to" points you at it
     let near = this._nearest(P);
     // move with the world you are near: it carries you along its orbit (and its spin, when you stand on it)
-    if (this._ref && this._ref.id === near.id && near.s < 60) {
-      this.pos = add(this.pos, sub(P[near.id], this._ref.p));
-      if (this.grounded === near.id) { const rel = V(...sub(this.pos, P[near.id])), m0 = this._bodyMatrix(near.id, jd), m1 = this._bodyMatrix(near.id, jd + dt / 86400); rel.applyMatrix4(m0.invert()).applyMatrix4(m1); this.pos = add(P[near.id], [rel.x, rel.y, rel.z]); } // ride along as the world turns (or as a locked moon swings round its planet)
+    // The world of the last frame carries you first: ask which is nearest only after that, or a world that moved on would leave you behind in mid-jump.
+    const ref = this._ref; if (ref && P[ref.id] && (ref.s < 60 || near.id === ref.id && near.s < 60)) {
+      this.pos = add(this.pos, sub(P[ref.id], ref.p));
+      if (ref.low) { const c = P[ref.id], rel = V(...sub(this.pos, c)), m0 = this._bodyMatrix(ref.id, ref.jd), m1 = this._bodyMatrix(ref.id, jd); rel.applyMatrix4(m0.invert()).applyMatrix4(m1); this.pos = add(c, [rel.x, rel.y, rel.z]); } // on the ground, or in a jump just over it, you turn with the world (or swing round with a locked moon)
       near = this._nearest(P);
     }
-    this._ref = { id: near.id, p: P[near.id].slice() };
+    this._ref = { id: near.id, p: P[near.id].slice(), s: near.s, jd, low: this.grounded === near.id || near.d < BODIES[near.id].r + 0.2 };
     const b = BODIES[near.id], up = unit(sub(this.pos, P[near.id])), r = near.d;
     // keep "up" pointing away from the nearest world when close, so its surface is the floor
     if (r < b.r * 4) { const vu = V(...up).applyQuaternion(this.q), want = new THREE.Quaternion().setFromUnitVectors(vu, V(0, 1, 0)); this.q.premultiply(new THREE.Quaternion().slerp(want, Math.min(1, dt * (r < b.r * 1.5 ? 4 : 1)))); }
@@ -166,6 +167,7 @@ export class Space {
     const thrusting = (inp.throttle || 0) || (inp.strafe || 0) || (inp.lift || 0), k = 1 - Math.exp(-(thrusting ? 2.2 : inp.brake ? 4 : 0.05) * dt);
     this.vel = add(this.vel, scale(sub(want, this.vel), k));
     if (r < b.r * 6 && near.id !== 'sun') this.vel = add(this.vel, scale(up, -b.g / 1000 * Math.pow(b.r / r, 2) * dt)); // the world's real gravity
+    if (ROCKY.has(near.id) && near.id !== 'earth') { const most = Math.max(0.02, alt * 4), v = len(this.vel); if (v > most) this.vel = scale(this.vel, most / v); } // speed bleeds off with height, or you would touch down at orbital speed and skid straight back into space
     const wasGround = this.grounded;
     if (inp.jump && wasGround) this.vel = add(this.vel, scale(up, Math.sqrt(2 * 9.81 * 2.5) / 1000)); // the same push as a 2.5 m jump on Earth: about 15 m on the Moon, 6.6 m on Mars
     this.pos = add(this.pos, scale(this.vel, dt));

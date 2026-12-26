@@ -56,6 +56,14 @@ export function houseHabit(lat, lon) {
 }
 export const habitWalls = (m) => (m === 1 ? woodL ??= dec(WOOD) : stuccoL ??= dec(STUCCO)); let woodL, stuccoL;
 /** 1 in a town built of cut stone, 2 where walls are rendered or limewashed, else 0. */
+// Quarters still built the old way: 1 Japanese timber townhouses, 2 Korean hanok, 3 grey-brick Chinese lanes. The districts are real and well known;
+// which single house in them is old is not recorded here, so low buildings take the look and tall ones do not. [south, west, north, east, kind]
+const OLD_QUARTERS = [
+  [34.9925, 135.7675, 35.0125, 135.787, 1], [35.0265, 135.739, 35.0335, 135.747, 1], [36.570, 136.664, 36.575, 136.670, 1], [36.140, 137.256, 36.147, 137.264, 1], [34.673, 135.826, 34.683, 135.834, 1], [35.907, 139.478, 35.925, 139.489, 1], [35.716, 139.762, 35.730, 139.773, 1], [34.592, 133.768, 34.598, 133.774, 1], [32.742, 129.866, 32.750, 129.882, 1],
+  [37.5785, 126.9795, 37.5875, 126.9895, 2], [37.5715, 126.984, 37.576, 126.9885, 2], [35.8105, 127.147, 35.820, 127.157, 2], [35.828, 129.210, 35.840, 129.222, 2],
+  [39.930, 116.373, 39.950, 116.418, 3], [39.889, 116.386, 39.901, 116.397, 3], [37.194, 112.166, 37.211, 112.190, 3], [26.866, 100.226, 26.883, 100.241, 3], [31.305, 120.620, 31.330, 120.640, 3], [34.255, 108.935, 34.268, 108.948, 3],
+];
+export const oldQuarter = (lat, lon) => (OLD_QUARTERS.find((q) => lat > q[0] && lat < q[2] && lon > q[1] && lon < q[3]) ?? [])[4] ?? 0;
 export const stoneTown = (lat, lon) => (KNOWN.find((q) => q[6] && lat > q[0] && lat < q[2] && lon > q[1] && lon < q[3]) ?? [])[6] ?? 0;
 const known = (lat, lon, k) => KNOWN.find((q) => lat > q[0] && lat < q[2] && lon > q[1] && lon < q[3] && q[k])?.[k];
 function look(kind, FINE, COARSE, lat, lon, reach, last) {

@@ -4,6 +4,7 @@ import { WaterLens } from './water-lens.js';
 import { TOUCH } from '../core/device.js';
 import * as THREE from 'three';
 import { Post } from './post.js';
+import { StreetMirror } from './mirror.js';
 
 // The film curve, printed a little richer: deeper shadows and truer colour than the flat default.
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('// Apply AgX look', '{ color = pow(max(color, vec3(0.)), vec3(1.42)); float l_ = dot(color, vec3(.2126, .7152, .0722)); color = l_ + 1.22 * (color - l_); }\n\t// Apply AgX look');
@@ -11,13 +12,13 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
 export const QUALITY = [
   { name: 'Low', shadows: 0, ratio: TOUCH ? 1.4 : 1, bloom: false },
   { name: 'Medium', shadows: 1024, shadowR: 260, ratio: 1.25, bloom: false },
-  { name: 'High', shadows: 2048, shadowR: 420, ratio: 2, bloom: true },
+  { name: 'High', shadows: 4096, shadowR: 420, ratio: 2, bloom: true },
 ];
 
 export class Renderer {
   constructor(renderer, scene, camera, sky, level) {
     Object.assign(this, { renderer, scene, camera, sky });
-    renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 2.3; // rolls bright colours off the way film does, so brick stays brick and sky does not turn to paint
+    renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.85; // rolls bright colours off the way film does, so brick stays brick and sky does not turn to paint
     this.envTargets = []; // materials that should reflect the sky (car paint and glass); never scene.environment, which would wash out every building
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.envScene = new THREE.Scene();
@@ -28,7 +29,7 @@ export class Renderer {
     this.waterLens=new WaterLens();
     // Reflections are not necessary for the initial playable view. Defer
     // the first expensive GPU environment bake until the world has rendered.
-    this.envT = 5; this.env = null;
+    this.envT = 5; this.env = null; this.expo = 1.85;
     this.set(level);
   }
 
@@ -49,8 +50,9 @@ export class Renderer {
     if (shadows) {
       sun.shadow.mapSize.set(q.shadows, q.shadows); sun.shadow.map?.dispose(); sun.shadow.map = null;
       const c = sun.shadow.camera; c.left = c.bottom = -q.shadowR; c.right = c.top = q.shadowR; c.near = 10; c.far = 6000; c.updateProjectionMatrix();
-      sun.shadow.bias = -0.0009; sun.shadow.normalBias = 1.1; sun.shadow.intensity = 0.82; // some light always bounces in
+      sun.shadow.bias = -0.0009; sun.shadow.normalBias = 1.1; sun.shadow.intensity = 0.97; // the sky and the walls around light what the sun does not
     }
+    if (level === 0 && this.mirror) { this.mirror.dispose(); this.mirror = null; } else if (level > 0 && !this.mirror) { this.mirror = new StreetMirror(r, this.scene); this.mirror.hide = this.mirrorHide ?? []; }
     if (level > 0 && !this.post) this.post = new Post(r, { bloom: q.bloom });
   }
 
@@ -65,21 +67,32 @@ export class Renderer {
       sun.target.position.set(x, hy, z); sun.position.set(x + this.sky.sunDir.x * 3000, hy + this.sky.sunDir.y * 3000, z + this.sky.sunDir.z * 3000);
       sun.target.updateMatrixWorld();
     }
+    // The eye opens in the shade and closes in the sun: `lit` says whether the sun reaches the hero.
+    this.expo += ((this.level > 0 ? 1.85 : 1.95) * (1 + 0.42 * (1 - (this.lit ?? 1)) * Math.max(0, Math.min(1, this.sky.sunDir.y * 6))) * (1 - 0.24 * Math.max(0, Math.min(1, ((this.high ?? 0) - 120) / 700)) /* a sunlit city seen from above is bright: the eye closes */) - this.expo) * Math.min(1, dt * 1.6); this.renderer.toneMappingExposure = this.expo;
     this.envT += dt;
-    if (this.level>0&&this.envT > 8) {
+    if (this.mirror && this.mirrorOn !== false) this.mirrorDue = [hx, hy + 1.6, hz];
+    if (this.level>0&&this.envT > 8&&!this.mirror?.live) {
       this.envT = 0; const u = this.sky.uniforms;
       this.envMat.uniforms.top.value.copy(u.uZenith.value); this.envMat.uniforms.hor.value.copy(u.uHorizon.value);
       const old = this.env; this.env = this.pmrem.fromScene(this.envScene, 0, 1, 100); for (const m of this.envTargets) { m.envMap = this.env.texture; m.needsUpdate = !old; } old?.dispose();
     }
   }
 
+  /** One side of the street picture, drawn before the frame. Car paint gets a blurred copy of the whole thing. */
+  _mirror() {
+    const p = this.mirrorDue; if (!this.mirror || !p) return; const now = performance.now(), dt = Math.min(1, (now - (this.mirrorT ?? now)) / 1000); this.mirrorT = now;
+    if (!this.mirror.step(dt, p[0], p[1], p[2], (this.speed ?? 0) > 90)) return;
+    const old = this.env; this.env = this.pmrem.fromCubemap(this.mirror.texture); for (const m of this.envTargets) { m.envMap = this.env.texture; m.needsUpdate = !old; } old?.dispose();
+  }
+
   render(night) {
+    this._mirror();
     // Zero-instance leaf batches must not trigger shader/program setup.
     // Restore visibility immediately so game state and later spawns are untouched.
     const empty=this.emptyBatches??=[];empty.length=0;
     this.scene.traverseVisible(o=>{if(o.isInstancedMesh&&o.count===0&&!o.children.length){empty.push(o);o.visible=false;}});
     try{
-    if (this.post) this.post.render(this.scene, this.camera, { sunDir: this.sky.sunDir, day: Math.max(0, Math.min(1, this.sky.sunDir.y * 5 + 0.25)), night, speed: this.speed ?? 0, clear: this.clear ?? 1, shocks: this.shocks }); else this.renderer.render(this.scene, this.camera);
+    if (this.post) this.post.render(this.scene, this.camera, { sunDir: this.sky.sunDir, day: Math.max(0, Math.min(1, this.sky.sunDir.y * 5 + 0.25)), night, speed: this.speed ?? 0, air: this.air ?? 1, wet: this.wet ?? 0, haze: this.scene.fog?.color, clear: this.clear ?? 1, shocks: this.shocks }); else this.renderer.render(this.scene, this.camera);
     this.waterLens.render(this.renderer,this.camera,this.waterTransition);
     }finally{for(const o of empty)o.visible=true;empty.length=0;}
   }
