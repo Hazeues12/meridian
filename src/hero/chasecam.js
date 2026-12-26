@@ -13,7 +13,7 @@ export class ChaseCamera {
     this.through = -1; this.throughT = 0;
     this.pull = 1;           // 0..1 share of the wanted distance the camera may use (shrinks when a building is in the way)
   }
-  reset() { this.ready = false; this.pull = 1; this.submersion=0; }
+  reset() { this.easeT = 0; this.ready = false; this.pull = 1; this.submersion=0; }
 
   /** hero: flight state; aim: {yaw,pitch}; env: {groundAt, buildings, buildingsActive}. */
   update(dt, hero, aim, env) {
@@ -31,7 +31,7 @@ export class ChaseCamera {
     for (let i = 0; i < 3; i++) this.off[i] += (want[i] - this.off[i]) * k;
     const hx = hero.x, hy = hero.y + 0.4, hz = hero.z;
     // building collision: find how much of the offset is clear, move in quickly, ease back out slowly (no snapping)
-    if ((hero.phasing ?? -1) >= 0) { this.through = hero.phasing; this.throughT = 0.5; } else if ((this.throughT -= dt) <= 0) this.through = -1;
+    if ((hero.phasing ?? -1) >= 0) { this.through = hero.phasing; this.throughT = 0.5; } else if ((this.throughT -= dt) <= 0) { if (this.through >= 0) this.easeT = 0.2; this.through = -1; }
     let clear = 1;
     this.hit = false;
     if (env.buildingsActive && env.buildings) {
@@ -40,7 +40,10 @@ export class ChaseCamera {
     }
     this.pull += (clear - this.pull) * (1 - Math.exp(-(clear < this.pull ? 25 : 2.5) * dt));
     // Ease out after clearing a wall, but never ease through the wall itself.
-    const safePull=Math.min(clear,this.pull);
+    let safePull=Math.min(clear,this.pull);
+    // The building just flown through counts as a wall again: come in over a few frames, not in one.
+    if((this.easeT=(this.easeT??0)-dt)>0)safePull=Math.max(safePull,(this.lastPull??safePull)-75*dt/Math.max(1,Math.hypot(...this.off)));
+    this.lastPull=safePull;
     let cx = hx + this.off[0] * safePull, cy = hy + this.off[1] * safePull + (1-safePull)*.8, cz = hz + this.off[2] * safePull;
     const w0=waterColumn(env,hx,hz);
     const d=w0?w0.surface-hero.y:-100;
