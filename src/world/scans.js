@@ -22,6 +22,7 @@ export class Scans {
   ease(tier) { SCAN.uScan.value = this.px && tier < 2 ? 1 : 0; }
   constructor(renderer) { this.r = renderer; this.px = 0; }
   async load(px) {
+    if (this.small) px = 512; // this copy carries only the small set
     if (this.px >= px || this.busy) return; if (location.protocol === 'file:') { this.failed = 'opened as a file'; return; } this.busy = true; const n = SCANS.length;
     try {
       const out = {}; for (const k of ['a', 'n']) {
@@ -32,6 +33,6 @@ export class Scans {
         out[k] = t; }
       for (const [u, k] of [['uScA', 'a'], ['uScN', 'n']]) { this.r.initTexture(out[k]); const old = SCAN[u].value; SCAN[u].value = out[k]; old.dispose(); await new Promise((r) => setTimeout(r, 30)); }
       SCAN.uScan.value = 1; this.px = px;
-    } catch (e) { this.failed = String(e); } this.busy = false; // no scans reachable: the drawn patterns stay
+    } catch (e) { if (px > 512) this.small = true; else this.failed = String(e); } this.busy = false; // no scans reachable: the drawn patterns stay
   }
 }
