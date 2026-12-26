@@ -1,3 +1,5 @@
+import './core/fast-math.js';
+import { Screen, reversedDepth } from './core/depth.js';
 import { CityShade } from './world/shade.js';
 import {prepareCoreCache} from './offline/install.js';
 import {PerfReport} from './core/perf-report.js';
@@ -208,7 +210,8 @@ export class Game {
     this.frame = this._anchorFrame(state.hero.lat, state.hero.lon);
 
     onProgress('Starting renderer…');
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !LOW_POWER, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !LOW_POWER && !reversedDepth(), logarithmicDepthBuffer: !reversedDepth(), reversedDepthBuffer: reversedDepth(), powerPreference: 'high-performance' });
+    this.screen = this.renderer.screen = new Screen(this.renderer, LOW_POWER ? 0 : 4);
     this.renderer.setPixelRatio(1);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(70, 1, 1, 6e6);
@@ -641,7 +644,7 @@ export class Game {
       const j=this._roadJob;
       if(j.frame!==this.frame||Math.hypot(fs.x-j.x,fs.z-j.z)>1600||j.snapshot.some(r=>this.stream.recs.get(r.key)?.tile?.arrays.r_v!==r.tile.arrays.r_v)){this._roadJob=null;a.n=-1;}
       else{
-        const until=performance.now()+3;
+        const until=performance.now()+(j.sameFrame?3:10);
         do{const r=j.gen.next();if(r.done){this._roadJob=null;this._installTraffic(r.value,j.moved,j.sameFrame);return;}}while(performance.now()<until);
         return;
       }
@@ -652,12 +655,10 @@ export class Game {
     if(!(moved||grew)||(busy&&!moved)||performance.now()-a.t<(PC_FAST?2600:1500))return;
     const sameFrame=a.frame===this.frame;
     Object.assign(a,{x:fs.x,z:fs.z,n:near.length,t:performance.now(),frame:this.frame});
-    if(PC_FAST){
+    { // the new network is joined up a little each frame, on every device: in one go it froze the game for a moment at every new district
       const snapshot=near.map(r=>({key:r.key,tile:{...r.tile,arrays:{...r.tile.arrays}},b:r.b}));
       this._roadJob={frame:this.frame,x:fs.x,z:fs.z,moved,sameFrame,snapshot,gen:this._prepareTraffic(snapshot)};
-      return;
     }
-    this._installTraffic(this._newTraffic(mergeRoads(near,r=>this.city.recs.get(r.key)?.roadY)),moved,sameFrame);
   }
   _installTraffic(next,moved,sameFrame){
     const fs=this.fs;
@@ -675,8 +676,7 @@ export class Game {
   /** Real vehicle counts and pedestrian weights from resident density, mapped foot access and building floor area. */
   _applyData(T){
     const gen=this._applyDataSteps(T);
-    if(PC_FAST)this._trafficDataJob={T,frame:this.frame,gen};
-    else for(const _ of gen){}
+    this._trafficDataJob={T,frame:this.frame,gen};
   }
   _advanceTrafficData(){
     const j=this._trafficDataJob;if(!j)return;

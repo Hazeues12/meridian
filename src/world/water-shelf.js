@@ -264,13 +264,18 @@ export class WaterShelf {
   const ix=Math.floor((x-this.x0)/this.step),iz=Math.floor((z-this.z0)/this.step);
   return ix>=0&&iz>=0&&ix<this.n&&iz<this.n&&!!this.mask.image.data[(iz*this.n+ix)*4];
  }
+ /** The water around the camera, laid out again. The first time at once; after that a little each frame, and shown when whole. */
  _rebuild(env,cx,cz){
+  if(!this.active){this.job=null;for(const _ of this._laying(env,cx,cz));return;}
+  this.job??=this._laying(env,cx,cz);
+ }
+ _lay(ms=1.6){const end=performance.now()+ms;let r;do r=this.job.next();while(!r.done&&performance.now()<end);if(r.done)this.job=null;}
+ *_laying(env,cx,cz){
   const n=this.n,N=n+1,x0=cx-this.span/2,z0=cz-this.span/2;
-  this.x0=x0;this.z0=z0;
   const M=this.mask.image.data, g=this.surface.geometry,b=this.bed.geometry, pts=[];
   const P=g.attributes.position,B=b.attributes.position,A=g.attributes.aBedType,H=b.attributes.aBedType;
   let center=null,nearest=Infinity;
-  for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
+  for(let j=0;j<=n;j++){if(j%3===2)yield;for(let i=0;i<=n;i++){
    const x=x0+i*this.step,z=z0+j*this.step,w=waterColumn(env,x,z),k=j*N+i;
    const col=w&&w.surface-w.bed>.04?w:null;
    pts[k]=col;
@@ -281,8 +286,9 @@ export class WaterShelf {
    const depth=col.surface-col.bed;
    P.setXYZ(k,x,col.surface+.047,z);B.setXYZ(k,x,col.bed+.052,z);
    const factor=shelfShoal(depth);A.setXYZ(k,depth,TYPE[col.type]??2,factor);H.setXYZ(k,depth,TYPE[col.type]??2,factor);
-  }
-  this._swash(env,x0,z0,pts);
+  }}
+  yield* this._swash(env,x0,z0,pts);yield;
+  this.x0=x0;this.z0=z0;
   const idx=g.index.array;let q=0;
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
    const v=j*N+i,s=(j*n+i)*4,valid=shelfCell(pts[v],pts[v+1],pts[v+N],pts[v+N+1]);
@@ -313,17 +319,17 @@ export class WaterShelf {
   this.water.uniforms.uShelfBox.value.set(x0,z0,1/this.span,this.active?1:0);
  }
  /** The strip of beach the waves run up: the ground itself, a hand's breadth higher, from a few metres in the water to 15 m up the sand. */
- _swash(env,x0,z0,pts){
+ *_swash(env,x0,z0,pts){
   const N=this.n+1,W=this.wet,G=this.swash.geometry,P=G.attributes.position,S=G.attributes.aShore,F=this.surface.geometry.attributes.aShore;let level=null;
   for(const c of pts)if(c?.type==='sea'){level=c.surface;break;}
   if(level===null){this.swash.visible=false;F.array.fill(64);F.needsUpdate=true;return;}
   const land=env.drawnAt??env.groundAt,y=new Float32Array(N*N);
   // The waterline is the one you see: the painted coast, with the corners of its 25 m triangles rounded off.
   const paint=new Float32Array(N*N),tmp=new Float32Array(N*N);let any=false;
-  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const k=j*N+i,v=env.seaPaintAt?.(x0+i*this.step,z0+j*this.step);paint[k]=v??(pts[k]?1:0);if(paint[k]<.6)any=true;}
+  for(let j=0;j<N;j++){if(j%4===3)yield;for(let i=0;i<N;i++){const k=j*N+i,v=env.seaPaintAt?.(x0+i*this.step,z0+j*this.step);paint[k]=v??(pts[k]?1:0);if(paint[k]<.6)any=true;}}yield;
   if(any)for(let pass=0;pass<4;pass++){const H=pass%2===0;for(let j=0;j<N;j++)for(let i=0;i<N;i++){let a=0,n=0;for(let o=-3;o<=3;o++){const u=H?i+o:i,v=H?j:j+o;if(u<0||v<0||u>=N||v>=N)continue;a+=paint[v*N+u];n++;}tmp[j*N+i]=a/n;}paint.set(tmp);}
-  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const k=j*N+i,seen=land(x0+i*this.step,z0+j*this.step);W[k]=paint[k]-.58||-1e-4;y[k]=Math.max(level,seen);if(W[k]<0)pts[k]=null;}
-  const d=shoreDistance(W,N,this.step);let q=0;const I=G.index.array;
+  yield;for(let j=0;j<N;j++){if(j%4===3)yield;for(let i=0;i<N;i++){const k=j*N+i,seen=land(x0+i*this.step,z0+j*this.step);W[k]=paint[k]-.58||-1e-4;y[k]=Math.max(level,seen);if(W[k]<0)pts[k]=null;}}
+  yield;const d=shoreDistance(W,N,this.step);yield;let q=0;const I=G.index.array;
   for(let k=0;k<N*N;k++){P.setXYZ(k,x0+(k%N)*this.step,Math.max(level,y[k])+.12,z0+Math.floor(k/N)*this.step);S.array[k]=d[k];F.array[k]=W[k]>0?d[k]:.1;}
   for(let j=0;j<this.n;j++)for(let i=0;i<this.n;i++){const v=j*N+i,c=[v,v+1,v+N,v+N+1];if(!c.some((o)=>d[o]>-16&&d[o]<11)||c.some((o)=>y[o]-level>3.2))continue;I[q++]=v;I[q++]=v+N;I[q++]=v+1;I[q++]=v+1;I[q++]=v+N;I[q++]=v+N+1;} // no wash up a sea wall or a cliff
   G.setDrawRange(0,q);G.index.needsUpdate=P.needsUpdate=S.needsUpdate=F.needsUpdate=true;this.swash.visible=q>0;
@@ -345,7 +351,7 @@ export class WaterShelf {
  update(dt,cam,fs,hero,env){
   this.t+=dt;
   const w=waterColumn(env,cam.x,cam.z),state=waterColumn(env,fs.x,fs.z),surf=w?.surface??state?.surface??cam.y;
-  if(cam.y-surf>105||surf-cam.y>53||fs.hSpeed>265){this.world.visible=false;this.active=false;this.water.uniforms.uShelfBox.value.w=0;this.key='';return;}
+  if(cam.y-surf>105||surf-cam.y>53||fs.hSpeed>265){this.world.visible=false;this.active=false;this.job=null;this.water.uniforms.uShelfBox.value.w=0;this.key='';return;}
   const stride=19,cx=Math.round(cam.x/stride)*stride,cz=Math.round(cam.z/stride)*stride,key=cx+':'+cz;
   if(key!==this.key||this.t>=(this.after??0)){
    this.key=key;this.after=this.t+((w||state)?0.56:1.1);
@@ -354,8 +360,9 @@ export class WaterShelf {
     around=waterColumn(env,cx+dx,cz+dz);if(around)break;
    }
    if(around&&Math.abs(cam.y-around.surface)<110)this._rebuild(env,cx,cz);
-   else {this.active=false;this.water.uniforms.uShelfBox.value.w=0;}
+   else {this.active=false;this.job=null;this.water.uniforms.uShelfBox.value.w=0;}
   }
+  if(this.job)this._lay();
   this.world.visible=this.active;
   if(!this.active){this.fishOn=0;return;}
   const col=w??state??this.center, type=col.type,palette=waterPalette(hero.lat,hero.lon,type),h=localDiveFauna(hero.lat,hero.lon,type);

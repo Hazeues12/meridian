@@ -43,27 +43,20 @@ export function clipRing(ring, x0, z0, x1, z1) {
 }
 
 /** Split triangles (6 floats each) at their longest edge until every edge <= maxEdge. */
-export function tessellate(tris, maxEdge) {
-  const out = [];
-  const stack = [];
-  for (let i = 0; i < tris.length; i += 6) stack.push([tris[i], tris[i + 1], tris[i + 2], tris[i + 3], tris[i + 4], tris[i + 5]]);
-  const m2 = maxEdge * maxEdge;
-  while (stack.length) {
-    const t = stack.pop();
-    const e = [
-      (t[2] - t[0]) ** 2 + (t[3] - t[1]) ** 2,
-      (t[4] - t[2]) ** 2 + (t[5] - t[3]) ** 2,
-      (t[0] - t[4]) ** 2 + (t[1] - t[5]) ** 2,
-    ];
-    const k = e[0] >= e[1] && e[0] >= e[2] ? 0 : e[1] >= e[2] ? 1 : 2;
-    if (e[k] <= m2) { out.push(...t); continue; }
-    // longest edge is between vertex k and k+1; apex is k+2
-    const a = k, b = (k + 1) % 3, c = (k + 2) % 3;
-    const ax = t[2 * a], az = t[2 * a + 1], bx = t[2 * b], bz = t[2 * b + 1], cx = t[2 * c], cz = t[2 * c + 1];
-    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
-    stack.push([ax, az, mx, mz, cx, cz], [mx, mz, bx, bz, cx, cz]);
+export function tessellate(tris, maxEdge) { const s = tessellateSteps(tris, maxEdge); let r; do r = s.next(); while (!r.done); return r.value; }
+/** Halve the longest edge until none is longer than maxEdge. Pauses now and then, for lakes the size of a county. */
+export function* tessellateSteps(tris, maxEdge) {
+  const m2 = maxEdge * maxEdge, S = Array.from(tris); let out = new Float32Array(Math.max(1024, tris.length * 4)), n = 0, tick = 0;
+  while (S.length) {
+    if (++tick % 3000 === 0) yield;
+    const cz = S.pop(), cx = S.pop(), bz = S.pop(), bx = S.pop(), az = S.pop(), ax = S.pop(), p = (bx - ax) ** 2 + (bz - az) ** 2, q = (cx - bx) ** 2 + (cz - bz) ** 2, r = (ax - cx) ** 2 + (az - cz) ** 2;
+    if (p >= q && p >= r) { if (p > m2) { const x = (ax + bx) / 2, z = (az + bz) / 2; S.push(ax, az, x, z, cx, cz, x, z, bx, bz, cx, cz); continue; } }
+    else if (q >= r) { if (q > m2) { const x = (bx + cx) / 2, z = (bz + cz) / 2; S.push(bx, bz, x, z, ax, az, x, z, cx, cz, ax, az); continue; } }
+    else if (r > m2) { const x = (cx + ax) / 2, z = (cz + az) / 2; S.push(cx, cz, x, z, bx, bz, x, z, ax, az, bx, bz); continue; }
+    if (n + 6 > out.length) { const o = out; out = new Float32Array(o.length * 2); out.set(o); }
+    out[n++] = ax; out[n++] = az; out[n++] = bx; out[n++] = bz; out[n++] = cx; out[n++] = cz;
   }
-  return Float32Array.from(out);
+  return out.slice(0, n);
 }
 
 // ---------- buildings ----------
@@ -159,11 +152,11 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const usSouth = ll && ll.lat >= 24 && ll.lat <= 31.5 && ll.lon >= -115 && ll.lon <= -80;
     const roofs = local?.roofs ?? (usSouth && hash(seed) < .6 ? TILE : LOCAL_ROOFS ?? SHINGLE);
     const roofColor = trad?[[62,64,68],[70,71,74],[56,58,62],[78,80,84]][Math.floor(hash(seed+7)*4)]:mappedRoofColor??(taggedRoof&&!plan?[137,135,130]:roofs[Math.floor(hash(seed+7)*roofs.length)]);
-    const front=index.fronts?.get(i),rseed=front&&frame?(q=>rowSeed(q.lat,q.lon))(frame.toLL(xMid,zMid)):0,lay=front&&frame&&style!==1&&!glassTower(front,top-index.base[i])?rowPlan(front,top-(index.base?.[i]??bot),rseed):null,by=index.minh?.[i]>0?bot:index.base?.[i]??bot,bhh=top-by;
+    const front=index.fronts?.get(i),rseed=front&&frame?(q=>rowSeed(q.lat,q.lon))(frame.toLL(xMid,zMid)):0,lay=front&&frame&&style!==1&&material!==6&&!glassTower(front,top-index.base[i])?rowPlan(front,top-(index.base?.[i]??bot),rseed):null,by=index.minh?.[i]>0?bot:index.base?.[i]??bot,bhh=top-by;
     const ex=index.exact?.get(i);
     if(ex){ // the surveyed shape as it is: walls in the building's colour, sloping roofs in the local roofing, flat ones left to the shader
       const own=index.col[i]||sourceLinearColor(arch?.[3]),wc=lay&&!own?toLinear(rowColour(lay)):wallColour(index,i,originalId,height,arch,local,seed,WALLS),base=index.base[i],deep=Math.min(0,index.bot[i]-base);
-      for(const p of ex.parts){const T=p.tri,home=p.use===1||(!p.use&&p.h<11),fs=(p.use===6?1:home?2:0)+material*.01,lp=front&&frame&&p.use!==6&&!glassTower(front,p.h)?rowPlan(front,p.h,rseed):null,plan2=p.use!==6&&(lp||p.h<55)?wallsOf(T):null;for(let t=0;t<T.length;t+=9){const W=plan2&&plan2.of[t/9]>=0?plan2.walls[plan2.of[t/9]]:null;
+      for(const p of ex.parts){const T=p.tri,home=p.use===1||(!p.use&&p.h<11),fs=(p.use===6?1:home?2:0)+material*.01,lp=front&&frame&&p.use!==6&&material!==6&&!glassTower(front,p.h)?rowPlan(front,p.h,rseed):null,plan2=p.use!==6&&(lp||p.h<55)?wallsOf(T):null;for(let t=0;t<T.length;t+=9){const W=plan2&&plan2.of[t/9]>=0?plan2.walls[plan2.of[t/9]]:null;
         const ux=T[t+3]-T[t],uy=T[t+4]-T[t+1],uz=T[t+5]-T[t+2],vx=T[t+6]-T[t],vy=T[t+7]-T[t+1],vz=T[t+8]-T[t+2],nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,up=ny/(Math.hypot(nx,ny,nz)||1),roof=up>.35,rgb=roof&&up<.985&&p.h<(LOCAL_ROOFS?40:26)?roofColor:wc;
         for(let q=0;q<9;q+=3){const v=nv++,y=T[t+q+1];pos.set([p.x+T[t+q]-cx,base+(y<.05?deep:y),p.z+T[t+q+2]-cz],v*3);col.set(rgb,v*3);bh.set([base,p.h,fs],v*3);if(W)wl.set([Math.max(0,Math.min(65535,Math.round((-W.nz*T[t+q]+W.nx*T[t+q+2]-W.u0)*50))),Math.min(65535,Math.round(W.L*50)),lp?lp.code:7,lp?lp.look:0],v*4);else if(lp)wl.set([65535,0,0,0],v*4);idx[ni++]=v;}}}
       ranges[2*k]=start;ranges[2*k+1]=ni-start;continue;
@@ -434,11 +427,13 @@ function polyOf(vs, v) { // binary search: polyline containing global vertex v
 /** Rounded joined road surfaces. At-grade vertices follow the terrain's actual triangles. */
 // Reuse the same deterministic sort for every road strip of a tile.
 export function orderedRoadSegments(arrays,segs){return segs.slice().sort((a,b)=>ROAD_DRAW_ORDER.indexOf(arrays.r_class[polyOf(arrays.r_vstart,b)])-ROAD_DRAW_ORDER.indexOf(arrays.r_class[polyOf(arrays.r_vstart,a)]));}
-export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, surfaceStep=0, bounds=null, bridgeBedAt=null, noPier=null, yellowCenter=false, countryId=0,ordered=null }){
+/** All at once. The game itself takes ribbonSteps a little at a time, so that a dense block never holds up a frame. */
+export function buildRibbons(...a) { const g = ribbonSteps(...a); for (;;) { const r = g.next(); if (r.done) return r.value; } }
+export function* ribbonSteps(arrays, segs, { cx, cz, groundAt, roadY, detail=0, surfaceStep=0, bounds=null, bridgeBedAt=null, noPier=null, yellowCenter=false, shared=null, countryId=0,ordered=null }){
  const {r_class:cls,r_flag:flag,r_vstart:vs,r_v:rv}=arrays, pos=[],col=[],idx=[],paint=[],deckPos=[],deckCol=[],deckIdx=[];
  const at=(v)=>[rv[v*2],rv[v*2+1]], diff=(a,b)=>[b[0]-a[0],b[1]-a[1]];
  const dir=(a,b)=>{const d=diff(a,b),l=Math.hypot(...d);return l>.045?d.map(x=>x/l):null;};
- const terrain=surfaceStep?planarGround(surfaceStep,groundAt):groundAt;
+ const terrain=shared??(surfaceStep?planarGround(surfaceStep,groundAt):groundAt);let built=0;
  const pts=new Map(), endpoints=new Map(), bridgeTips=new Map(), supports=new Set(),piers=[];
  const key=(x,z)=>Math.round(x*20)+','+Math.round(z*20);
  function vertex(p,y,rgb,P=pos,C=col){const k=P.length/3;P.push(p[0]-cx,y,p[1]-cz);C.push(...rgb);return k;}
@@ -499,6 +494,7 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
   // strip more than 24 m away (max modeled half-width 16 m). Bridge joins and
   // supports keep the entire original geometry path.
   if(bounds&&!bridge&&(Math.max(a[0],b[0])<bounds.x0-24||Math.min(a[0],b[0])>bounds.x1+24||Math.max(a[1],b[1])<bounds.z0-24||Math.min(a[1],b[1])>bounds.z1+24))continue;
+  if(++built%10===0)yield;
   const d=dir(a,b);if(!d)continue;
   const ka=key(...a),kb=key(...b),sig=(ka<kb?ka+'|'+kb:kb+'|'+ka)+'/'+(bridge?1:0)+'/'+(arrays.r_layer?.[p]??0)+(bridge&&roadY?'/'+Math.round((roadY[v]+roadY[v+1])*5)/10:'');
   if(pts.has(sig))continue;pts.set(sig,true);
@@ -579,6 +575,7 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
   }
  }
  for(const {pt,w,c,d} of endpoints.values()){
+  if(++built%24===0)yield;
   const x=pt[0],z=pt[1],onEdge=bounds&&Math.min(x-bounds.x0,bounds.x1-x,z-bounds.z0,bounds.z1-z)<.10;
   const straight=d.length===2&&d[0][0]*d[1][0]+d[0][1]*d[1][1]<-.90;
   if(straight||onEdge)continue;
@@ -613,10 +610,12 @@ export function buildRibbons(arrays, segs, { cx, cz, groundAt, roadY, detail=0, 
 const polyHeight=(flat,wet,lift,ground,x,z)=>flat||wet?.type===WATER.OCEAN?lift:((wet?.surfaceAt?.(x,z))??(Math.max(0,ground())+lift));
 
 /** Clip mapped water and land-use polygons; preserve interior rings. */
-export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, groundAt, lift, maxEdge, flat, waterAt, surfaceStep=0 }) {
+export function buildFlatPolys(...a) { const g = flatPolySteps(...a); for (;;) { const r = g.next(); if (r.done) return r.value; } }
+export function* flatPolySteps(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, groundAt, lift, maxEdge, flat, waterAt, surfaceStep=0, shared=null }) {
+  let built = 0;
   const poly = arrays[prefix + '_poly'], ringS = arrays[prefix + '_ring'], pv = arrays[prefix + '_v'], cls = arrays[prefix + '_cls'];
   const pos = [], col = [], water = waterAt ? [] : null;
-  const terrain=surfaceStep?planarGround(surfaceStep,groundAt):groundAt;
+  const terrain=shared??(surfaceStep?planarGround(surfaceStep,groundAt):groundAt);
   for (const k of ids) {
     const r = poly[k];
     const ring = [];
@@ -633,6 +632,8 @@ export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, gr
       }
       for(let i=0;i<tri.length;i+=3){
        const q=[tri[i],tri[i+1],tri[i+2]].map(v=>[ring[2*v],ring[2*v+1]]);
+       if(Math.max(q[0][0],q[1][0],q[2][0])<=x0||Math.min(q[0][0],q[1][0],q[2][0])>=x1||Math.max(q[0][1],q[1][1],q[2][1])<=z0||Math.min(q[0][1],q[1][1],q[2][1])>=z1)continue;
+       if(++built%12===0)yield;
        surfaceTriangles(rectClip(q,x0,z0,x1,z1),surfaceStep,(...t)=>{for(const [x,z] of t){
         pos.push(x-cx,polyHeight(flat,wet,lift,()=>terrain(x,z),x,z)+(prefix==='p'?.009*Math.min(4,cls[k]):0),z-cz);col.push(...rgb);
         if(water)water.push(wet?.type??2,wet?.flow?.[0]??0,wet?.flow?.[1]??1);
@@ -653,7 +654,7 @@ export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, gr
     const tri = earcut(c, holes, 2);
     const flatTris = new Float32Array(tri.length * 2);
     for (let t = 0; t < tri.length; t++) { flatTris[2 * t] = c[2 * tri[t]]; flatTris[2 * t + 1] = c[2 * tri[t] + 1]; }
-    const tess = flat ? flatTris : tessellate(flatTris, maxEdge);
+    const tess = flat ? flatTris : yield* tessellateSteps(flatTris, maxEdge);
     let wet = null;
     if (waterAt) {
       let wx = 0, wz = 0, minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -665,6 +666,7 @@ export function buildFlatPolys(arrays, prefix, ids, { cx, cz, x0, z0, x1, z1, gr
     }
     const rgb = prefix === 'w' ? WATER_C : PARK_C[cls[k]] || PARK_C[0];
     for (let t = 0; t < tess.length; t += 6) {
+      if (++built % 400 === 0) yield;
       let a = [tess[t], tess[t + 1]], b = [tess[t + 2], tess[t + 3]], d = [tess[t + 4], tess[t + 5]];
       if ((b[1] - a[1]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[1] - a[1]) < 0) { const tmp = b; b = d; d = tmp; }
       for (const q of [a, b, d]) {

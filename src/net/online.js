@@ -1,5 +1,6 @@
 // Other players' heroes in your sky. Off until you switch it on (Menu, Online). Strangers appear with a codename and can only wave; friends share a room code.
 // Positions go out five times a second near someone and every two seconds when you are alone, and are smoothed here from a short delay.
+import { behind } from '../core/depth.js';
 import * as THREE from 'three';
 import { disposeMeshRoots } from '../core/dispose-meshes.js';
 import { Avatar } from '../hero/avatar.js'; import { ARCHETYPE, ensureCharacter } from '../hero/archetypes.js'; import { Beam } from '../fx/beams.js'; import { TOUCH, LOW_POWER } from '../core/device.js'; import { LOCAL } from '../data/localmap.js'; import { CURV } from '../world/terrain.js';
@@ -103,6 +104,6 @@ export class Online {
     }
     if (!p.tag) { p.tag = document.createElement('div'); p.tag.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;text-align:center;padding:2px 7px;border-radius:9px;background:#0a142a99'; this.el.append(p.tag); }
     if (p.sayT > 0) p.sayT -= dt; const hide = g.ui?.open || g.ui?.hudOn === false, far = p.d > 500 ? ` ${p.d > 1000 ? (p.d / 1000).toFixed(1) + ' km' : Math.round(p.d) + ' m'}` : '', text = p.sayT > 0 ? `${p.name}: ${p.say}` : p.name + far; if (p.tag.textContent !== text) p.tag.textContent = text;
-    const c = g.camera, dx = s.x - c.position.x, dz = s.z - c.position.z, v = this.v.set(s.x, y + 1.6 + p.d * 0.012 - (dx * dx + dz * dz) * CURV, s.z).project(c), seen = !hide && v.z < 1 && Math.abs(v.x) < 1.02 && Math.abs(v.y) < 1.02; p.tag.style.transform = seen ? `translate(${((v.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - v.y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,-100%)` : 'translate(-999px,0)';
+    const c = g.camera, dx = s.x - c.position.x, dz = s.z - c.position.z, v = this.v.set(s.x, y + 1.6 + p.d * 0.012 - (dx * dx + dz * dz) * CURV, s.z).project(c), seen = !hide && !behind(c, v) && Math.abs(v.x) < 1.02 && Math.abs(v.y) < 1.02; p.tag.style.transform = seen ? `translate(${((v.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - v.y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,-100%)` : 'translate(-999px,0)';
   }
 }

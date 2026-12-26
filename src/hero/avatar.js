@@ -210,17 +210,16 @@ export class Avatar {
         q[i] = p[i]; q[i + 1] = p[i + 1]; q[i + 2] = p[i + 2];
         p[i] += ox + (fx / m) * H * H; p[i + 1] += oy + (fy / m - 9.81 + wet*8.8) * H * H + fx2 * H * H * 9.81 * 0.5; p[i + 2] += oz + (fz / m) * H * H;
       }
+      const L = C.flat ??= Float64Array.from(C.links.flatMap(([a, b, len, stiff]) => { const wa = a < COLS ? 0 : 1, wb = b < COLS ? 0 : 1, sw = wa + wb || 1; return [a * 3, b * 3, len, stiff * wa / sw, stiff * wb / sw]; }));
       for (let it = 0; it < 4; it++) {
         for (let c = 0; c < COLS; c++) pin(c);
-        for (const [a, b, len, stiff] of C.links) {
-          const ia = a * 3, ib = b * 3; let dx = p[ib] - p[ia], dy = p[ib + 1] - p[ia + 1], dz = p[ib + 2] - p[ia + 2];
-          const d = Math.hypot(dx, dy, dz) || 1e-6, k = ((d - len) / d) * stiff * 0.5; dx *= k; dy *= k; dz *= k;
-          const wa = a < COLS ? 0 : 1, wb = b < COLS ? 0 : 1, sw = wa + wb || 1;
-          p[ia] += (dx * wa * 2) / sw; p[ia + 1] += (dy * wa * 2) / sw; p[ia + 2] += (dz * wa * 2) / sw; p[ib] -= (dx * wb * 2) / sw; p[ib + 1] -= (dy * wb * 2) / sw; p[ib + 2] -= (dz * wb * 2) / sw;
+        for (let l = 0; l < L.length; l += 5) { // [corner a, corner b, rest length, share taken by a, share taken by b]
+          const ia = L[l], ib = L[l + 1], dx = p[ib] - p[ia], dy = p[ib + 1] - p[ia + 1], dz = p[ib + 2] - p[ia + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6, k = (d - L[l + 2]) / d, wa = k * L[l + 3], wb = k * L[l + 4];
+          p[ia] += dx * wa; p[ia + 1] += dy * wa; p[ia + 2] += dz * wa; p[ib] -= dx * wb; p[ib + 1] -= dy * wb; p[ib + 2] -= dz * wb;
         }
         for (let k = COLS; k < N; k++) { // the body: the cape slides over back, hips and legs instead of through them
           const i = k * 3;
-          for (const [bx, by, bz, br] of body) { const dx = p[i] - bx, dy = p[i + 1] - by, dz = p[i + 2] - bz, d = Math.hypot(dx, dy, dz); if (d < br && d > 1e-6) { const f = br / d; p[i] = bx + dx * f; p[i + 1] = by + dy * f; p[i + 2] = bz + dz * f; } }
+          for (let o = 0; o < body.length; o++) { const S = body[o], bx = S[0], by = S[1], bz = S[2], br = S[3], dx = p[i] - bx, dy = p[i + 1] - by, dz = p[i + 2] - bz, dd = dx * dx + dy * dy + dz * dz; if (dd < br * br && dd > 1e-12) { const d = Math.sqrt(dd); const f = br / d; p[i] = bx + dx * f; p[i + 1] = by + dy * f; p[i + 2] = bz + dz * f; } }
           keep(i);
         }
       }

@@ -127,7 +127,7 @@ export class MarineView {
   camera.aspect=aspect||1;camera.updateProjectionMatrix();
   const zoom=this.zoom*(aspect<.8?1.18:1);
   camera.position.set(zoom*Math.sin(this.heading),1.65,zoom*Math.cos(this.heading));camera.lookAt(0,.23,0);
-  if(draw)renderer.render(scene,camera);
+  if(draw){renderer.screen?.begin();renderer.render(scene,camera);renderer.screen?.end();}
  }
  updateSurface(dt,hero,water){
   if(this.active)return;

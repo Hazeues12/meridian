@@ -81,6 +81,9 @@ export function wheelSocketsOf(m){
  const r=m.wheel,wy=r,a=axlesOf(m),zs=1;
  return a.flatMap((z,i)=>[-1,1].map(side=>({x:side*(m.w/2-.125),y:wy,z:(z-m.L/2)*zs,front:i===0,side})));
 }
+const built=new Map();
+/** One set of shapes per model, shared by the traffic and the parked cars. */
+export function carGeometry(m){let g=built.get(m);if(!g)built.set(m,(g=buildCarGeometry(m)));return g;}
 /** The smooth body (carbody.js), its glass, lamps and fittings, four independent wheels, and a light copy for traffic further off. */
 export function buildCarGeometry(m){
  const r=m.wheel,sockets=wheelSocketsOf(m),wy=sockets[0].y,axles=axlesOf(m),B=loftBody(m,axles,wy,0),F=loftBody(m,axles,wy,1),{lay,side,zz}=B;

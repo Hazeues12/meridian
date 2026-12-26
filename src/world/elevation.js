@@ -18,6 +18,16 @@ export function decodeTerrarium(rgba) {
   return out;
 }
 
+/** Surveys from space hold a few false needles: one stood 137 m high on the flat sand of Copacabana. A peak no wider than a couple of cells, with much
+ *  lower ground in a full ring around it, is taken out and the ground carried across. Real rocks are wider than that, or stand among slopes or in the sea. */
+export function pullNeedles(d, n = 256, r = 4, tall = 32) {
+  let out = d, found = 0; for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) { const h = d[y * n + x]; if (h < tall || h < d[y * n + x - 1] || h < d[y * n + x + 1] || h < d[(y - 1) * n + x] || h < d[(y + 1) * n + x]) continue;
+    let lo = 1e9, hi = -1e9, sum = 0, c = 0; for (let k = -r; k <= r && hi < h - tall; k++) for (const [i, j] of [[k, -r], [k, r], [-r, k], [r, k]]) { const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= n || Y >= n) continue; const v = d[Y * n + X]; if (v < lo) lo = v; if (v > hi) hi = v; sum += v; c++; }
+    if (c < 4 * r || h - hi < tall || h - hi < 2 * (hi - Math.max(lo, 0)) || sum / c < 3) continue; let near = 0; for (let k = -2; k <= 2; k++) near = Math.max(near, d[Math.max(0, y - 2) * n + Math.min(n - 1, Math.max(0, x + k))], d[Math.min(n - 1, y + 2) * n + Math.min(n - 1, Math.max(0, x + k))], d[Math.min(n - 1, Math.max(0, y + k)) * n + Math.max(0, x - 2)], d[Math.min(n - 1, Math.max(0, y + k)) * n + Math.min(n - 1, x + 2)]); if (near > h * 0.7) continue; // a mountain is still high two cells out
+    if (out === d) out = d.slice(); found++; const m = Math.max(0.6, sum / c);
+    for (let j = 1 - r; j < r; j++) for (let i = 1 - r; i < r; i++) { const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= n || Y >= n) continue; const q = Y * n + X; if (out[q] > m + 2) out[q] = m; } }
+  return { out, found };
+}
 const slide = (src, n, r, f) => { // running minimum or maximum over (2r+1) x (2r+1)
   const a = new Float32Array(src.length), b = new Float32Array(src.length); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let v = src[y * n + x]; for (let k = Math.max(0, x - r); k <= Math.min(n - 1, x + r); k++) v = f(v, src[y * n + k]); a[y * n + x] = v; }
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let v = a[y * n + x]; for (let k = Math.max(0, y - r); k <= Math.min(n - 1, y + r); k++) v = f(v, a[k * n + x]); b[y * n + x] = v; } return b;
@@ -109,7 +119,7 @@ export class ElevationStream {
     this.tiles.set(key, t); this.inflight++;
     this.loader(z,x,y,t.controller.signal).then((data) => {
       if(t.cancelled)return;
-      t.data = t.raw = data; t.state = 'ready'; this.stats.loaded++; this.offline = false;
+      if (z === 12) data = pullNeedles(data).out; t.data = t.raw = data; t.state = 'ready'; this.stats.loaded++; this.offline = false;
       const B = tileBounds(x, y, z), lonPad=(B.east-B.west)/256;
       const latPad=Math.max(tileBounds(x,y-1,z).north-B.north,B.north-B.south,B.south-tileBounds(x,y+1,z).south)/256;
       this.onTile({west:B.west-lonPad,east:B.east+lonPad,north:B.north+latPad,south:B.south-latPad}, z);

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 export class WaterLens {
  constructor(){
   this.scene=new THREE.Scene();
-  this.camera=new THREE.Camera();
+  this.camera=new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const u=this.u={uWet:{value:0},uFilm:{value:0},uSplash:{value:0},uLine:{value:0},
    uPitch:{value:0},uTime:{value:0},uAspect:{value:1},uTint:{value:new THREE.Color(0x209697)}};
   const mat=new THREE.ShaderMaterial({

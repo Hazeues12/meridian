@@ -20,6 +20,9 @@ const FAITH = () => ({
 });
 const TYPE = { christian: 'christian', muslim: 'muslim', shinto: 'tiers', buddhist: 'tiers', taoist: 'tiers', hindu: 'hindu', jain: 'hindu', jewish: 'dome', sikh: 'dome' };
 
+/** Countries whose fire mains mostly end under an iron lid in the road or pavement; elsewhere a pillar stands at the kerb. By ISO number. */
+const LIDS = new Set([276, 826, 372, 528, 56, 442, 392, 36, 554, 643, 112, 804, 752, 208, 246, 348, 428, 440, 233]);
+export const hydrantKind = (country) => (LIDS.has(country) ? 'lid' : 'pillar');
 export class CivicView {
   constructor(scene, { low = false } = {}) {
     this.low = low; this.root = new THREE.Group(); this.root.name = 'Civic'; scene.add(this.root); this.o = new THREE.Object3D(); this.t = 0; this.sets = null; this.stats = { statues: 0, towers: 0, hydrants: 0 };
@@ -27,17 +30,17 @@ export class CivicView {
   _init() {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.18 }), I = (g, n, name) => { const i = new THREE.InstancedMesh(g, m, n); i.name = name; i.count = 0; i.frustumCulled = false; i.receiveShadow = true; this.root.add(i); return i; };
     const hyd = kit(cyl(0.13, 0.16, 0.6, 0, 0.3, 0, 0xb5342a), ball(0.14, 0, 0.62, 0, 0xb5342a), cyl(0.07, 0.07, 0.44, 0, 0.42, 0, 0xc9c3b5, 8, Math.PI / 2));
-    this.sets = { statue: STATUES().map((g, k) => I(g, this.low ? 16 : 40, 'statue ' + k)), hydrant: I(hyd, this.low ? 40 : 110, 'hydrants') }; this.faith = Object.fromEntries(Object.entries(FAITH()).map(([k, g]) => [k, I(g, 24, 'faith ' + k)]));
+    this.sets = { statue: STATUES().map((g, k) => I(g, this.low ? 16 : 40, 'statue ' + k)), hydrant: I(hyd, this.low ? 40 : 110, 'hydrants'), lid: I(kit(box(0.4, 0.024, 0.28, 0, 0.012, 0, 0x4a4845), box(0.32, 0.012, 0.2, 0, 0.03, 0, 0x373532)), this.low ? 40 : 110, 'hydrant lids') }; this.faith = Object.fromEntries(Object.entries(FAITH()).map(([k, g]) => [k, I(g, 24, 'faith ' + k)]));
   }
   reset() { this.last = null; }
-  update(dt, cam, { street, stream, signs, B, ground, above, hidden }) {
+  update(dt, cam, { street, stream, signs, B, ground, above, hidden, country }) {
     this.root.visible = !hidden && above < 900; if (!this.root.visible) { this.last = null; return; }
     this.t -= dt; if (this.t > 0 && this.last && Math.hypot(cam.x - this.last.x, cam.z - this.last.z) < 30) return; this.t = 1.1; this.last = { x: cam.x, z: cam.z }; if (!this.sets) this._init();
-    const O = this.o, all = [...this.sets.statue, this.sets.hydrant, ...Object.values(this.faith)]; for (const m of all) m.count = 0;
+    const O = this.o, all = [...this.sets.statue, this.sets.hydrant, this.sets.lid, ...Object.values(this.faith)]; for (const m of all) m.count = 0;
     const put = (m, x, y, z, yaw, s) => { if (m.count >= m.instanceMatrix.count) return; O.position.set(x, y, z); O.rotation.set(0, yaw, 0); O.scale.setScalar(s); O.updateMatrix(); m.setMatrixAt(m.count++, O.matrix); };
     const R = this.low ? 200 : 380, pts = street.near('statues', cam.x, cam.z, R); if (!pts.length) for (const rec of stream.near(cam.x, cam.z, R)) for (const p of rec.tile.statues || []) if (Math.hypot(p[0] - cam.x, p[1] - cam.z) < R) pts.push(p);
     for (const [x, z] of pts) { const y = ground(x, z), s = seedOf(Math.round(x * 2) + ',' + Math.round(z * 2)); if (B.containsAt(x, y + 1, z) >= 0) continue; put(this.sets.statue[s % 7 === 0 ? 3 : s % 3], x, y, z, (s % 628) / 100, 1); }
-    for (const [x, z] of street.near('hydrants', cam.x, cam.z, this.low ? 80 : 150)) { const y = ground(x, z); if (B.containsAt(x, y + 0.5, z) < 0) put(this.sets.hydrant, x, y, z, x % 6, 1); }
+    const lid = hydrantKind(country) === 'lid'; for (const [x, z] of street.near('hydrants', cam.x, cam.z, this.low ? 80 : 150)) { const y = ground(x, z); if (B.containsAt(x, y + 0.5, z) < 0) put(lid ? this.sets.lid : this.sets.hydrant, x, y, z, x % 6, 1); }
     const done = new Set(); for (const [, s] of signs.near(stream, cam.x, cam.z, this.low ? 450 : 900)) {
       if (s.cat !== 'worship' || !TYPE[s.faith]) continue; let i = -1, bd = 1e9; B.queryRadius(s.x, s.z, 16, (q) => { if (!B.alive[q] || !B.valid[q]) return; const k = 4 * q, d = B._pip(q, s.x, s.z) ? 0 : Math.hypot((B.bb[k] + B.bb[k + 2]) / 2 - s.x, (B.bb[k + 1] + B.bb[k + 3]) / 2 - s.z); if (d < bd) { bd = d; i = q; } });
       if (i < 0 || done.has(i)) continue; done.add(i); const k = 4 * i, w = B.bb[k + 2] - B.bb[k], d = B.bb[k + 3] - B.bb[k + 1], size = Math.min(w, d), h = B.top[i] - B.base[i]; if (size < 7 || h > 26 || w * d > 9000) continue; // tall ones already have their tower in the map

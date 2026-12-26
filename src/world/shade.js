@@ -2,10 +2,17 @@
 // writes, for each spot, how high up the shade reaches there. It is redrawn only when you have moved on or the sun has, and costs one texture read per pixel.
 // Every lit material asks it, so shade falls across streets, lower walls, cars, trees and people alike.
 import * as THREE from 'three';
+import { TOUCH } from '../core/device.js';
 const NONE = new THREE.DataTexture(new Float32Array([-999, 0, 0, 1]), 1, 1, THREE.RGBAFormat, THREE.FloatType); NONE.needsUpdate = true;
 export const SHADE = { uShadeTex: { value: NONE }, uShadeBox: { value: new THREE.Vector4(0, 0, 1, 0) }, uShadeY: { value: 0 } }; // x0, z0, size, strength; height of zero
-const DECL = `uniform sampler2D uShadeTex; uniform vec4 uShadeBox; uniform float uShadeY;
-float cityShade(vec3 vp, vec3 n) { if (uShadeBox.w <= 0.) return 1.; mat3 R = transpose(mat3(viewMatrix)); vec3 w = cameraPosition - R * vp, m = R * n; vec2 q = (w.xz + m.xz * 1.3 - uShadeBox.xy) / uShadeBox.z, e = min(q, 1. - q); if (min(e.x, e.y) <= 0.) return 1.; float lit = 0.; for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i & 1), float(i >> 1)) * 1.3 - .65; lit += smoothstep(.3, 1.9, texture2D(uShadeTex, q + o / uShadeBox.z).r + uShadeY - w.y); } lit *= .25; return 1. - lit * uShadeBox.w * smoothstep(0., .08, min(e.x, e.y)); }
+const DECL = `${TOUCH ? '' : '#define SHADE_SOFT\n'}uniform sampler2D uShadeTex; uniform vec4 uShadeBox; uniform float uShadeY;
+float cityShade(vec3 vp, vec3 n) { if (uShadeBox.w <= 0.) return 1.; mat3 R = transpose(mat3(viewMatrix)); vec3 w = cameraPosition - R * vp, m = R * n; vec2 q = (w.xz + m.xz * 1.3 - uShadeBox.xy) / uShadeBox.z, e = min(q, 1. - q); if (min(e.x, e.y) <= 0.) return 1.; float N = float(textureSize(uShadeTex, 0).x), lit = 0.; vec2 g = q * N; // each cell is asked first and the answers blended: blending the heights themselves draws stairs
+#ifdef SHADE_SOFT
+  vec2 c = floor(g), f = g - c, A = .5 * (1. - f) * (1. - f), Z = .5 * f * f, M = 1. - A - Z; for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) { vec2 t = vec2(i < 0 ? A.x : i > 0 ? Z.x : M.x, j < 0 ? A.y : j > 0 ? Z.y : M.y); lit += t.x * t.y * smoothstep(.3, 1.9, texelFetch(uShadeTex, ivec2(c) + ivec2(i, j), 0).r + uShadeY - w.y); }
+#else
+  g -= .5; vec2 c = floor(g), f = g - c; f = f * f * (3. - 2. * f); for (int i = 0; i < 4; i++) { ivec2 o = ivec2(i & 1, i >> 1); vec2 t = mix(1. - f, f, vec2(o)); lit += t.x * t.y * smoothstep(.3, 1.9, texelFetch(uShadeTex, ivec2(c) + o, 0).r + uShadeY - w.y); }
+#endif
+  return 1. - lit * uShadeBox.w * smoothstep(0., .08, min(e.x, e.y)); }
 `;
 function inject(s) {
   if (s.__shade || !s.fragmentShader.includes('#include <lights_fragment_end>')) return; s.__shade = true; Object.assign(s.uniforms, SHADE);
@@ -18,18 +25,18 @@ export function installShade() {
   for (const M of [THREE.MeshLambertMaterial, THREE.MeshStandardMaterial]) {
     const plain = function (s) { inject(s); };
     Object.defineProperty(M.prototype, 'onBeforeCompile', { configurable: true, get() { return this._ask ?? plain; }, set(f) { const m = this; this._own = f; this._ask = f ? function (s, r) { f.call(m, s, r); inject(s); } : null; } });
-    M.prototype.customProgramCacheKey = function () { return (this._own ? this._own.toString() : '') + '+shade'; };
+    M.prototype.customProgramCacheKey = function () { return (this._own ? this._own.toString() : '') + '+shade2'; };
   }
 }
 installShade();
 const LOW = new THREE.Color().setRGB(-60, 0, 0); // no shade here; not lower, or the edges turn to steps
 const SPAN = 640, REACH = 330;
 export class CityShade {
-  constructor(g, { px = 1024 } = {}) {
+  constructor(g, { px = TOUCH ? 1024 : 2048 } = {}) {
     this.g = g; this.ok = !!(g.renderer.extensions.has('EXT_color_buffer_float') || g.renderer.extensions.has('EXT_color_buffer_half_float')); if (!this.ok) return;
-    this.rt = [0, 1].map(() => new THREE.WebGLRenderTarget(px, px, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false })); this.flip = 0;
+    this.rt = [0, 1].map(() => new THREE.WebGLRenderTarget(px, px, { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, generateMipmaps: false })); this.flip = 0;
     this.mat = new THREE.ShaderMaterial({ vertexShader: 'varying float vH; void main() { vH = position.y; gl_Position = vec4(position.x, position.z, 0., 1.); }', fragmentShader: 'varying float vH; void main() { gl_FragColor = vec4(vH, 0., 0., 1.); }', side: THREE.DoubleSide, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
-    this.scene = new THREE.Scene(); this.cam = new THREE.Camera(); this.geo = new THREE.BufferGeometry(); this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.frustumCulled = false; this.scene.add(this.mesh); this._size(6000); this.at = null; this.job = null; this.k = 0; this.wait = 0; g.bus.on('building:collapsed', () => { this.dirty = true; });
+    this.scene = new THREE.Scene(); this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.geo = new THREE.BufferGeometry(); this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.frustumCulled = false; this.scene.add(this.mesh); this._size(6000); this.at = null; this.job = null; this.k = 0; this.wait = 0; g.bus.on('building:collapsed', () => { this.dirty = true; });
   }
   _size(q) { this.cap = q; this.geo.dispose(); this.geo = this.mesh.geometry = new THREE.BufferGeometry(); this.pos = new Float32Array(q * 12); this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage)); const ix = new Uint32Array(q * 6); for (let i = 0; i < q; i++) ix.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6); this.geo.setIndex(new THREE.BufferAttribute(ix, 1)); }
   reset() { this.at = null; this.job = null; SHADE.uShadeBox.value.w = 0; this.k = 0; }

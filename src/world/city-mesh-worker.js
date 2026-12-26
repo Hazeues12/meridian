@@ -1,3 +1,4 @@
+import '../core/fast-math.js';
 // CPU-only exact city geometry: the same existing building builder, with
 // immutable per-tile snapshots. No rendering, collision or map data changes.
 import {buildBuildings} from './citygeo.js';

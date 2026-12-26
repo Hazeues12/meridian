@@ -1,5 +1,6 @@
 // Many different painted boards in one draw call: each board's artwork is one layer of a texture array, drawn once with the 2D canvas
 // and uploaded on its own, so new signs never cost more than a few small uploads a frame.
+import { nearerGLSL } from '../core/depth.js';
 import * as THREE from 'three';
 
 export class BoardSet {
@@ -23,9 +24,7 @@ export class BoardSet {
            vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
           vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mvPosition;
           #include <logdepthbuf_vertex>
-          #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-            vFragDepth *= .993; // match existing facade depth bias
-          #endif
+          ${nearerGLSL('.993')}
           #include <fog_vertex>
         }`,
       fragmentShader: `precision highp sampler2DArray; uniform sampler2DArray uArt; uniform float uNight, uT; varying vec2 vU; varying vec4 vB; varying vec3 vN; varying float vFace;

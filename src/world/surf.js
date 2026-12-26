@@ -2,6 +2,7 @@
 // thin clear sheet that drains back and leaves the sand dark. The idea of one shared wave train for the water and the sand comes from Cozywater
 // (Ohad Barzilay, MIT licence); the numbers here are this game's, driven by the mapped shoreline and the real bed.
 // `s` is metres from the waterline: positive out to sea, negative up the beach.
+import { nearerGLSL } from '../core/depth.js';
 export const SURF_GLSL = `
 const float SURF_T = 8.2, SURF_SLOPE = .045;
 float sfH(float n) { return fract(sin(n * 78.233) * 43758.5453); }
@@ -23,10 +24,7 @@ export const SWASH_VERT = `attribute float aShore; varying vec3 q; varying float
 #include <logdepthbuf_pars_vertex>
 void main() { q = position; vS = aShore; gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.);
 #include <logdepthbuf_vertex>
-#ifdef USE_LOGARITHMIC_DEPTH_BUFFER
- vFragDepth *= .986; // a hair in front of the sand it lies on
-#endif
-}`;
+${nearerGLSL('.986')}}`;
 export const swashFrag = (NOISE, FOG) => `varying vec3 q; varying float vS; uniform float uWaterTime, uWaterRough, uWaterNight; uniform vec3 uWaterSky, uWaterHorizon, uWaterSun, uTint, uSand;
 #include <common>
 #include <logdepthbuf_pars_fragment>

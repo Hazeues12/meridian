@@ -19,21 +19,28 @@ export class NYLots {
   }
   /** Files over a box of the map; null while any of them is still on its way. */
   _over(b) { const F = this.g.frame, p = F.toLL(b.x0, b.z0), q = F.toLL(b.x1, b.z1), out = []; let wait = false; for (let x = lon2tx(Math.min(p.lon, q.lon), Z); x <= lon2tx(Math.max(p.lon, q.lon), Z); x++) for (let y = lat2ty(Math.max(p.lat, q.lat), Z); y <= lat2ty(Math.min(p.lat, q.lat), Z); y++) { const f = this._file(x, y); if (f) out.push(f); else if (HAVE.has(`${x}-${y}`)) wait = true; } return wait ? null : out; }
+  /** Matching a block's lots to its houses takes tens of milliseconds in one go: a little each frame instead. */
+  _run(ms) {
+    const j = this.job; if (!j) return; if (j.rec.blk !== j.blk || j.frame !== this.g.frame) { this.job = null; return; }
+    const end = performance.now() + ms; let r; do r = j.gen.next(); while (!r.done && performance.now() < end); if (r.done) { this.job = null; if (r.value) this.g.city.markWalls(j.rec.key); }
+  }
   update(dt, x, z) {
+    if (this.job) { this._run(1.5); return; }
     if ((this.t -= dt) > 0) return; this.t = 0.4; const g = this.g, ll = g.frame.toLL(x, z); if (!inNewYork(ll.lat, ll.lon)) return;
     let best = null, bd = 1500; for (const r of g.city.recs.values()) { if (!r.b || r.ny === r.blk || !r.blk) continue; const d = Math.hypot(Math.max(0, r.b.x0 - x, x - r.b.x1), Math.max(0, r.b.z0 - z, z - r.b.z1)); if (d < bd) { bd = d; best = r; } }
-    if (!best) return; const files = this._over(best.b); if (!files) return; best.ny = best.blk; if (this._assign(best, files)) g.city.markDirty(best.key);
+    if (!best) return; const files = this._over(best.b); if (!files) return; best.ny = best.blk; this.job = { rec: best, blk: best.blk, frame: g.frame, gen: this._assign(best, files) }; this._run(1.5);
   }
-  _assign(rec, files) {
+  *_assign(rec, files) {
+    let tick = 0;
     const I = this.g.buildings, F = this.g.frame, b = rec.b, lo = rec.blk.start, hi = lo + rec.blk.n, late = []; let n = 0;
     const give = (i, d) => { I.fronts.set(i, d); n++; };
     for (const f of files) for (let k = 0; k < f.lots.length; k += 2) {
-      const q = F.toLocal(f.lots[k], f.lots[k + 1]); if (q.x < b.x0 - 15 || q.x > b.x1 + 15 || q.z < b.z0 - 15 || q.z > b.z1 + 15) continue; const w = f.info.subarray(k / 2 * 5, k / 2 * 5 + 5), d = { kind: w[0], shop: w[1], mat: w[2], age: w[3], floors: w[4] }; let hit = -1, near = -1, nd = 9;
+      if (++tick % 32 === 0) yield; const q = F.toLocal(f.lots[k], f.lots[k + 1]); if (q.x < b.x0 - 15 || q.x > b.x1 + 15 || q.z < b.z0 - 15 || q.z > b.z1 + 15) continue; const w = f.info.subarray(k / 2 * 5, k / 2 * 5 + 5), d = { kind: w[0], shop: w[1], mat: w[2], age: w[3], floors: w[4] }; let hit = -1, near = -1, nd = 9;
       I.queryRadius(q.x, q.z, 12, (i) => { if (i < lo || i >= hi || !I.valid[i]) return; if (I._pip(i, q.x, q.z)) { if (hit < 0 || I.top[i] - I.base[i] > I.top[hit] - I.base[hit]) hit = i; } else if (hit < 0) { const c = 4 * i, e = Math.hypot(Math.max(0, I.bb[c] - q.x, q.x - I.bb[c + 2]), Math.max(0, I.bb[c + 1] - q.z, q.z - I.bb[c + 3])); if (e < nd) { nd = e; near = i; } } });
       if (hit >= 0) give(hit, d); else if (near >= 0) late.push([near, d]);
     }
     for (const [i, d] of late) if (!I.fronts.has(i)) give(i, d);
-    for (let i = lo; i < hi; i++) if (I.valid[i] && !I.fronts.has(i)) { const c = 4 * i, x = (I.bb[c] + I.bb[c + 2]) / 2, z = (I.bb[c + 1] + I.bb[c + 3]) / 2; let d = null, e = 45; I.queryRadius(x, z, 45, (j) => { const p = I.fronts.get(j); if (!p || p.guess) return; const a = 4 * j, r = Math.hypot((I.bb[a] + I.bb[a + 2]) / 2 - x, (I.bb[a + 1] + I.bb[a + 3]) / 2 - z); if (r < e) { e = r; d = p; } }); if (d) give(i, { ...d, mat: 0, floors: 0, guess: true }); } // a yard building or one without a lot point: like its neighbour
+    for (let i = lo; i < hi; i++) if (I.valid[i] && !I.fronts.has(i)) { if (++tick % 12 === 0) yield; const c = 4 * i, x = (I.bb[c] + I.bb[c + 2]) / 2, z = (I.bb[c + 1] + I.bb[c + 3]) / 2; let d = null, e = 45; I.queryRadius(x, z, 45, (j) => { const p = I.fronts.get(j); if (!p || p.guess) return; const a = 4 * j, r = Math.hypot((I.bb[a] + I.bb[a + 2]) / 2 - x, (I.bb[a + 1] + I.bb[a + 3]) / 2 - z); if (r < e) { e = r; d = p; } }); if (d) give(i, { ...d, mat: 0, floors: 0, guess: true }); } // a yard building or one without a lot point: like its neighbour
     return n;
   }
   /** Street trees within r metres: [x, z, species, trunk cm]. */

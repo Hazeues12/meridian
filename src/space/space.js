@@ -5,6 +5,7 @@
 // The hero stays in the main scene (a fixed spot; the world below is hidden) and the solar system is drawn first in
 // its own scene, in kilometres, with the hero at the origin. Positions are kept in double precision and turned
 // into small offsets every frame, so standing on Neptune is as steady as standing on the Moon.
+import { behind } from '../core/depth.js';
 import * as THREE from 'three';
 import { BODIES, positions, jdOf, poleVec, gmst, geoToEci, eciToGeo, enuAt, AU, C_KMS, orbitPole, moonGeo } from './ephemeris.js';
 import { bodyTexture, ringTexture, glowTexture, fbm } from './textures.js';
@@ -252,9 +253,9 @@ export class Space {
     this._updatePatch(jd, P);
     this._labels(P);
     // draw: the solar system first, then the hero on top (its own depth)
-    const keep = R.autoClear; R.autoClear = true; R.render(this.scene, this.cam); R.autoClear = false; R.clearDepth();
+    const keep = R.autoClear; R.screen?.begin(); R.autoClear = true; R.render(this.scene, this.cam); R.autoClear = false; R.clearDepth();
     const sun = g.sky?.sun, sp = sun?.position.clone(); if (sun) sun.position.copy(sunV.normalize().multiplyScalar(5000)).add(V(g.fs.x, g.fs.y, g.fs.z));
-    R.render(g.scene, cam); if (sun) sun.position.copy(sp); R.autoClear = keep;
+    R.render(g.scene, cam); if (sun) sun.position.copy(sp); R.autoClear = keep; R.screen?.end();
   }
 
   _updatePatch(jd, P) {
@@ -284,7 +285,7 @@ export class Space {
     const W = innerWidth, H = innerHeight, v = new THREE.Vector3();
     for (const [id, t] of Object.entries(this.tags)) {
       const d = len(sub(P[id], this.pos)), b = BODIES[id]; v.copy(this.meshes[id].position).project(this.cam);
-      const big = (b.r / d) * H > 60, hidden = v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1 || (b.parent && d > BODIES[b.parent].r * 400 && id !== 'moon') || big;
+      const big = (b.r / d) * H > 60, hidden = behind(this.cam, v) || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1 || (b.parent && d > BODIES[b.parent].r * 400 && id !== 'moon') || big;
       if (hidden) { if (t.style.display !== 'none') t.style.display = 'none'; continue; }
       t.style.display = ''; t.style.left = `${((v.x + 1) / 2) * W}px`; t.style.top = `${((1 - v.y) / 2) * H}px`;
       const txt = `• ${b.name}  ${distWords(d - b.r)}${this.target === id ? '  ◂ destination' : ''}`; if (t.textContent !== txt) t.textContent = txt;

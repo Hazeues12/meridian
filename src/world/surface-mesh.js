@@ -7,7 +7,7 @@ export const roadLift=c=>.034+.012*ROAD_DRAW_ORDER.indexOf(c);
 const lerp=(a,b,t)=>a+(b-a)*t;
 export function planarGround(step,ground){
  const data=new Map();
- function sample(i,j){const k=i+','+j;if(!data.has(k))data.set(k,ground(i*step,j*step));return data.get(k);}
+ function sample(i,j){const k=(i+4194304)*8388608+j+4194304;let y=data.get(k);if(y===undefined)data.set(k,y=ground(i*step,j*step));return y;}
  return (x,z)=>{
   const i=Math.floor(x/step),j=Math.floor(z/step),u=x/step-i,v=z/step-j;
   const b=sample(i+1,j),c=sample(i,j+1);
@@ -24,8 +24,30 @@ function clip(poly,line){
  }
  return out;
 }
+// One straight cut along an axis: keep the side where s*(value-at) is not negative. The same arithmetic as clip(), without a function call per corner.
+function cut(poly,axis,at,s){
+ const n=poly.length;if(n<3)return poly.length?[]:poly;
+ let inside=true;for(let i=0;i<n;i++)if(s*(poly[i][axis]-at)< -1e-8){inside=false;break;}
+ if(inside)return poly;
+ const out=[];
+ for(let i=0,j=n-1;i<n;j=i++){
+  const a=poly[j],b=poly[i],d=s*(a[axis]-at),e=s*(b[axis]-at),p=d>=-1e-8,q=e>=-1e-8;
+  if(p!==q){const t=d/(d-e);out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);}
+  if(q)out.push(b);
+ }
+ return out;
+}
+function cutDiagonal(poly,at,s){ // s*(x+z-at)>=0
+ const out=[],n=poly.length;if(n<3)return out;
+ for(let i=0,j=n-1;i<n;j=i++){
+  const a=poly[j],b=poly[i],d=s*(a[0]+a[1]-at),e=s*(b[0]+b[1]-at),p=d>=-1e-8,q=e>=-1e-8;
+  if(p!==q){const t=d/(d-e);out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);}
+  if(q)out.push(b);
+ }
+ return out;
+}
 export function rectClip(poly,x0,z0,x1,z1){
- return clip(clip(clip(clip(poly,x=>x-x0),x=>x1-x),(_,z)=>z-z0),(_,z)=>z1-z);
+ return cut(cut(cut(cut(poly,0,x0,1),0,x1,-1),1,z0,1),1,z1,-1);
 }
 function fan(p,out){
  for(let i=1;i+1<p.length;i++) {
@@ -39,14 +61,19 @@ function fan(p,out){
 export function surfaceTriangles(poly,step,out){
  if(poly.length<3)return;
  if(!step){fan(poly,out);return;}
- const xs=poly.map(p=>p[0]),zs=poly.map(p=>p[1]);
- const x0=Math.floor(Math.min(...xs)/step),x1=Math.ceil(Math.max(...xs)/step);
- const z0=Math.floor(Math.min(...zs)/step),z1=Math.ceil(Math.max(...zs)/step);
- for(let j=z0;j<z1;j++)for(let i=x0;i<x1;i++){
-  const a=i*step,b=j*step,p=rectClip(poly,a,b,a+step,b+step);
-  if(p.length<3)continue;
-  const d=a+b+step;
-  fan(clip(p,(x,z)=>d-x-z),out);fan(clip(p,(x,z)=>x+z-d),out);
+ let lx=Infinity,hx=-Infinity,lz=Infinity,hz=-Infinity;
+ for(const p of poly){if(p[0]<lx)lx=p[0];if(p[0]>hx)hx=p[0];if(p[1]<lz)lz=p[1];if(p[1]>hz)hz=p[1];}
+ const x0=Math.floor(lx/step),x1=Math.ceil(hx/step),z0=Math.floor(lz/step),z1=Math.ceil(hz/step);
+ for(let j=z0;j<z1;j++){
+  // One row first, then its cells: a long diagonal road crosses few cells of each row, and the empty ones are never cut.
+  const b=j*step,row=cut(cut(poly,1,b,1),1,b+step,-1);if(row.length<3)continue;
+  let l=Infinity,h=-Infinity;for(const p of row){if(p[0]<l)l=p[0];if(p[0]>h)h=p[0];}
+  for(let i=Math.max(x0,Math.floor(l/step)),e=Math.min(x1,Math.ceil(h/step));i<e;i++){
+   const a=i*step,p=cut(cut(row,0,a,1),0,a+step,-1);
+   if(p.length<3)continue;
+   const d=a+b+step;
+   fan(cutDiagonal(p,d,-1),out);fan(cutDiagonal(p,d,1),out);
+  }
  }
 }
 

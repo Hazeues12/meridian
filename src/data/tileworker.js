@@ -1,3 +1,4 @@
+import '../core/fast-math.js';
 import { worldTile } from './world-tile-cache.js';
 import { fetchStarterMap, setInlineStarterMap } from './starter-map.js';
 // Web Worker: fetches OpenFreeMap vector tiles and decodes them off the main thread, so flying never hitches on a big city tile.

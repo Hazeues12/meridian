@@ -1,3 +1,4 @@
+import { nearerGLSL } from '../core/depth.js';
 import { groundDetail } from './ground-detail.js';
 import {CityMeshClient} from './city-mesh-client.js';
 import { cutGround } from './ground-cut.js';
@@ -12,7 +13,8 @@ import { animateWater } from './water.js';
 // Tiles arrive from WorldStream (network or the baked New York pack); cells build incrementally under a per-frame time budget so flying never hitches.
 import * as THREE from 'three';
 import { applyCurvature, NEAR_SURFACE_STEP } from './terrain.js';
-import { buildBuildings, buildRibbons, orderedRoadSegments, buildFlatPolys, roadYFor, halfWidth } from './citygeo.js';
+import { planarGround } from './surface-mesh.js';
+import { buildBuildings, ribbonSteps, orderedRoadSegments, flatPolySteps, roadYFor, halfWidth } from './citygeo.js';
 import earcut from 'earcut';
 import { KnownBridges, knownFor, layDecks } from './bridge-deck.js';
 import { spanClear, tileWorks } from './bridge-works.js';
@@ -128,7 +130,7 @@ const WINDOWS_FRAG_BODY = `
       if (dither < (1.0 - xd / uXray.w) * 0.92 + 0.06) discard;
     }
   }
-  vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));
+  if (!(dot(normal, normal) > .2)) normal = vec3(0., 0., 1.); /* a wall seen exactly edge-on has no direction */ vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));
   float wall = gl_FrontFacing ? 1.0 - smoothstep(0.35, 0.6, abs(wn.y)) : 0.0;
   vec3 roofK = vec3(1.); float code=floor(fract(vBH.z)*100.+.5);
   float materialCode=code;bool madeRoof=code>=39.5,mappedRoof=code>=20.&&!madeRoof;
@@ -352,12 +354,12 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
       .replace('#include <begin_vertex>', `#include <begin_vertex>
       vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vLPos = transformed; vBH = aBH; vAlong = aWL.x * .02; vWall = vec3(aWL.y * .02, aWL.zw);`)
       // maps often stack a part exactly on its outline: draw the lower one a hair nearer, so the two walls stop flickering through each other
-      .replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\nvFragDepth *= 1.0 - exp(-aBH.y / 40.0) * 0.005;\n#endif');
+      .replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n' + nearerGLSL('(1.0 - exp(-aBH.y / 40.0) * 0.005)'));
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + SCAN_GLSL + MIRROR_GLSL + NEAR_DECL + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'cityg17';
+  m.customProgramCacheKey = () => 'cityg18';
   return m;
 }
 
@@ -506,6 +508,12 @@ export class City {
   replaceRoads(key){const r=this.recs.get(key);if(!r)return;const a=r.tile.arrays,segs=[];for(let p=0;p+1<a.r_vstart.length;p++)for(let v=a.r_vstart[p];v+1<a.r_vstart[p+1];v++)segs.push(v);r.segs=segs;r.task=null;this.markDirty(key);}
   /** Rebuild a tile's cell (its ground changed); the old cell stays on screen until the new one is ready. */
   markDirty(key) { const r = this.recs.get(key); if (!r) return; r.due = true; r.dirty = true; }
+  /** Only the houses changed (their style, or a surveyed shape): build new walls and keep the block's roads, parks and water as they stand. */
+  markWalls(key) { const r = this.recs.get(key); if (r) r.walls = true; }
+  _keepGround(cell, old) {
+    for (const k of ['roads', 'bridgeWalls', 'worksMesh', 'waterMesh', 'parks']) { const v = old[k]; if (!v) continue; for (const m of [].concat(v)) cell.group.add(m); cell[k] = v; old[k] = null; }
+    for (const k of ['works', 'solids', 'wires', 'piers']) if (old[k]) cell[k] = old[k];
+  }
   /** Bridge decks of a tile, solved together with the tiles around it. */
   _decks(rec) {
     rec.due = false;
@@ -641,11 +649,13 @@ export class City {
       yield {phase:'preview',cell:buildingCell(p,ids.slice(0,batch),true)};
     }
     if(ticket){while(!ticket.done)yield {wait:true};if(!ticket.error)bgeo=ticket.geo;}
-    if(!bgeo){for(let s=first;s<ids.length;s+=batch){parts.push(buildBuildings(I,ids.slice(s,s+batch),opts));yield 'buildings';}
+    if(!bgeo){for(let s=first;s<ids.length;s+=48){parts.push(buildBuildings(I,ids.slice(s,s+48),opts));yield 'buildings';} // on this thread: a few houses at a time
       bgeo=parts.length?concat(parts):null;}
     const cell=buildingCell(bgeo,ids),group=cell.group;
     const mesh=(geo,mat,indexed)=>mk(geo,mat,indexed,group);
+    if(rec.task?.walls){const old=rec.cell;if(old&&old!==cell&&old.detail===detail&&!old.preview){this._keepGround(cell,old);return cell;}}
     yield {phase:'mesh',cell};
+    const shared=detail===0?planarGround(NEAR_SURFACE_STEP,this.groundAt):null; // the ground under this block, looked up once for its roads, parks and water
     if(rec.segs.length){
       if(rec.due)this._decks(rec);
       const ll=rec.b.ll??{south:rec.tile.origin?.lat??0,north:rec.tile.origin?.lat??0,west:rec.tile.origin?.lon??0,east:rec.tile.origin?.lon??0};
@@ -656,7 +666,7 @@ export class City {
       if(PC_FAST)strips.sort((i,j)=>Math.abs(rec.b.x0+(i+.5)*rw-hx)-Math.abs(rec.b.x0+(j+.5)*rw-hx));
       for (const k of strips) {
         const bx0 = rec.b.x0 + k * rw, bounds = rStrips === 1 ? rec.b : { ...rec.b, x0: bx0, x1: k === rStrips - 1 ? rec.b.x1 : bx0 + rw };
-        const part=rparts[k]=buildRibbons(a,rec.segs,{cx,cz,countryId:region.id,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,noPier:rec.noPier,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds,ordered});
+        const part=rparts[k]=yield* ribbonSteps(a,rec.segs,{shared,cx,cz,countryId:region.id,groundAt:this.groundAt,roadY:rec.roadY,detail,bridgeBedAt:this.bridgeBedAt,noPier:rec.noPier,surfaceStep:detail===0?NEAR_SURFACE_STEP:0,bounds,ordered});
         // Publish the real road strips close to the hero immediately rather
         // than holding every street until the final merge. The final merged
         // mesh replaces these temporary visuals, not the collision data.
@@ -679,7 +689,7 @@ export class City {
     for(let q=0;q<pw.length;q+=8){ // a few polygons at a time, each in strips: one big park draped at once stalled a frame
       for(let k=0;k<4;k++){
         const px0=x0+k*(x1-x0)/4, px1=k===3?x1:x0+(k+1)*(x1-x0)/4;
-        const pg=buildFlatPolys(a,"p",pw.slice(q,q+8),{cx,cz,x0:px0,z0,x1:px1,z1,groundAt:this.groundAt,lift:.016,flat:false,surfaceStep:NEAR_SURFACE_STEP});
+        const pg=yield* flatPolySteps(a,"p",pw.slice(q,q+8),{shared,cx,cz,x0:px0,z0,x1:px1,z1,groundAt:this.groundAt,lift:.016,flat:false,surfaceStep:NEAR_SURFACE_STEP});
         if(pg.pos.length)parkParts.push(pg);
         yield 'parks';
       }
@@ -696,7 +706,7 @@ export class City {
       const strips = detail === 0 ? 16 : 3, sw = (x1 - x0) / strips, parts = [];
       for (let k = 0; k < strips; k++) {
         const sx0 = x0 + k * sw, sx1 = k === strips - 1 ? x1 : sx0 + sw;
-        const wg = buildFlatPolys(a, 'w', ww, { cx, cz, x0: sx0, z0, x1: sx1, z1, groundAt: this.groundAt, lift: 0.19, maxEdge: detail === 0 ? 55 : 140, flat: false, waterAt, surfaceStep: detail === 0 ? NEAR_SURFACE_STEP : 0 });
+        const wg = yield* flatPolySteps(a, 'w', ww, { shared, cx, cz, x0: sx0, z0, x1: sx1, z1, groundAt: this.groundAt, lift: 0.19, maxEdge: detail === 0 ? 55 : 140, flat: false, waterAt, surfaceStep: detail === 0 ? NEAR_SURFACE_STEP : 0 });
         if (wg.pos.length) parts.push(wg);
         yield 'water';
       }
@@ -767,8 +777,8 @@ export class City {
       if(cur&&!inside){if(cur.detail===0&&d<near+(this.stabilityTier?150:600))detail=0;if(cur.detail===1&&d>near-(this.stabilityTier?100:300))detail=1;}
       // Keep an in-progress same-detail reseat alive across frame budgets.
       // Cancelling it here left streets on the old coarse terrain indefinitely.
-      if (cur && cur.detail === detail && !rec.dirty && !rec.task) continue;
-      if (!rec.task || rec.task.detail !== detail) { rec.task = { gen: this._build(rec, detail, hx,hz,PC_FAST&&!this.stats.cells&&!rec.cell), detail }; rec.dirty = false; }
+      if (cur && cur.detail === detail && !rec.dirty && !rec.walls && !rec.task) continue;
+      if (!rec.task || rec.task.detail !== detail) { rec.task = { gen: this._build(rec, detail, hx,hz,PC_FAST&&!this.stats.cells&&!rec.cell), detail, walls: !!rec.walls && !rec.dirty && !!cur && cur.detail === detail && !cur.preview && (!rec.segs.length || !!cur.done) }; rec.dirty = rec.walls = false; }
       const playerCell=hx>=rec.b.x0&&hx<=rec.b.x1&&hz>=rec.b.z0&&hz<=rec.b.z1;
       const rank=PC_FAST?(playerCell&&(!cur?.bMesh||cur.preview||!cur.roads&&!cur.roadPreview)?0:!cur?.bMesh||cur.preview?1:!cur.roads?2:rec.task?3:4):0;
       work.push({rec,d,rank});
@@ -778,7 +788,7 @@ export class City {
       for (;;) {
         const r2 = rec.task.gen.next();
         if (r2.done) {
-          this._publishCell(rec,r2.value);
+          r2.value.done=true;this._publishCell(rec,r2.value);
           delete rec.cell.stamp;this.onCell?.(rec);this.renderVersion++;rec.task=null;
           break;
         }

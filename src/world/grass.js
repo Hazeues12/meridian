@@ -3,13 +3,18 @@
 // and it always matches the ground. Placement is a repeating pattern worked out on the graphics chip: one draw call, no work per blade here.
 import * as THREE from 'three';
 export const GRASS_SPAN = 96;
-const VERT = `attribute vec4 aAt; uniform sampler2D uCol, uDep; uniform vec4 uBox, uEye, uWind; uniform float uT, uR, uTall; varying vec3 vC; varying float vK;
+const VERT = `#ifdef USE_REVERSED_DEPTH_BUFFER
+#define down(d) (1. - (d))
+#else
+#define down(d) (d)
+#endif
+attribute vec4 aAt; uniform sampler2D uCol, uDep; uniform vec4 uBox, uEye, uWind; uniform float uT, uR, uTall; varying vec3 vC; varying float vK;
 #include <common>
 #include <logdepthbuf_pars_vertex>
 #include <fog_pars_vertex>
 void main() {
   vec2 p = mod(aAt.xy - uEye.xz + uR, 2. * uR) - uR + uEye.xz; float far = length(p - uEye.xz) / uR; vec2 q = (p - uBox.xy) / uBox.z; q.y = 1. - q.y;
-  vec3 c = texture2D(uCol, q).rgb; float sum = c.r + c.g + c.b + 1e-4, green = smoothstep(.075, .17, (2. * c.g - c.r - c.b) / sum) * step(c.r * .98, c.g) * smoothstep(1.02, 1.18, c.g / (c.b + 1e-4)), y = uBox.w - texture2D(uDep, q).r * ${(400).toFixed(1)}, y2 = uBox.w - texture2D(uDep, q + vec2(.004, .003)).r * 400.;
+  vec3 c = texture2D(uCol, q).rgb; float sum = c.r + c.g + c.b + 1e-4, green = smoothstep(.075, .17, (2. * c.g - c.r - c.b) / sum) * step(c.r * .98, c.g) * smoothstep(1.02, 1.18, c.g / (c.b + 1e-4)), y = uBox.w - down(texture2D(uDep, q).r) * ${(400).toFixed(1)}, y2 = uBox.w - down(texture2D(uDep, q + vec2(.004, .003)).r) * 400.;
   float tall = (.17 + .24 * aAt.w) * uTall * green * (1. - smoothstep(.72, 1., far)) * step(abs(y - y2), .5); if (tall < .02 || any(lessThan(q, vec2(.004))) || any(greaterThan(q, vec2(.996)))) { gl_Position = vec4(2., 2., 2., 1.); vC = vec3(0.); vK = 0.; return; }
   float a = aAt.z * 6.283, h = position.y, s = sin(a), k = cos(a); vec3 v = vec3(position.x * k - position.z * s, 0., position.x * s + position.z * k) * (.7 + .6 * aAt.w); v.y = h * tall;
   float gust = sin(uT * 1.7 + p.x * .35 + p.y * .22) * .5 + sin(uT * 3.9 + p.x * 1.3 - p.y * .9) * .25; vec2 lean = uWind.xy * (.35 + .65 * gust) + vec2(cos(a), s) * .28; vec2 away = p - uEye.xz; float near = 1. - smoothstep(.25, 1.1 + uWind.w, length(away)); lean += normalize(away + 1e-3) * near * (1.6 + uWind.w) * uWind.z; v.xz += lean * h * h * tall; v.y *= 1. - .65 * near * uWind.z * h;

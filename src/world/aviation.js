@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {AIRPORTS,CIRCUITS,AirTraffic,JET} from '../sim/aviation.js';
 import {clamp,distance} from '../sim/aviation-path.js';
 import {haversine} from '../core/geo.js';
@@ -95,7 +96,7 @@ function windowBatch(body,side){
   o.position.set(side*(glassSurfaceX(y,z)+.025),y,z);o.scale.set(.058,.38,.37);o.updateMatrix();windows.setMatrixAt(j,o.matrix);}
  windows.instanceMatrix.needsUpdate=true;windows.computeBoundingSphere();windows.name='Cabin window strip';body.add(windows);
 }
-export function makeAirliner(colors){
+export function makeAirliner(colors,{fused=true}={}){
  const blue=colors?material(colors[0]):materials.blue, accent=colors?material(colors[1]):materials.accent;
  blue.side=accent.side=THREE.DoubleSide;
  const root=new THREE.Group(), body=new THREE.Group();root.add(body);
@@ -152,7 +153,17 @@ export function makeAirliner(colors){
    const seat=part(body,ball,materials.skin,[.18,.23,.17],[i%2?1.69:-1.69,4.24,9.4-Math.floor(i/2)*1.64]);
    seat.renderOrder=1;seats.push(seat);
  }
+ if(fused){for(const e of body.children)if(e.name==='Civil turbofan nacelle')fuse(e);
+ for(const w of wheels)fuse(w);for(const f of fans)fuse(f);fuse(gear);fuse(stairs);fuse(body,[fuselage,gateDoor,...seats]);for(const q of queue)fuse(q.person);}
  return {root,body,fuselage,gear,wheels,fans,gateDoor,stairs,queue,seats,lastRollTime:null,rollAngle:0,fanAngle:0};
+}
+/** Parts that never move against each other, made into one piece per material: a jet is a few draw calls instead of eighty. */
+function fuse(group,keep=[]){
+ const by=new Map();
+ for(const o of group.children)if(o.isMesh&&!o.isInstancedMesh&&!keep.includes(o)&&!o.children.length){const l=by.get(o.material)??by.set(o.material,[]).get(o.material);l.push(o);}
+ for(const [mat,l] of by){if(l.length<2)continue;
+  const geo=mergeGeometries(l.map(o=>{o.updateMatrix();const g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();for(const k of Object.keys(g.attributes))if(k!=='position'&&k!=='normal')g.deleteAttribute(k);if(!g.attributes.normal)g.computeVertexNormals();return g.applyMatrix4(o.matrix);}));
+  const m=new THREE.Mesh(geo,mat);m.name=[...new Set(l.map(o=>o.name).filter(Boolean))].join(' + ');m.userData.parts=l.map(o=>o.name);for(const o of l)group.remove(o);group.add(m);}
 }
 function pivot(parent){const g=new THREE.Group();parent.add(g);return g;}
 const cutaway=new THREE.MeshLambertMaterial({color:0xd1e5ea,transparent:true,opacity:.22,depthWrite:false,side:THREE.FrontSide});
@@ -228,6 +239,7 @@ function supportEquipment(root,a){
    const wheel=part(cart,wheelGeo,materials.dark,[.7,.65,.7],[x,.32,z]);wheel.rotation.z=Math.PI/2;
   }
   part(cart,cube,materials.lamp,[.23,.14,.1],[-.58,.9,1.15]);part(cart,cube,materials.lamp,[.23,.14,.1],[.58,.9,1.15]);
+  fuse(cart);
   if(i===0){
    const pole=pivot(grp);pole.position.set(p.x+2.8,0,p.z);
    part(pole,cube,materials.metal,[.17,8,.17],[0,4,0]);part(pole,cube,materials.lamp,[.8,.22,.5],[0,8.1,0]);

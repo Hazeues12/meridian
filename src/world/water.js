@@ -231,14 +231,15 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
         vec2 nudge=vec2(cos(p.x*2.4+p.y*.8-clocks*3.1+warp.x*1.85),
                         sin(p.y*2.1-p.x*.65+clocks*2.2+warp.y*1.62));
         vec3 N = normalize(vec3(-a.y*.98+nudge.x*fine*.45,1.,-a.z*.98+nudge.y*fine*.45));
-        float fresnel = .026+(kind<1.5?.50:.69)*pow(1.-max(0.,dot(V,N)),4.7);
+        float fresnel = .026+(kind<1.5?.40:.69)*pow(1.-max(0.,dot(V,N)),4.7);
         float foamShape=.57+.43*sin(dot(p,vec2(1.8,2.6))+sin(p.y*1.43+clocks*1.3)*1.35);
         flecks*=.63+.67*foamShape;
         float wash=sin(dot(p,vec2(.115,.084))+clocks*.57+1.25*sin(p.y*.043-p.x*.063));
         float crossWash=sin(dot(p,vec2(-.092,.154))-clocks*.44+.92*cos(p.x*.036+p.y*.038));
         float washAA=1.-smoothstep(1.4,11.,max(length(dFdx(p)),length(dFdy(p))));
         base*=.99+(.022*wash+.017*crossWash)*washAA+fine*sin(dot(p,vec2(4.2,3.7)))*.075;
-        vec3 sky = mix(uWaterHorizon,uWaterSky,smoothstep(.0,.8,reflect(-V,N).y))*(1.-.41*uWaterRain);
+        // Far out you see the near faces of the waves, and they mirror the sky well above the horizon: that is why a sea is bluer than the air over it.
+        vec3 sky = mix(uWaterHorizon,uWaterSky,smoothstep(.0,.8,max(reflect(-V,N).y,kind<1.5?.62:0.)))*(1.-.41*uWaterRain);
         if (kind > 1.5 || ${ocean ? 'vWater.y < .02 && length(cameraPosition - vWaterPos) < 900.' : 'true'}) { float ry_ = reflect(-V, N).y; sky = mix(sky * .30 + vec3(.022, .024, .018) * (1. - uWaterNight), sky, smoothstep(.05, .30, ry_ + (rpN(p * .02) - .5) * .12)); } // low angles see the far bank, not the sky
         float sun = pow(max(0.,dot(N,normalize(uWaterSun+V))),mix(165.,37.,rough))*(1.-uWaterNight)*max(0.,uWaterSun.y)*.43*mix(1.,.25,step(3.5,kind));
         float rain = 0.;

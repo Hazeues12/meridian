@@ -1,5 +1,6 @@
 // Names of cities, towns and villages floating over them once you are high enough to look down on a map: villages low down, only big cities from
 // the edge of space. Names come from the map tiles under you (world/terrain.js collects them) and, from very high, the world's largest cities.
+import { behind } from '../core/depth.js';
 import * as THREE from 'three';
 import { CURV } from '../world/terrain.js';
 const RANK = { city: 0, borough: 1, town: 1, suburb: 2, village: 3, hamlet: 4 }, PX = [15, 13, 12, 11, 10.5];
@@ -14,7 +15,7 @@ export class PlaceLabels {
     this.pool = Array.from({ length: this.max }, () => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;opacity:0;transition:opacity .3s'; this.el.append(d); return d; });
   }
   _project(p) { // screen position, or null when behind or off screen
-    const c = this.g.camera, dx = p.wx - c.position.x, dz = p.wz - c.position.z, v = this.v.set(p.wx, p.y - (dx * dx + dz * dz) * CURV, p.wz).project(c); if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1) return null;
+    const c = this.g.camera, dx = p.wx - c.position.x, dz = p.wz - c.position.z, v = this.v.set(p.wx, p.y - (dx * dx + dz * dz) * CURV, p.wz).project(c); if (behind(c, v) || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1) return null;
     return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
   }
   update(dt) {

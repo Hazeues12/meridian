@@ -1,7 +1,7 @@
 // Draws the Traffic sim with instanced meshes, and gives cars near the hero a physics body so they can be grabbed, thrown, burned and frozen.
 import * as THREE from 'three';
 import { Ragdoll, J as RJ } from '../sim/ragdoll.js';
-import { CAR_MODELS, ARMORED, POLICE, RELIEF, SERVICE_PAINT, buildCarGeometry, pickCar, carMaterials } from './cars.js';
+import { CAR_MODELS, ARMORED, POLICE, RELIEF, SERVICE_PAINT, carGeometry, pickCar, carMaterials } from './cars.js';
 const TRUCK = CAR_MODELS.find((m) => m.id === 'truck'), BUS=CAR_MODELS.find(m=>m.id==='bus');
 import { buildPersonParts, lookOf, PeopleMesh, peopleMaterials } from './people.js';
 import { LOW_POWER, LIGHT } from '../core/device.js';
@@ -66,7 +66,7 @@ export class CrowdView {
 
   _ensureModel(cm){
     if(cm.g)return;
-    const m=cm.m,g=buildCarGeometry(m),cap=m.service||m.id==='armored'?24:this.maxCars;
+    const m=cm.m,g=carGeometry(m),cap=m.service||m.id==='armored'?24:this.maxCars;
     Object.assign(cm,{g,mesh:new THREE.InstancedMesh(g.shell,this.carMat,cap),dent:new THREE.InstancedMesh(crumpledFront(g.shell,m),this.carMat,cap),
       trim:new THREE.InstancedMesh(g.trim,this.trimMat,cap),dentTrim:new THREE.InstancedMesh(crumpledFront(g.trim,m),this.trimMat,cap),
       far:new THREE.InstancedMesh(g.shellFar,this.carMat,cap),farTrim:new THREE.InstancedMesh(g.trimFar,this.trimMat,cap),

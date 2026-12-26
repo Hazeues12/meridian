@@ -59,7 +59,7 @@ export class Japan {
     for (const i of gone) { if (!I.valid[i] || !I.alive[i]) continue; const r = rec(i); if (!r) continue; (r.quiet ??= new Set()).add(i); C.hide(i); } yield;
     if (extra.length) { const o = { lat: g.frame.lat0, lon: g.frame.lon0 }, tile = decodeTile(new Uint8Array(0), 14552, 6451, 14, o); Object.assign(tile.arrays, blockOf(extra)); tile.keys = extra.map((p) => p.key); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of extra) { x0 = Math.min(x0, p.x - 60); x1 = Math.max(x1, p.x + 60); z0 = Math.min(z0, p.z - 60); z1 = Math.max(z1, p.z + 60); }
       const blk = I.addBlock(tile.arrays, g.stream.groundAt), b = { x0, x1, z0, z1, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2 }; extra.forEach((p, k) => { I.setExact(blk.start + k, [p]); if (g.destroyed?.has(p.key)) I.kill(blk.start + k); }); C.addTile('jp', tile, blk, b); this.add = { blk, keys: tile.keys }; }
-    for (const k of dirty) C.markDirty(k); this.stats.matched = on.size; this.stats.added = extra.length; this.stats.hidden = gone.size;
+    for (const k of dirty) C.markWalls(k); this.stats.matched = on.size; this.stats.added = extra.length; this.stats.hidden = gone.size;
   }
   _unadd() { const a = this.add; if (!a) return; this.add = null; const g = this.g; g.damage?.forget(a.blk.start, a.blk.n); g.city.removeTile('jp'); g.buildings.removeBlock(a.blk); }
   keyOf(i) { const a = this.add; return a && i >= a.blk.start && i < a.blk.start + a.blk.n ? a.keys[i - a.blk.start] : null; }

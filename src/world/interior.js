@@ -3,6 +3,7 @@
 // rooms off it through doorways, a stairwell at the corridor's end, furniture by building type, lights and people.
 // You walk it in first person; stairs (Space up / C down) change storey. People trapped by an emergency are inside:
 // hold E next to one to carry them out. E by the outer wall leaves on the ground floor; F (fly) leaves through a window.
+import { nearerGLSL } from '../core/depth.js';
 import * as THREE from 'three';
 import earcut from 'earcut';
 import {airportHallLayout,airportEntryPoint} from './airport-hall.js';
@@ -151,7 +152,7 @@ export class InteriorMode {
   constructor(scene, buildings) {
     this.scene = scene; this.B = buildings; this.active = false; this.group = new THREE.Group(); this.group.name = 'interior'; scene.add(this.group);
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
-    const lift = (m) => { m.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\nvFragDepth *= 0.96;\n#endif'); }; m.customProgramCacheKey = () => 'inside'; return m; }; lift(this.mat); // on a slope the ground outside is higher than the floor: the room always wins
+    const lift = (m) => { m.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n' + nearerGLSL('0.96')); }; m.customProgramCacheKey = () => 'inside'; return m; }; lift(this.mat); // on a slope the ground outside is higher than the floor: the room always wins
     this.glass = new THREE.MeshStandardMaterial({ color: 0x9fc4dd, transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0.4, side: THREE.DoubleSide, depthWrite: false });
     this.lamp = new THREE.PointLight(0xfff0dc, 0, 14, 1.4); this.hemi = new THREE.HemisphereLight(0xf2eee6, 0xb4aca0, 0); this.group.add(this.lamp, this.hemi);
     this.fire = new THREE.PointLight(0xff6a2a, 0, 25, 1.2); this.group.add(this.fire);

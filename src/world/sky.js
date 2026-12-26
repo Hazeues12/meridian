@@ -39,9 +39,9 @@ export class Sky {
           { vec2 a_ = normalize(d.xz + vec2(1e-5)), b_ = normalize(uSun.xz + vec2(1e-5)); float t_ = .5 + .5 * dot(a_, b_), l_ = exp(-max(d.y, 0.) * 5.5); // a low sun gilds its own side of the sky; the far side stays blue with a faint rose band
             col = mix(col, vec3(1., .56, .27), uLow * l_ * pow(t_, 3.) * .72); col = mix(col, vec3(.78, .62, .68), uLow * (1. - t_) * exp(-pow((d.y - .10) * 9., 2.)) * .30); }
           col += vec3(1.0,0.75,0.45) * pow(s, 8.0) * 0.20 + vec3(1.0,0.95,0.85) * (pow(s, 420.0) * 0.32 + pow(s, 4200.0) * 1.1 + smoothstep(.99994, .99997, s) * 6.0); // the sun is half a degree wide; the rest is glare
-          if (d.y > .015 && uNight < .98) { // high thin ice cloud, combed out by the wind, drawn over the real cloud cover
+          if (d.y > .015 && uNight < .98 && uEyeY < 11500.) { // high thin ice cloud, combed out by the wind, drawn over the real cloud cover
             vec2 c = d.xz / (d.y + .16) * vec2(1.1, 2.6) + uTime * .0006; c += (vec2(n2(c * .7), n2(c * .7 + 9.)) - .5) * 1.3; float ci = n2(c * .8) * .5 + n2(c * 2.1) * .27 + n2(c * 5.3) * .15 + n2(c * 11.7) * .08;
-            col = mix(col, mix(uHorizon * 1.12, vec3(1.), .35 * (1. - uNight)), smoothstep(.50, .86, ci) * .55 * smoothstep(.015, .16, d.y) * (1. - uNight * .85));
+            col = mix(col, mix(uHorizon * 1.12, vec3(1.), .35 * (1. - uNight)), smoothstep(.50, .86, ci) * .55 * smoothstep(11500., 9000., uEyeY) * smoothstep(.015, .16, d.y) * (1. - uNight * .85));
           }
           if (uNight > 0.01 && d.y > 0.0) {
             vec3 g = d*700.0; vec3 q = floor(g); float h = hash(q);

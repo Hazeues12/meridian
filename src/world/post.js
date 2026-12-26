@@ -2,11 +2,18 @@
 //  - light that bounces off nearby surfaces, and the soft dark where surfaces meet, near (a tyre on the road) and wide (the foot of a street);
 //  - the air itself: distance turns bluer and paler, brighter toward the sun, with the real scattering numbers for clear air;
 //  - sun shafts, glow, the bending air of a blast, streaking at speed, and wet streets that mirror what stands on them.
+import { behind } from '../core/depth.js';
 import * as THREE from 'three';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { RAW } from './raw-colour.js';
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
-const DEPTH = `uniform sampler2D tDepth; uniform float uLog; uniform vec2 uTan; float viewZ(vec2 u) { return exp2(texture2D(tDepth, u).r * uLog) - 1.; } vec3 at(vec2 u) { u = (floor(u * vec2(textureSize(tDepth, 0))) + .5) / vec2(textureSize(tDepth, 0)); float z = viewZ(u); return vec3((u * 2. - 1.) * uTan * z, -z); }
+const DEPTH = `uniform sampler2D tDepth; uniform float uLog; uniform vec2 uTan, uNF;
+#ifdef USE_REVERSED_DEPTH_BUFFER
+float viewZ(vec2 u) { return uNF.x / (texture2D(tDepth, u).r + uNF.y); }
+#else
+float viewZ(vec2 u) { return exp2(texture2D(tDepth, u).r * uLog) - 1.; }
+#endif
+ vec3 at(vec2 u) { u = (floor(u * vec2(textureSize(tDepth, 0))) + .5) / vec2(textureSize(tDepth, 0)); float z = viewZ(u); return vec3((u * 2. - 1.) * uTan * z, -z); }
 vec3 facing(vec2 u, vec3 P, vec2 px) { vec3 r = at(u + vec2(px.x, 0.)) - P, l = P - at(u - vec2(px.x, 0.)), t = at(u + vec2(0., px.y)) - P, b = P - at(u - vec2(0., px.y)); return normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(t.z) < abs(b.z) ? t : b)); }`; // the world uses a logarithmic depth buffer
 const GATHER = `layout(location = 0) out vec4 oLight; layout(location = 1) out vec4 oSky; varying vec2 vUv; uniform vec2 uPx, uSun; uniform sampler2D tColor;\n${DEPTH}
 void main() {
@@ -44,20 +51,20 @@ void main() {
 }`;
 export class Post {
   constructor(renderer, { bloom = false } = {}) {
-    this.r = renderer; const T = (o) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, ...o }); this.main = T({ samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) }); this.main.depthTexture.minFilter = this.main.depthTexture.magFilter = THREE.NearestFilter; this.gather = T({ depthBuffer: false, count: 2 }); this.half = T({ depthBuffer: false }); this.size = new THREE.Vector2(); this.w = 0;
-    const d = { tDepth: { value: this.main.depthTexture }, uLog: { value: 1 }, uTan: { value: new THREE.Vector2(1, 1) }, uPx: { value: new THREE.Vector2() }, uSun: { value: new THREE.Vector2(9, 9) }, tColor: { value: this.main.texture } }, mk = (fragmentShader, u, glslVersion = null) => new THREE.ShaderMaterial({ glslVersion, vertexShader: VERT, fragmentShader, uniforms: { ...d, ...u }, depthTest: false, depthWrite: false });
+    this.r = renderer; const T = (o) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, ...o }); this.main = T({ samples: 4, depthTexture: new THREE.DepthTexture(4, 4, renderer.capabilities?.reversedDepthBuffer ? THREE.FloatType : THREE.UnsignedIntType) }); this.main.depthTexture.minFilter = this.main.depthTexture.magFilter = THREE.NearestFilter; this.gather = T({ depthBuffer: false, count: 2 }); this.half = T({ depthBuffer: false }); this.size = new THREE.Vector2(); this.w = 0;
+    const d = { tDepth: { value: this.main.depthTexture }, uLog: { value: 1 }, uNF: { value: new THREE.Vector2(1, 0) }, uTan: { value: new THREE.Vector2(1, 1) }, uPx: { value: new THREE.Vector2() }, uSun: { value: new THREE.Vector2(9, 9) }, tColor: { value: this.main.texture } }, mk = (fragmentShader, u, glslVersion = null) => new THREE.ShaderMaterial({ glslVersion, vertexShader: VERT, fragmentShader, uniforms: { ...d, ...u }, depthTest: false, depthWrite: false });
     this.ao = mk(GATHER, {}, THREE.GLSL3); this.blur = mk(BLUR, { tIn: { value: this.gather.textures[0] }, uHalf: { value: new THREE.Vector2() }, uStep: { value: 1 } }); this.half2 = T({ depthBuffer: false }); this.final = mk(FINAL, { tLight: { value: this.half.texture }, tSky: { value: this.gather.textures[1] }, uAirK: { value: 0 }, uCamY: { value: 0 }, uWet: { value: 0 }, uTime: { value: 0 }, uHaze: { value: new THREE.Color() }, uSunV: { value: new THREE.Vector3() }, uUpV: { value: new THREE.Vector3() }, uToWorld: { value: new THREE.Matrix3() }, uCam: { value: new THREE.Vector3() }, uShaft: { value: 0 }, uSpeed: { value: 0 }, uAspect: { value: 1 }, uAO: { value: 1 }, uSunC: { value: new THREE.Color(1, 0.86, 0.66) }, uShock: { value: [0, 1, 2].map(() => new THREE.Vector4()) } });
-    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.ao); this.quad.frustumCulled = false; this.scene = new THREE.Scene(); this.scene.add(this.quad); this.cam = new THREE.Camera(); this.bloom = bloom ? new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.35, 0.92) : null; this.v = new THREE.Vector3();
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.ao); this.quad.frustumCulled = false; this.scene = new THREE.Scene(); this.scene.add(this.quad); this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.bloom = bloom ? new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.35, 0.92) : null; this.v = new THREE.Vector3();
   }
   /** s: { sunDir, day, speed, shocks, night } */
   render(world, camera, s) {
     const r = this.r, { size } = this; r.getDrawingBufferSize(size); if (size.x !== this.w || size.y !== this.h) { this.w = size.x; this.h = size.y; this.main.setSize(size.x, size.y); for (const t of [this.half, this.half2, this.gather]) t.setSize(Math.max(2, size.x >> 1), Math.max(2, size.y >> 1)); this.blur.uniforms.uHalf.value.set(1 / Math.max(2, size.x >> 1), 1 / Math.max(2, size.y >> 1)); this.bloom?.setSize(size.x, size.y); }
-    const U = this.final.uniforms, A = this.ao.uniforms, t = Math.tan(camera.fov * Math.PI / 360) / (camera.zoom || 1); U.uLog.value = Math.log2(camera.far + 1); U.uPx.value.set(1 / size.x, 1 / size.y); A.uTan.value.set(t * camera.aspect, t); U.uAspect.value = camera.aspect;
+    const U = this.final.uniforms, A = this.ao.uniforms, t = Math.tan(camera.fov * Math.PI / 360) / (camera.zoom || 1); U.uLog.value = Math.log2(camera.far + 1); U.uNF.value.set(camera.near * camera.far, camera.near).divideScalar(camera.far - camera.near); U.uPx.value.set(1 / size.x, 1 / size.y); A.uTan.value.set(t * camera.aspect, t); U.uAspect.value = camera.aspect;
     const v = this.v.copy(s.sunDir).multiplyScalar(1e5).add(camera.position), front = v.clone().sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3())) > 0; v.project(camera); const on = front && Math.abs(v.x) < 1.5 && Math.abs(v.y) < 1.5; U.uSun.value.set(on ? v.x * 0.5 + 0.5 : 9, on ? v.y * 0.5 + 0.5 : 9); U.uShaft.value = on ? 0.15 * s.day * (1 - 0.5 * Math.max(Math.abs(v.x), Math.abs(v.y), 1) + 0.5) * (s.clear ?? 1) : 0;
     U.uAirK.value = s.air ?? 0; U.uCamY.value = Math.max(0, camera.position.y); U.uWet.value = s.wet ?? 0; U.uTime.value = (U.uTime.value + 0.05) % 100; if (s.haze) U.uHaze.value.copy(s.haze);
     U.uToWorld.value.setFromMatrix4(camera.matrixWorld); U.uCam.value.copy(camera.position); U.uUpV.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse); U.uSunV.value.copy(s.sunDir).transformDirection(camera.matrixWorldInverse);
     U.uSpeed.value += (Math.min(1, Math.max(0, (s.speed - 70) / 500)) - U.uSpeed.value) * 0.15;
-    U.uShock.value.forEach((q, i) => { const b = s.shocks?.[i]; if (!b) return void (q.w = 0); v.set(b.x, b.y, b.z); const dist = v.distanceTo(camera.position), k = b.t / b.life; v.project(camera); q.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, b.R * (1 - (1 - k) ** 2) / (dist * t * 2), v.z < 1 && dist > b.R * 0.2 ? 0.028 * (1 - k) * Math.min(1, b.R * 2 / dist) : 0); });
+    U.uShock.value.forEach((q, i) => { const b = s.shocks?.[i]; if (!b) return void (q.w = 0); v.set(b.x, b.y, b.z); const dist = v.distanceTo(camera.position), k = b.t / b.life; v.project(camera); q.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, b.R * (1 - (1 - k) ** 2) / (dist * t * 2), !behind(camera, v) && dist > b.R * 0.2 ? 0.028 * (1 - k) * Math.min(1, b.R * 2 / dist) : 0); });
     RAW.value = 1; r.setRenderTarget(this.main); r.render(world, camera); RAW.value = 0; const auto = r.info.autoReset; r.info.autoReset = false; // the numbers shown are for the world, not these passes
     this.quad.material = this.ao; r.setRenderTarget(this.gather); r.render(this.scene, this.cam); this.quad.material = this.blur; const Q = this.blur.uniforms; Q.uStep.value = 1; Q.tIn.value = this.gather.textures[0]; r.setRenderTarget(this.half2); r.render(this.scene, this.cam); Q.uStep.value = 2.4; Q.tIn.value = this.half2.texture; r.setRenderTarget(this.half); r.render(this.scene, this.cam); if (this.bloom && s.night > 0.25) { this.bloom.strength = 0.1 + 0.3 * s.night; this.bloom.render(r, null, this.main, 0, false); }
     this.quad.material = this.final; r.setRenderTarget(null); r.render(this.scene, this.cam); r.info.autoReset = auto;

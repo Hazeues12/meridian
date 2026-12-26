@@ -63,7 +63,7 @@ test('airliner is life-size with actual animated-seat placeholders and viewers c
 });
 
 test('solid airliner geometry has closed wings, stabilizers and fuselage, finite window transforms',()=>{
- const j=makeAirliner(),solid=[];j.body.traverse(o=>{if(o===j.fuselage||o.name.startsWith('Solid')||o.name==='Wingtip')solid.push(o);});
+ const j=makeAirliner(undefined,{fused:false}),solid=[];j.body.traverse(o=>{if(o===j.fuselage||o.name.startsWith('Solid')||o.name==='Wingtip')solid.push(o);});
  assert.equal(solid.length,8);
  for(const {geometry:g,name} of solid){
   const edges=new Map();for(let i=0;i<g.index.count;i+=3){

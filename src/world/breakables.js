@@ -112,50 +112,61 @@ export class Breakables{
   const p=this.damage.get(id)||{id,x,z,kind,h,y:0,kx:0,kz:0,dx:0,dz:0,vx:0,vz:0};
   p.y=this.g.terrain.surfaceAt(x,z);return p;
  }
+ /** Choosing the trees around the hero is a few thousand small questions. Answers are remembered while the map stays as it is, and the work is
+  * spread over frames; the trees already standing stay until the new set is whole. */
  refresh(fs,lat){
+  if(!this.job){if(this.t<(this.next??0))return;this.next=this.t+.55;this.job=this._choose({x:fs.x,z:fs.z},lat);}
+  const end=performance.now()+(this.plants?.length>(this.yard?.plants?.length??0)?1.6:1e9);let q;do q=this.job.next();while(!q.done&&performance.now()<end);
+  if(q.done)this.job=null;
+ }
+ *_choose(fs,lat){
   const lon=this.g.state.hero.lon;
-  if(this.t<(this.next??0))return;this.next=this.t+.55;SEED=seedOf(this.g.frame);
+  SEED=seedOf(this.g.frame);
   const x0=Math.round(fs.x/28),z0=Math.round(fs.z/28),near=this.g.stream.near(fs.x,fs.z,180);
-  const signature=x0+':'+z0+':'+sceneryMapKey(near)+':'+(this.g.town?.street.version??0)+':'+(this.g.suburbs?.cover.version??0)+':'+(this.g.terrain.canopyVersion??0)+':'+(this.g.ny?.version??0)+':'+(this.g.sidewalks?.version??0);
-  if(signature===this.center)return;this.center=signature;
+  const map=sceneryMapKey(near)+':'+(this.g.town?.street.version??0)+':'+(this.g.suburbs?.cover.version??0)+':'+(this.g.terrain.canopyVersion??0)+':'+(this.g.ny?.version??0)+':'+(this.g.sidewalks?.version??0),signature=x0+':'+z0+':'+map;
+  if(signature===this.center)return;this.center=signature;let tick=0;
+  if(this.fitFor!==map+SEED){this.fitFor=map+SEED;this.fit=new Map();}const fit=this.fit,once=(id,f)=>{let v=fit.get(id);if(v===undefined)fit.set(id,v=f()??null);return v;};
   const data=near.map(q=>({a:q.tile.arrays,b:q.b,p:polys(q.tile.arrays)})),out=[];
   const step=this.low?12:10, reach=this.low?110:150, count=this.low?215:390;
   const ox=Math.round(fs.x/step),oz=Math.round(fs.z/step),n=Math.ceil(reach/step);
   for(let j=oz-n;j<=oz+n;j++)for(let i=ox-n;i<=ox+n;i++){
    const x=(i+(hash(i,j,1)-.5)*.82)*step,z=(j+(hash(i,j,2)-.5)*.82)*step,r=hash(i,j,3);
    if(Math.hypot(x-fs.x,z-fs.z)>reach||this.yard&&Math.hypot(x-this.yard.x,z-this.yard.z)<33)continue;
+   if(++tick%24===0)yield;
+   const got=once(i+','+j,()=>{
    const t=data.find(d=>x>=d.b.x0&&x<d.b.x1&&z>=d.b.z0&&z<d.b.z1);
-   if(!t)continue;
+   if(!t)return null;
    let p=t.p.find(q=>q.has(x,z));
    if(!p){ // nothing drawn on the map here: go by the satellite land cover
     const c=this.g.suburbs?.cover.at(x,z)??-1,chance=COVER_TREES[c]??0;if(r<chance)p={kind:c===1||c===8?2:1};
    }
    const seen=this.g.terrain.canopyAt?.(x,z)??-1; // an aerial photo shows which spots really have a tree: those are planted below, one per crown
-   if(!p||r>(p.kind===2?.93:p.kind===0?.48:.34)||seen>=0&&!(p.kind===2&&seen<.2)&&hash(i,j,6)>=.25)continue;
+   if(!p||r>(p.kind===2?.93:p.kind===0?.48:.34)||seen>=0&&!(p.kind===2&&seen<.2)&&hash(i,j,6)>=.25)return null;
    const y=this.g.env.groundAt(x,z);
-   if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))continue;
-   if(Math.max(Math.abs(this.g.env.groundAt(x+3,z)-y),Math.abs(this.g.env.groundAt(x,z+3)-y))>3)continue;
+   if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))return null;
+   if(Math.max(Math.abs(this.g.env.groundAt(x+3,z)-y),Math.abs(this.g.env.groundAt(x,z+3)-y))>3)return null;
    const r6=hash(i,j,6),kind=r6<.25?'brush':flora(lat,lon,hash(i,j,9)),h=kind==='brush'?.8+hash(i,j,5)*1.3:kind==='cactus'?2+hash(i,j,5)*4:4.5+hash(i,j,5)*(kind==='pine'||kind==='gum'||kind==='column'?9:7.8);
    const margin=kind==='brush'?Math.max(.6,h*.40):Math.max(.8,h*.075);
-   if(!sceneryRoadClear(near,x,z,margin)||!buildingClearForTree(this.g.buildings,x,y,z,h,kind==='brush'))continue;
-   out.push(this._plant(i+','+j,x,z,kind,h));
+   if(!sceneryRoadClear(near,x,z,margin)||!buildingClearForTree(this.g.buildings,x,y,z,h,kind==='brush'))return null;
+   return [kind,h];});
+   if(got)out.push(this._plant(i+','+j,x,z,got[0],got[1]));
   }
-  for(const [cx,cz,size] of this.g.terrain.crownsNear?.(fs.x,fs.z,0,reach)??[]){if(out.length>=count*1.6)break;
+  for(const [cx,cz,size] of this.g.terrain.crownsNear?.(fs.x,fs.z,0,reach)??[]){if(out.length>=count*1.6)break;if(++tick%8===0)yield;
    const a=Math.round(cx),b=Math.round(cz),y=this.g.terrain.surfaceAt(cx,cz);if(this.g.env.waterColumn?.(cx,cz)||this.yard&&Math.hypot(cx-this.yard.x,cz-this.yard.z)<33)continue;
-   const t=plantCrown(cx,cz,4.5+size*6.5+hash(a,b,5)*2.6,(x,z,h)=>sceneryRoadClear(near,x,z,.4)&&buildingClearForTree(this.g.buildings,x,y,z,h));
+   const t=once('c'+cx+','+cz,()=>plantCrown(cx,cz,4.5+size*6.5+hash(a,b,5)*2.6,(x,z,h)=>sceneryRoadClear(near,x,z,.4)&&buildingClearForTree(this.g.buildings,x,y,z,h)));
    if(t&&!out.some(q=>Math.hypot(q.x-t.x,q.z-t.z)<2.6))out.push(this._plant('c'+a+','+b,t.x,t.z,flora(lat,lon,hash(a,b,9),true),t.h));}
   // Street trees at their real mapped positions, where the city has mapped them.
   const census=this.g.ny?.treesNear(fs.x,fs.z,reach);
   if(census){ // New York counted every street tree: its place, species and trunk
    for(let k=out.length-1;k>=0;k--)if(this.g.sidewalks.offRoad(out[k].x,out[k].z)<9)out.splice(k,1);
-   for(const [x0,z0,sp,cm] of census){if(out.length>=(this.low?230:440))break;const at=this.g.sidewalks.treeSpot(x0,z0),x=at?at[0]:x0,z=at?at[1]:z0,y=this.g.terrain.surfaceAt(x,z);if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z)||!sceneryRoadClear(near,x,z,.3))continue;
+   for(const [x0,z0,sp,cm] of census){if(out.length>=(this.low?230:440))break;if(++tick%8===0)yield;const at=this.g.sidewalks.treeSpot(x0,z0),x=at?at[0]:x0,z=at?at[1]:z0,y=this.g.terrain.surfaceAt(x,z);if(once('n'+x0+','+z0,()=>this.g.buildings.containsAt(x,y+1,z)>=0||!!this.g.env.waterColumn?.(x,z)||!sceneryRoadClear(near,x,z,.3)))continue;
     const kind=sp===6&&this.bloom>.05?'cherry':sp===10?'pine':'broadleaf',h=Math.min(kind==='cherry'?7:17,3.6+cm*.17),p=this._plant('n'+Math.round(x0*2)+','+Math.round(z0*2),x,z,kind,h);p.sp=sp;p.pit=at?at[2]:0;out.push(p);}
   } else if(this.g.town){const real=this.g.town.street.near('trees',fs.x,fs.z,reach);
-   for(const [x,z] of real){if(out.length>=(this.low?230:440))break;const y=this.g.terrain.surfaceAt(x,z);if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))continue;
+   for(const [x,z] of real){if(out.length>=(this.low?230:440))break;if(++tick%8===0)yield;const y=this.g.terrain.surfaceAt(x,z);if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))continue;
     const r=hash(Math.round(x),Math.round(z),8);const kind=flora(lat,lon,r,true),h=5+r*5.5;
     // The trunk must stay clear of the rendered carriageway even when a
     // mapped tree point is snapped inaccurately by the source.
-    if(!sceneryRoadClear(near,x,z,.38)||!buildingClearForTree(this.g.buildings,x,y,z,h))continue;
+    if(once('s'+x+','+z,()=>!sceneryRoadClear(near,x,z,.38)||!buildingClearForTree(this.g.buildings,x,y,z,h)))continue;
     for(let k=out.length-1;k>=0;k--)if(Math.hypot(out[k].x-x,out[k].z-z)<2.8&&!out[k].id.startsWith('s'))out.splice(k,1);
     if(out.some(q=>Math.hypot(q.x-x,q.z-z)<1.4))continue;
     out.push(this._plant('s'+Math.round(x*2)+','+Math.round(z*2),x,z,kind,h));}}
