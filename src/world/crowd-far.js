@@ -40,7 +40,7 @@ export class FarCrowd {
     const { T, list, total } = J, { rv } = T;
     for (const end = Math.min(J.want, J.k + n); J.k < end; J.k++) {
       const k = J.k, x = rnd(k + 0.5) * total; let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi) >>> 1; if (list[m][0] > x) hi = m; else lo = m + 1; }
-      const v = list[lo][1], p = T.segPoly[v], ax = rv[2 * v], az = rv[2 * v + 1], dx = rv[2 * v + 2] - ax, dz = rv[2 * v + 3] - az, L = Math.hypot(dx, dz), side = rnd(k * 3.1) < 0.5 ? -1 : 1, half = T.foot[p] === 2 ? -0.5 + rnd(k * 1.7) * 1.8 : (HALF[T.cls[p]] ?? 1.5) + 0.8 + rnd(k * 1.7) * 2.1, ox = (-dz / L) * half * side, oz = (dx / L) * half * side;
+      const v = list[lo][1], p = T.segPoly[v], ax = rv[2 * v], az = rv[2 * v + 1], dx = rv[2 * v + 2] - ax, dz = rv[2 * v + 3] - az, L = Math.hypot(dx, dz), side = rnd(k * 3.1) < 0.5 ? -1 : 1, half = T.foot[p] === 2 ? -0.5 + rnd(k * 1.7) * 1.8 : (HALF[T.cls[p]] ?? 1.5) + (T.bay?.get(v) ?? 0) + 0.8 + rnd(k * 1.7) * 2.1, ox = (-dz / L) * half * side, oz = (dx / L) * half * side;
       const seg = Math.min(L, 46), s0 = rnd(k * 5.3) * (L - seg), back = rnd(k * 7.7) < 0.5, P = (s) => { const px = ax + (dx / L) * s + ox, pz = az + (dz / L) * s + oz, i = T.flags?.[p] === 1 && T.roadY; return [px, i ? T.roadY[v] + (T.roadY[v + 1] - T.roadY[v]) * (s / L) + 0.05 : ground(px, pz) + 0.04, pz]; }; let A = P(s0), B = P(s0 + seg); if (back) [A, B] = [B, A];
       if (J.clear && !J.clear((A[0] + B[0]) / 2, (A[1] + B[1]) / 2 + 0.8, (A[2] + B[2]) / 2)) B = A; // that pavement runs through a wall: stand still, unseen
       this.a.setXYZW(k, ...A, B === A ? 0 : 0.95 + rnd(k * 11.1) * 0.7); this.b.setXYZW(k, ...B, rnd(k * 13.7)); const c = this.col;
@@ -50,6 +50,7 @@ export class FarCrowd {
   }
   update(dt, T, hero, { ground, clear, above, hidden }) {
     this.u.uT.value += dt; this.u.uHero.value.set(hero.x, 0, hero.z); this.mesh.visible = !hidden && above < 520; if (!this.mesh.visible || !T) return;
+    if (!this.job && this.count && (this.look = (this.look ?? 0) - dt) < 0) { this.look = 1.2; const F = this.a.array; let off = 0; for (let k = 0; k < 9; k++) { const i = 4 * Math.floor(rnd(k + this.u.uT.value) * this.count); if (F[i + 3] && Math.abs(F[i + 1] - ground(F[i], F[i + 2])) > 0.8) off++; } if (off > 2) this.at = null; } // sharper ground has loaded under them: set them down on it
     const a = this.at; if (!this.job && T.walk && (!a || a.T !== T || a.walk !== T.walk || a.shut !== T.shut || Math.hypot(hero.x - a.x, hero.z - a.z) > 85 || Math.abs(a.hour - T.hour) > 0.4)) { this._begin(T, hero); this.job.clear = clear; }
     if (this.job) this._fill(this.job, ground, 500);
   }

@@ -2,6 +2,7 @@ import { groundDetail } from './ground-detail.js';
 import {CityMeshClient} from './city-mesh-client.js';
 import { cutGround } from './ground-cut.js';
 import { NEAR_DECL, nearUniforms } from './near-photo.js';
+import { SCAN_GLSL, scanUniforms } from './scans.js';
 import { photoDistrictsForTile } from '../data/district-materials.js';
 import {regionAt} from '../data/world-regions.js';
 import { WATER, nearestFlow } from '../data/water-types.js';
@@ -65,8 +66,10 @@ const ROW_BODY = `
   cell = vec2((u - .25) / pitch, (yb - low) / fh); f = fract(cell); id = floor(cell) + vec2(sd * 3., floor(vBH.x)); shop = 0.; win = 0.;
   float px = max(fwidth(u), fwidth(yb)), fine = 1. - smoothstep(.012, .05, px), mid = 1. - smoothstep(.05, .22, px), blind = kind < 1.5 && WL > 11.5 ? step(.5, h21(id * 1.3 + 4.7)) : 1.; // a long side wall of a row house is mostly bare brick
   vec3 wallC = mix(mix(diffuseColor.rgb / .97, diffuseColor.rgb, .5), diffuseColor.rgb, 1.);
-  vec3 trimC = matR == 2. ? wallC * 1.12 : rowTrim(rowPick(sd, 1.)), frameC = rowFrame(rowPick(sd, 2.)), corn = matR == 2. ? wallC * .8 : rowCornice(rowPick(sd, 3.));
-  { // brick by brick, or blocks of stone, or boards
+  vec3 wall0 = wallC; vec3 trimC = matR == 2. ? wallC * 1.12 : rowTrim(rowPick(sd, 1.)), frameC = rowFrame(rowPick(sd, 2.)), corn = matR == 2. ? wallC * .8 : rowCornice(rowPick(sd, 3.));
+  if (scOn > .5) { int L = matR == 1. ? (wallC.r < .1 ? 1 : wallC.r > wallC.g * 1.75 ? (sd > 150. ? 3 : 0) : 2) : matR == 4. ? (sd > 120. ? 2 : 0) : matR == 5. ? 9 : matR == 2. ? 4 : sd > 190. ? 5 : 4;
+    vec2 sp = vec2(u + sd * 1.7, yb + sd * .3); scan(L, sp, scDx, scDy); wallC *= mix(vec3(1.), scC, matR == 5. ? .7 : .92); scB = scN.xy * (matR == 5. ? .5 : 1.); wallC *= .86 + .28 * scV(vec2(u, yb) * .31 + sd); wallC *= 1. - .22 * smoothstep(.55, .9, scV(vec2(u * 2.7, yb * .16) + sd)); wallC *= .74 + .26 * smoothstep(0., 2.4, yb + scV(vec2(u, 3.)) * .8); }
+  else { // brick by brick, or blocks of stone, or boards
     float big = h21(floor(vec2(u, yb) * .7) + sd) * .5 + h21(floor(vec2(u + 3., yb) * 1.9) + sd) * .5;
     if (matR == 1. || matR == 4.) { vec2 b = vec2(u / .215, yb / .075); b.x += .5 * mod(floor(b.y), 2.); vec2 bf = fract(b); float r1 = h21(floor(b) + sd), m = max(step(bf.x, .055), step(bf.y, .16));
       vec3 br = wallC * (.78 + .44 * r1) * mix(vec3(1.), vec3(1.1, .92, .86), step(.86, h21(floor(b) * 1.7 + 2.))); wallC = mix(wallC * (.9 + .16 * big), mix(br, mix(wallC, vec3(.36, .33, .30), .55) * .92, m), fine); }
@@ -81,7 +84,8 @@ const ROW_BODY = `
   if (inB > .5) {
     float cap = step(abs(xm), ww * .5 + .13) * step(a1, ym) * step(ym, a1 + .22), sill = step(abs(xm), ww * .5 + .11) * step(a0 - .13, ym) * step(ym, a0);
     wallC = mix(wallC, trimC * (.92 + .08 * h21(id)), max(cap, sill) * (matR == 5. ? .6 : 1.) * (1. - loft * .7)); wallC *= 1. - .35 * step(abs(xm), ww * .5 + .11) * step(a0 - .22, ym) * step(ym, a0 - .13) * mid;
-    if (abs(xm) < ww * .5 && ym > a0 && ym < a1) {
+    if (max(cap, sill) > .5) scB *= .35;
+    if (abs(xm) < ww * .5 && ym > a0 && ym < a1) { scB = vec2(0.);
       vec3 Vr = normalize(vWPos - cameraPosition); vec2 sz = vec2(ww, a1 - a0), q = vec2(xm + ww * .5, ym - a0), sh = vec2(dot(Vr, tng), Vr.y) / max(.08, dot(Vr, -wn)) * .14; vec2 q2 = q + sh * mid; // the sash sits 14 cm back in the wall
       if (q2.x < 0. || q2.x > sz.x || q2.y < 0. || q2.y > sz.y) { wallC = q2.y < 0. ? trimC * 1.05 : wallC * (q2.y > sz.y ? .3 : .62); }
       else {
@@ -100,6 +104,8 @@ const ROW_BODY = `
   }
   if (H - yb < topH) { float cy = (H - yb) / topH; vec3 cc = corn * (cy < .22 ? 1.12 : cy < .34 ? .55 : 1.); if (cy > .34 && cy < .8) cc *= mix(.85, step(.42, fract(u / .42)) * .5 + .62, mid); if (cy > .8) cc *= .8; wallC = matR == 5. || kind > 3.5 ? mix(wallC, cc, .55) : cc; win = 0.; }
   else if (H - yb < topH + .35) wallC *= .62 + .38 * smoothstep(0., .35, H - yb - topH); // the cornice's shadow
+  if (H - yb < topH || shopR > .5 && yb < 4.2) scB *= .15;
+  float blur_ = smoothstep(.34, 1.15, px); if (blur_ > 0.) { float share = inB * ww / pitch * (y1 - y0); wallC = mix(wallC, wall0 * (1. - share * .9) + trimC * share * .16 + vec3(.05, .055, .06) * share, blur_); win *= 1. - blur_; } // far off a window is less than a pixel: show the wall as the eye averages it, not as stripes
   diffuseColor.rgb = wallC; win *= wall;
 `;
 const WINDOWS_FRAG_BODY = `
@@ -123,18 +129,20 @@ const WINDOWS_FRAG_BODY = `
   }
   vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));
   float wall = gl_FrontFacing ? 1.0 - smoothstep(0.35, 0.6, abs(wn.y)) : 0.0;
-  float code=floor(fract(vBH.z)*100.+.5);
+  vec3 roofK = vec3(1.); float code=floor(fract(vBH.z)*100.+.5);
   float materialCode=code;bool mappedRoof=code>=20.;
   if(mappedRoof){wall=0.;materialCode=code-20.;} // windows and rooms only on the outside
-  if (gl_FrontFacing && (mappedRoof || wn.y > 0.6) && wn.y < 0.97) { // pitched roofs: courses of shingles or tiles running along the slope
-    float course = fract(vWPos.y * 4.2 + 0.0); diffuseColor.rgb *= 0.88 + 0.12 * step(0.3, course) + 0.05 * h21(floor(vWPos.xz * 1.5));
+  if (gl_FrontFacing && (mappedRoof || wn.y > 0.6) && wn.y < 0.978) { // pitched roofs: courses of shingles or tiles running along the slope
+    if (uScan > .5 && length(vWPos - cameraPosition) < 420.) { vec3 rt = normalize(vec3(-wn.z, 0., wn.x)); float ru = dot(vLPos, rt), rv = vWPos.y / max(.2, sqrt(1. - wn.y * wn.y)); int L = materialCode == 2. || materialCode == 3. || diffuseColor.r > diffuseColor.b * 2.2 ? 13 : 14; scan(L, vec2(ru, rv), vec2(dFdx(ru), dFdx(rv)), vec2(dFdy(ru), dFdy(rv))); roofK = mix(vec3(1.), scC, .85); normal = normalize(normal + (viewMatrix * vec4(rt * scN.x + normalize(vec3(-wn.x * wn.y, 1. - wn.y * wn.y, -wn.z * wn.y)) * scN.y, 0.)).xyz); }
+    else { float course = fract(vWPos.y * 4.2 + 0.0); diffuseColor.rgb *= 0.88 + 0.12 * step(0.3, course) + 0.05 * h21(floor(vWPos.xz * 1.5)); }
     if((mappedRoof&&(materialCode==2.||materialCode==3.||materialCode==4.))||(!mappedRoof&&(materialCode==2.||materialCode==3.))){
       float coord=(abs(wn.x)>abs(wn.z)?vWPos.z:vWPos.x)*6.;
       float ribs=pow(.5+.5*cos(coord*6.283),6.)*(1.-smoothstep(.12,.7,fwidth(coord)));
       diffuseColor.rgb*=.91+.12*ribs;
     }
-  } else if (gl_FrontFacing && wn.y >= 0.97) { // flat roofs: gravel, with darker plant rooms and water tanks here and there
+  } else if (gl_FrontFacing && wn.y >= 0.978) { // flat roofs: gravel, with darker plant rooms and water tanks here and there
     vec2 rc = floor(vWPos.xz / 6.0); float unit = step(0.82, h21(rc + 3.7)) * step(0.15, fract(vWPos.x / 6.0)) * step(fract(vWPos.x / 6.0), 0.75) * step(0.2, fract(vWPos.z / 6.0)) * step(fract(vWPos.z / 6.0), 0.7);
+    if (uScan > .5 && length(vWPos - cameraPosition) < 420.) { scanWoven(15, vLPos.xz, dFdx(vLPos.xz), dFdy(vLPos.xz)); roofK = mix(vec3(1.), scC, .6); }
     if(mappedRoof)diffuseColor.rgb*=.95+.08*h21(floor(vWPos.xz*2.));
     else diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.43, 0.42, 0.4), uTone.rgb * (0.75 + 0.45 * h21(vBH.xy + 2.7)), step(h21(vBH.yx * 1.7 + 0.3), uTone.w) * step(vBH.y, 13.0)) * (0.92 + 0.16 * h21(floor(vWPos.xz * 0.8))), 0.65) * (1.0 - 0.35 * unit);
   }
@@ -147,6 +155,7 @@ const WINDOWS_FRAG_BODY = `
       diffuseColor.rgb = mix(diffuseColor.rgb, ph.rgb * 1.05 * grain, ph.a * uRoofBox.w * far); }
   }
   if (gl_FrontFacing && wn.y > 0.5 && vBH.y > 0.0 && vBH.y < 58.0) { vec4 nq = nearPhoto(vWPos.xz); diffuseColor.rgb = mix(diffuseColor.rgb, nq.rgb * 1.05, nq.a * 0.96); } // close to the hero: every skylight and tile of the real roof
+  diffuseColor.rgb *= roofK;
   if (wall > 0.0) {
     vec3 tng = normalize(vec3(-wn.z, 0.0, wn.x));
     // facade style from the building's real height: glass curtain walls on towers, punched windows on offices and flats, small windows on houses
@@ -156,6 +165,7 @@ const WINDOWS_FRAG_BODY = `
     float bayW = csz.x; if (fit > .5) bayW = max(.6, WL - .6) / max(1., floor((WL - .6) / csz.x + .25)); // whole windows, spaced to fit this wall
     vec2 cell = vec2(fit > .5 ? (vAlong - .3) / bayW + floor(vBH.x) * 7. : dot(vLPos, tng) / csz.x, (H > 0.0 ? yb : vWPos.y) / csz.y); if (fit > .5) csz.x = bayW;
     vec2 f = fract(cell), id = floor(cell);
+    float scU = WL > 0. ? vAlong : dot(vLPos, tng), camS = length(vWPos - cameraPosition), scOn = uScan * step(camS, 420.); vec2 scDx = vec2(dFdx(scU), dFdx(vWPos.y)), scDy = vec2(dFdy(scU), dFdy(vWPos.y)), scB = vec2(0.); float scSide = dot(vec2(dot(dFdx(vWPos), tng), dot(dFdy(vWPos), tng)), vec2(scDx.x, scDy.x)) < 0. ? -1. : 1.;
     vec4 wr = glassT > 0.5 ? vec4(0.05, 0.95, 0.12, 0.94) : house > 0.5 ? vec4(0.28, 0.72, 0.32, 0.78) : vec4(0.16, 0.84, 0.2, 0.8);
     float win = step(wr.x, f.x) * step(f.x, wr.y) * step(wr.z, f.y) * step(f.y, wr.w);
     if (fit > .5) win *= step(.3, vAlong) * step(vAlong, WL - .3) * step(1.5, WL);
@@ -174,13 +184,20 @@ const WINDOWS_FRAG_BODY = `
       vec3 base = diffuseColor.rgb;
       base *= 1.0 + 0.12 * (1.0 - glassT) * (1.0 - house) * (1.0 - step(0.07, f.y));
       base = mix(base, base * 1.2, top);
-      if (shop > 0.5) { float band = step(3.75, yb) * step(yb, 4.5); base = mix(base, vec3(0.1, 0.11, 0.13) + 0.3 * vec3(h21(id + 2.0), h21(id + 5.0), h21(id + 9.0)), band); }
+      if (shop > 0.5) { float band = step(3.75, yb) * step(yb, 4.5); float unit = floor(scU / 7.2) + floor(vBH.x) * 3., bs = h21(vec2(unit, 5.)); vec3 fas = bs < .3 ? vec3(.045, .05, .055) : bs < .5 ? vec3(.30, .27, .22) : bs < .62 ? vec3(.05, .10, .08) : bs < .74 ? vec3(.17, .035, .03) : bs < .84 ? vec3(.04, .07, .15) : vec3(.16, .15, .14); base = mix(base, fas, band); }
       base *= 0.84 + 0.16 * smoothstep(0.0, 2.5, max(yb, 0.0));
-      base *= 0.96 + 0.08 * h21(floor(vWPos.xz * 0.25) + floor(vWPos.y * 0.25));
+      if (scOn > .5 && row < .5 && glassT < .5) { // which scan: the recorded material when the map has one, else what a wall of this colour and size usually is
+        float mx = max(base.r, max(base.g, base.b)), who = h21(floor(vBH.xy * 4.) + 1.7), red = base.r / max(.003, base.b); int L; bool woven = false;
+        if (shed > .5) L = who < .35 ? 0 : 10; else if (materialCode == 1.) L = 9; else if (materialCode == 2. || materialCode == 3.) { L = 7; woven = true; } else if (materialCode == 4.) L = H < 10. && who < .4 ? 6 : who < .55 && H < 16. ? 5 : 4; else if (materialCode == 5.) L = red > 2.1 ? (who < .5 ? 0 : 3) : mx < .1 ? 1 : 2;
+        else if (red > 2.6 && base.r > base.g * 1.7) L = who < .6 ? 0 : 3; else if (mx < .09) L = 1; else if (red > 1.5 && who < .35) L = 2; else if (H > 22. || red < 1.12) { L = who < .25 ? 4 : 8; } else { L = 7; woven = true; }
+        vec2 sp = vec2(scU + who * 41., yb + who * 3.); if (woven) scanWoven(L, sp * .6, scDx * .6, scDy * .6); else scan(L, sp, scDx, scDy);
+        if (shop > .5 && yb > 3.75 && yb < 4.5) { scC = vec3(1.); scN.xy = vec2(0.); } // a painted fascia, not masonry
+        base *= mix(vec3(1.), scC, L == 7 ? .8 : L == 9 ? .7 : .9); scB = scN.xy * (L == 7 ? 1.3 : L == 9 ? .6 : 1.); base *= .86 + .28 * scV(vec2(scU, yb) * .27 + who * 50.); base *= 1. - .2 * smoothstep(.55, .9, scV(vec2(scU * 2.3, yb * .14) + who * 90.)); // slow stains, and streaks the rain left
+      }
       // Material-specific surface detail is intentionally restrained at a
       // distance; keep real tagged wall colors and the original collision hull.
       float along=dot(vLPos, tng);
-      if(materialCode==1.){
+      if(scOn>.5){}else if(materialCode==1.){
         float plank=yb*6.0;float seam=(1.-smoothstep(.045,.12,abs(fract(plank)-.5)))*(1.-smoothstep(.1,.7,fwidth(plank)));
         base*=1.-.20*seam+.06*h21(vec2(floor(along*1.8),floor(plank)));
       }else if(materialCode==2.||materialCode==3.){
@@ -199,6 +216,20 @@ const WINDOWS_FRAG_BODY = `
     vec2 wuv = vec2((f.x - 0.16) / 0.68, (f.y - 0.2) / 0.6), wsz = vec2(csz.x * .68, csz.y * .6);
     float rowGlass = .5;
     if (row > .5) { ${ROW_BODY} }
+    else if (fit > .5 && shop > .5 && camS < 260. && yb < 4.5) { // street level: plate glass in painted frames between piers of the building's own wall, under a fascia
+      float np = max(1., floor(WL / 2.5 + .3)), pw = WL / np, bi = floor(scU / pw), sx = mod(scU, pw), e = min(sx, pw - sx), pier = mod(bi, 3.) < .5 ? step(sx, .5) : 0., un = floor(bi / 3.) + floor(vBH.x) * 3., sh = h21(vec2(un, 11.)), door = step(.8, h21(vec2(bi, vBH.x + 3.))); win = 0.;
+      vec3 paint = sh < .3 ? vec3(.03, .032, .035) : sh < .5 ? vec3(.10, .055, .03) : sh < .64 ? vec3(.025, .055, .04) : sh < .76 ? vec3(.12, .02, .018) : sh < .86 ? vec3(.025, .04, .09) : vec3(.42, .40, .36);
+      if (pier < .5 && yb < 3.75) { float riser = door > .5 ? .08 : .55; diffuseColor.rgb = paint * (.85 + .15 * step(.5, fract(yb * 2.2))); scB *= .1; if (e > .055 && yb > riser && yb < 3.6 && abs(yb - 2.75) > .035 && (door < .5 || abs(sx - pw * .5) > .03)) { win = 1.; wuv = vec2(sx / pw, (yb - riser) / (3.6 - riser)); wsz = vec2(pw, 3.6 - riser); id = vec2(bi, floor(vBH.x) + 77.); } }
+      else if (yb > 3.75) scB *= .15;
+    }
+    else if (fit > .5 && shed < .5 && shop < .5 && camS < 160. && vAlong > .3 && vAlong < WL - .3 && top < .5) { // set back in the wall, with a frame and a sill, like any real window
+      vec2 sz = vec2((wr.y - wr.x) * csz.x, (wr.w - wr.z) * csz.y), q = (f - wr.xz) * csz; float who = h21(floor(vBH.xy * 4.) + 6.1), px2 = max(fwidth(scU), fwidth(yb)), md = 1. - smoothstep(.04, .16, px2); vec3 trim = who < .5 ? vec3(.52, .50, .46) : diffuseColor.rgb * 1.18;
+      if (win > .5) { vec3 Vr = normalize(vWPos - cameraPosition); vec2 sh = vec2(dot(Vr, tng) * scSide, Vr.y) / max(.08, dot(Vr, -wn)) * .13, q2 = q + sh * md; scB = vec2(0.);
+        if (q2.x < 0. || q2.x > sz.x || q2.y < 0. || q2.y > sz.y) { win = 0.; diffuseColor.rgb = q2.y < 0. ? trim : diffuseColor.rgb * (q2.y > sz.y ? .32 : .62); }
+        else { vec3 fr = who < .62 ? vec3(.62, .61, .58) : who < .86 ? vec3(.05, .052, .055) : vec3(.20, .12, .07); float bar = max(max(step(q2.x, .06), step(sz.x - .06, q2.x)), max(step(q2.y, .06), step(sz.y - .06, q2.y))); bar = max(bar, step(abs(fract(q2.x / sz.x * floor(sz.x / 1.1 + .6)) - .5) * sz.x / max(1., floor(sz.x / 1.1 + .6)), .0) ); float nb = max(1., floor(sz.x / 1.05 + .5)), mb = abs(fract(q2.x / sz.x * nb + .5) - .5) * sz.x / nb; if (nb > 1.5) bar = max(bar, step(mb, .028));
+          if (bar > .5) { win = 0.; diffuseColor.rgb = fr * (1. - .4 * smoothstep(sz.y - .3, sz.y, q2.y)); } else { wuv = q2 / sz; wsz = sz; } } }
+      else if (q.x > -.1 && q.x < sz.x + .1 && q.y < 0. && q.y > -.12) { diffuseColor.rgb = trim * 1.05; scB *= .3; } else if (q.x > -.1 && q.x < sz.x + .1 && q.y <= -.12 && q.y > -.24) diffuseColor.rgb *= .62;
+    }
     float aa = 1.0 - smoothstep(0.12, 0.42, max(fwidth(cell.x), fwidth(cell.y)));
     if (row < .5) win = mix(0.5, win, aa);
     float seed = h21(id + floor(vWPos.xz * 0.02));
@@ -208,7 +239,7 @@ const WINDOWS_FRAG_BODY = `
     float blockLit = 0.08 + 0.3 * h21(floor(vWPos.xz * 0.02) + 7.0); // far away: a dim glow that varies block by block, not static
     float isLit = mix(blockLit, step(0.52, seed), aa);
     lightCol = mix(vec3(0.85, 0.68, 0.45), lightCol, aa);
-    vec3 pane = glass, glow = lightCol;
+    vec3 pane = glass * mix(.2, 1., uNight), glow = lightCol;
     if (camD < ${PC_FAST?'100.0':'450.0'} && win > 0.5 && aa > 0.97) { // rooms behind windows only when a window is big on screen; smaller, they turn to speckle
       // interior mapping: trace the view ray into a box-shaped room behind this window (3.6 m wide, 3.4 m tall, 4.5 m deep)
       vec3 V = normalize(vWPos - cameraPosition);
@@ -228,20 +259,25 @@ const WINDOWS_FRAG_BODY = `
         else room = wallC * 0.95;                                                                                                   // side walls
         room *= 1.0 - 0.45 * clamp(t * d.z, 0.0, 1.0); // deeper is darker
         float fres = pow(1.0 - clamp(dot(-V, wn), 0.0, 1.0), 3.0);
-        pane = mix(room * (0.55 + 0.12 * isLit * uNight), glass * 1.6, 0.25 + 0.6 * fres); // the room, behind a reflective pane
+        pane = room * mix(.035 + .06 * r1, .6, uNight); // the room, behind a reflective pane
         float r3 = h21(id * 3.9 + 1.3); // blinds or curtains in about a third of windows, drawn part-way down
-        if (r3 > 0.62 && w.y > 1.0 - (0.25 + 0.6 * fract(r3 * 13.0))) { vec3 bc = mix(vec3(0.86, 0.84, 0.78), vec3(0.55, 0.42, 0.33), step(0.85, r3)); pane = bc * (0.8 + 0.2 * step(0.5, fract(w.y * 18.0))); glow = bc * lightCol; }
+        if (r3 > 0.62 && (yb > 4.5 || uNight > .5) && w.y > 1.0 - (0.25 + 0.6 * fract(r3 * 13.0))) { vec3 bc = mix(vec3(0.86, 0.84, 0.78), vec3(0.55, 0.42, 0.33), step(0.85, r3)); pane = bc * (0.8 + 0.2 * step(0.5, fract(w.y * 18.0))) * mix(.62, 1., uNight); glow = bc * lightCol; }
         glow = room * lightCol * 1.3;
       }
     }
-    if (row > .5 && camD > ${PC_FAST?'100.0':'450.0'}) pane = mix(vec3(.05, .065, .08), vec3(.16, .2, .24), seed); diffuseColor.rgb = mix(diffuseColor.rgb, pane * (row > .5 ? rowGlass : 1.), win * wall * (row > .5 ? .97 : .85) * near);
+    if (row > .5 && camD > ${PC_FAST?'100.0':'450.0'}) pane = mix(vec3(.03, .035, .04), vec3(.06, .066, .075), seed); diffuseColor.rgb = mix(diffuseColor.rgb, pane * (row > .5 ? rowGlass : 1.), win * wall * (row > .5 ? .97 : .95) * near);
+    if (glassT < .5 && win > .05 && uNight < .95) { // by day a window is a dark room behind a mirror: the sky and the houses opposite, strongest at a glancing angle
+      vec3 Vw = normalize(vWPos - cameraPosition); vec2 hang = (vec2(h21(id + 1.3), h21(id + 4.1)) - .5) * .05 * near; vec3 Rw = reflect(Vw, normalize(wn + tng * hang.x + vec3(0., hang.y, 0.))); float fr = .10 + .90 * pow(1. - clamp(abs(dot(Vw, wn)), 0., 1.), 4.), turn = atan(Rw.z, Rw.x) * 6. + floor(vBH.x), sk = (.22 + .34 * h21(vec2(floor(turn), 3.))) * clamp(1.15 - yb / 45., .12, 1.);
+      vec3 sky = mix(vec3(.72, .80, .88), vec3(.26, .44, .70), pow(clamp(Rw.y, 0., 1.), .6)), opp = mix(vec3(.085, .055, .04), vec3(.13, .12, .105), h21(vec2(floor(turn), 9.))) * (.88 + .16 * step(.55, fract(turn * 3.)) * step(.5, fract(Rw.y * 11.)));
+      totalEmissiveRadiance += mix(sky, opp, 1. - smoothstep(sk - .012, sk + .012, Rw.y)) * fr * win * wall * (1. - uNight) * mix(.45, .85, near);
+    }
     if (glassT > 0.5) { // glass towers: tinted curtain walls at every distance (teal, blue, silver or bronze), mirroring the sky mostly at grazing angles
       // Stable facade tint; per-pane variation is restrained, not a
       // randomly colored checkerboard of glass tiles.
       float gs = h21(vec2(floor(dot(vWPos,wn)/2.), vBH.x+vBH.y));
       vec3 tint = gs < 0.38 ? vec3(0.13, 0.27, 0.31) : gs < 0.7 ? vec3(0.14, 0.20, 0.30) : gs < 0.88 ? vec3(0.30, 0.32, 0.34) : vec3(0.22, 0.18, 0.14);
       tint *= .92 + .14 * h21(id*5.3+2.1);
-      diffuseColor.rgb = mix(diffuseColor.rgb, tint, wall * 0.86); // the whole face is glass, near or far (no window speckle)
+      diffuseColor.rgb = mix(diffuseColor.rgb, tint * .55, wall * 0.9); // the whole face is glass, near or far (no window speckle)
       // curtain wall: aluminium mullions, an opaque band at each floor slab, and panes that mirror the sky and the skyline opposite
       float mu = dot(vLPos, tng) / 1.5, fl = yb / 3.8, wM = fwidth(mu), wF = fwidth(fl);
       float bar = (1.0 - smoothstep(0.03, 0.03 + max(wM, 0.004), abs(fract(mu + 0.5) - 0.5))) * (1.0 - smoothstep(0.12, 0.45, wM));
@@ -252,10 +288,10 @@ const WINDOWS_FRAG_BODY = `
       float turn = atan(Rg.z, Rg.x) * 9.0 + floor(vBH.x), roofs = 0.05 + 0.26 * h21(vec2(floor(turn), 3.0)) * h21(vec2(floor(turn * 0.37), 8.0)), town = 1.0 - smoothstep(roofs, roofs + 0.012 + fwidth(Rg.y), Rg.y);
       vec3 sky = mix(vec3(0.74, 0.83, 0.92), vec3(0.20, 0.42, 0.74), pow(clamp(Rg.y, 0.0, 1.0), 0.55)); sky += 0.10 * smoothstep(0.35, 1.0, sin(Rg.x * 7.0 + Rg.y * 11.0) * sin(Rg.z * 6.0 - Rg.y * 5.0));
       sky = mix(sky, vec3(0.30, 0.33, 0.37) * (0.8 + 0.4 * h21(vec2(floor(turn), 1.0))), town * 0.8);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.33, 0.36) + tint * 0.35, band * wall * 0.7);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.65, 0.68), bar * wall * 0.7);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.145, 0.16) + tint * 0.3, band * wall * 0.7);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.36, 0.38), bar * wall * 0.7);
       float shine = wall * (1.0 - bar * 0.85) * (1.0 - band * 0.55) * (0.10 + 0.66 * fr);
-      totalEmissiveRadiance += sky * shine * day * 0.8 + tint * fr * uNight * 0.05;
+      totalEmissiveRadiance += sky * shine * day * 0.52 + tint * fr * uNight * 0.05;
       #if NUM_DIR_LIGHTS > 0
         totalEmissiveRadiance += directionalLights[0].color * pow(max(dot(Rg, inverseTransformDirection(directionalLights[0].direction, viewMatrix)), 0.0), 260.0) * wall * (1.0 - band) * day * 1.6; // the sun, caught in the glass
       #endif
@@ -268,6 +304,7 @@ const WINDOWS_FRAG_BODY = `
       if (who > 0.82) scan = pow(0.5 + 0.5 * sin(up * 9.0 - uLed * 0.8), 8.0) * 0.5;
       totalEmissiveRadiance += led * (crown + max(fins, 0.0) * 1.3 + scan) * wall * uNight * step(0.22, who);
     }
+    if (scOn > .5) { scB *= (1. - smoothstep(.5, 1., win)) * wall; normal = normalize(normal + (viewMatrix * vec4(tng * scB.x * scSide + vec3(0., scB.y, 0.), 0.)).xyz * 1.25); }
     float lit = isLit * win * wall * uNight * (0.35 + 0.65 * near);
     totalEmissiveRadiance += glow * vec3(1., .86, .68) * lit * 0.5;
   }
@@ -284,7 +321,7 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
   const curv = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     curv(shader, r);
-    shader.uniforms.uLed = LED; shader.uniforms.uTone = ROOF_TONE; shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes;shader.uniforms.uHoleCount=holeCount; shader.uniforms.uRoof = roof.tex; shader.uniforms.uRoofBox = roof.box; nearUniforms(shader);
+    shader.uniforms.uLed = LED; shader.uniforms.uTone = ROOF_TONE; shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes;shader.uniforms.uHoleCount=holeCount; shader.uniforms.uRoof = roof.tex; shader.uniforms.uRoofBox = roof.box; nearUniforms(shader); scanUniforms(shader);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_VERT_DECL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -292,10 +329,10 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
       // maps often stack a part exactly on its outline: draw the lower one a hair nearer, so the two walls stop flickering through each other
       .replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\nvFragDepth *= 1.0 - exp(-aBH.y / 40.0) * 0.005;\n#endif');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + NEAR_DECL + WINDOWS_FRAG_DECL)
+      .replace('#include <common>', '#include <common>\n' + SCAN_GLSL + NEAR_DECL + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'cityg4';
+  m.customProgramCacheKey = () => 'cityg10';
   return m;
 }
 
@@ -322,24 +359,25 @@ function flatMaterial() {
 function roadMaterial(){
  const m=flatMaterial(),curvature=m.onBeforeCompile;
  m.polygonOffset=true;m.polygonOffsetFactor=-.4;m.polygonOffsetUnits=-1;
- m.customProgramCacheKey=()=>'surface-road4';
+ m.customProgramCacheKey=()=>'surface-road6';
  m.onBeforeCompile=(sh)=>{
   curvature(sh);
   sh.vertexShader='attribute vec4 aRoadPaint;varying vec4 vRoadPaint;varying vec2 streetXZ;\n'+sh.vertexShader.replace('#include <project_vertex>',`streetXZ=(modelMatrix*vec4(position,1.)).xz;vRoadPaint=aRoadPaint;
     #include <project_vertex>`);
-  sh.fragmentShader='varying vec4 vRoadPaint;varying vec2 streetXZ;\nfloat rdH(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}\nfloat rdN(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(rdH(i),rdH(i+vec2(1.,0.)),f.x),mix(rdH(i+vec2(0.,1.)),rdH(i+vec2(1.,1.)),f.x),f.y);}\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+  scanUniforms(sh);sh.fragmentShader=SCAN_GLSL+'varying vec4 vRoadPaint;varying vec2 streetXZ;vec2 rdB=vec2(0.);\nfloat rdH(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}\nfloat rdN(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(rdH(i),rdH(i+vec2(1.,0.)),f.x),mix(rdH(i+vec2(0.,1.)),rdH(i+vec2(1.,1.)),f.x),f.y);}\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+    if(uScan>.5){scanWoven(11,streetXZ,dFdx(streetXZ),dFdy(streetXZ));diffuseColor.rgb*=mix(vec3(1.),scC,.6);rdB=scN.xy;}
     vec2 grainGrid=streetXZ*20.;
     float grain=fract(sin(dot(floor(grainGrid),vec2(23.47,87.13)))*28657.619)-.5;
     float stipple=1.-smoothstep(.23,.95,max(fwidth(grainGrid.x),fwidth(grainGrid.y)));
     float asphaltPatch=.96+.035*sin(streetXZ.x*.13+sin(streetXZ.y*.17))+.033*cos(streetXZ.y*.21);
-    diffuseColor.rgb*=asphaltPatch+.065*grain*stipple;
+    diffuseColor.rgb*=asphaltPatch+.065*grain*stipple*(1.-uScan);
     // Worn asphalt: relaid utility cuts with tar edges, wandering cracks sealed and unsealed, wheel tracks, oil down the middle, manhole covers.
     {float px=max(fwidth(streetXZ.x),fwidth(streetXZ.y)),nr=1.-smoothstep(.015,.07,px),md=1.-smoothstep(.08,.5,px),big=rdN(streetXZ*.31)*.6+rdN(streetXZ*1.1)*.4;vec3 rc=diffuseColor.rgb;rc*=.84+.32*big;
      if(vRoadPaint.w>.5&&md>0.){vec2 q=vRoadPaint.xy;float w=vRoadPaint.w,lane=abs(abs(q.x)-w*.45);rc*=1.+.07*(1.-smoothstep(.25,.7,abs(lane-.75)))*md;rc*=1.-.13*(1.-smoothstep(.1,.55,lane))*(.5+rdN(q*vec2(1.,.15)))*md;
-      vec2 cell=floor(vec2(q.x/2.6+40.,q.y/7.)),f=vec2(fract(q.x/2.6+40.),fract(q.y/7.));float pick=rdH(cell+3.3);if(pick>.78){vec2 a=vec2(.1+.2*rdH(cell),.12+.25*rdH(cell+5.)),b=vec2(.7+.25*rdH(cell+8.),.55+.4*rdH(cell+11.));vec2 e2=min(f-a,b-f)*vec2(2.6,7.);float e=min(e2.x,e2.y);if(e>0.)rc*=mix(1.,pick>.9?.72:1.22,md);rc*=1.-.5*(1.-smoothstep(.02,.055,abs(e)))*md;}
+      vec2 cell=floor(vec2(q.x/2.6+40.,q.y/7.)),f=vec2(fract(q.x/2.6+40.),fract(q.y/7.));float pick=rdH(cell+3.3);if(pick>.78){vec2 a=vec2(.1+.2*rdH(cell),.12+.25*rdH(cell+5.)),b=vec2(.7+.25*rdH(cell+8.),.55+.4*rdH(cell+11.));vec2 e2=min(f-a,b-f)*vec2(2.6,7.);float e=min(e2.x,e2.y);if(e>0.)rc*=mix(1.,pick>.9?.72:1.22,md);rc*=1.-(.5-.28*uScan)*(1.-smoothstep(.02,.055,abs(e)))*md;}
       vec2 mc=vec2(floor(q.y/31.),7.);float mx=(rdH(mc)-.5)*w,my=(floor(q.y/31.)+.2+.6*rdH(mc+2.))*31.,mr=length(q-vec2(mx,my));if(mr<.42){float tread=step(.5,fract(q.x*9.))*step(.5,fract(q.y*9.));rc=vec3(.062,.06,.058)*(1.+.7*tread*nr);if(mr>.36)rc*=.55;}}
      vec2 wv=streetXZ*vec2(1.,1.)+(vec2(rdN(streetXZ*2.3),rdN(streetXZ*2.3+17.))-.5)*.8+(vec2(rdN(streetXZ*7.),rdN(streetXZ*7.+31.))-.5)*.22;vec2 wc=floor(wv/2.3),wf=wv/2.3-wc;float d1=9.,d2=9.;for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){vec2 o=vec2(float(i),float(j)),cp=o+vec2(rdH(wc+o),rdH(wc+o+47.))-wf;float dd=dot(cp,cp);if(dd<d1){d2=d1;d1=dd;}else if(dd<d2)d2=dd;} // cracked into plates, only where the surface is tired
-     float ed=sqrt(d2)-sqrt(d1),tired=smoothstep(.48,.66,rdN(streetXZ*.11+3.)*.65+rdN(streetXZ*.5)*.35);rc*=1.-.5*(1.-smoothstep(.006,.022+px*.4,ed))*tired*nr;rc*=vec3(.94,.90,.84)*(1.-.10*smoothstep(.6,.85,rdN(streetXZ*2.6+90.)*.7+rdN(streetXZ*9.)*.3)*md);diffuseColor.rgb=rc;}
+     float ed=sqrt(d2)-sqrt(d1),tired=smoothstep(.48,.66,rdN(streetXZ*.11+3.)*.65+rdN(streetXZ*.5)*.35);rc*=1.-(.5-.24*uScan)*(1.-smoothstep(.004,.014+px*.4,ed))*tired*nr*(1.-uScan*.6*step(.5,rdH(wc+3.)));rc*=mix(vec3(.94,.90,.84),vec3(.70,.675,.64),uScan)*(1.-.10*smoothstep(.6,.85,rdN(streetXZ*2.6+90.)*.7+rdN(streetXZ*9.)*.3)*md);diffuseColor.rgb=rc;}
     float code=floor(vRoadPaint.z+.0001), halfW=vRoadPaint.w, across=vRoadPaint.x;
     float family=floor(max(0.,code-1.)/4.);
     float kind=code<.5?0.:mod(code-1.,4.)+1.;
@@ -348,7 +386,7 @@ function roadMaterial(){
     float span=family==1.?6.:family==2.?12.:family==3.?10.:13.;
     float size=family==1.?1.:family>=2.?1.5:3.2;
     float dash=1.-smoothstep(size-dashAA,size+dashAA,abs(mod(vRoadPaint.y,span)-span*.5));
-    float clarity=1.-smoothstep(.16,.72,footprint);
+    float clarity=(1.-smoothstep(.16,.72,footprint))*(uScan>.5?.72+.28*smoothstep(.35,.6,scN.z+scV(streetXZ*3.)*.4-.1):1.);
     float slots=max(2.,floor(fract(vRoadPaint.z+.0001)*10.+.25));
     float laneW=max(.8,(2.*halfW-1.7)/slots);
     float divider=abs(mod(across+halfW-.85+laneW*.5,laneW)-laneW*.5);
@@ -360,7 +398,7 @@ function roadMaterial(){
     diffuseColor.rgb=mix(diffuseColor.rgb,stripe,center*.88);
     float yellowEdge=family==4.?1.:family==5.?1.-step(0.,across):family==6.?step(0.,across):0.;
     vec3 edgeStripe=mix(vec3(.74,.75,.73),vec3(.78,.54,.09),yellowEdge);
-    diffuseColor.rgb=mix(diffuseColor.rgb,edgeStripe,edge*.88);`);
+    diffuseColor.rgb=mix(diffuseColor.rgb,edgeStripe,edge*.88);`).replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n if(uScan>.5)normal=normalize(normal+(viewMatrix*vec4(rdB.x,0.,rdB.y,0.)).xyz*1.1);');
  };
  return m;
 }

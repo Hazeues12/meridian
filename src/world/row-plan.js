@@ -20,7 +20,7 @@ export function materialOf(f, u) {
 export const glassTower = (f, H) => H >= 55 && !(f.age >= 1 && f.age <= 5) && !(f.kind <= 2 && f.age === 6);
 /** Everything the layout needs, in whole numbers. s: a steady 0..255 for the building. */
 export function rowPlan(f, H, s) {
-  const u = s / 256, mat = materialOf(f, (s * 0.6180339) % 1), shop = f.shop && H > 6 ? 1 : 0, stoop = !shop && f.kind <= 1 && f.age >= 1 && f.age <= 4 && H > 7.5 && (s * 0.7548) % 1 < (f.kind ? 0.6 : 0.85) ? 1 : 0, low = stoop ? 1.15 : shop ? 4.2 : 0.35, top = H < 8 ? 0.6 : 1;
+  const u = s / 256, mat = !f.mat && H > 58 ? (s < 160 ? 3 : 4) : materialOf(f, (s * 0.6180339) % 1), shop = f.shop && H > 6 ? 1 : 0, stoop = !shop && f.kind <= 1 && f.age >= 1 && f.age <= 4 && H > 7.5 && (s * 0.7548) % 1 < (f.kind ? 0.6 : 0.85) ? 1 : 0, low = stoop ? 1.15 : shop ? 4.2 : 0.35, top = H < 8 ? 0.6 : 1;
   let n = Math.max(1, f.floors - shop), room = H - low - top; const fh = room / n; if (!f.floors || fh < 2.7 || fh > 4.7) n = Math.max(1, Math.round(room / 3.3)); n = Math.min(127, n);
   return { kind: f.kind, mat, shop, stoop, low, top, n, fh: room / n, age: f.age, s, u, code: f.kind + 8 * shop + 16 * f.age + 128 * n + 16384 * stoop, look: s + 256 * mat };
 }

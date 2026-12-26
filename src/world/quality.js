@@ -5,6 +5,9 @@ import { TOUCH } from '../core/device.js';
 import * as THREE from 'three';
 import { Post } from './post.js';
 
+// The film curve, printed a little richer: deeper shadows and truer colour than the flat default.
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('// Apply AgX look', '{ color = pow(max(color, vec3(0.)), vec3(1.42)); float l_ = dot(color, vec3(.2126, .7152, .0722)); color = l_ + 1.22 * (color - l_); }\n\t// Apply AgX look');
+
 export const QUALITY = [
   { name: 'Low', shadows: 0, ratio: TOUCH ? 1.4 : 1, bloom: false },
   { name: 'Medium', shadows: 1024, shadowR: 260, ratio: 1.25, bloom: false },
@@ -14,7 +17,7 @@ export const QUALITY = [
 export class Renderer {
   constructor(renderer, scene, camera, sky, level) {
     Object.assign(this, { renderer, scene, camera, sky });
-    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.45;
+    renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 2.3; // rolls bright colours off the way film does, so brick stays brick and sky does not turn to paint
     this.envTargets = []; // materials that should reflect the sky (car paint and glass); never scene.environment, which would wash out every building
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.envScene = new THREE.Scene();
@@ -46,7 +49,7 @@ export class Renderer {
     if (shadows) {
       sun.shadow.mapSize.set(q.shadows, q.shadows); sun.shadow.map?.dispose(); sun.shadow.map = null;
       const c = sun.shadow.camera; c.left = c.bottom = -q.shadowR; c.right = c.top = q.shadowR; c.near = 10; c.far = 6000; c.updateProjectionMatrix();
-      sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6; sun.shadow.intensity = 0.82; // some light always bounces in
+      sun.shadow.bias = -0.0009; sun.shadow.normalBias = 1.1; sun.shadow.intensity = 0.82; // some light always bounces in
     }
     if (level > 0 && !this.post) this.post = new Post(r, { bloom: q.bloom });
   }

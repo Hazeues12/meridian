@@ -1,5 +1,5 @@
 import {roofingAt} from '../data/roofing.js';
-import {wallsAt,roofsAt,wallOf,toLinear} from '../data/walls.js';
+import {stoneTown,wallsAt,roofsAt,wallOf,toLinear} from '../data/walls.js';
 import {sourceLinearColor,roofColors,facadeColors,ROOF} from '../data/building-architecture.js';
 import {roofHeightAt} from '../data/building-roofs.js';
 import {signedArea} from '../data/building-rings.js';
@@ -103,7 +103,7 @@ export function styleOf(h, area) { return area > 2500 && h < 16 ? 1 : h <= 12 &&
 
 export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
   const at0 = frame?.toLL(cx, cz), LOCAL_ROOFS = at0 ? roofsAt(at0.lat, at0.lon) ?? roofingAt(at0.lat, at0.lon) : null, WALLS = at0 ? wallsAt(at0.lat, at0.lon) : null;
-  let maxV = 0, maxI = 0;
+  const STONE = at0 ? stoneTown(at0.lat, at0.lon) : 0; let maxV = 0, maxI = 0;
   for (const i of ids) {
     const n = index.vn[i];
     if (!index.alive[i] || n < 3) continue;
@@ -128,7 +128,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const height = top - bot, style = holeRings.length ? 0 : styleOf(height, area0);
     const b0 = i * 4, xMid = (index.bb[b0] + index.bb[b0 + 2]) * 0.5, zMid = (index.bb[b0 + 1] + index.bb[b0 + 3]) * 0.5;
     const local=districts.find(d=>height<(d.maxHeight??22)&&area0<(d.maxArea??1600)&&(d.x-xMid)**2+(d.z-zMid)**2<=d.radius**2);
-    const material=arch?.[5]||local?.material||0;
+    const material=arch?.[5]||local?.material||(STONE&&height<34&&hash(originalId*13+4)<.86?(STONE===1?4:2):0);
     const facadeStyle=style+material*.01;
     const mappedRoofColor=sourceLinearColor(arch?.[2])??roofColors[arch?.[4]]??null;
     const roofStyle=style+(20+(arch?.[4]??0))*.01;

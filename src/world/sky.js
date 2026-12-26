@@ -28,13 +28,19 @@ export class Sky {
         uniform vec4 uAir;uniform float uEyeY,uAirMix;
         ${aerialPerspective}
         float hash(vec3 p){ p = fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+        float h2(vec2 p){ p = fract(p*vec2(.1031,.11369)); p += dot(p,p.yx+19.19); return fract((p.x+p.y)*p.x*7.31); }
+        float n2(vec2 p){ vec2 i=floor(p),f=fract(p); f*=f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+vec2(1.,1.)),f.x),f.y); }
         void main(){
           vec3 d = normalize(vDir);
           float e = clamp(d.y, -0.2, 1.0);
-          vec3 col = mix(uHorizon, uZenith, pow(max(e,0.0), 0.55));
+          vec3 col = mix(uHorizon, uZenith, pow(max(e,0.0), 0.68));
           if (d.y < 0.0) col = mix(uHorizon, uHorizon*0.6, clamp(-d.y*4.0,0.0,1.0));
           float s = max(dot(d, normalize(uSun)), 0.0);
           col += vec3(1.0,0.75,0.45) * pow(s, 8.0) * 0.35 + vec3(1.0,0.95,0.85) * pow(s, 600.0) * 3.0;
+          if (d.y > .015 && uNight < .98) { // high thin ice cloud, combed out by the wind, drawn over the real cloud cover
+            vec2 c = d.xz / (d.y + .16) * vec2(1.1, 2.6) + uTime * .0006; c += (vec2(n2(c * .7), n2(c * .7 + 9.)) - .5) * 1.3; float ci = n2(c * .8) * .5 + n2(c * 2.1) * .27 + n2(c * 5.3) * .15 + n2(c * 11.7) * .08;
+            col = mix(col, mix(uHorizon * 1.12, vec3(1.), .35 * (1. - uNight)), smoothstep(.50, .86, ci) * .55 * smoothstep(.015, .16, d.y) * (1. - uNight * .85));
+          }
           if (uNight > 0.01 && d.y > 0.0) {
             vec3 g = d*700.0; vec3 q = floor(g); float h = hash(q);
             float dist = length(fract(g) - 0.5);
@@ -72,8 +78,8 @@ export class Sky {
     const se = Math.sin(elev);
     const day = smooth(-0.12, 0.22, se);
     const dusk = 1 - smooth(0, 0.28, Math.abs(se));
-    const zen = new THREE.Color().lerpColors(new THREE.Color(0.012, 0.018, 0.05), new THREE.Color(0.14, 0.36, 0.74), day);
-    const hor = new THREE.Color().lerpColors(new THREE.Color(0.03, 0.045, 0.09), new THREE.Color(0.63, 0.78, 0.92), day);
+    const zen = new THREE.Color().lerpColors(new THREE.Color(0.012, 0.018, 0.05), new THREE.Color(0.20, 0.39, 0.68), day);
+    const hor = new THREE.Color().lerpColors(new THREE.Color(0.03, 0.045, 0.09), new THREE.Color(0.75, 0.83, 0.90), day);
     hor.lerp(new THREE.Color(1.0, 0.5, 0.25), dusk * 0.55 * smooth(-0.15, 0.1, se));
     const space = smooth(18000, 90000, Math.max(0, alt || 0)); // above the air the sky goes black, even at noon
     if (space > 0) { zen.lerp(new THREE.Color(0, 0, 0.004), space); hor.lerp(new THREE.Color(0.02, 0.05, 0.12), space * 0.85); }
@@ -84,7 +90,7 @@ export class Sky {
     this.dome.position.copy(cameraPos);
     this.sun.position.copy(cameraPos).addScaledVector(this.sunDir, 3000);
     this.sun.target.position.copy(cameraPos);
-    this.sun.intensity = 2.4 * day + 0.25 * (1 - day);
+    this.sun.intensity = 3.1 * day + 0.25 * (1 - day);
     this.sun.color.setRGB(1, 0.95 - 0.25 * dusk, 0.88 - 0.45 * dusk);
     if (day < 0.15) { this.sun.color.set(0x6f86c8); }
     this.hemi.intensity = 0.25 + 1.0 * day;

@@ -13,7 +13,7 @@ void main() {
   if (z < 420.) { vec3 r = at(vUv + vec2(uPx.x, 0.)) - P, l = P - at(vUv - vec2(uPx.x, 0.)), t = at(vUv + vec2(0., uPx.y)) - P, b = P - at(vUv - vec2(0., uPx.y)); vec3 N = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(t.z) < abs(b.z) ? t : b));
     float R = clamp(z * .05, .7, 9.), a = h(gl_FragCoord.xy) * 6.283, s = 0.; vec2 k = R / (uTan * z) * .5;
     for (int i = 0; i < 10; i++) { float f = (float(i) + .5) / 10.; a += 2.39996; vec3 D = at(vUv + vec2(cos(a), sin(a)) * k * f) - P; float d = length(D); s += max(0., dot(N, D) / max(d, 1e-4) - .12 - z * .0006) * smoothstep(R * 2., R * .4, d); }
-    ao = clamp(s / 10. * 2.1, 0., 1.) * (1. - smoothstep(220., 420., z)); }
+    ao = clamp(s / 10. * 2.1, 0., 1.) * (1. - smoothstep(220., 420., z)) * smoothstep(1.8, 5.5, z); }
   vec3 c = texture2D(tColor, vUv).rgb; vec2 q = (vUv - uSun) * vec2(uTan.x / uTan.y, 1.); gl_FragColor = vec4(1. - ao, sky * min(2., dot(c, vec3(.3, .6, .1))) * smoothstep(.75, .05, length(q)), 0., 1.);
 }`;
 const FINAL = `varying vec2 vUv; uniform sampler2D tColor, tAO; uniform vec2 uPx, uSun; uniform float uShaft, uSpeed, uAspect, uAO; uniform vec3 uSunC; uniform vec4 uShock[3];\n${DEPTH}

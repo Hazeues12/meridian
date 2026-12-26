@@ -444,7 +444,13 @@ export class Traffic {
     }
   }
 
+  /** The ground can settle after people are standing on it (sharper heights arrive): put anyone left hanging or buried back on it, a few at a time. */
+  _reseat() {
+    if (!this.surfaceAt) return; for (const L of [this.peds, this.cars]) for (let k = 0; k < Math.min(24, L.length); k++) { const a = L[this._seat = ((this._seat ?? 0) + 1) % L.length]; if (!a || a.detached || a.dead || a.v === undefined || this.flags?.[this.segPoly[a.v]]) continue; const car = a.kind === 'car', y = this.surfaceAt(a.x, a.z) + (car ? roadLift(this.cls[this.segPoly[a.v]]) + 0.75 : 0.035); if (Math.abs(a.y - y) > 0.6) a.y = y; }
+  }
+
   update(dtRaw, hero) {
+    this._reseat();
     const dt = Math.min(Math.max(Number.isFinite(dtRaw) ? dtRaw : 0, 0), 0.1); this.time += dt;
     const hx = hero.x, hz = hero.z;
     // despawn far / long-dead agents

@@ -52,6 +52,7 @@ import { LampLight } from './world/lamplight.js';
 import { FacadeKit } from './world/facade-kit.js';
 import { NYFront } from './world/ny-front.js';
 import { Sidewalks } from './world/sidewalks.js';
+import { Scans } from './world/scans.js';
 import { PlaceLabels } from './ui/placelabels.js';
 import { Terrain, NIGHT } from './world/terrain.js';
 import { DrapeClient } from './world/drapeclient.js';
@@ -423,7 +424,7 @@ export class Game {
     this.heroics = new Heroics(this); this.systems.push(this.heroics); // the crime ladder, villains, wellbeing, restraint, solar power, story
     this.online = new Online(this); this.systems.push(this.online); { const av = this.avatar, act = av.act.bind(av); av.act = (n) => { act(n); this.online.act(n); }; } // other players' heroes (net/online.js)
     this.space = new Space(this); // past the atmosphere: the real solar system (space/)
-    this.streetKit.painted = false; this.lampLight = new LampLight(this); this.facadeKit = new FacadeKit(this, { low: LOW_POWER }); this.sidewalks = new Sidewalks(this, { low: LOW_POWER }); this.nyFront = new NYFront(this, { low: LOW_POWER }); this.trains = new Trains(this, { low: LOW_POWER }); this.tunnels = new Tunnels(this, { low: LOW_POWER }); this.metro = new Metro(this, { low: LOW_POWER }); this.parking = new Parking(this, { low: LOW_POWER }); this.transit = new Transit(this, { low: LOW_POWER }); this.bus.on('train:saved', (e) => { this.rep.record({ kind: 'rescue', district: dist(e.pos[0], e.pos[2]), weight: 7, t: this.clock.t }); pushNews('Runaway train stopped by hand. Nobody hurt.'); this.heroics?.growth.add('strength', 70); }); this.bus.on('train:lost', () => { this.rep.record({ kind: 'miss', district: dist(this.fs.x, this.fs.z), weight: 3, t: this.clock.t }); pushNews('A runaway train has derailed outside the station.'); });
+    this.streetKit.painted = false; this.lampLight = new LampLight(this); this.facadeKit = new FacadeKit(this, { low: LOW_POWER }); this.scans = new Scans(this.renderer); this.sidewalks = new Sidewalks(this, { low: LOW_POWER }); this.nyFront = new NYFront(this, { low: LOW_POWER }); this.trains = new Trains(this, { low: LOW_POWER }); this.tunnels = new Tunnels(this, { low: LOW_POWER }); this.metro = new Metro(this, { low: LOW_POWER }); this.parking = new Parking(this, { low: LOW_POWER }); this.transit = new Transit(this, { low: LOW_POWER }); this.bus.on('train:saved', (e) => { this.rep.record({ kind: 'rescue', district: dist(e.pos[0], e.pos[2]), weight: 7, t: this.clock.t }); pushNews('Runaway train stopped by hand. Nobody hurt.'); this.heroics?.growth.add('strength', 70); }); this.bus.on('train:lost', () => { this.rep.record({ kind: 'miss', district: dist(this.fs.x, this.fs.z), weight: 3, t: this.clock.t }); pushNews('A runaway train has derailed outside the station.'); });
     this.bridges = new BridgeBreak(this); this.landmarks = new Landmarks(this); this.airportTerminals=new AirportTerminals(this); // famous landmarks you can break (world/landmarks.js)
     this.training = new Training(this); // each hero's guided first outing (sim/training.js)
     this.plot = new Plot(this); this.market = new Market(this, { low: LOW_POWER }); if (!LOCAL && !navigator.webdriver) setTimeout(() => loadRates(), 15000); // today's exchange rates, once the map is in
@@ -875,7 +876,7 @@ export class Game {
     }
     fs.wetColumn=fs.depth>.06?diveWater:null;
     fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
-    this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.uniforms.uSunV.value.copy(this.sky.sunDir).transformDirection(this.camera.matrixWorldInverse); this.fx.uniforms.uLight.value = 1 - 0.78 * this.sky.uniforms.uNight.value; this.fx.update(dt); this.blasts.update(dt, this.sky.uniforms.uNight.value); this.ny.update(dt, fs.x, fs.z); this.sidewalks.update(dt, fs.x, fs.z, fs.y - this.terrain.groundAt(fs.x, fs.z)); this.groundShade.update(dt); this.cityShade.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vy, fs.vz)); if (!this.skipRender || this.drawGrass) this.grass.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vz)); this.gfx.speed = this.space?.active ? 0 : Math.hypot(fs.vx, fs.vy, fs.vz); this.bolts.update(dt);
+    this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.uniforms.uSunV.value.copy(this.sky.sunDir).transformDirection(this.camera.matrixWorldInverse); this.fx.uniforms.uLight.value = 1 - 0.78 * this.sky.uniforms.uNight.value; this.fx.update(dt); this.blasts.update(dt, this.sky.uniforms.uNight.value); this.ny.update(dt, fs.x, fs.z); if (!this.scans.failed && !this.scans.busy) this.scans.load(this.gfx.level === 2 ? 1024 : 512); this.scans.ease(this.stability?.tier ?? 0); this.sidewalks.update(dt, fs.x, fs.z, fs.y - this.terrain.groundAt(fs.x, fs.z)); this.groundShade.update(dt); this.cityShade.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vy, fs.vz)); if (!this.skipRender || this.drawGrass) this.grass.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vz)); this.gfx.speed = this.space?.active ? 0 : Math.hypot(fs.vx, fs.vy, fs.vz); this.bolts.update(dt);
     this.city.xray.value.set(fs.x, fs.y, fs.z, this.powers.xray ? 70 : 0);
     if (this.powers.xray) { // people still in danger inside emergency buildings show red
       const trapped = new Map();
@@ -915,7 +916,7 @@ export class Game {
     this._weather(dt);
     if (!navigator.webdriver || this._seaTest) this.seaState.update(dt, hero.lat, hero.lon); this.water.sea = this.seaState.now; { const T = this.seaState.now?.tide ?? moonTide(this.clock.day0 + this.clock.t * 1000, hero.lon), to = this._tideTest ?? (navigator.webdriver ? 0 : seaLevel(T.level)); this.tide = T; TIDE.value = this._tideAt !== this.frame ? to : TIDE.value + Math.max(-dt * 0.5, Math.min(dt * 0.5, to - TIDE.value)); this._tideAt = this.frame; } // real sea state (not fetched during automated tests)
     this.water.update(dt, this.weather, hero);
-    this.sky.hemi.color.setHex(0xc4d6ee);this.sky.hemi.groundColor.setHex(0x6b6253);
+    {const d=1-this.sky.uniforms.uNight.value;this.sky.hemi.color.setRGB(.60+.10*d,.68+.05*d,.84-.07*d);this.sky.hemi.groundColor.setRGB(.15+.17*d,.125+.145*d,.09+.11*d);} // a camera set for daylight sees shade as nearly neutral, warmed by light bounced off sunlit brick and paving
     this.underwater.update(dt,this.camera,hero,fs,this.water,this.env,this.waterAction,
       {xray:this.powers.xray,wet:this.weather.wet,night:this.sky.uniforms.uNight.value,month:new Date(this.clock.utcMs).getUTCMonth()+1});
     this.ocean.update(dt,{cam:this.camera.position,hero,fs,env:this.env,under:this.underwater.active&&this.underwater.column?.type==='sea',night:this.sky.uniforms.uNight.value,above:Math.max(0,this.camera.position.y),fx:this.fx,range:this.underwater.range??30});

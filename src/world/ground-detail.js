@@ -1,3 +1,4 @@
+import { SCAN_GLSL, scanUniforms } from './scans.js';
 // Close to your feet the ground has a grain: blades and mottling on grass, ripples on sand, slabs and specks on paving. Drawn in the shader over whatever colour
 // the map or the satellite gave, within about 100 m of the camera, so it costs nothing further out.
 const GLSL = `
@@ -11,9 +12,14 @@ const GLSL = `
     vec3 c1_ = diffuseColor.rgb; float l1_ = dot(c1_, vec3(.3333)); vec3 floor_ = mix(vec3(.128, .124, .115), vec3(.066, .098, .040), smoothstep(1.15, 1.5, c1_.g / max(max(c1_.r, c1_.b), .002)) * smoothstep(.004, .016, c1_.g - max(c1_.r, c1_.b)));
     diffuseColor.rgb = mix(c1_, floor_ * (.82 + .3 * gdN(vGd.xy * .35)), low_ * .9 * (1. - smoothstep(.02, .1, l1_)));
   }
+  { vec3 c2_ = diffuseColor.rgb; float l2_ = dot(c2_, vec3(.3333)), bl_ = smoothstep(1.0, 1.35, c2_.b / max(c2_.r, .002)) * (1. - smoothstep(.16, .34, l2_)) * (1. - smoothstep(120., 420., vGd.z)); diffuseColor.rgb = mix(c2_, l2_ * mix(vec3(1.12, 1.05, .86), vec3(.86, 1.16, .56), smoothstep(1.02, 1.2, c2_.g / max(c2_.r, .002))), bl_); } // shade in a photo from the air is blue; standing in it, it is grass and paving
   float gn_ = 1. - smoothstep(30., 105., vGd.z);
   if (gn_ > .004) {
     vec3 gw_ = inverseTransformDirection(normal, viewMatrix); float up_ = smoothstep(.72, .93, gw_.y) * gn_, fine_ = 1. - smoothstep(9., 34., vGd.z); vec2 p_ = abs(mod(vGd.xy + 137., 1024.) - 512.); vec3 c_ = diffuseColor.rgb; float l_ = dot(c_, vec3(.3333));
+    if (uScan > .5) { // the real thing: scanned grass, soil, sand, paving or rock, tinted by the photo of this very ground
+      float veg_ = smoothstep(.004, .045, c_.g - max(c_.r * .97, c_.b)), dry_ = smoothstep(.05, .12, c_.r - c_.b) * (1. - veg_), steep_ = 1. - smoothstep(.70, .84, gw_.y); vec2 gx_ = dFdx(vGd.xy), gy_ = dFdy(vGd.xy); vec3 k_ = vec3(1.); vec2 b_ = vec2(0.);
+      if (steep_ > .5) { scanWoven(18, p_ * .5, gx_ * .5, gy_ * .5); k_ = scC; b_ = scN.xy; } else if (veg_ > .5) { scanWoven(16, p_, gx_, gy_); k_ = mix(scC, vec3(dot(scC, vec3(.3333))), .35); b_ = scN.xy * .8; } else if (dry_ > .5) { scanWoven(l_ > .2 ? 19 : 17, p_, gx_, gy_); k_ = mix(vec3(dot(scC, vec3(.3333))), scC, .5); b_ = scN.xy; } else { scanWoven(l_ < .1 ? 11 : 12, p_, gx_, gy_); k_ = scC; b_ = scN.xy * .8; }
+      c_ *= mix(vec3(1.), k_, gn_ * .85); normal = normalize(normal + (viewMatrix * vec4(b_.x, 0., b_.y, 0.)).xyz * gn_); fine_ *= .25; }
     float big_ = gdN(p_ * .055) * .6 + gdN(p_ * .21) * .4 - .5, mid_ = gdN(p_ * 1.1) * .6 + gdN(p_ * 2.7) * .4 - .5;
     float grass_ = smoothstep(.004, .045, c_.g - max(c_.r * .97, c_.b)), sand_ = (1. - grass_) * smoothstep(.07, .16, c_.r - c_.b), pave_ = (1. - grass_) * (1. - sand_) * smoothstep(.12, .22, l_);
     vec2 q_ = vec2(p_.x * .8 + p_.y * .6, p_.y * .8 - p_.x * .6); float blade_ = (gdN(q_ * vec2(21., 5.)) + gdN(p_ * vec2(6., 24.)) - 1.) * fine_;
@@ -24,14 +30,14 @@ const GLSL = `
     diffuseColor.rgb = max(c_, vec3(0.));
   }
 #include <emissivemap_fragment>`;
-const FN = `varying vec3 vGd; float np_ = 0.; // np_: how much of the sharp near photo shows here
+const FN = SCAN_GLSL + `varying vec3 vGd; float np_ = 0.; // np_: how much of the sharp near photo shows here
 float gdH(vec2 p) { p = fract(p * vec2(.1031, .11369)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x * 7.31); }
 float gdN(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(gdH(i), gdH(i + vec2(1., 0.)), f.x), mix(gdH(i + vec2(0., 1.)), gdH(i + vec2(1., 1.)), f.x), f.y); }
 `;
 /** Adds the grain to a ground material. Call it last, after everything else that edits the shader. */
 export function groundDetail(m) {
   const before = m.onBeforeCompile, key = m.customProgramCacheKey?.bind(m); m.onBeforeCompile = (sh, r) => {
-    before?.call(m, sh, r); sh.vertexShader = 'varying vec3 vGd;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n { vec3 g_ = (modelMatrix * vec4(position, 1.)).xyz; vGd = vec3(g_.xz, distance(g_, cameraPosition)); }');
+    before?.call(m, sh, r); scanUniforms(sh); sh.vertexShader = 'varying vec3 vGd;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n { vec3 g_ = (modelMatrix * vec4(position, 1.)).xyz; vGd = vec3(g_.xz, distance(g_, cameraPosition)); }');
     sh.fragmentShader = FN + sh.fragmentShader.replace('#include <emissivemap_fragment>', GLSL);
-  }; m.customProgramCacheKey = () => (key ? key() : '') + '+grain'; return m;
+  }; m.customProgramCacheKey = () => (key ? key() : '') + '+grain3'; return m;
 }

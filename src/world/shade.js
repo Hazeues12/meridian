@@ -5,7 +5,7 @@ import * as THREE from 'three';
 const NONE = new THREE.DataTexture(new Float32Array([-999, 0, 0, 1]), 1, 1, THREE.RGBAFormat, THREE.FloatType); NONE.needsUpdate = true;
 export const SHADE = { uShadeTex: { value: NONE }, uShadeBox: { value: new THREE.Vector4(0, 0, 1, 0) }, uShadeY: { value: 0 } }; // x0, z0, size, strength; height of zero
 const DECL = `uniform sampler2D uShadeTex; uniform vec4 uShadeBox; uniform float uShadeY;
-float cityShade(vec3 vp, vec3 n) { if (uShadeBox.w <= 0.) return 1.; mat3 R = transpose(mat3(viewMatrix)); vec3 w = cameraPosition - R * vp, m = R * n; vec2 q = (w.xz + m.xz * 1.3 - uShadeBox.xy) / uShadeBox.z, e = min(q, 1. - q); if (min(e.x, e.y) <= 0.) return 1.; float over = texture2D(uShadeTex, q).r + uShadeY - w.y; return 1. - smoothstep(.3, 1.9, over) * uShadeBox.w * smoothstep(0., .08, min(e.x, e.y)); }
+float cityShade(vec3 vp, vec3 n) { if (uShadeBox.w <= 0.) return 1.; mat3 R = transpose(mat3(viewMatrix)); vec3 w = cameraPosition - R * vp, m = R * n; vec2 q = (w.xz + m.xz * 1.3 - uShadeBox.xy) / uShadeBox.z, e = min(q, 1. - q); if (min(e.x, e.y) <= 0.) return 1.; float lit = 0.; for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i & 1), float(i >> 1)) * 1.3 - .65; lit += smoothstep(.3, 1.9, texture2D(uShadeTex, q + o / uShadeBox.z).r + uShadeY - w.y); } lit *= .25; return 1. - lit * uShadeBox.w * smoothstep(0., .08, min(e.x, e.y)); }
 `;
 function inject(s) {
   if (s.__shade || !s.fragmentShader.includes('#include <lights_fragment_end>')) return; s.__shade = true; Object.assign(s.uniforms, SHADE);
