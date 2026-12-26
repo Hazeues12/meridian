@@ -44,6 +44,13 @@ function material(night) {
   }; m.customProgramCacheKey = () => 'suburb'; return m;
 }
 
+/** Is a full building already here? Its middle can be a courtyard, so look at the quarters too. */
+function stands(B, x, y, z, w, d, a) {
+  if (B.containsAt(x, y, z) >= 0) return true; const c = Math.cos(a), s = Math.sin(a);
+  for (const [u, v] of [[.42, 0], [-.42, 0], [0, .42], [0, -.42], [.3, .3], [-.3, -.3], [.3, -.3], [-.3, .3]]) { const p = u * w, q = v * d; if (B.containsAt(x + p * c - q * s, y, z + p * s + q * c) >= 0) return true; }
+  return false;
+}
+
 export class Suburbs {
   /** g: the game. client: a TileClient of its own, so this never delays the streets around you. */
   constructor(g, client, { low = false, light = false } = {}) {
@@ -80,14 +87,15 @@ export class Suburbs {
     const J = this.job, { r } = J, { box, big } = r.data, n = big.length, B = this.g.buildings, fs = this.g.fs, O = this.o; if (this.recs.get(r.key) !== r) { this.job = null; return; }
     if (!r.mesh) {
       let houses = 0; for (let i = 0; i < n; i++) if (box[i * 6 + 5] < 8.5 && box[i * 6 + 2] * box[i * 6 + 3] < 420) houses++; const counts = [n - houses, houses], cx = (r.b.x0 + r.b.x1) / 2, cz = (r.b.z0 + r.b.z1) / 2;
-      r.mesh = counts.map((c, k) => { const g = new THREE.BufferGeometry(); for (const a in this.geo[k].attributes) g.setAttribute(a, this.geo[k].attributes[a]); g.setAttribute('aRoofCol', new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, c) * 3), 3)); const m = new THREE.InstancedMesh(g, this.mat, Math.max(1, c)); m.count = 0; m.position.set(cx, 0, cz); m.name = 'suburb ' + r.key; m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 100, 0), Math.hypot(r.b.x1 - r.b.x0, r.b.z1 - r.b.z0) / 2 + 700); this.root.add(m); return m; });
+      r.mesh = counts.map((c, k) => { const g = new THREE.BufferGeometry(); for (const a in this.geo[k].attributes) g.setAttribute(a, this.geo[k].attributes[a]); g.setAttribute('aRoofCol', new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, c) * 3), 3)); const m = new THREE.InstancedMesh(g, this.mat, Math.max(1, c)); m.count = 0; m.position.set(cx, 0, cz); m.name = 'suburb ' + r.key; m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, Math.max(0, this.g.terrain.groundAt(cx, cz) || 0) + 100, 0), Math.hypot(r.b.x1 - r.b.x0, r.b.z1 - r.b.z0) / 2 + 700); this.root.add(m); return m; });
       r.roofs = ROOFS[roofSet(this.g.town?.region)]; this.stats.tiles++;
     }
     J.m ??= r.mesh.map((m) => ({ mat: new Float32Array(m.instanceMatrix.count * 16), col: new Float32Array(m.instanceMatrix.count * 3), roof: new Float32Array(m.instanceMatrix.count * 3) })); const cx = r.mesh[0].position.x, cz = r.mesh[0].position.z;
+    J.full ??= (this.g.stream?.near?.(cx, cz, 1) ?? []).filter((q) => q.detailDone && !q.detailCut && !q.tile?.baked && q.blk?.n && this.g.city.recs.get(q.key)?.cell); const full = J.full; // tiles whose every building already stands there in full
     for (; J.i < n; J.i++) {
       if ((J.i & 63) === 0 && performance.now() > until) return; const o = J.i * 6, x = box[o], z = box[o + 1], w = box[o + 2], d = box[o + 3], h = box[o + 5];
-      if (r.ring0 && Math.hypot(x - fs.x, z - fs.z) < r.ring0) continue; if (big[J.i]) continue; // the skyline (world/farcity.js) or the full tile has it
-      const y = this.g.terrain.groundAt(x, z); if (y < -0.4 && h < 9) continue; if (Math.hypot(x - fs.x, z - fs.z) < 9500 && B.containsAt(x, y + 1.2, z) >= 0) continue; // the full building is here
+      if (r.ring0 && Math.hypot(x - fs.x, z - fs.z) < r.ring0) continue; if (big[J.i]) continue; if (Math.hypot(x - fs.x, z - fs.z) < 5200 && full.some((q) => x >= q.b.x0 && x < q.b.x1 && z >= q.b.z0 && z < q.b.z1)) continue; // the skyline (world/farcity.js) or the full tile has it
+      const y = this.g.terrain.groundAt(x, z); if (y < -0.4 && h < 9) continue; if (Math.hypot(x - fs.x, z - fs.z) < 9500 && stands(B, x, y + 1.2, z, w, d, box[o + 4])) continue; // the full building is here
       const k = h < 8.5 && w * d < 420 ? 1 : 0, s = J.shown[k]++, M = J.m[k], v = Math.abs(Math.sin(x * 0.313 + z * 0.717) * 997) % 1; O.position.set(x - cx, y - 1, z - cz); O.rotation.set(0, -box[o + 4], 0); O.scale.set(w, (k ? h + Math.min(2.4, d * 0.22) : h) + 1, d); O.updateMatrix(); O.matrix.toArray(M.mat, s * 16);
       const c = this.c.setHex(WALLS[Math.floor(v * WALLS.length)]); M.col.set([c.r, c.g, c.b], s * 3); const q = this.c.setHex(k ? r.roofs[Math.floor(v * 31) % r.roofs.length] : [0x8b8a86, 0x9d9a93, 0x77797b][Math.floor(v * 17) % 3]); M.roof.set([q.r, q.g, q.b], s * 3);
     }

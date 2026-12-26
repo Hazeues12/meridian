@@ -21,6 +21,11 @@ const PLACE_RANK = { city: 1, town: 2, borough: 2, suburb: 3, quarter: 4, villag
 // Untagged buildings: OpenMapTiles fills render_height with 5 m when a building has no height or levels. Most of those are houses.
 const DEFAULT_H = 5;
 
+/** Metres for a building nobody has measured singly, from the mean height satellites saw on its block (WSF 3D): whole floors, varied as neighbours are. 0 when the block is unknown or low. */
+export function guessHeight(mean, area, seed) {
+  if (!(mean >= 4.5)) return 0; const u = (n) => { const v = Math.sin(seed * 0.0137 + n * 78.233) * 43758.5453; return v - Math.floor(v); };
+  const small = area < 45 ? 0.55 : area < 90 ? 0.85 : 1, floors = Math.max(1, Math.round(mean * small * (0.78 + 0.44 * (u(1) + u(2)) / 2 * 1.0) / 3.25)); return floors * 3.2 + 0.9 + 0.5 * u(3);
+}
 class PolySet {
   constructor() { this.polys = [0]; this.rings = [0]; this.v = []; this.cls = []; }
   add(cls, rings) {
@@ -82,7 +87,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
       const a = area(pts);
       if (a < 12) return; // sheds, kiosks, mapping slivers
       const tagged = Number.isFinite(h) && h > 0;
-      if (!tagged) { untagged++; h = a > 2500 ? 9 : a > 600 ? 7 : DEFAULT_H; } // big untagged footprints are warehouses and stores, not houses
+      if (!tagged) { untagged++; h = extra?.measured ? guessHeight(extra.measured(cx, cy), a, Math.round(cx * 1e5) * 31 + Math.round(cy * 1e5) * 17) : 0; h ||= a > 2500 ? 9 : a > 600 ? 7 : DEFAULT_H; } // big untagged footprints are warehouses and stores, not houses
       h = Math.max(2.5, Math.min(800, h));
       const mh = Math.min(h - 1, Math.max(0, mhIn || 0));
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;

@@ -25,14 +25,42 @@ const KNOWN = [
   [35.55, -106.08, 35.76, -105.86, 'b98a64c29570ae7f5accA37fb98a64b58660c29570a87a56', null, 2], // Santa Fe: adobe
   [32.76, -79.95, 32.80, -79.91, 'e8d5b5d9a99ae6c98fb9cbbfefe6d6dcb7a2d8cfa8f0e8da', null, 2], // old Charleston: painted stucco
   [29.95, -90.075, 29.97, -90.055, 'c9805fd8b487a9bfa3e3cf9ab86a50d9c7a8c4906edfd2b8', null, 2], // French Quarter
+  [23.12, -82.42, 23.16, -82.33, 'e6cf9ad9b98fa9c3bfe2a98fcfd8b8e9dfc8c98f7ab7a58a', null, 2], // Havana: faded pastel stucco
+  [-13.56, -72.02, -13.49, -71.92, 'efe9dcf3efe5e6dcc8f0eadeb98d68efe9dcd8c4a2e9e2d2', 'a9623eb56d469c5838b36a44a9623ebd7a509c5838b06640', 2], // Cusco: whitewash under clay tile
+  [64.12, -22.02, 64.17, -21.80, 'd8b23fb8413a3f6f9ae9e6dd4f8a63e9e6ddc9c4b87b8f9e', 'a33b30505a604a7a5ca33b303f5f86505a607d8488a33b30', 3], // Reykjavik: painted corrugated iron
+  [-33.925, 18.408, -33.915, 18.420, 'e5528ff0b52a3fa7c4ed7a3a8fc24af2d94e9a62b0e8e3d6', null, 2], // Bo-Kaap: every house its own bright colour
+  [21.02, 105.83, 21.05, 105.865, 'd9b45fe3c983cfa84fe9dcb8c8b48aa8b89adfcfa6d3a75a', 'a4553ab061429a4e36a4553a8d8a84a4553ab0614296918a', 2], // Hanoi Old Quarter: ochre lime wash
+  [15.86, 108.31, 15.89, 108.345, 'e0ac38dca22fe6b94fd89a2ae0ac38e8c266d29428e3b246', '8a4a329652387f422c8a4a3296523874402e8a4a32965238', 2], // Hoi An: deep yellow
+  [10.415, -75.555, 10.435, -75.54, 'e8b23de2773f3f86b8f0e6d2d65f4ae9c65b7fb29ae8dcc0', null, 2], // Cartagena
+  [-34.64, -58.385, -34.605, -58.36, 'dccfb2e4dac2c9b591d9b98fcfc4aee6e0d0b98f6cd3c3a0', null, 2], // San Telmo
+  [-22.92, -43.20, -22.90, -43.16, 'e9d9b5d9c08fe8cfa2c9d3c4e6b48ff0e9dad2a679e2d6bd', null, 2], // old Rio
+  [-12.985, -38.52, -12.965, -38.50, 'e9b84f6fa8c9e58b6af0e6d29cc48fd96f6ae8d8a8c98fb5', null, 2], // Salvador, Pelourinho
+  [41.02, 28.965, 41.035, 28.985, 'd8cbb2c9b594e2d8c4b89f7edcc6a0cfae86e6dfd0bfae98', null, 2], // Galata
+  [55.72, 37.57, 55.78, 37.67, 'e6d49fd9c07de8dfc8d6a27ac9d0b8eee6d3dfb98fcdbf9f', null, 2], // old Moscow: yellow and cream stucco
+  [59.92, 30.27, 59.95, 30.38, 'e3c878d9b35fc9d4c2e8b79ae6dcbca9bfc9dcc28cd89f7a', null, 2], // St Petersburg
+  [50.08, 14.40, 50.095, 14.43, 'ecd9a8e5c9a3d9c08fe9b9a0d4dcc2f0e6cfdcab84e2d3ac', 'a8553ab4613f9c4d34b4613fa8553abd6d489c4d34b0583c', 2], // Prague Old Town
+  [47.49, 19.03, 47.51, 19.07, 'd9c69bcdb58ae2d5b5bfa27de0c08cd4b9a0c9b897e6dcc4', null, 2], // Budapest
+  [40.41, -3.72, 40.43, -3.69, 'dfb98ad5a77ae6cda3cf966beddcb9c98c66e2c49be8d8ba', null, 2], // Madrid
+  [37.38, -6.00, 37.40, -5.98, 'f1ebdcf4efe4e9c06af1ebdce3b356f4efe4d98f5ff1ebdc', 'a8683fb5744a9c5e3bb5744aa8683fbd7f559c5e3bb06d44', 2], // Seville
+  [26.89, 70.90, 26.93, 70.93, 'd9b26ccfa55ee2bf7fc99a53d9b26ce6c98ed0a662dcb877', null, 1], // Jaisalmer: yellow sandstone
+  [26.28, 73.01, 26.31, 73.04, '7fa6cf96b6d86d97c4a9c3dc7fa6cfe6e0d08cb0d6d6cdb8', null, 2], // Jodhpur: blue wash
+  [35.165, -5.27, 35.175, -5.255, '6f9fcf8bb4dc5b8dc39ec2e36f9fcfe9edf07faad64f82ba', null, 2], // Chefchaouen
+  [35.75, 51.38, 35.80, 51.50, 'd9cdb5cfc1a5e2d8c4c2b091d9cdb5b9a684e6dccaccbb9a', null, 1], // north Tehran: pale stone cladding
   [4, -13, 9.5, 9.5, 'd8ccb0c9b890e2d8c4bfae8ed6b98ca8a498c4a27cdcd4c8', null], // Gulf of Guinea coast: rendered block, not bare brick
 ];
+const WOOD = 'e9e6dcf1efe8d9d6c9b9c4c6c8c0a68c3a33a9b39ce4d9b8', STUCCO = 'e2d3b8d6c3a3cdb594e8dcc6c9ab88dccbb0bfa98ce5d8c2';
+/** What small houses are made of where the map does not say: 1 painted boards, 2 render over block or frame, 0 no strong habit. Estimated from national housing surveys' broad picture, not house by house. */
+export function houseHabit(lat, lon) {
+  if (lat > 24 && lat < 62 && lon > -128 && lon < -52) return lat < 37.5 && lon < -102.5 || lat < 30.5 && lon > -88 || lat < 25.9 ? 2 : lat > 25.9 ? 1 : 0;
+  if (lat > 55.5 && lon > 4 && lon < 31.5 || lat > 61 && lon > -25 && lon < -5 || lat < -34 && lon > 166 && lon < 179 || lat < -39 && lon < -71 && lon > -76) return 1; return 0;
+}
+export const habitWalls = (m) => (m === 1 ? woodL ??= dec(WOOD) : stuccoL ??= dec(STUCCO)); let woodL, stuccoL;
 /** 1 in a town built of cut stone, 2 where walls are rendered or limewashed, else 0. */
 export const stoneTown = (lat, lon) => (KNOWN.find((q) => q[6] && lat > q[0] && lat < q[2] && lon > q[1] && lon < q[3]) ?? [])[6] ?? 0;
 const known = (lat, lon, k) => KNOWN.find((q) => lat > q[0] && lat < q[2] && lon > q[1] && lon < q[3] && q[k])?.[k];
 function look(kind, FINE, COARSE, lat, lon, reach, last) {
-  const y = Math.floor(lat * 4), x = Math.floor(lon * 4), id = `${kind}${y},${x}`; if (memo.has(id)) return memo.get(id);
-  let s = known(lat, lon, kind === 'w' ? 4 : 5) ?? FINE[`${y},${x}`]; for (const [i, j] of NEAR) { if (s) break; s = FINE[`${y + i},${x + j}`]; } // a town near a mapped city looks like it
+  const own = known(lat, lon, kind === 'w' ? 4 : 5); if (own) { if (!memo.has(own)) memo.set(own, dec(own)); return memo.get(own); } const y = Math.floor(lat * 4), x = Math.floor(lon * 4), id = `${kind}${y},${x}`; if (memo.has(id)) return memo.get(id);
+  let s = FINE[`${y},${x}`]; for (const [i, j] of NEAR) { if (s) break; s = FINE[`${y + i},${x + j}`]; } // a town near a mapped city looks like it
   const a = Math.floor(lat / 2), b = Math.floor(lon / 2); s ??= COARSE[`${a},${b}`];
   if (!s) { let best = 1e9; for (let i = -reach; i <= reach; i++) for (let j = -reach - 1; j <= reach + 1; j++) { const c = COARSE[`${a + i},${((b + j + 270) % 180) - 90}`], d = Math.hypot(i * 1.4, j * Math.cos(lat * Math.PI / 180)); if (c && d < best) { best = d; s = c; } } } // looks follow latitude more than longitude
   s ??= last(lat); const q = s ? dec(s) : null; memo.set(id, q); if (memo.size > 600) memo.delete(memo.keys().next().value); return q;

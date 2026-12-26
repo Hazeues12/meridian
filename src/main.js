@@ -70,7 +70,7 @@ import { XrayView } from './world/xrayview.js';
 import { FortressView } from './world/fortressview.js';
 import { InteriorMode } from './world/interior.js';
 import { ArmorColumn } from './world/armor.js';
-import { inAerialCoverage } from './data/drape.js'; import { orthoAt } from './data/ortho-sources.js'; import { wallsAt } from './data/walls.js'; import { noteWater, forgetWater } from './data/aquatic-habitats.js'; import { wallColour } from './world/citygeo.js'; import { NearPhoto } from './world/near-photo.js';
+import { inAerialCoverage } from './data/drape.js'; import { orthoAt } from './data/ortho-sources.js'; import { wallsAt } from './data/walls.js'; import { noteWater, forgetWater } from './data/aquatic-habitats.js'; import { placeId, wallColour } from './world/citygeo.js'; import { NearPhoto } from './world/near-photo.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
 import {StabilityBudget, STABILITY_LEVELS, stabilityPixelRatio} from './core/stability.js';
@@ -319,7 +319,7 @@ export class Game {
     this.physics = new Physics(this.env, (e) => this.powers.onImpact(e));
     const keyOf = (i) => { const k = this.stream.keyOf(i)??this.airportTerminals?.keyOf(i)??this.japan?.keyOf(i); if (k) this.destroyed.add(k); return k; };
     const fallen = makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf, blameless: () => !!this.online?.quiet, debris: () => this.debris, onUnsupported: (j, info) => this.damage.collapse(j, [info.x, this.buildings.bot[j], info.z], info.push) }); this.damage = new DamageModel(this.buildings, (info) => { if (!this.bridges?.broke(info)) fallen(info); });
-    this.debris = new Debris({ scene: this.scene, index: this.buildings, groundAt, damage: this.damage, physics: this.physics, fx: this.fx, bus: this.bus, peds: () => this.traffic?.peds || [] }); this.debris.wallRgb = (i, h) => { const I = this.buildings, ll = this.state.hero; return wallColour(I, i, (I.slotBase ?? 0) + i, h, I.architecture?.get(i), null, i, wallsAt(ll.lat, ll.lon)); }; // rubble matches the wall it came from
+    this.debris = new Debris({ scene: this.scene, index: this.buildings, groundAt, damage: this.damage, physics: this.physics, fx: this.fx, bus: this.bus, peds: () => this.traffic?.peds || [] }); this.debris.wallRgb = (i, h) => { const I = this.buildings, ll = this.frame.toLL((I.bb[4 * i] + I.bb[4 * i + 2]) / 2, (I.bb[4 * i + 1] + I.bb[4 * i + 3]) / 2); const id = placeId(I, i, this.frame); return wallColour(I, i, id, h, I.architecture?.get(i), null, id, wallsAt(ll.lat, ll.lon)); }; // rubble matches the wall it came from
     this.debris.world.env.windAt=this.env.windAt;this.debris.world.env.coastalAt=this.env.coastalAt;
     this._liftHooks = { brace: (fs) => this.bridges?.brace(fs) ?? false, weld: (eye, dir, n) => this.bridges?.weld(eye, dir, n) ?? null, // the grab power reaches for a building when no car or person is in reach
       lift: (eye, dir) => {
@@ -957,8 +957,9 @@ export class Game {
     w.update(dt,fs); const wet = w.wet;
     const cam = this.camera.position;
     this.sky.setAtmosphere(w,cam,this.terrain.groundAt(cam.x,cam.z));
-    this.rain.update(dt, cam, wet, w.wind); this.snowView.update(dt, cam, w.snow, w.wind);
-    this.clouds.update(dt, { x: fs.x, y: cam.y, z: fs.z, vx: fs.vx, vy: fs.vy, vz: fs.vz }, w, this.sky, this.scene);
+    const land = Math.max(0, this.terrain.groundAt(fs.x, fs.z) || 0); // weather hangs over the ground, not over the sea
+    this.rain.update(dt, cam, wet, w.wind, land); this.snowView.update(dt, cam, w.snow, w.wind, land);
+    this.clouds.update(dt, { x: fs.x, y: cam.y, z: fs.z, vx: fs.vx, vy: fs.vy, vz: fs.vz }, w, this.sky, this.scene, land);
     // season on every surface: browning by date and latitude, snow from the weather (falling snow builds up, melts above freezing)
     this._snowAcc = Math.max(0, Math.min(1, this._snowAcc + (w.snow > 0.05 ? w.snow * dt / 900 : 0) - (w.temp > 2 ? dt / 1800 : 0)));
     this.clock.season = this.state.flags.season; SEASON.uWinter.value = this.clock.winter(hero.lat); SEASON.uSnow.value = /summer|autumn/.test(this.clock.season ?? '') ? 0 : Math.max(w.cover, this._snowAcc);
@@ -966,7 +967,7 @@ export class Game {
     const day = 1 - this.sky.uniforms.uNight.value, v = 0.15 + 0.85 * day;
     const k = Math.min(0.8, Math.max(wet * 0.8, w.snow * 0.7, (w.cloud - 0.5) * 1.1, 0)) * Math.max(0, 1 - cam.y / 15000), grey = this._grey.setRGB(0.5 * v, 0.53 * v, 0.58 * v);
     if (k > 0) { this.sky.uniforms.uZenith.value.lerp(grey, k); this.sky.uniforms.uHorizon.value.lerp(grey, k); this.scene.fog.color.lerp(grey, k); }
-    this.scene.fog.density *= 1 + 2.5 * wet + 3 * w.snow + 40 * w.fog * Math.max(0, 1 - cam.y / 600);
+    this.scene.fog.density *= 1 + 2.5 * wet + 3 * w.snow + 40 * w.fog * Math.max(0, 1 - (cam.y - land) / 600);
     const ins = this.clouds.inside;
     if (ins > 0.01) { this.scene.fog.color.lerp(this._white.setRGB(0.86 * v + 0.05, 0.88 * v + 0.05, 0.9 * v + 0.06), ins); this.scene.fog.density = this.scene.fog.density * (1 - ins) + ins / 120; }
     this.sky.sun.intensity = this.sky.sun.intensity * (1 - 0.6 * Math.max(wet, w.snow * 0.8, Math.max(0, w.cloud - 0.4) * 1.1)) + w.flash * 4;

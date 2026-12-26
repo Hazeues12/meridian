@@ -18,7 +18,7 @@ const GLSL = `
     vec3 gw_ = inverseTransformDirection(normal, viewMatrix); float up_ = smoothstep(.72, .93, gw_.y) * gn_, fine_ = 1. - smoothstep(9., 34., vGd.z); vec2 p_ = abs(mod(vGd.xy + 137., 1024.) - 512.); vec3 c_ = diffuseColor.rgb; float l_ = dot(c_, vec3(.3333));
     if (uScan > .5) { // the real thing: scanned grass, soil, sand, paving or rock, tinted by the photo of this very ground
       float veg_ = smoothstep(.004, .045, c_.g - max(c_.r * .97, c_.b)), dry_ = smoothstep(.05, .12, c_.r - c_.b) * (1. - veg_), steep_ = 1. - smoothstep(.70, .84, gw_.y); vec2 gx_ = dFdx(vGd.xy), gy_ = dFdy(vGd.xy); vec3 k_ = vec3(1.); vec2 b_ = vec2(0.);
-      if (steep_ > .5) { scanWoven(18, p_ * .5, gx_ * .5, gy_ * .5); k_ = scC; b_ = scN.xy; } else if (veg_ > .5) { scanWoven(16, p_, gx_, gy_); k_ = mix(scC, vec3(dot(scC, vec3(.3333))), .35); b_ = scN.xy * .8; } else if (dry_ > .5) { scanWoven(l_ > .2 ? 19 : 17, p_, gx_, gy_); k_ = mix(vec3(dot(scC, vec3(.3333))), scC, .5); b_ = scN.xy; } else { scanWoven(l_ < .1 ? 11 : 12, p_, gx_, gy_); k_ = scC; b_ = scN.xy * .8; }
+      if (steep_ > .5) { scanWoven(18, p_ * .5, gx_ * .5, gy_ * .5); k_ = scC; b_ = scN.xy; } else if (veg_ > .5) { scanWoven(16, p_, gx_, gy_); k_ = mix(scC, vec3(dot(scC, vec3(.3333))), .35); b_ = scN.xy * .8; c_ = mix(c_, vec3(.092, .115, .042) * (.55 + min(1.1, l_ * 3.2)), .62 * gn_); } else if (dry_ > .5) { scanWoven(l_ > .2 ? 19 : 17, p_, gx_, gy_); k_ = mix(vec3(dot(scC, vec3(.3333))), scC, .5); b_ = scN.xy; } else { scanWoven(l_ < .1 ? 11 : 12, p_, gx_, gy_); k_ = scC; b_ = scN.xy * .8; }
       c_ *= mix(vec3(1.), k_, gn_ * .85); normal = normalize(normal + (viewMatrix * vec4(b_.x, 0., b_.y, 0.)).xyz * gn_); fine_ *= .25; }
     float big_ = gdN(p_ * .055) * .6 + gdN(p_ * .21) * .4 - .5, mid_ = gdN(p_ * 1.1) * .6 + gdN(p_ * 2.7) * .4 - .5;
     float grass_ = smoothstep(.004, .045, c_.g - max(c_.r * .97, c_.b)), sand_ = (1. - grass_) * smoothstep(.07, .16, c_.r - c_.b), pave_ = (1. - grass_) * (1. - sand_) * smoothstep(.12, .22, l_);
@@ -39,5 +39,5 @@ export function groundDetail(m) {
   const before = m.onBeforeCompile, key = m.customProgramCacheKey?.bind(m); m.onBeforeCompile = (sh, r) => {
     before?.call(m, sh, r); scanUniforms(sh); sh.vertexShader = 'varying vec3 vGd;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n { vec3 g_ = (modelMatrix * vec4(position, 1.)).xyz; vGd = vec3(g_.xz, distance(g_, cameraPosition)); }');
     sh.fragmentShader = FN + sh.fragmentShader.replace('#include <emissivemap_fragment>', GLSL);
-  }; m.customProgramCacheKey = () => (key ? key() : '') + '+grain3'; return m;
+  }; m.customProgramCacheKey = () => (key ? key() : '') + '+grain4'; return m;
 }

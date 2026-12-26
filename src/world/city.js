@@ -130,17 +130,18 @@ const WINDOWS_FRAG_BODY = `
   vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));
   float wall = gl_FrontFacing ? 1.0 - smoothstep(0.35, 0.6, abs(wn.y)) : 0.0;
   vec3 roofK = vec3(1.); float code=floor(fract(vBH.z)*100.+.5);
-  float materialCode=code;bool mappedRoof=code>=20.;
+  float materialCode=code;bool madeRoof=code>=39.5,mappedRoof=code>=20.&&!madeRoof;
+  if(madeRoof){wall=0.;materialCode=0.;} // a roof the game pitched itself: always tiles or shingles, never windows, however shallow
   if(mappedRoof){wall=0.;materialCode=code-20.;} // windows and rooms only on the outside
-  if (gl_FrontFacing && (mappedRoof || wn.y > 0.6) && wn.y < 0.978) { // pitched roofs: courses of shingles or tiles running along the slope
-    if (uScan > .5 && length(vWPos - cameraPosition) < 420.) { vec3 rt = normalize(vec3(-wn.z, 0., wn.x)); float ru = dot(vLPos, rt), rv = vWPos.y / max(.2, sqrt(1. - wn.y * wn.y)); int L = materialCode == 2. || materialCode == 3. || diffuseColor.r > diffuseColor.b * 2.2 ? 13 : 14; scan(L, vec2(ru, rv), vec2(dFdx(ru), dFdx(rv)), vec2(dFdy(ru), dFdy(rv))); roofK = mix(vec3(1.), scC, .85); normal = normalize(normal + (viewMatrix * vec4(rt * scN.x + normalize(vec3(-wn.x * wn.y, 1. - wn.y * wn.y, -wn.z * wn.y)) * scN.y, 0.)).xyz); }
+  if (gl_FrontFacing && (madeRoof ? wn.y < .9995 : (mappedRoof || wn.y > 0.6) && wn.y < (mappedRoof ? .991 : .978))) { // pitched roofs: courses of shingles or tiles running along the slope
+    if (uScan > .5 && length(vWPos - cameraPosition) < 420.) { bool rz = abs(wn.x) > abs(wn.z); vec3 rt = rz ? vec3(0., 0., 1.) : vec3(1., 0., 0.); float ru = rz ? vLPos.z : vLPos.x, rv = (vWPos.y - vBH.x) / max(.2, sqrt(max(.04, 1. - wn.y * wn.y))); int L = materialCode == 2. || materialCode == 3. || vColor.r > vColor.b * 2.2 ? 13 : 14; scan(L, vec2(ru, rv), vec2(dFdx(ru), dFdx(rv)), vec2(dFdy(ru), dFdy(rv))); roofK = mix(vec3(1.), L == 14 ? vec3(dot(scC, vec3(.3333))) : scC, .85); normal = normalize(normal + (viewMatrix * vec4(rt * scN.x + normalize(vec3(-wn.x * wn.y, 1. - wn.y * wn.y, -wn.z * wn.y)) * scN.y, 0.)).xyz); }
     else { float course = fract(vWPos.y * 4.2 + 0.0); diffuseColor.rgb *= 0.88 + 0.12 * step(0.3, course) + 0.05 * h21(floor(vWPos.xz * 1.5)); }
     if((mappedRoof&&(materialCode==2.||materialCode==3.||materialCode==4.))||(!mappedRoof&&(materialCode==2.||materialCode==3.))){
       float coord=(abs(wn.x)>abs(wn.z)?vWPos.z:vWPos.x)*6.;
       float ribs=pow(.5+.5*cos(coord*6.283),6.)*(1.-smoothstep(.12,.7,fwidth(coord)));
       diffuseColor.rgb*=.91+.12*ribs;
     }
-  } else if (gl_FrontFacing && wn.y >= 0.978) { // flat roofs: gravel, with darker plant rooms and water tanks here and there
+  } else if (gl_FrontFacing && wn.y >= 0.978 && !madeRoof) { // flat roofs: gravel, with darker plant rooms and water tanks here and there
     vec2 rc = floor(vWPos.xz / 6.0); float unit = step(0.82, h21(rc + 3.7)) * step(0.15, fract(vWPos.x / 6.0)) * step(fract(vWPos.x / 6.0), 0.75) * step(0.2, fract(vWPos.z / 6.0)) * step(fract(vWPos.z / 6.0), 0.7);
     if (uScan > .5 && length(vWPos - cameraPosition) < 420.) { scanWoven(15, vLPos.xz, dFdx(vLPos.xz), dFdy(vLPos.xz)); roofK = mix(vec3(1.), scC, .6); }
     if(mappedRoof)diffuseColor.rgb*=.95+.08*h21(floor(vWPos.xz*2.));
@@ -160,18 +161,19 @@ const WINDOWS_FRAG_BODY = `
     vec3 tng = normalize(vec3(-wn.z, 0.0, wn.x));
     // facade style from the building's real height: glass curtain walls on towers, punched windows on offices and flats, small windows on houses
     float H = vBH.y, yb = vWPos.y - vBH.x, glassT = materialCode==6.?1.:materialCode>0.||(vWall.x > 0. && mod(vWall.y, 8.) < 6.5)?0.:step(55.0, H), house = step(1.5, vBH.z), shed = step(0.5, vBH.z) * (1.0 - house); // style: inferred from size (house, warehouse/factory, other)
-    vec2 csz = glassT > 0.5 ? vec2(1.8, 3.8) : house > 0.5 ? vec2(3.0, 3.0) : vec2(3.6, 3.4);
+    vec2 csz = glassT > 0.5 ? vec2(1.8, 3.8) : house > 0.5 ? vec2(3.0, 3.0) : H < 26. ? vec2(2.7 + .7 * h21(vec2(vBH.x, 3.)), 3.3) : vec2(3.6, 3.4);
+    if (glassT < .5 && shed < .5 && H > 0. && H < 70.) csz.y = (H - .55) / max(1., floor((H - .55) / csz.y + .3)); // whole floors, spaced to fit this height
     float WL = vWall.x, wcode = vWall.y, row = WL > 0. && mod(wcode, 8.) < 6.5 ? 1. : 0., fit = WL > 0. && glassT < .5 ? 1. : 0.;
     float bayW = csz.x; if (fit > .5) bayW = max(.6, WL - .6) / max(1., floor((WL - .6) / csz.x + .25)); // whole windows, spaced to fit this wall
-    vec2 cell = vec2(fit > .5 ? (vAlong - .3) / bayW + floor(vBH.x) * 7. : dot(vLPos, tng) / csz.x, (H > 0.0 ? yb : vWPos.y) / csz.y); if (fit > .5) csz.x = bayW;
+    vec2 cell = vec2(fit > .5 ? (vAlong - .3) / bayW + floor(vBH.x) * 7. : dot(vLPos, tng) / csz.x, (H > 0.0 ? yb : vWPos.y) / csz.y); if (fit > .5) csz.x = bayW; float nbay = max(1., floor((WL - .6) / bayW + .5));
     vec2 f = fract(cell), id = floor(cell);
     float scU = WL > 0. ? vAlong : dot(vLPos, tng), camS = length(vWPos - cameraPosition), scOn = uScan * step(camS, 420.); vec2 scDx = vec2(dFdx(scU), dFdx(vWPos.y)), scDy = vec2(dFdy(scU), dFdy(vWPos.y)), scB = vec2(0.); float scSide = dot(vec2(dot(dFdx(vWPos), tng), dot(dFdy(vWPos), tng)), vec2(scDx.x, scDy.x)) < 0. ? -1. : 1.;
-    vec4 wr = glassT > 0.5 ? vec4(0.05, 0.95, 0.12, 0.94) : house > 0.5 ? vec4(0.28, 0.72, 0.32, 0.78) : vec4(0.16, 0.84, 0.2, 0.8);
+    vec4 wr = glassT > 0.5 ? vec4(0.05, 0.95, 0.12, 0.94) : house > 0.5 ? vec4(0.30, 0.70, 0.30, 0.76) : H < 26. ? vec4(.29, .71, .24, .76) : vec4(0.16, 0.84, 0.2, 0.8);
     float win = step(wr.x, f.x) * step(f.x, wr.y) * step(wr.z, f.y) * step(f.y, wr.w);
     if (fit > .5) win *= step(.3, vAlong) * step(vAlong, WL - .3) * step(1.5, WL);
     float top = H > 0.0 ? step(H - yb, 1.1) : 0.0;                  // parapet and cornice: no windows in the top metre
-    float shop = H > 0.0 ? (1.0 - house) * step(yb, 4.6) : 0.0;     // shops and lobbies on the ground floor
-    win *= 1.0 - top;
+    float shop = H > 0.0 ? (1.0 - house) * step(yb, 4.6) * step(H < 6.5 ? .8 : H < 26. ? .5 : .25, h21(floor(vBH.xy * 4.) + 8.3)) : 0.0; // most streets are homes: a front door and windows, not a shop     // shops and lobbies on the ground floor
+    win *= (1.0 - top) * (H > 0. ? step(0., yb) : 1.);
     if (shop > 0.5) { float sx = fract(dot(vLPos, tng) / 2.4); win = step(0.06, sx) * step(sx, 0.94) * step(0.35, yb) * step(yb, 3.7); }
     float door = 0.0;
     if (shed > 0.5) { // warehouses and factories: a strip of high windows, roller doors at ground level, no office windows
@@ -216,11 +218,17 @@ const WINDOWS_FRAG_BODY = `
     vec2 wuv = vec2((f.x - 0.16) / 0.68, (f.y - 0.2) / 0.6), wsz = vec2(csz.x * .68, csz.y * .6);
     float rowGlass = .5;
     if (row > .5) { ${ROW_BODY} }
-    else if (fit > .5 && shop > .5 && camS < 260. && yb < 4.5) { // street level: plate glass in painted frames between piers of the building's own wall, under a fascia
+    else if (fit > .5 && shop > .5 && camS < 260. && yb > 0. && yb < 4.5) { // street level: plate glass in painted frames between piers of the building's own wall, under a fascia
       float np = max(1., floor(WL / 2.5 + .3)), pw = WL / np, bi = floor(scU / pw), sx = mod(scU, pw), e = min(sx, pw - sx), pier = mod(bi, 3.) < .5 ? step(sx, .5) : 0., un = floor(bi / 3.) + floor(vBH.x) * 3., sh = h21(vec2(un, 11.)), door = step(.8, h21(vec2(bi, vBH.x + 3.))); win = 0.;
       vec3 paint = sh < .3 ? vec3(.03, .032, .035) : sh < .5 ? vec3(.10, .055, .03) : sh < .64 ? vec3(.025, .055, .04) : sh < .76 ? vec3(.12, .02, .018) : sh < .86 ? vec3(.025, .04, .09) : vec3(.42, .40, .36);
       if (pier < .5 && yb < 3.75) { float riser = door > .5 ? .08 : .55; diffuseColor.rgb = paint * (.85 + .15 * step(.5, fract(yb * 2.2))); scB *= .1; if (e > .055 && yb > riser && yb < 3.6 && abs(yb - 2.75) > .035 && (door < .5 || abs(sx - pw * .5) > .03)) { win = 1.; wuv = vec2(sx / pw, (yb - riser) / (3.6 - riser)); wsz = vec2(pw, 3.6 - riser); id = vec2(bi, floor(vBH.x) + 77.); } }
       else if (yb > 3.75) scB *= .15;
+    }
+    else if (fit > .5 && shed < .5 && shop < .5 && camS < 200. && yb > 0. && yb < 2.75 && WL > 3.2 && abs(vAlong - (.3 + bayW * (.5 + floor(h21(vec2(WL, vBH.x)) * min(5., nbay)) + 5. * floor(max(0., vAlong - .3) / bayW / 5.)))) < .72) { // the front door: a panelled leaf in a frame, a light over it and a step under it
+      float dc = .3 + bayW * (.5 + floor(h21(vec2(WL, vBH.x)) * min(5., nbay)) + 5. * floor(max(0., vAlong - .3) / bayW / 5.)), dx = vAlong - dc, ax = abs(dx), hd = h21(vec2(floor(dc), vBH.x + 2.)); win = 0.; scB *= .1;
+      vec3 leaf = hd < .22 ? vec3(.16, .085, .04) : hd < .4 ? vec3(.07, .045, .03) : hd < .54 ? vec3(.02, .055, .035) : hd < .66 ? vec3(.02, .035, .085) : hd < .76 ? vec3(.13, .02, .018) : hd < .88 ? vec3(.03, .03, .032) : vec3(.42, .41, .38);
+      if (ax > .58 || yb > 2.6) diffuseColor.rgb = hd < .5 ? vec3(.50, .48, .44) : diffuseColor.rgb * 1.2; else if (yb < .14) diffuseColor.rgb = vec3(.30, .29, .27); else if (yb > 2.2) { diffuseColor.rgb = ax > .54 || yb < 2.26 || yb > 2.55 ? leaf : vec3(.035, .04, .045); }
+      else { vec2 pq = vec2(abs(ax - .27), abs(fract((yb - .2) / .98) - .5)); float edge = step(.18, pq.x) + step(.40, pq.y); diffuseColor.rgb = leaf * (edge > .5 ? 1. : pq.x > .155 || pq.y > .375 ? .55 : .86); if (abs(dx - .44) < .03 && abs(yb - 1.12) < .05) diffuseColor.rgb = vec3(.45, .36, .16); if (ax > .53) diffuseColor.rgb *= .5; }
     }
     else if (fit > .5 && shed < .5 && shop < .5 && camS < 160. && vAlong > .3 && vAlong < WL - .3 && top < .5) { // set back in the wall, with a frame and a sill, like any real window
       vec2 sz = vec2((wr.y - wr.x) * csz.x, (wr.w - wr.z) * csz.y), q = (f - wr.xz) * csz; float who = h21(floor(vBH.xy * 4.) + 6.1), px2 = max(fwidth(scU), fwidth(yb)), md = 1. - smoothstep(.04, .16, px2); vec3 trim = who < .5 ? vec3(.52, .50, .46) : diffuseColor.rgb * 1.18;
@@ -332,7 +340,7 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
       .replace('#include <common>', '#include <common>\n' + SCAN_GLSL + NEAR_DECL + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'cityg10';
+  m.customProgramCacheKey = () => 'cityg14';
   return m;
 }
 
@@ -588,7 +596,9 @@ export class City {
       if (geo.bh) g.setAttribute('aBH', new THREE.BufferAttribute(geo.bh, 3));
       if (geo.wl) g.setAttribute('aWL', new THREE.BufferAttribute(geo.wl, 4));
       if (indexed) g.setIndex(new THREE.BufferAttribute(geo.idx, 1));
-      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 150, 0), r);
+      // Centred on what is really there: a town in the Andes stands thousands of metres above the sea.
+      let lo = Infinity, hi = -Infinity; for (let i = 1; i < geo.pos.length; i += 3) { const y = geo.pos[i]; if (y < lo) lo = y; if (y > hi) hi = y; }
+      if (!(hi >= lo)) lo = hi = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (lo + hi) / 2, 0), Math.hypot(r, (hi - lo) / 2));
       const m = new THREE.Mesh(g, mat);
       m.position.set(cx, 0, cz); m.matrixAutoUpdate = false; m.updateMatrix();
       m.receiveShadow = true; m.castShadow = mat === this.matB && detail === 0; // near buildings throw real shadows

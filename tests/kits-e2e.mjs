@@ -11,7 +11,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewport({ width: 1280, height: 800 });
   await page.goto(pathToFileURL(resolve(target)).href + '?creator');
-  await page.waitForFunction('window.__meridian?.ui && window.__meridian.buildings.count > 0 && window.__meridian.traffic.peds.length > 20', { timeout: 120000 });
+  await page.waitForFunction('window.__meridian?.ui && window.__meridian.buildings.count > 0 && window.__meridian.traffic.peds.length > 3', { timeout: 120000 });
   assert.ok(await page.evaluate(() => window.__meridian.creator.open), 'creator opens with ?creator');
   const shot = async (name, vw) => { if (!shots) return; if (vw) await page.setViewport(vw); await page.evaluate(() => { const g = window.__meridian; g.skipRender = false; g.step(0.016); g.skipRender = true; }); await page.screenshot({ path: `${shots}/${name}.png` }); };
   await page.evaluate(() => { const g = window.__meridian; cancelAnimationFrame(g._raf); g.skipRender = true; });

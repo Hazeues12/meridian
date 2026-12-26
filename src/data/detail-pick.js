@@ -2,6 +2,18 @@ import {archRecords} from './building-architecture.js';
 import {holeRecords,holeArrays} from './building-rings.js';
 // Choose the actual nearby mapped footprints first, with a strict vertex and
 // building budget. Do not spawn a building around the current player.
+/** Would this building stand on (or within 2 m of) the player? Its true outline decides, not the box around it. */
+function touches(a,i,j,v,x,z){
+ let px=a.b_anchor[2*i],pz=a.b_anchor[2*i+1];const X=[],Z=[];
+ for(let k=j;k<j+v;k+=2){px+=a.b_v[k];pz+=a.b_v[k+1];X.push(px*.1-x);Z.push(pz*.1-z);}
+ let inside=false,near=Infinity;
+ for(let k=0,m=X.length-1;k<X.length;m=k++){
+  if((Z[k]>0)!==(Z[m]>0)&&0<(X[m]-X[k])*-Z[k]/(Z[m]-Z[k])+X[k])inside=!inside;
+  const ux=X[k]-X[m],uz=Z[k]-Z[m],L=ux*ux+uz*uz||1,t=Math.max(0,Math.min(1,-(X[m]*ux+Z[m]*uz)/L));
+  near=Math.min(near,Math.hypot(X[m]+ux*t,Z[m]+uz*t));
+ }
+ return inside||near<2;
+}
 export function pickDetails(tile,x,z,limit,vertexLimit=limit*12) {
  const a=tile.arrays, n=a.b_n.length;
  const candidates=[],holes=holeRecords(a),architecture=archRecords(a);
@@ -10,7 +22,7 @@ export function pickDetails(tile,x,z,limit,vertexLimit=limit*12) {
   const v=a.b_n[i]*2;
   for(let k=j;k<j+v;k+=2){ex+=a.b_v[k];ez+=a.b_v[k+1];l=Math.min(l,ex);r=Math.max(r,ex);t=Math.min(t,ez);b=Math.max(b,ez);}
   const dx=Math.max(l*.1-x,0,x-r*.1),dz=Math.max(t*.1-z,0,z-b*.1);
-  if(dx>8||dz>8)candidates.push({i,j,v,d:Math.hypot(dx,dz)});
+  if(dx>8||dz>8||!touches(a,i,j,v,x,z))candidates.push({i,j,v,d:Math.hypot(dx,dz)});
   j+=v;
  }
  candidates.sort((u,v)=>u.d-v.d||u.i-v.i);

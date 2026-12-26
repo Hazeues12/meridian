@@ -9,6 +9,7 @@ import { decodePlateau, decodeBlock, decodeI3S, readPacked } from './plateau-til
 import { decodePack } from './roof-pack.js';
 import { SurveyTree } from './survey-tree.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { heightsFor } from './block-heights.js';
 import { boxesOf, coverOf } from './suburb-tile.js';
 
 // Overture buildings (OpenStreetMap merged with Microsoft and Google machine-mapped footprints, most with heights).
@@ -108,8 +109,8 @@ self.onmessage = async (e) => {
     if (r.ok) buf = new Uint8Array(await r.arrayBuffer());
     else if (r.status !== 404 && r.status !== 204) throw new Error(`tile ${r.status}`);
     if(roadsOnly){if(!buf.byteLength)throw Error('No mapped road tile');const tile=decodeRoadTile(buf,x,y,z,origin);self.postMessage({id,tile},transferablesOf(tile));return;}
-    const extra=await ovTile;
-    const tile = detail&&!extra ? null : decodeTile(buf, x, y, z, origin,{overture:extra,onlyNew:detail,heightsOnly:!detail});
+    const extra=await ovTile,measured=detail||z!==14?null:await bounded(heightsFor(x,y,base),2500);
+    const tile = detail&&!extra ? null : decodeTile(buf, x, y, z, origin,{overture:extra,onlyNew:detail,heightsOnly:!detail,measured});
     if(LOCAL&&tile)tile.estimated=!(await realTile(x,y,base));
     self.postMessage({ id, tile }, tile?transferablesOf(tile):[]);
   } catch (err) {

@@ -12,8 +12,8 @@ export class RainView {
     this.mesh = new THREE.LineSegments(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; scene.add(this.mesh);
     this.last = null;
   }
-  update(dt, cam, wet, wind = { x: 0, z: 0 }) {
-    const alt = cam.y, fade = Math.max(0, Math.min(1, 1 - (alt - 1200) / 1500)), a = wet * fade;
+  update(dt, cam, wet, wind = { x: 0, z: 0 }, land = 0) {
+    const alt = cam.y - land, fade = Math.max(0, Math.min(1, 1 - (alt - 1200) / 1500)), a = wet * fade;
     this.mesh.visible = a > 0.03; this.mat.opacity = 0.12 + 0.4 * a;
     if (!this.mesh.visible) { this.last = null; return; }
     const dx = this.last ? cam.x - this.last.x : 0, dy = this.last ? cam.y - this.last.y : 0, dz = this.last ? cam.z - this.last.z : 0;
@@ -45,8 +45,8 @@ export class SnowView {
     this.mesh = new THREE.Points(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; scene.add(this.mesh);
     this.last = null; this.t = 0;
   }
-  update(dt, cam, snow, wind = { x: 0, z: 0 }) {
-    const fade = Math.max(0, Math.min(1, 1 - (cam.y - 1500) / 1500)), a = snow * fade;
+  update(dt, cam, snow, wind = { x: 0, z: 0 }, land = 0) {
+    const fade = Math.max(0, Math.min(1, 1 - (cam.y - land - 1500) / 1500)), a = snow * fade;
     this.mesh.visible = a > 0.03; this.mat.opacity = 0.35 + 0.6 * a;
     if (!this.mesh.visible) { this.last = null; return; }
     this.t += dt;

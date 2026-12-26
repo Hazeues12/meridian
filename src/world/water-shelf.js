@@ -65,7 +65,7 @@ const WAVES=`
    float s=dot(p,flow),w=dot(p,vec2(-flow.y,flow.x));
    return (.031+.067*r)*(sin(.8*s+.58*w-t*2.03)+.27*cos(w*1.38-s*.49+t*1.31))*edge;
   }
-  return (.044+.146*r)*(fold*.76+chop*.24)*edge*(kind>3.5?.58:1.);
+  return (.044+.146*r)*(fold*.76+chop*.24)*edge*(kind>3.5?.2:.35);
  }
 `;
 const SURFACE_VERT=`
@@ -100,6 +100,8 @@ const SURFACE_FRAG=`
  ${NOISE}
  ${FOG_GLSL}
  ${columnGLSL}
+ // Wind on a lake, river or canal: torn patches of small ripples, never crossed sine waves.
+ float calmH(vec2 p,vec2 D,float t){vec2 s=vec2(dot(p,D),dot(p,vec2(-D.y,D.x))*.55);return noise2(s*.55+vec2(-t*.35,t*.06))*.6+noise2(s*1.45+vec2(-t*.7,3.7-t*.11)+s.yx*.3)*.27+noise2(s*3.6+vec2(-t*1.3,9.2))*.13;}
  void main(){
   #include <logdepthbuf_fragment>
   vec2 p=q.xz;float t=uWaterTime,r=uWaterRough;
@@ -111,12 +113,17 @@ const SURFACE_FRAG=`
   // Ripples are small and irregular rather than the same tiled stripes.
   slopes+=vec2(sin(dot(p,vec2(2.75,.93))-t*3.4+warp.x*2.1),
     cos(dot(p,vec2(-1.31,3.18))+t*2.9+warp.y*2.2))*(.076+.111*r)*lod;
+  float calm=step(1.5,k.y);
+  if(calm>.5){vec2 D=normalize(uWaterWind+vec2(.0003,.0002));float h=calmH(p,D,t);
+   slopes=vec2(calmH(p+vec2(.12,0.),D,t)-h,calmH(p+vec2(0.,.12),D,t)-h)*(.30+.55*r)*(1.-smoothstep(.5,4.,max(length(dFdx(p)),length(dFdy(p)))));}
   vec3 N=normalize(vec3(-slopes.x*k.z,1.,-slopes.y*k.z));
   bool above=V.y>0.;
   vec3 R=reflect(-V,N), halfV=normalize(uWaterSun+V);
   float fresnel=waterFresnel(dot(V,N));
   float sun=pow(max(0.,dot(N,halfV)),mix(128.,39.,r))*max(0.,uWaterSun.y)*(1.-uWaterNight)*mix(1.,.27,step(3.5,k.y));
   vec3 sky=mix(uWaterHorizon,uWaterSky,pow(max(0.,R.y),.51))*(1.-.41*uWaterRain);
+  // Low angles mirror the far bank and its houses, not open sky.
+  if(calm>.5)sky=mix(sky*.30+vec3(.022,.024,.018)*(1.-uWaterNight),sky,smoothstep(.05,.30,R.y+(noise2(p*.02)-.5)*.12));
   float depth=max(.02,k.x),dis=length(cameraPosition-q);
   float shallow=exp(-depth*uClarity*.67);
   vec3 body=mix(uDeep,uTint,shallow*(.59+.19*noise2(p*.13-warp*.3)));

@@ -134,7 +134,7 @@ test('on a slope, walls reach down to the lowest ground under the building (no f
   const slope = (x) => 100 + x * 0.2; // 20 % grade
   const ix = new BuildingIndex(); const blk = ix.addBlock(box(0, 0, 60, 20), (x) => slope(x));
   const i = blk.start;
-  assert.ok(Math.abs(ix.base[i] - slope(30)) < 0.5, 'floors start at the ground under the centre');
+  assert.ok(ix.base[i] >= slope(0) - 0.01 && ix.base[i] < slope(30), 'the ground floor opens near the downhill street');
   assert.ok(ix.bot[i] <= slope(0) - 1.9, `bottom ${ix.bot[i].toFixed(1)} reaches below the low corner ${slope(0)}`);
   ix.reseatBlock(blk, () => 50); assert.ok(Math.abs(ix.base[i] - 50) < 0.01 && Math.abs(ix.top[i] - 70) < 0.01, 're-seated on new ground');
 });

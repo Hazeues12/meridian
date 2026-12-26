@@ -100,9 +100,10 @@ export class BuildingIndex {
    *  (a foundation), so on a slope nothing floats. Parts that start higher up (upper tiers) keep their height above the base. */
   _seat(i, groundAt) {
     const b = 4 * i, o = this.vo[i], n = this.vn[i], step = Math.max(1, Math.floor(n / 8));
-    const base = groundAt((this.bb[b] + this.bb[b + 2]) / 2, (this.bb[b + 1] + this.bb[b + 3]) / 2);
+    let base = groundAt((this.bb[b] + this.bb[b + 2]) / 2, (this.bb[b + 1] + this.bb[b + 3]) / 2);
     let low = base;
     for (let k = 0; k < n; k += step) low = Math.min(low, groundAt(this.xz[2 * (o + k)], this.xz[2 * (o + k) + 1]));
+    if (!(this.minh[i] > 0)) base = low + (base - low) * (base - low < 5 ? 0.2 : 0.5); // the ground floor opens on the street, and height maps bulge under buildings
     this.base[i] = base; this.top[i] = base + this.hgt[i];
     this.bot[i] = this.minh[i] > 0 ? base + this.minh[i] : low - 2;
     this._planRoof(i);

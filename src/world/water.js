@@ -180,6 +180,10 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
         float w = dot(p,d) * k - time * speed;
         return vec3(sin(w)*a, d * (cos(w)*a*k));
       }
+      float rpH(vec2 p) { p = fract(p * vec2(.1031, .11369)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x * 7.31); }
+      float rpN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * f * (f * (f * 6. - 15.) + 10.); return mix(mix(rpH(i), rpH(i + vec2(1., 0.)), f.x), mix(rpH(i + vec2(0., 1.)), rpH(i + vec2(1., 1.)), f.x), f.y); }
+      float rpS(vec2 p, vec2 w, float t) { vec2 s = vec2(dot(p, w), dot(p, vec2(-w.y, w.x)) * .55); return rpN(s * .55 + vec2(-t * .35, t * .06)) * .60 + rpN(s * 1.45 + vec2(-t * .7, 3.7 - t * .11) + s.yx * .3) * .27 + rpN(s * 3.6 + vec2(-t * 1.3, 9.2)) * .13; }
+      vec3 ripples(vec2 p, vec2 w, float t, float amp) { const float e = .12; float h = rpS(p, w, t); return vec3(h, rpS(p + vec2(e, 0.), w, t) - h, rpS(p + vec2(0., e), w, t) - h) * vec3(1., amp / e, amp / e); } // wind on sheltered water: cat's paws, never a grid
       vec3 shadeWater(vec3 base, float kind) {
         vec2 p = vWaterPos.xz;
         float clocks = uWaterTime;
@@ -220,8 +224,9 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
           ${lowPower ? '' : 'a += wave(p,vec2(-uWaterWind.y,uWaterWind.x),.92,1.17,.018*distanceFade,clocks);'}
           base = mix(mix(vec3(.028,.108,.152),vec3(.055,.12,.086),pond),uLakeColor,uHabitatMix.z*(.83-.20*pond));
         }
+        if (kind > 1.5 || ${ocean ? 'vWater.y < .02 && length(cameraPosition - vWaterPos) < 900.' : 'true'}) { float fp_ = max(length(dFdx(p)), length(dFdy(p))); vec2 wd_ = kind < 2.5 && length(vWater.yz) > .1 ? normalize(vWater.yz + uWaterWind * .4) : normalize(uWaterWind + vec2(.001)); a = ripples(p, wd_, clocks, (kind < 2.5 ? .075 : .05) * (.5 + strength)) * vec3(.05, 1., 1.) * (1. - smoothstep(.5, 4., fp_)); }
         float antiAlias = 1.-smoothstep(.34,1.46,max(fwidth(p.x),fwidth(p.y)));
-        float fine = (.10+rough*.19)*distanceFade*antiAlias*mix(1.,.34,step(3.5,kind));
+        float fine = (.10+rough*.19)*distanceFade*antiAlias*mix(1.,.34,step(3.5,kind))*${ocean ? 'step(kind,1.5)*smoothstep(.0,.05,vWater.y)' : '0.'};
         vec2 warp=vec2(sin(p.y*.63+p.x*.23-clocks*1.27),cos(p.x*.78-p.y*.22+clocks*.91));
         vec2 nudge=vec2(cos(p.x*2.4+p.y*.8-clocks*3.1+warp.x*1.85),
                         sin(p.y*2.1-p.x*.65+clocks*2.2+warp.y*1.62));
@@ -234,6 +239,7 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
         float washAA=1.-smoothstep(1.4,11.,max(length(dFdx(p)),length(dFdy(p))));
         base*=.99+(.022*wash+.017*crossWash)*washAA+fine*sin(dot(p,vec2(4.2,3.7)))*.075;
         vec3 sky = mix(uWaterHorizon,uWaterSky,smoothstep(.0,.8,reflect(-V,N).y))*(1.-.41*uWaterRain);
+        if (kind > 1.5 || ${ocean ? 'vWater.y < .02 && length(cameraPosition - vWaterPos) < 900.' : 'true'}) { float ry_ = reflect(-V, N).y; sky = mix(sky * .30 + vec3(.022, .024, .018) * (1. - uWaterNight), sky, smoothstep(.05, .30, ry_ + (rpN(p * .02) - .5) * .12)); } // low angles see the far bank, not the sky
         float sun = pow(max(0.,dot(N,normalize(uWaterSun+V))),mix(165.,37.,rough))*(1.-uWaterNight)*max(0.,uWaterSun.y)*.43*mix(1.,.25,step(3.5,kind));
         float rain = 0.;
         if (uWaterRain > .03 && distanceFade > .1) {

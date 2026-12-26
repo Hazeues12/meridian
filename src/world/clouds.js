@@ -22,7 +22,7 @@ export class Clouds {
     this.cl = new Float32Array(CLUSTERS * 3); // cluster centres (x, z, size)
     for (let c = 0; c < CLUSTERS; c++) { this.cl[c * 3] = (rng() - 0.5) * 2 * FIELD; this.cl[c * 3 + 1] = (rng() - 0.5) * 2 * FIELD; this.cl[c * 3 + 2] = 0.6 + rng() * 0.9; }
     this.fat = new Float32Array(n); // a cumulus: wide and low at the rim, piled up in the middle, all on one flat base
-    for (let i = 0; i < n; i++) { const k = i % PER, a = k * 2.4 + rng() * 0.9, r = Math.sqrt((k + 0.4) / PER) * (0.85 + rng() * 0.3), s = (1.05 - 0.62 * r) * (0.85 + rng() * 0.35), long = 1.25; this.fat[i] = s; this.home[i * 3] = Math.cos(a) * r * 520 * long; this.home[i * 3 + 1] = 200 * s + Math.max(0, 1 - r * 1.25) * rng() * 330; this.home[i * 3 + 2] = Math.sin(a) * r * 430; }
+    for (let i = 0; i < n; i++) { const k = i % PER, a = k * 2.4 + rng() * 0.9, r = Math.sqrt((k + 0.4) / PER) * (0.85 + rng() * 0.3), s = (1.12 - 0.40 * r) * (0.85 + rng() * 0.35), long = 1.25; this.fat[i] = s; this.home[i * 3] = Math.cos(a) * r * 400 * long; this.home[i * 3 + 1] = 200 * s + Math.max(0, 1 - r * 1.25) * rng() * 330; this.home[i * 3 + 2] = Math.sin(a) * r * 330; }
     const geo = new THREE.InstancedBufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
     geo.setIndex([0, 1, 2, 0, 2, 3]);
@@ -53,7 +53,7 @@ export class Clouds {
           if (vUv.x < 0.004 || vUv.y < 0.004 || vUv.x > 0.996 || vUv.y > 0.996) discard; vec4 t = texture2D(map, (vUv + vCell) * 0.5); if (t.a < 0.01) discard;
           vec2 n = t.rg * 2.0 - 1.0; n.x *= vFlip; n = vec2(n.x * vRot.x + n.y * vRot.y, -n.x * vRot.y + n.y * vRot.x); vec3 N = vec3(n, sqrt(max(0.05, 1.0 - dot(n, n))));
           float sun = clamp(dot(normalize(N), vSun) * 0.55 + 0.5, 0.0, 1.0), lit = smoothstep(0.12, 0.95, sun) * (0.3 + 0.7 * t.b); lit = mix(lit * 0.42, 0.1 + lit * 1.02, smoothstep(0.02, 0.6, vHigh + (t.b - 0.5) * 0.25)); // billows lit by the sun, a grey flat base
-          lit += vBack * (1.0 - t.a) * 0.28 + vBack * (0.1 + 0.25 * vHigh); vec3 col = mix(uShade, uSunCol, clamp(lit, 0.0, 1.25)); t.a = smoothstep(0.03, 0.92, t.a);
+          lit += vBack * (1.0 - t.a) * 0.28 + vBack * (0.28 + 0.3 * vHigh); vec3 col = mix(uShade, uSunCol, clamp(lit, 0.0, 1.25)); t.a = smoothstep(0.03, 0.92, t.a);
           float f = 1.0 - exp(-pow(vD * uFogD, 2.0));
           float near = smoothstep(4.0, 60.0, vD); // fade out right at the camera instead of filling the screen
           gl_FragColor = vec4(mix(col, uFogCol, f * 0.8), t.a * vA * near);
@@ -92,12 +92,12 @@ export class Clouds {
   }
 
   /** hero: {x,y,z,vx,vy,vz}; w: Weather; sky: Sky (for colours); dt seconds. */
-  update(dt, hero, w, sky, scene) {
+  update(dt, hero, w, sky, scene, land = 0) {
     dt = Math.min(dt, 0.1);
     const cover = w.cloud, storm = w.kind === 'storm' ? 1 : 0;
     this.cover = cover;
-    const base = 1600 - 700 * Math.max(storm, w.wet * 0.6, w.snow * 0.6) + (w.kind === 'fog' ? -1300 : 0); // rain and snow clouds sit lower
-    this.base += (Math.max(250, base) - this.base) * (1 - Math.exp(-dt / 10));
+    const base = Math.min(land, 5200) * 0.9 + 1600 - 700 * Math.max(storm, w.wet * 0.6, w.snow * 0.6) + (w.kind === 'fog' ? -1300 : 0); // rain and snow clouds sit lower
+    this.base += (Math.max(250 + Math.min(land, 5200), base) - this.base) * (1 - Math.exp(-dt / 10));
     // drift with the wind (clouds at height move faster than the 10 m wind), wrapping around the hero
     const wx = w.wind.x * 1.6, wz = w.wind.z * 1.6, F = FIELD;
     for (let c = 0; c < CLUSTERS; c++) {
@@ -127,7 +127,7 @@ export class Clouds {
     // colours: sunlit white by day, warm at dusk, dark grey in storms, dim blue-grey at night
     const night = sky.uniforms.uNight.value, dark = Math.max(storm * 0.6, w.wet * 0.35, cover > 0.85 ? (cover - 0.85) * 2 : 0);
     this.u.uSunCol.value.setRGB(1, 1, 1).lerp(sky.sun.color, 0.25).multiplyScalar((1 - night * 0.88) * (1 - dark * 0.6)).addScalar(0.03); // white, a little warm at dusk
-    this.u.uShade.value.setRGB(0.42, 0.47, 0.56).multiplyScalar((1 - night * 0.85) * (1 - dark * 0.55)).addScalar(0.02);
+    this.u.uShade.value.setRGB(0.55, 0.60, 0.68).multiplyScalar((1 - night * 0.85) * (1 - dark * 0.55)).addScalar(0.02);
     const sy = sky.sunDir.y, glow = Math.max(0, Math.min(1, (sy + 0.13) / 0.11)) * Math.max(0, Math.min(1, (0.3 - sy) / 0.24)) * (1 - dark); // low sun, and just after it sets, reddens them from the side and below
     if (glow > 0) { const low = Math.max(0, Math.min(1, (0.12 - sy) / 0.2)); (this._warm ??= new THREE.Color()).setRGB(1.15, 0.72 - 0.3 * low, 0.5 - 0.22 * low); this.u.uSunCol.value.lerp(this._warm, glow * 0.85); this._warm.setRGB(0.4, 0.33, 0.42).multiplyScalar(1 - 0.55 * low); this.u.uShade.value.lerp(this._warm, glow * 0.7); }
     this.u.uSunDir.value.copy(sky.sunDir); this.u.uFogCol.value.copy(scene.fog.color); this.u.uFogD.value = scene.fog.density;
