@@ -1312,6 +1312,7 @@ export class Game {
     this.canvas.addEventListener('webglcontextrestored', () => {
       this._contextLost=false;this._last=performance.now();if(this.stability){this.stability.enabled=true;this.stability.tier=2;this._applyStability();}
       document.getElementById('mbanner')?.remove();
+      this.crashWatch?.recover('webgl-context-lost');
       this.ui?.toast('Graphics recovered. Recovery mode is active.',5);
     });
     addEventListener('error', (e) => { if (!this.guard.fatal) banner(`Something went wrong (${errorText(e.error || e.message)}).`, { ms: 8000 }); });
