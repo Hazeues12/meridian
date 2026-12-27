@@ -4,8 +4,11 @@ import { WaterLens } from './water-lens.js';
 import { TOUCH } from '../core/device.js';
 import * as THREE from 'three';
 import { Post } from './post.js';
-import { RAW_EXPO, PRINT } from './raw-colour.js';
+import { easeGrade, LightFinish } from './film.js';
+import { RAW, RAW_EXPO, PRINT } from './raw-colour.js';
 import { StreetMirror } from './mirror.js';
+import { PlanarMirror } from './planar.js';
+import './pbr.js';
 
 // The film curve, printed a little richer: deeper shadows and truer colour than the flat default.
 const curve = 'color = agxDefaultContrastApprox( color );'; if (!THREE.ShaderChunk.tonemapping_pars_fragment.includes(curve)) throw Error('three.js changed its film curve'); // a missed replacement once left the picture flat for weeks
@@ -46,20 +49,21 @@ export class Renderer {
       for(const m of this.envTargets){m.envMap=null;m.needsUpdate=true;}
       this.env.dispose();this.env=null;this.envT=5;this.pmrem.dispose();this.pmrem=new THREE.PMREMGenerator(r);
     }
-    for (const m of this.envTargets) { m.userData.metal ??= m.metalness; m.metalness = level ? m.userData.metal : Math.min(0.12, m.userData.metal); } // metal with nothing to reflect turns black
+    for (const m of this.envTargets) { m.userData.metal ??= m.metalness; m.metalness = level ? m.userData.metal : Math.min(0.12, m.userData.metal); m.userData.coat?.(level > 0); } // metal with nothing to reflect turns black
     r.setPixelRatio(Math.min(devicePixelRatio || 1, q.ratio));
     const shadows = q.shadows > 0;
     if (r.shadowMap.enabled !== shadows) { r.shadowMap.enabled = shadows; r.shadowMap.type = THREE.PCFShadowMap; this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); }); }
     const sun = this.sky.sun; sun.castShadow = shadows;
     if(!shadows){sun.shadow.map?.dispose();sun.shadow.map=null;sun.shadow.mapPass?.dispose();sun.shadow.mapPass=null;}
-    if (this.post && (level === 0 || !!this.post.bloom !== q.bloom)) { this.post.dispose(); this.post = null; }
+    if (this.post && (level === 0 || this.post.fine !== q.bloom)) { this.post.dispose(); this.post = null; }
     if (shadows) {
       sun.shadow.mapSize.set(q.shadows, q.shadows); sun.shadow.map?.dispose(); sun.shadow.map = null;
       const c = sun.shadow.camera; c.left = c.bottom = -q.shadowR; c.right = c.top = q.shadowR; c.near = 10; c.far = 6000; c.updateProjectionMatrix();
       sun.shadow.bias = -0.0009; sun.shadow.normalBias = 1.1; sun.shadow.intensity = 0.97; // the sky and the walls around light what the sun does not
     }
     if (level === 0 && this.mirror) { this.mirror.dispose(); this.mirror = null; } else if (level > 0 && !this.mirror) { this.mirror = new StreetMirror(r, this.scene); this.mirror.hide = this.mirrorHide ?? []; }
-    if (level > 0 && !this.post) this.post = new Post(r, { bloom: q.bloom });
+    if (level < 2 && this.planar) { this.planar.dispose(); this.planar = null; } else if (level === 2 && !this.planar) this.planar = new PlanarMirror(r, this.scene);
+    if (level > 0 && !this.post) this.post = new Post(r, { fine: q.bloom });
   }
 
   resize() {} // the picture passes follow the canvas by themselves
@@ -74,7 +78,8 @@ export class Renderer {
       sun.target.updateMatrixWorld();
     }
     // The eye opens in the shade and closes in the sun: `lit` says whether the sun reaches the hero.
-    this.expo += ((this.level > 0 ? 1.85 : 1.95) * (1 + 0.42 * (1 - (this.lit ?? 1)) * Math.max(0, Math.min(1, this.sky.sunDir.y * 6))) * (1 - 0.24 * Math.max(0, Math.min(1, ((this.high ?? 0) - 120) / 700)) /* a sunlit city seen from above is bright: the eye closes */) - this.expo) * Math.min(1, dt * 1.6); this.renderer.toneMappingExposure = RAW_EXPO.value = this.expo;
+    this.expo += ((this.level > 0 ? 1.85 : 1.95) * (1 + 0.85 * (1 - (this.lit ?? 1)) * Math.max(0, Math.min(1, this.sky.sunDir.y * 6))) * (1 - 0.24 * Math.max(0, Math.min(1, ((this.high ?? 0) - 120) / 700)) /* a sunlit city seen from above is bright: the eye closes */) - this.expo) * Math.min(1, dt * 1.6); this.renderer.toneMappingExposure = RAW_EXPO.value = this.expo;
+    easeGrade(dt, { elev: this.sky.sunDir.y, wet: this.rain ?? 0, grey: this.grey ?? 0, look: this.look ?? 'natural' });
     this.envT += dt;
     if (this.mirror && this.mirrorOn !== false) this.mirrorDue = [hx, hy + 1.6, hz];
     if (this.level>0&&this.envT > 8&&!this.mirror?.live) {
@@ -92,6 +97,11 @@ export class Renderer {
     const old = this.env; this.env = this.pmrem.fromCubemap(this.mirror.texture); for (const m of this.envTargets) { m.envMap = this.env.texture; m.needsUpdate = !old; } old?.dispose();
   }
 
+  /** What hangs in the air just now: a clean day shows faint beams, damp, dust, mist and rain show them plainly. */
+  _airlight(night) {
+    const a = this.airlightOf?.(this.camera, night); if (!a) return null; const low = 1 - Math.min(1, Math.max(0, this.sky.sunDir.y - 0.05) / 0.6); a.sun = this.sky.sun; a.thick = (0.0007 + 0.0011 * low + 0.0035 * (this.rain ?? 0) + 0.012 * (this.fogThick ?? 0) + 0.0012 * night) * (a.k ?? 1); a.beam = this.clear ?? 1; return a;
+  }
+
   render(night) {
     this._mirror();
     // Zero-instance leaf batches must not trigger shader/program setup.
@@ -99,7 +109,8 @@ export class Renderer {
     const empty=this.emptyBatches??=[];empty.length=0;
     this.scene.traverseVisible(o=>{if(o.isInstancedMesh&&o.count===0&&!o.children.length){empty.push(o);o.visible=false;}});
     try{
-    if (this.post) this.post.render(this.scene, this.camera, { sunDir: this.sky.sunDir, day: Math.max(0, Math.min(1, this.sky.sunDir.y * 5 + 0.25)), night, speed: this.speed ?? 0, air: this.air ?? 1, wet: this.wet ?? 0, haze: this.scene.fog?.color, clear: this.clear ?? 1, shocks: this.shocks }); else { this.renderer.screen?.begin(); this.renderer.render(this.scene, this.camera); this.renderer.screen?.end(); }
+    if (this.planar && this.waterLevel && (!this.under || (this.planar.k = 0))) { const raw = RAW.value; RAW.value = 1; try { this.planar.draw(this.camera, 1 / 60, this.waterLevel, this.planarHide ?? this.mirrorHide ?? [], this.speed ?? 0); } finally { RAW.value = raw; } }
+    if (this.post) this.post.render(this.scene, this.camera, { sunDir: this.sky.sunDir, day: Math.max(0, Math.min(1, this.sky.sunDir.y * 5 + 0.25)), night, speed: this.speed ?? 0, air: this.air ?? 1, wet: this.wet ?? 0, haze: this.scene.fog?.color, clear: this.clear ?? 1, shocks: this.shocks, rain: this.rain ?? 0, dof: this.dof, airlight: this._airlight(night) }); else { if (this.renderer.screen?.on) (this.finish ??= new LightFinish(this.renderer, this.renderer.screen)).night = night; this.renderer.screen?.begin(); this.renderer.render(this.scene, this.camera); this.renderer.screen?.end(); }
     this.waterLens.render(this.renderer,this.camera,this.waterTransition);
     }finally{for(const o of empty)o.visible=true;empty.length=0;}
   }

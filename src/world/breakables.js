@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { VARIANTS, treeParts, leafCards } from './tree-kit.js';
+import { VARIANTS, treeParts, barkMaterial,leafCards } from './tree-kit.js';
 import { flora, blossom, seedOf } from '../data/flora.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RigidWorld, qaxis, qrot } from '../sim/rigid.js';
@@ -78,7 +78,7 @@ import { treeChance, plantCrown } from '../data/canopy.js';
 export class Breakables{
  constructor(game,low){
   this.g=game;this.low=low;this.root=new THREE.Group();game.scene.add(this.root);
-  this.trunk=new THREE.MeshStandardMaterial({color:0x5f5245,roughness:.97});
+  this.trunk=new THREE.MeshStandardMaterial({color:0x6a5c4e,roughness:.97});if(!low)barkMaterial(this.trunk);
   this.green=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.94,side:THREE.DoubleSide,vertexColors:true});
   this.leafy=leafCards(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.9}));
   this.crowns=Object.fromEntries(Object.keys(PLANT).map(k=>{const c={pine:0x24472a,palm:0x3f7030,column:0x24472a,cactus:0x416739}[k]??0x3f6a2c;return [k,VARIANTS[k]?leafCards(new THREE.MeshStandardMaterial({color:c,roughness:.92})):new THREE.MeshStandardMaterial({color:c,roughness:.92,side:THREE.DoubleSide,vertexColors:true})];}));

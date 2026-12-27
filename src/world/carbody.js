@@ -1,6 +1,7 @@
 // Car bodies as one smooth skin: cross-sections run from bumper to bumper, and the glass, lamps, grille and sills are areas of that same skin,
 // so nothing is stuck on. Each shape comes from the model's own side profile in cars.js. Original designs; no real maker's styling.
 import * as THREE from 'three';
+import { TOUCH } from '../core/device.js';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const GLASS = [0.018, 0.03, 0.042], DARK = [0.05, 0.054, 0.062], CHROME = [0.42, 0.45, 0.48], LAMP = [0.36, 0.39, 0.43], TAIL = [0.5, 0.02, 0.025], AMBER = [0.72, 0.3, 0.04], WELL = [0.022, 0.022, 0.026];
@@ -57,7 +58,11 @@ export const indexed = (g) => mergeVertices(g, 1e-4);
 
 /** Paint with a clear, glossy finish; glass that mirrors the sky; matt rubber and plastic. */
 export function carMaterials() {
-  const shell = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.28, roughness: 0.26, envMapIntensity: 1 }), trim = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.1, roughness: 0.6, envMapIntensity: 1, side: THREE.DoubleSide });
+  const shell = new (TOUCH ? THREE.MeshStandardMaterial : THREE.MeshPhysicalMaterial)({ color: 0xffffff, vertexColors: true, metalness: 0.28, roughness: 0.26, envMapIntensity: 1 }), trim = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.1, roughness: 0.6, envMapIntensity: 1, side: THREE.DoubleSide });
+  /* Two coats, as in a paint shop: flakes in the colour, and a hard clear lacquer over them. Full quality only; Low keeps one coat. */
+  shell.userData.coat = (on) => { if (TOUCH) return; shell.clearcoat = on ? 1 : 0; shell.clearcoatRoughness = 0.035; shell.roughness = on ? 0.44 : 0.26; shell.needsUpdate = true; };
+  if (!TOUCH) { shell.onBeforeCompile = (s) => { s.vertexShader = 'varying vec3 vFl;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFl = position;'); s.fragmentShader = 'varying vec3 vFl;\nvec3 flH(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }\n' + s.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>', `#include <clearcoat_normal_fragment_begin>
+    { float px = max(length(dFdx(vFl)), length(dFdy(vFl))); normal = normalize(normal + (flH(floor(vFl * 420.)) - .5) * .34 * (1. - smoothstep(.0012, .006, px))); }`); }; shell.customProgramCacheKey = () => 'carpaint'; }
   trim.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
     { float lum_ = vColor.r + vColor.g + vColor.b; bool glass_ = vColor.b > vColor.r * 1.7 && lum_ < .2; if (glass_) roughnessFactor = .05; else if (lum_ > .9 && lum_ < 1.4 || (vColor.r > .3 && vColor.g < .1)) roughnessFactor = .18; }`); }; trim.customProgramCacheKey = () => 'cartrim'; return { shell, trim };
 }

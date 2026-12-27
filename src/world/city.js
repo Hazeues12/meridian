@@ -332,6 +332,8 @@ const WINDOWS_FRAG_BODY = `
       totalEmissiveRadiance += led * (crown + max(fins, 0.0) * 1.3 + scan) * wall * uNight * step(0.22, who);
     }
     if (scOn > .5) { scB *= (1. - smoothstep(.5, 1., win)) * wall; normal = normalize(normal + (viewMatrix * vec4(tng * scB.x * scSide + vec3(0., scB.y, 0.), 0.)).xyz * 1.25); }
+    if (glassT < .5) { gRough = mix(.74 - .25 * win, .34, uLampK.y * .7); if (camS < 260.) { float seep = scV(vec2(scU * 1.7, yb * .16)) * .65 + scV(vec2(scU * 5.3, yb * .4)) * .35, foot_ = exp(-max(0., yb) * 1.5) * (.55 + .45 * scV(vec2(scU * 2.2, 3.))), top_ = exp(-max(0., H - yb) * .55); // years of rain: streaks under the roof line and the sills, splash and damp at the foot
+      float soil = wall * (1. - win) * (.26 * smoothstep(.46, .78, seep) * (.35 + .65 * top_) + .30 * foot_) * (1. - smoothstep(150., 260., camS)); diffuseColor.rgb *= 1. - soil * vec3(.86, .94, 1.); } }
     float lit = isLit * win * wall * uNight * (0.35 + 0.65 * near);
     totalEmissiveRadiance += glow * vec3(1., .86, .68) * lit * 0.5;
   }
@@ -359,7 +361,7 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
       .replace('#include <common>', '#include <common>\n' + SCAN_GLSL + MIRROR_GLSL + NEAR_DECL + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'cityg18';
+  m.customProgramCacheKey = () => 'cityg19';
   return m;
 }
 
@@ -386,7 +388,7 @@ function flatMaterial() {
 function roadMaterial(){
  const m=flatMaterial(),curvature=m.onBeforeCompile;
  m.polygonOffset=true;m.polygonOffsetFactor=-.4;m.polygonOffsetUnits=-1;
- m.customProgramCacheKey=()=>'surface-road7';
+ m.customProgramCacheKey=()=>'surface-road8';
  m.onBeforeCompile=(sh)=>{
   curvature(sh);
   sh.vertexShader='attribute vec4 aRoadPaint;varying vec4 vRoadPaint;varying vec2 streetXZ;\n'+sh.vertexShader.replace('#include <project_vertex>',`streetXZ=(modelMatrix*vec4(position,1.)).xz;vRoadPaint=aRoadPaint;
@@ -425,7 +427,7 @@ function roadMaterial(){
     diffuseColor.rgb=mix(diffuseColor.rgb,stripe,center*.88);
     float yellowEdge=family==4.?1.:family==5.?1.-step(0.,across):family==6.?step(0.,across):0.;
     vec3 edgeStripe=mix(vec3(.74,.75,.73),vec3(.78,.54,.09),yellowEdge);
-    diffuseColor.rgb=mix(diffuseColor.rgb,edgeStripe,edge*.88);`).replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n if(uScan>.5)normal=normalize(normal+(viewMatrix*vec4(rdB.x,0.,rdB.y,0.)).xyz*1.1);');
+    diffuseColor.rgb=mix(diffuseColor.rgb,edgeStripe,edge*.88);`).replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n if(uScan>.5)normal=normalize(normal+(viewMatrix*vec4(rdB.x,0.,rdB.y,0.)).xyz*1.1);\n gRough=mix(.62+.16*(1.-scN.z)*uScan,.20,uLampK.y*.85);');
  };
  return m;
 }

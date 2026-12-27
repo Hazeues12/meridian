@@ -8,7 +8,7 @@ const BINDS = {
 };
 
 /** Actions you can move to another key (Options → Keys). Code is the default key. */
-export const REMAPPABLE = [['KeyW', 'Forward'], ['KeyS', 'Back'], ['KeyA', 'Slide left'], ['KeyD', 'Slide right'], ['Space', 'Up / jump'], ['KeyC', 'Down'], ['ShiftLeft', 'Boost / hero special'], ['KeyF', 'Fly / walk'], ['KeyQ', 'Grab / throw'], ['KeyE', 'Rescue / car'], ['KeyB', 'Brake'], ['KeyX', 'X-ray'], ['KeyV', 'Super-hearing'], ['KeyR', 'Speed up'], ['KeyG', 'Speed down'], ['KeyM', 'Map'], ['KeyP', 'Photo mode'], ['KeyT', 'Radio'], ['KeyZ', 'Camera distance'], ['KeyU', 'Hide HUD']];
+export const REMAPPABLE = [['KeyW', 'Forward'], ['KeyS', 'Back'], ['KeyA', 'Slide left'], ['KeyD', 'Slide right'], ['Space', 'Up / jump'], ['KeyC', 'Down'], ['ShiftLeft', 'Boost / hero special'], ['KeyF', 'Fly / walk'], ['KeyQ', 'Grab / throw'], ['KeyE', 'Rescue / car'], ['KeyB', 'Brake'], ['KeyX', 'X-ray'], ['KeyV', 'Super-hearing'], ['KeyR', 'Speed up'], ['KeyG', 'Speed down'], ['KeyM', 'Map'], ['KeyP', 'Photo mode'], ['KeyO', 'Film camera'], ['KeyT', 'Radio'], ['KeyZ', 'Camera distance'], ['KeyU', 'Hide HUD']];
 /** Key names people recognise. Pure. */
 export const keyName = (code) => (code || '').replace(/^Key/, '').replace(/^Digit/, '').replace('ShiftLeft', 'Shift').replace('ControlLeft', 'Ctrl').replace('Arrow', '');
 
@@ -103,7 +103,7 @@ export class InputMap {
       tierDelta: (e.has('KeyR') ? 1 : 0) - (e.has('KeyG') ? 1 : 0) + Math.sign(-this.mouse.wheel),
       lookX, lookY, fire1, fire2,
       grab: e.has('KeyQ'), grabHeld: k.has('KeyQ'), interact: e.has('KeyE'), interactHeld: k.has('KeyE'), xray: e.has('KeyX'), hearing: e.has('KeyV'), civilian: e.has('KeyK'),
-      map: e.has('KeyM'), hud: e.has('KeyU'), photo: e.has('KeyP'), phone: e.has('KeyJ'), menu: e.has('Tab') || e.has('Escape'), radio: e.has('KeyT'), help: e.has('KeyH'), camera: e.has('KeyZ'),
+      map: e.has('KeyM'), hud: e.has('KeyU'), photo: e.has('KeyP'), cine: e.has('KeyO'), phone: e.has('KeyJ'), menu: e.has('Tab') || e.has('Escape'), radio: e.has('KeyT'), help: e.has('KeyH'), camera: e.has('KeyZ'),
       tier: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].findIndex((c) => e.has(c)),
       any: e.size > 0 || this.mouse.buttons !== 0,
     };

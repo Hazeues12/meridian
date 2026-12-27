@@ -32,7 +32,7 @@ export class Screen {
     r.setRenderTarget(t);
   }
   end() {
-    if (!this.on || !this.t) return; const { r, size } = this, gl = r.getContext(), fb = r.properties.get(this.t); r.setRenderTarget(null);
+    if (!this.on || !this.t) return; const { r, size } = this, gl = r.getContext(), fb = r.properties.get(this.t); r.setRenderTarget(null); if (this.finish) return void this.finish(this.t.texture, size.x, size.y);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb.__webglFramebuffer); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null); gl.disable(gl.SCISSOR_TEST);
     gl.blitFramebuffer(0, 0, size.x, size.y, 0, 0, size.x, size.y, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
   }

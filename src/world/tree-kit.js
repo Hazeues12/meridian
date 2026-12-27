@@ -93,3 +93,28 @@ export function leafCards(m, { wood = 0x6a5440 } = {}) {
   };
   m.customProgramCacheKey = () => (key ? key() : '') + '+cards2' + wood; return m;
 }
+
+/** Bark made in the shader: long plates and deep cracks running up the trunk, paler where the light has bleached it, green and damp near the ground.
+ * Each tree gets its own tone from where it stands. Needs no picture and no uv. */
+export function barkMaterial(m) {
+  const before = m.onBeforeCompile, key = m.customProgramCacheKey?.bind(m);
+  m.onBeforeCompile = (s, r) => {
+    before?.call(m, s, r);
+    s.vertexShader = 'varying vec3 vBk; varying vec4 vBt;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      { mat4 bm_ = modelMatrix;
+      #ifdef USE_INSTANCING
+        bm_ = modelMatrix * instanceMatrix;
+      #endif
+      vec3 o_ = bm_[3].xyz, w_ = (bm_ * vec4(position, 1.)).xyz; vBk = w_ - o_; vBt = vec4(fract(sin(dot(floor(o_.xz * 2.), vec2(12.99, 78.23))) * 43758.5), length(bm_[1].xyz), distance(w_, cameraPosition), position.y); }`);
+    s.fragmentShader = `varying vec3 vBk; varying vec4 vBt;
+      float bkH(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+      float bkN(vec3 p) { vec3 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(mix(bkH(i), bkH(i + vec3(1,0,0)), f.x), mix(bkH(i + vec3(0,1,0)), bkH(i + vec3(1,1,0)), f.x), f.y), mix(mix(bkH(i + vec3(0,0,1)), bkH(i + vec3(1,0,1)), f.x), mix(bkH(i + vec3(0,1,1)), bkH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+      float bark(vec3 p) { vec3 q = p * vec3(15., 2.6, 15.) + 1.6 * bkN(p * vec3(5., 1.4, 5.)); float a = abs(bkN(q) * 2. - 1.), b = abs(bkN(q * vec3(2.1, 2.7, 2.1) + 9.) * 2. - 1.); return smoothstep(.02, .42, a) * .72 + smoothstep(.0, .5, b) * .28; }
+      ` + s.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { float nr_ = 1. - smoothstep(9., 34., vBt.z), h_ = bark(vBk), big_ = bkN(vBk * 1.7 + vBt.x * 40.); 
+        vec3 tone_ = mix(vec3(.80, .78, .76), vec3(1.18, 1.10, .98), vBt.x); diffuseColor.rgb *= tone_ * mix(.86, mix(.38, 1.22, h_), nr_) * (.78 + .44 * big_);
+        float moss_ = smoothstep(.52, .74, bkN(vBk * 3.1 + 7.)) * (1. - smoothstep(.4, 2.4, vBk.y)) * .55; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.075, .10, .035), moss_);
+        if (nr_ > .01) { vec3 px_ = dFdx(-vViewPosition), py_ = dFdy(-vViewPosition); float hx_ = dFdx(h_), hy_ = dFdy(h_); vec3 r1_ = cross(py_, normal), r2_ = cross(normal, px_); float dt_ = dot(px_, r1_); vec3 g_ = sign(dt_) * (hx_ * r1_ + hy_ * r2_) * .022 * nr_; normal = normalize(abs(dt_) * normal - g_); } }`);
+  };
+  m.customProgramCacheKey = () => (key ? key() : '') + '+bark1'; return m;
+}

@@ -47,6 +47,7 @@ import { TOUCH,PC_FAST,setPcDetail } from '../core/device.js';
 import { haversine } from '../core/geo.js';
 import { US_STATES } from '../config/states.js';
 import { QUALITY } from '../world/quality.js';
+import { LOOKS } from '../world/film.js';
 import { mappedHarborWater } from '../world/heightfield.js';
 import { kitWords, MOVE_WORD, hasSenses } from '../hero/archetypes.js';
 import { CrashWatch } from '../core/crashwatch.js';
@@ -136,6 +137,7 @@ body>.mcap{position:fixed;left:50%;bottom:calc(19% + env(safe-area-inset-bottom)
 .mov button,.mov input,.mov select,.mov textarea{max-width:100%;box-sizing:border-box}
 .mov .table-scroll{max-width:100%;overflow-x:auto}
 .mov .tabs button{white-space:normal}.mov .tabs .on{border-color:#9fc0ff}
+.mov button.on{background:#38507f;border-color:#9fc0ff;color:#fff}
 @media(max-width:600px),(pointer:coarse){
 .mov .in{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
 .mov .row b{min-width:0!important}.mov .row{gap:5px 10px}
@@ -788,6 +790,7 @@ export class UI {
       h('h3', {}, 'Graphics'), row(...QUALITY.map((q, k) => h('button', { class: g.gfx.level === k ? 'on' : '', ...(PC_FAST&&k>0?{disabled:true,title:'Switch to Full detail first'}:{}), onclick: () => { F.quality = k; g.startGraphics=null; g.gfx.set(k); g.governor?.reset(); this._again(); } }, q.name)), h('span', { class: 'muted' }, PC_FAST?'Performance keeps Low graphics to reduce GPU load. Switch to Full detail to enable Medium or High.':g.startGraphics?'Fast desktop startup: Low graphics until the map and frame rate settle. Choose a quality above to override.':'Low for phones and slower PCs · Medium adds sun shadows and reflections · High adds sharper shadows and glowing windows at night.')),
       row(...[['grass', ' Grass'], ['cityShade', ' Building shadows (phones and fast mode)']].map(([k, t]) => h('label', {}, h('input', { type: 'checkbox', checked: F[k] !== false, onchange: (e) => { F[k] = e.target.checked; } }), t))),
       row(h('span', {}, 'Season '), ...[['Real', ''], ['Summer', 'summer'], ['Autumn', 'autumn'], ['Winter', 'winter']].map(([t, k]) => h('button', { class: (F.season || '') === k ? 'on' : '', onclick: () => { F.season = k; g.clock.season = k; this._again(); } }, t)), h('span', { class: 'muted' }, 'Real follows the date where you are. The others change trees and ground, not the weather.')),
+      row(h('span', {}, 'Colour look'), ...Object.entries(LOOKS).map(([k, v]) => h('button', { class: (F.look ?? 'natural') === k ? 'on' : '', onclick: () => { F.look = g.gfx.look = k; g.save(); this._again(); } }, v))), row(h('button', { onclick: () => { this.setOpen?.(null); g.cine.toggle(true); } }, 'Start the film camera (O)')),
       row(h('label', {}, h('input', { type: 'checkbox', checked: PC_FAST||F.autoRes !== false, ...(PC_FAST?{disabled:true}:{}), onchange: (e) => { F.autoRes = e.target.checked; if (g.governor) { g.governor.enabled = F.autoRes; if (!F.autoRes) {g.startGraphics=null;g.gfx.set(PC_FAST?0:F.quality??1);g.governor.reset();} } } }), ' Steady frame rate (lowers the resolution a little when the game falls behind)'), h('span', { class: 'muted' }, g.governor && g.governor.step ? `now at ${Math.round(100 * [1, 0.85, 0.72, 0.6, 0.5][g.governor.step])}% resolution` : '')),
       h('h3', {}, 'Meridian maps'),
       h('div', { class:'muted' }, 'The world and 3D city use open map data.'),

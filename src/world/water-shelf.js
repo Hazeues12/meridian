@@ -1,6 +1,8 @@
 // Geometry in metres, driven by the same mapped water column as collision.
 // A small, bounded window renders the actual bed and wildlife through water;
 // distant water stays with the ordinary terrain LOD.
+import { PLANAR, PLANAR_GLSL } from './planar.js';
+import { TOUCH } from '../core/device.js';
 import {solveShoaling} from '../vendor/watery/shoaling.js';
 import {swashGLSL} from '../vendor/watery/runup.js';
 import {columnGLSL} from '../vendor/watery/column.js';
@@ -104,6 +106,7 @@ const SURFACE_FRAG=`
  ${NOISE}
  ${FOG_GLSL}
  ${columnGLSL}
+ ${TOUCH?'':PLANAR_GLSL}
  // Wind on a lake, river or canal: torn patches of small ripples, never crossed sine waves.
  float calmH(vec2 p,vec2 D,float t){vec2 s=vec2(dot(p,D),dot(p,vec2(-D.y,D.x))*.55);return noise2(s*.55+vec2(-t*.35,t*.06))*.6+noise2(s*1.45+vec2(-t*.7,3.7-t*.11)+s.yx*.3)*.27+noise2(s*3.6+vec2(-t*1.3,9.2))*.13;}
  void main(){
@@ -129,6 +132,7 @@ const SURFACE_FRAG=`
   vec3 sky=mix(uWaterHorizon,uWaterSky,pow(max(0.,R.y),.51))*(1.-.41*uWaterRain);
   // Low angles mirror the far bank and its houses, not open sky.
   if(calm>.5)sky=mix(sky*.30+vec3(.022,.024,.018)*(1.-uWaterNight),sky,smoothstep(.05,.30,R.y+(noise2(p*.02)-.5)*.12));
+  ${TOUCH?'':'if(above){vec4 pl_=planar(q,N);if(pl_.a>0.){sky=mix(sky,pl_.rgb,pl_.a);fresnel=max(fresnel,mix(fresnel,.022+.80*pow(1.-max(0.,dot(V,N)),4.2),pl_.a*.8));}} // the far bank and its houses, upside down'}
   float depth=max(.02,k.x),dis=length(cameraPosition-q);
   float shallow=exp(-depth*uClarity*.67);
   vec3 body=mix(uDeep,uTint,shallow*(.59+.19*noise2(p*.13-warp*.3)));
@@ -241,7 +245,7 @@ export class WaterShelf {
    return g;
   };
   this.wet=new Float32Array(N);
-  const mk=(vs,fs,alpha)=>new THREE.Mesh(geometry(),new THREE.ShaderMaterial({vertexShader:vs,fragmentShader:fs,uniforms:u,
+  const mk=(vs,fs,alpha)=>new THREE.Mesh(geometry(),new THREE.ShaderMaterial({vertexShader:vs,fragmentShader:fs,uniforms:Object.assign(u,PLANAR),
    side:alpha?THREE.DoubleSide:THREE.FrontSide,depthWrite:!alpha,transparent:alpha}));
   this.surface=mk(SURFACE_VERT,SURFACE_FRAG,true);this.surface.renderOrder=3;this.surface.frustumCulled=false;
   this.swash=mk(SWASH_VERT,swashFrag('',FOG_GLSL),true);this.swash.material.side=THREE.FrontSide;this.swash.material.polygonOffset=true;this.swash.material.polygonOffsetFactor=-4;this.swash.renderOrder=4;this.swash.frustumCulled=false;this.world.add(this.swash);

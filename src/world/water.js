@@ -1,3 +1,4 @@
+import { PLANAR, PLANAR_GLSL } from './planar.js';
 import { MAX_WATER_PULSES } from '../sim/water-response.js';
 import { waterPalette } from '../data/aquatic-habitats.js';
 import * as THREE from 'three';
@@ -116,7 +117,7 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
   const key = material.customProgramCacheKey();
   material.onBeforeCompile = function(shader, renderer) {
     old.call(this, shader, renderer);
-    Object.assign(shader.uniforms, this.userData.water.uniforms);
+    Object.assign(shader.uniforms, this.userData.water.uniforms, PLANAR);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
       attribute vec3 aWater;
       ${ocean ? 'attribute float aBed;' : ''}
@@ -184,6 +185,7 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
       float rpN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * f * (f * (f * 6. - 15.) + 10.); return mix(mix(rpH(i), rpH(i + vec2(1., 0.)), f.x), mix(rpH(i + vec2(0., 1.)), rpH(i + vec2(1., 1.)), f.x), f.y); }
       float rpS(vec2 p, vec2 w, float t) { vec2 s = vec2(dot(p, w), dot(p, vec2(-w.y, w.x)) * .55); return rpN(s * .55 + vec2(-t * .35, t * .06)) * .60 + rpN(s * 1.45 + vec2(-t * .7, 3.7 - t * .11) + s.yx * .3) * .27 + rpN(s * 3.6 + vec2(-t * 1.3, 9.2)) * .13; }
       vec3 ripples(vec2 p, vec2 w, float t, float amp) { const float e = .12; float h = rpS(p, w, t); return vec3(h, rpS(p + vec2(e, 0.), w, t) - h, rpS(p + vec2(0., e), w, t) - h) * vec3(1., amp / e, amp / e); } // wind on sheltered water: cat's paws, never a grid
+      ${lowPower ? '' : PLANAR_GLSL}
       vec3 shadeWater(vec3 base, float kind) {
         vec2 p = vWaterPos.xz;
         float clocks = uWaterTime;
@@ -241,6 +243,7 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
         // Far out you see the near faces of the waves, and they mirror the sky well above the horizon: that is why a sea is bluer than the air over it.
         vec3 sky = mix(uWaterHorizon,uWaterSky,smoothstep(.0,.8,max(reflect(-V,N).y,kind<1.5?.62:0.)))*(1.-.41*uWaterRain);
         if (kind > 1.5 || ${ocean ? 'vWater.y < .02 && length(cameraPosition - vWaterPos) < 900.' : 'true'}) { float ry_ = reflect(-V, N).y; sky = mix(sky * .30 + vec3(.022, .024, .018) * (1. - uWaterNight), sky, smoothstep(.05, .30, ry_ + (rpN(p * .02) - .5) * .12)); } // low angles see the far bank, not the sky
+        ${lowPower ? '' : 'if(uPlaY.z>.5)discard; { vec4 pl_=planar(vWaterPos,N); if(pl_.a>0.){ sky=mix(sky,pl_.rgb,pl_.a); fresnel=mix(fresnel,.022+.80*pow(1.-max(0.,dot(V,N)),4.2),pl_.a*.8); } } // what stands on the far bank, upside down'}
         float sun = pow(max(0.,dot(N,normalize(uWaterSun+V))),mix(165.,37.,rough))*(1.-uWaterNight)*max(0.,uWaterSun.y)*.43*mix(1.,.25,step(3.5,kind));
         float rain = 0.;
         if (uWaterRain > .03 && distanceFade > .1) {
