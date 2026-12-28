@@ -106,5 +106,36 @@
     "vector/6/31/21",
     "vector/6/62/40"
   ],
-  "bytes": 12323687
+  "bytes": 12323687,
+  "nycRoadProof": {
+    "snapshot": "20261220_080001_pt",
+    "license": "ODbL 1.0, © OpenStreetMap contributors; OpenMapTiles / OpenFreeMap",
+    "coverage": "Three z14 tiles only; no complete NYC or global route coverage claim. Metadata missing in source stays unknown.",
+    "sourceTileJSON": "https://tiles.openfreemap.org/planet",
+    "tiles": [
+      {
+        "key": "road/14/4824/6157",
+        "bytes": 691227,
+        "sha256": "dead8a19647e1986d3ff8c0dabfc8dfb90fffc6d511d7db3f8378e9ed9142b29",
+        "url": "https://tiles.openfreemap.org/planet/20261220_080001_pt/14/4824/6157.pbf"
+      },
+      {
+        "key": "road/14/4824/6156",
+        "bytes": 333235,
+        "sha256": "78749b8073e2085931b834db0ddd234266fde1dca5d16da49c076566787c751f",
+        "url": "https://tiles.openfreemap.org/planet/20261220_080001_pt/14/4824/6156.pbf"
+      },
+      {
+        "key": "road/14/4823/6157",
+        "bytes": 172077,
+        "sha256": "ec0bb1b642f3dcfa7212dde7c512c642b27b9ddc1c915ddf08783fef4df6c063",
+        "url": "https://tiles.openfreemap.org/planet/20261220_080001_pt/14/4823/6157.pbf"
+      }
+    ]
+  },
+  "roadOnlyEntries": [
+    "road/14/4823/6157",
+    "road/14/4824/6156",
+    "road/14/4824/6157"
+  ]
 }

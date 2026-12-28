@@ -105,7 +105,8 @@ self.onmessage = async (e) => {
   // nearby detail job waits longer for the optional polygons.
   const ovTile = bounded(overtureTile(z,x,y,wantOverture&&!roadsOnly,base),detail?17500:1800);
   try {
-    const r = LOCAL ? await localVector(z,x,y,base).then((b)=>new Response(b,{status:200})) : await fetchStarterMap('vector', z, x, y, base) ?? await worldTile('vector',z,x,y,base,async()=>fetch(await urlFor(z,x,y),{signal:AbortSignal.timeout(12000)}));
+    const road=roadsOnly?await fetchStarterMap('road',z,x,y,base):null;
+    const r = road ?? (LOCAL ? await localVector(z,x,y,base).then((b)=>new Response(b,{status:200})) : await fetchStarterMap('vector', z, x, y, base) ?? await worldTile('vector',z,x,y,base,async()=>fetch(await urlFor(z,x,y),{signal:AbortSignal.timeout(12000)})));
     let buf = new Uint8Array(0);
     if (r.ok) buf = new Uint8Array(await r.arrayBuffer());
     else if (r.status !== 404 && r.status !== 204) throw new Error(`tile ${r.status}`);

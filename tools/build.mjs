@@ -26,14 +26,15 @@ const WEB = process.argv.includes('--web');
 const out = process.argv.filter((a) => !a.startsWith('--'))[2] || (WEB ? 'dist/web/index.html' : 'dist/meridian.html');
 const mapSource = 'data/starter-map';
 let mapManifest = JSON.parse(fs.readFileSync(mapSource + '/manifest.json', 'utf8'));
-let launchMapKeys=mapManifest.entries;
+const roadKeys=mapManifest.roadOnlyEntries??[];
+let launchMapKeys=[...mapManifest.entries,...roadKeys];
 if(WEB){
  const dir=out.replace(/[^/]+$/,'');
  fs.mkdirSync(dir+'data',{recursive:true});
  fs.cpSync('public/app',dir+'app',{recursive:true});
  fs.cpSync(mapSource,dir+'data/starter-map',{recursive:true});
  mapManifest=await bakeJapanStarters(dir+'data/starter-map',mapManifest);
- launchMapKeys=mapManifest.entries;
+ launchMapKeys=[...mapManifest.entries,...roadKeys];
  mapManifest=await bakeSouthAfricaStarters(dir+'data/starter-map',mapManifest);
  if(process.env.MERIDIAN_SKIP_WORLD_STARTERS!=='1')mapManifest=await bakeWorldStarters(dir+'data/starter-map',mapManifest);
  fs.writeFileSync(dir+'data/starter-map/manifest.json',JSON.stringify(mapManifest,null,2)+'\n');
@@ -46,7 +47,7 @@ if(WEB){
 }
 // planet and moon maps sit beside the page and load only in space
 { const tdir = out.replace(/[^/]+$/, '') + 'tex'; fs.mkdirSync(tdir, { recursive: true }); fs.cpSync('public/tex', tdir, { recursive: true }); fs.cpSync('public/heights', out.replace(/[^/]+$/, '') + 'heights', { recursive: true }); fs.cpSync('public/phys', out.replace(/[^/]+$/, '') + 'phys', { recursive: true }); fs.cpSync('public/people', out.replace(/[^/]+$/, '') + 'people', { recursive: true }); fs.cpSync('public/scan', out.replace(/[^/]+$/, '') + 'scan', { recursive: true }); fs.cpSync('public/street', out.replace(/[^/]+$/, '') + 'street', { recursive: true }); if (!process.argv.includes('--artifact')) { if (fs.existsSync('public/city')) fs.cpSync('public/city', out.replace(/[^/]+$/, '') + 'city', { recursive: true }); fs.cpSync('public/bus', out.replace(/[^/]+$/, '') + 'bus', { recursive: true }); fs.cpSync('public/plateau', out.replace(/[^/]+$/, '') + 'plateau', { recursive: true }); const lib = out.replace(/[^/]+$/, '') + 'lib/draco'; fs.mkdirSync(lib, { recursive: true }); for (const f of ['draco_wasm_wrapper.js', 'draco_decoder.wasm']) fs.copyFileSync('node_modules/three/examples/jsm/libs/draco/gltf/' + f, lib + '/' + f); } }
-const mapDefine = { __LOCAL_MAP__: String(process.argv.includes('--artifact')), __STARTER_MAP_KEYS__: JSON.stringify(WEB ? Object.fromEntries(mapManifest.entries.map(k => [k, true])) : {}) };
+const mapDefine = { __LOCAL_MAP__: String(process.argv.includes('--artifact')), __STARTER_MAP_KEYS__: JSON.stringify(WEB ? Object.fromEntries([...mapManifest.entries,...roadKeys].map(k => [k, true])) : {}) };
 // the tile worker is bundled on its own and handed to the game as a string, so it can start from a blob: URL inside one file
 const w = await build({ entryPoints: ['src/data/tileworker.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: mapDefine });
 const dw = await build({ entryPoints: ['src/data/drapeworker.js'], bundle: true, format: 'iife', minify: true, write: false, target: 'es2022', legalComments: 'none', define: mapDefine });
@@ -97,7 +98,7 @@ if (WEB) {
     const [x,y]=key.split('/').map(Number);
     return ['vector/14/'+key,`terrain/12/${x>>2}/${y>>2}`,`terrain/9/${x>>5}/${y>>5}`];
   }));
-  const inline=Object.fromEntries(mapManifest.entries
+  const inline=Object.fromEntries([...mapManifest.entries,...roadKeys]
     .filter(k=>!process.argv.includes('--artifact')||localSet.has(k))
     .map(k=>[k,pack(mapSource+'/'+tileFile(k))]));
   // the Claude copy keeps its two big packs as plain files beside the page: a quarter smaller than text inside it, and quicker to open

@@ -65,7 +65,7 @@ export class TileClient {
       try{return await this._request(x,y,z,origin,false,{roadsOnly:true});}
       catch(e){if(e.cancelled||generation!==this.generation)throw e;}
     }
-    const tile=await fetchStarterMap('vector',z,x,y,this.base)??await readCachedWorldTile('vector',z,x,y,this.base);
+    const tile=await fetchStarterMap('road',z,x,y,this.base)??await fetchStarterMap('vector',z,x,y,this.base)??await readCachedWorldTile('vector',z,x,y,this.base);
     if(!tile)throw Error('No saved road detail');
     return decodeRoadTile(new Uint8Array(await tile.arrayBuffer()),x,y,z,origin);
   }
