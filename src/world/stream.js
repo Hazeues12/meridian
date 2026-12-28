@@ -1,3 +1,4 @@
+import {destroyedTileSlots} from '../data/exact-building-duplicates.js';
 import { until as till } from '../core/allowance.js';
 import {nearPublicPlaces} from '../data/public-places.js';
 import {pickDetails} from '../data/detail-pick.js';
@@ -168,7 +169,7 @@ export class WorldStream {
       r.detailCut=tile.keys.length<raw.keys.length;
       const blk=this.index.addBlock(tile.arrays,this.groundAt), key=r.key+':detail';
       r.extra={tile,blk,key}; this.detailCount+=blk.n; this.stats.buildings+=blk.n;
-      if(this.destroyed?.size)for(let k=0;k<tile.keys.length;k++)if(this.destroyed.has(tile.keys[k]))this.index.kill(blk.start+k);
+      for(const k of destroyedTileSlots(tile,this.destroyed))this.index.kill(blk.start+k);
       this.city?.addTile(key,tile,blk,r.b);this.onDetail?.(r);
     }catch{r.detailRetry=Date.now()+60000;}
     finally{r.detailBusy=false;if(fid===this.frameId)this.detailJobs=Math.max(0,this.detailJobs-1);if(this.detailJob===r)this.detailJob=null;}
@@ -177,7 +178,7 @@ export class WorldStream {
   /** Estimated houses for a mapped town without mapped buildings (world/suburbs.js decides where). */
   addEstimated(r,tile){
     if(r.est||r.state!=='ready')return;const blk=this.index.addBlock(tile.arrays,this.groundAt),key=r.key+':est';r.est={tile,blk,key};this.stats.buildings+=blk.n;
-    if(this.destroyed?.size)for(let k=0;k<tile.keys.length;k++)if(this.destroyed.has(tile.keys[k]))this.index.kill(blk.start+k);
+    for(const k of destroyedTileSlots(tile,this.destroyed))this.index.kill(blk.start+k);
     this.city?.addTile(key,tile,blk,r.b);
   }
 
@@ -215,7 +216,7 @@ export class WorldStream {
     r.tile = tile;
     r.blk = this.index.addBlock(tile.arrays, this.groundAt);
     r.state = 'ready'; this.stats.buildings += r.blk.n;
-    if (this.destroyed?.size) for (let k = 0; k < tile.keys.length; k++) if (this.destroyed.has(tile.keys[k])) this.index.kill(r.blk.start + k);
+    for(const k of destroyedTileSlots(tile,this.destroyed))this.index.kill(r.blk.start+k);
     this.city?.addTile(r.key, tile, r.blk, r.b);
     this.onLoaded?.(r);
   }

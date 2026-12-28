@@ -1,3 +1,4 @@
+import {exactPolygonKey} from './exact-building-duplicates.js';
 import {publicPlace,selectPublicPlaces} from './public-places.js';
 import { businessRow } from './businesses.js';
 import buildingStyles from './local/architecture-spots.js';
@@ -71,14 +72,14 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
   let road=decodeRoadLayer({},x,y,z,frame);
   const water = new PolySet(), parks = new PolySet(), flow = [];
   const places = [],poiRows=[],shops=[],statues=[];
-  let rejectedCourtyards=0;
+  let rejectedCourtyards=0,exactSourceDuplicates=0;const keyAliases=[];
   let seen = 0, untagged = 0, heightsFromOverture = 0, addedFromOverture = 0, addedFromLINZ = 0;
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf || 0);
   if (bytes.length) {
     const vt = new VectorTile(new PbfReader(bytes));
     const L = vt.layers;
     // One footprint into the arrays. ring: [[lon, lat], ...]; h: metres or NaN when nobody knows; colour: 0xRRGGBB or 0.
-    const emit = (ring, h, mhIn, colour, cx, cy, holes=[],meta=null,id=0) => {
+    const emit = (ring, h, mhIn, colour, cx, cy, holes=[],meta=null,id=0,sourceSeen=null,shapeKey=null) => {
       seen++;
       const rawPts=toLocalRing(ring);
       // Do not simplify across tiny connecting walls of a courtyard polygon.
@@ -90,6 +91,13 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
       if (!tagged) { untagged++; h = extra?.measured ? guessHeight(extra.measured(cx, cy), a, Math.round(cx * 1e5) * 31 + Math.round(cy * 1e5) * 17) : 0; h ||= a > 2500 ? 9 : a > 600 ? 7 : DEFAULT_H; } // big untagged footprints are warehouses and stores, not houses
       h = Math.max(2.5, Math.min(800, h));
       const mh = Math.min(h - 1, Math.max(0, mhIn || 0));
+      const buildingKey=`${cy.toFixed(5)},${cx.toFixed(5)},${Math.round(h*10)},${Math.round(mh*10)}`;
+      const signature=sourceSeen&&shapeKey!==null?shapeKey+'|'+Math.round(h*10)+'|'+Math.round(mh*10):null;
+      if(signature!==null&&sourceSeen.has(signature)){
+        const first=sourceSeen.get(signature);
+        if(buildingKey!==first)keyAliases.push([first,buildingKey]);
+        exactSourceDuplicates++;return;
+      }
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       for (const q of pts) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; if (q.z < minZ) minZ = q.z; if (q.z > maxZ) maxZ = q.z; }
       if (maxX - minX > 3000 || maxZ - minZ > 3000) return; // Int16 decimetre deltas; nothing real is this big
@@ -116,14 +124,15 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
       for(const coords of valid){holeOwner.push(bld.n.length);holeN.push(coords.length/2);holeV.push(...coords);}
       if(meta?.some(Boolean))arch.push(bld.n.length,...meta);
       bld.id.push(Number(id)||0);bld.n.push(pts.length);
-      bld.key.push(`${cy.toFixed(5)},${cx.toFixed(5)},${Math.round(h * 10)},${Math.round(mh * 10)}`); // stable across data updates: where it is and its size (stacked parts share a centre), not its order in the tile
+      if(signature!==null)sourceSeen.set(signature,buildingKey);bld.key.push(buildingKey); // stable across data updates: where it is and its size (stacked parts share a centre), not its order in the tile
     };
     const ov = overtureFootprints(extra?.overture, x, y, z), osmGrid = new FootprintGrid();
     const localRings=z===14?linzMurchison[x+'/'+y]??[]:[];
     if (L.building) for (let i = 0; i < L.building.length; i++) {
       const ft = L.building.feature(i), p = ft.properties;
       if (p.hide_3d) continue;
-      for (const poly of polysOf(ft.toGeoJSON(x, y, z).geometry)) {
+      const polygons=polysOf(ft.toGeoJSON(x,y,z).geometry),sourceSeen=polygons.length>1?new Map():null;
+      for (const poly of polygons) {
         const outer = poly[0];
         let cx = 0, cy = 0; for (const q of outer) { cx += q[0]; cy += q[1]; } cx /= outer.length; cy /= outer.length;
         const here=inTile(cx,cy);
@@ -139,7 +148,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
           const o = ov.at(cx, cy);
           if (o) { h = o.h; mh = o.minh; heightsFromOverture++; } else h = NaN;
         }
-        if (!extra?.onlyNew) emit(outer, h, mh, typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? parseInt(p.colour.slice(1), 16) : 0, cx, cy, poly.slice(1),meta,id);
+        if (!extra?.onlyNew) emit(outer, h, mh, typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? parseInt(p.colour.slice(1), 16) : 0, cx, cy, poly.slice(1),meta,id,sourceSeen,sourceSeen?exactPolygonKey(poly):null);
       }
     }
     const linzGrid=new FootprintGrid();
@@ -212,7 +221,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
     ...road.arrays,
     w_line: Float32Array.from(flow), ...water.arrays('w'), ...parks.arrays('p'),
   };
-  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays,archUpdates, roadNames:road.roadNames,roadGuide:road.roadGuide,roadJunctions:road.roadJunctions,hiddenRoadNames:road.hiddenRoadNames, keys: bld.key, places,pois:selectPublicPlaces(poiRows),stations:road.stations??[],stops:road.stops??[],lots:road.lots??[],shops,statues, stats: { buildings: bld.n.length, courtyardRings:holeN.length,architectureBuildings:arch.length/9,rejectedCourtyards, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, ...road.stats } };
+  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays,archUpdates, roadNames:road.roadNames,roadGuide:road.roadGuide,roadJunctions:road.roadJunctions,hiddenRoadNames:road.hiddenRoadNames, keys: bld.key, keyAliases, places,pois:selectPublicPlaces(poiRows),stations:road.stations??[],stops:road.stops??[],lots:road.lots??[],shops,statues, stats: { buildings: bld.n.length, courtyardRings:holeN.length,architectureBuildings:arch.length/9,rejectedCourtyards, exactSourceDuplicates, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, ...road.stats } };
 }
 
 /** Latitude and longitude of a point (fractions across and down) in a web-map tile. */
