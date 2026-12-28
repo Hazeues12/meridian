@@ -58,7 +58,8 @@ export class Signals {
   }
 
   /** The fastest this car or person may go because of the light ahead (Infinity: nothing to stop for). */
-  limit(a) {
+  limit(a, fence = null) {
+    if (fence) fence.distance = Infinity;
     const gx = Math.floor(a.x / CELL), gz = Math.floor(a.z / CELL), ped = a.kind === 'ped'; let out = Infinity;
     for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const j of this.grid.get((gx + i) * 65537 + gz + k) || []) {
       const dx = j.x - a.x, dz = j.z - a.z, ahead = dx * a.hx + dz * a.hz, side = Math.abs(dx * -a.hz + dz * a.hx), d = ahead - j.r;
@@ -66,6 +67,9 @@ export class Signals {
       if (d < -1 || d > 34 || side > j.r + 1) continue; // past the line, too far, or on another street
       const c = this.colours(j)[this.group(j, a.hx, a.hz)]; if (c === 'green' || (c === 'amber' && d < a.speed * 0.9)) continue;
       out = Math.min(out, d < 1.2 ? 0 : Math.max(0.8, (d - 1) * 0.7));
+      // Braking alone can cross the stop line on the frame the light turns red
+      // or the actor streams in. Fence this step at the actual stop line.
+      if (fence) fence.distance = Math.min(fence.distance, Math.max(0, d - 0.4));
     }
     return out;
   }

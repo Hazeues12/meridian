@@ -18,7 +18,7 @@ export class Traffic {
     this.cls = arrays.r_class; this.drive=arrays.r_drive; this.dir = arrays.r_dir; this.flags = arrays.r_flag; this.bank = arrays.r_bank; this.foot = arrays.r_walk ?? Uint8Array.from(this.cls, inferredWalk); this.vs = arrays.r_vstart; this.rv = arrays.r_v;
     this.layer=arrays.r_layer;this.form=arrays.r_form;this.lanes=arrays.r_lanes;this.surface=arrays.r_surface;this.tile=arrays.r_tile;this.seam=arrays.r_seam;this.names=opts.roadNames;this.roadGuide=opts.roadGuide;this.roadJunctions=opts.roadJunctions??[];
     this.roadY = opts.roadY || null; this.groundAt = opts.groundAt || null; this.rng = opts.rng || Math.random;
-    this.surfaceAt=opts.surfaceAt;
+    this.surfaceAt=opts.surfaceAt; this.pedSurfaceAt=opts.pedSurfaceAt;
     this.services = opts.services || {};this.coastalAt=opts.coastalAt;
     this.pedClear = opts.pedClear || null;
     this.locateProfile=opts.locateProfile||null;this.roadProfiles=new Map();
@@ -91,6 +91,7 @@ export class Traffic {
       const match=matches.get(a.v).find(c=>!c.dir||c.dir===a.dir*(c.reverse?-1:1));
       if(!match)continue;
       this._place(a,match.v,match.reverse?1-a.u:a.u,match.reverse?-a.dir:a.dir);
+      a.recentTurns=null; // segment indices belong to the old streamed graph
       this.cars.push(a);carried.add(a);
     }
     return carried;
@@ -218,6 +219,14 @@ export class Traffic {
     return region;
   }
 
+  /** Pedestrians stand on the currently visible terrain while finer chunks stream. */
+  _pedSurface(x, z, fallback) {
+    const drawn = this.pedSurfaceAt?.(x,z); if (Number.isFinite(drawn)) return drawn + .035;
+    const surface = this.surfaceAt?.(x,z); if (Number.isFinite(surface)) return surface + .035;
+    const ground = this.groundAt?.(x,z); if (Number.isFinite(ground)) return Math.max(0,ground) + .22;
+    return Number.isFinite(fallback) ? fallback : 0;
+  }
+
   _place(a, v, u, dir) {
     const { rv } = this, ax = rv[2 * v], az = rv[2 * v + 1], bx = rv[2 * v + 2], bz = rv[2 * v + 3];
     const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1e-6, hx = (dx / len) * dir, hz = (dz / len) * dir;
@@ -235,6 +244,7 @@ export class Traffic {
     // Cars need the same surface on hill crests; bridges keep their deck profile.
     const bridge=this.flags?.[this.segPoly[v]]===1;
     const surface=bridge?y0+(y1-y0)*u:
+      a.kind==='ped'?this._pedSurface(a.x,a.z,y0+(y1-y0)*u):
       this.surfaceAt?this.surfaceAt(a.x,a.z)+(a.kind==='car'?roadLift(this.cls[this.segPoly[v]]):.035):
       this.groundAt?Math.max(0,this.groundAt(a.kind==='ped'?a.x:ax+dx*u,a.kind==='ped'?a.z:az+dz*u))+.22:y0+(y1-y0)*u;
     a.y = surface + (a.kind === 'car' ? 0.75 : 0.0);
@@ -401,7 +411,17 @@ export class Traffic {
           opts.sort((l,r)=>w(r)-w(l));if(continuous&&w(opts[0])<=(a.hx*px+a.hz*pz)){this._place(a,next,a.dir>0?0:1,a.dir);continue;}
           this._place(a,opts[0].v,opts[0].dir>0?0:1,opts[0].dir);continue;
         }
+        const ambient = kind==='car' && !a.dest && !a.incident && !a.service && !a.bus && !a.truck;
+        // A deterministic same-heading preference must not trap an ordinary
+        // car on a circuit when an alternate legal exit exists. Keep only
+        // the last few branching choices, not every polyline vertex.
+        const recent = ambient && opts.length > 1 ? (a.recentTurns ??= []) : null;
+        if (recent?.length) {
+          const fresh = opts.filter(o=>!recent.includes(o.v*2+(o.dir>0?1:0)));
+          if (fresh.length) opts = fresh;
+        }
         const o=a.kind==='car'&&this.dir&&!continuous?opts[0]:opts[Math.floor(this.rng()*opts.length)];
+        if (recent) { recent.push(o.v*2+(o.dir>0?1:0)); if (recent.length>8) recent.shift(); }
         this._place(a,o.v,o.dir>0?0:1,o.dir);
       }else if(continuous)this._place(a,next,a.dir>0?0:1,a.dir);
       else if(a.kind==='car'&&this.portals?.has(this._key(rv[2*endV],rv[2*endV+1]))&&!a.incident&&!a.service){a.gone=true;return;} // into the tunnel: world/tunnels.js carries on
@@ -451,7 +471,7 @@ export class Traffic {
 
   /** The ground can settle after people are standing on it (sharper heights arrive): put anyone left hanging or buried back on it, a few at a time. */
   _reseat() {
-    if (!this.surfaceAt) return; for (const L of [this.peds, this.cars]) for (let k = 0; k < Math.min(24, L.length); k++) { const a = L[this._seat = ((this._seat ?? 0) + 1) % L.length]; if (!a || a.detached || a.dead || a.v === undefined || this.flags?.[this.segPoly[a.v]]) continue; const car = a.kind === 'car', y = this.surfaceAt(a.x, a.z) + (car ? roadLift(this.cls[this.segPoly[a.v]]) + 0.75 : 0.035); if (Math.abs(a.y - y) > 0.6) a.y = y; }
+    if (!this.surfaceAt && !this.pedSurfaceAt) return; for (const L of [this.peds, this.cars]) for (let k = 0; k < Math.min(24, L.length); k++) { const a = L[this._seat = ((this._seat ?? 0) + 1) % L.length]; if (!a || a.detached || a.dead || a.v === undefined || this.flags?.[this.segPoly[a.v]]) continue; const car = a.kind === 'car', y = car ? this.surfaceAt?.(a.x,a.z) + roadLift(this.cls[this.segPoly[a.v]]) + .75 : this._pedSurface(a.x,a.z,a.y); if (Number.isFinite(y) && (!Number.isFinite(a.y) || Math.abs(a.y - y) > (car ? .6 : .09))) a.y = y; }
   }
 
   update(dtRaw, hero) {
@@ -544,11 +564,16 @@ export class Traffic {
           }
         }
       }
-      if (this.signals && a.target > 0 && !a.incident) a.target = Math.min(a.target, this.signals.limit(a)); // red light ahead
+      const fence = this._signalFence ??= {distance: Infinity}; fence.distance = Infinity;
+      if (this.signals && !a.incident) a.target = Math.min(a.target, this.signals.limit(a, fence)); // red light ahead
       if (a.bus && a.target > 0 && this.busLimit && !a.incident) a.target = Math.min(a.target, this.busLimit(a)); // its stop
       if (a.truck && a.target > 0 && this.truckLimit && !a.incident) a.target = Math.min(a.target, this.truckLimit(a)); // a shop to unload at
       a.speed += (a.target - a.speed) * (1 - Math.exp(-(a.target < a.speed ? 4 : 1.5) * dt));
-      if (a.speed > 0.02) this._advance(a, a.speed * dt);
+      if (a.speed > 0.02) {
+        const travel = a.speed * dt, allowed = Math.min(travel, fence.distance);
+        if (allowed > 0) this._advance(a, allowed);
+        if (allowed < travel) a.speed = 0;
+      }
     }
     for (const a of this.peds) {
       if (a.dead || a.detached || a.rag) continue; a.panicT = Math.max(0, a.panicT - dt); if (a.wait) continue;

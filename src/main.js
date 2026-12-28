@@ -636,7 +636,7 @@ export class Game {
 
   _newTraffic({ arrays, roadY,roadNames,roadGuide,roadJunctions },deferBuild=false) {
     return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
-      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, roadNames,roadGuide,roadJunctions, groundAt: this.env.groundAt, surfaceAt:(x,z)=>this.tunnels?.cutAt(x,z)??this.terrain.surfaceAt(x,z), coastalAt:this.env.coastalAt,
+      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, roadNames,roadGuide,roadJunctions, groundAt: this.env.groundAt, surfaceAt:(x,z)=>this.tunnels?.cutAt(x,z)??this.terrain.surfaceAt(x,z), pedSurfaceAt:(x,z)=>this.tunnels?.cutAt(x,z)??this.terrain.scenerySurfaceAt(x,z), coastalAt:this.env.coastalAt,
       pedClear: (x, y, z) => this.buildings.containsAt(x, y + .8, z) < 0,
       deferBuild,maxCars: this.crowdBudget.carTarget, maxPeds: this.crowdBudget.target, spawnBurst:PC_FAST?2:6, rng: this._trafficRng });
   }

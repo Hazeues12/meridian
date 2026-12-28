@@ -45,7 +45,7 @@ export class TownLife {
     this.signalView.update(dt, this.signals, cam, { ground, region: this.region, above, city:g.city });
     this.signs.update(dt, cam, { stream: g.stream, B: g.buildings, hour: g.clock.civilHour, region: this.region.id, above, hidden, traffic: T, ground, frame: g.frame, city:g.city, news: g.news?.map?.((n) => n.text ?? n.headline ?? n.title ?? (typeof n === 'string' ? n : '')).filter(Boolean) });
     this.civic.update(dt, cam, { street: this.street, stream: g.stream, signs: this.signs, B: g.buildings, ground, above, hidden, country: this.region?.id });
-    this.far.update(dt, T, fs, { ground, clear: T.pedClear, above, hidden });
+    this.far.update(dt, T, fs, { ground: (x,z)=>g.terrain.scenerySurfaceAt(x,z), clear: T.pedClear, above, hidden });
     const a = this.at, n = g.stream.near(fs.x, fs.z, 650).reduce((q, r) => q + 1 + (r.extra ? 1 : 0) + (r.est ? 1 : 0), 0); if ((this.t -= dt) <= 0) { this.t = this.stabilityTier>=2?3:1.5; if (above < 400 && (!a || Math.hypot(fs.x - a.x, fs.z - a.z) > 380 || a.n !== n || a.stream !== this.street.frame)) { this.at = { x: fs.x, z: fs.z, n, stream: this.street.frame }; this._settle(fs); } }
     this.people.sweep(g.clock.civilHour); const lit = Math.min(1, this.signs.stats.shops / (LOW_POWER ? 50 : 130)); this.glow = (this.glow ?? 0) + (lit - (this.glow ?? 0)) * Math.min(1, dt * 0.8); // shopfronts light the street
     if ((this.tidy -= dt) <= 0) { // walkers who have arrived go indoors; people whose walker is gone are free to go out again
