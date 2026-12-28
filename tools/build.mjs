@@ -100,7 +100,11 @@ if (WEB) {
   const inline=Object.fromEntries(mapManifest.entries
     .filter(k=>!process.argv.includes('--artifact')||localSet.has(k))
     .map(k=>[k,pack(mapSource+'/'+tileFile(k))]));
-  data = `window.__MERIDIAN_DATA__={world:"${pack('data/world.pack')}",nyc:"${pack('data/nyc.pack')}"};window.__MERIDIAN_INLINE_MAP__=${JSON.stringify(inline)};`;
+  // the Claude copy keeps its two big packs as plain files beside the page: a quarter smaller than text inside it, and quicker to open
+  let packs;
+  if (process.argv.includes('--artifact')) { const dir = out.replace(/[^/]+$/, '') + 'pack/'; fs.mkdirSync(dir, { recursive: true }); for (const n of ['world', 'nyc']) fs.writeFileSync(dir + n + '.bin', zlib.deflateSync(fs.readFileSync(`data/${n}.pack`), { level: 9 })); packs = '{world:{url:"pack/world.bin"},nyc:{url:"pack/nyc.bin"}}'; }
+  else packs = `{world:"${pack('data/world.pack')}",nyc:"${pack('data/nyc.pack')}"}`;
+  data = `window.__MERIDIAN_DATA__=${packs};window.__MERIDIAN_INLINE_MAP__=${JSON.stringify(inline)};`;
 }
 const depthDir='data/bathymetry';
 const depthManifest=JSON.parse(fs.readFileSync(depthDir+'/manifest.json','utf8'));

@@ -214,8 +214,8 @@ export class Game {
     this.frame = this._anchorFrame(state.hero.lat, state.hero.lon);
 
     onProgress('Starting renderer…');
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !LOW_POWER && !reversedDepth(), logarithmicDepthBuffer: !reversedDepth(), reversedDepthBuffer: reversedDepth(), powerPreference: 'high-performance' });
-    this.screen = this.renderer.screen = new Screen(this.renderer, LOW_POWER ? 0 : 4);
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: (TOUCH || !LOW_POWER) && !reversedDepth(), logarithmicDepthBuffer: !reversedDepth(), reversedDepthBuffer: reversedDepth(), powerPreference: 'high-performance' });
+    this.screen = this.renderer.screen = new Screen(this.renderer, LOW_POWER && !TOUCH ? 0 : 4);
     this.renderer.setPixelRatio(1);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(70, 1, 1, 6e6);

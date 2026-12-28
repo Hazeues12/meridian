@@ -2,6 +2,7 @@
 // Every pose of every movement is laid out once in a small texture per person, so a street full of them needs no work per bone on the processor:
 // the vertex shader reads the two nearest moments and blends. One draw per kind of person in view and detail level.
 import * as THREE from 'three';
+import { inflate } from '../data/pack.js';
 const N = 22, W = N * 3;
 const hash = (n) => { const s = Math.sin(n * 91.7 + 17.3) * 43758.5453; return s - Math.floor(s); };
 export const WOMEN = ['F08', 'F01', 'F09', 'F03', 'F11', 'F05', 'F02', 'F14', 'F07', 'FB1', 'F12', 'F17'], MEN = ['M04', 'M02', 'M12', 'M08', 'M06', 'M05', 'MW1', 'M10', 'MB5', 'M09', 'M18', 'M03', 'M17', 'MB2', 'M13', 'MD1'], GIRLS = ['KF1'], BOYS = ['KM1', 'KM2'];
@@ -35,7 +36,7 @@ const LIMP = 64;
 export class AvatarLibrary {
   /** base: where people/ lies. half: smaller pictures for weak machines. */
   constructor(base, { half = false, get } = {}) {
-    this.base = base; this.half = half; this.own = !!get; this.get = get ?? (async (f) => { const r = await fetch(new URL('people/' + f, base)); if (!r.ok) throw Error('people ' + r.status); return r.arrayBuffer(); }); this.kinds = new Map(); this.queue = []; this.busy = false; this.dead = false;
+    this.base = base; this.half = half; this.own = !!get; this.get = get ?? (async (f) => { const r = await fetch(new URL('people/' + f, base)); if (!r.ok) throw Error('people ' + r.status); const b = await r.arrayBuffer(); return new Uint8Array(b)[0] === 0x78 ? (await inflate(new Uint8Array(b))).buffer : b; }); this.kinds = new Map(); this.queue = []; this.busy = false; this.dead = false;
     this.limp = new THREE.DataTexture(new Float32Array(LIMP * W * 4), W, LIMP, THREE.RGBAFormat, THREE.FloatType); this.limp.needsUpdate = true;
   }
   want(id) { if (globalThis.location?.protocol === 'file:' && !this.own) this.dead = true; if (this.kinds.has(id) || this.dead) return this.kinds.get(id)?.ready ? this.kinds.get(id) : null; this.kinds.set(id, { id, ready: false }); this.queue.push(id); if (!this.busy) this._next(); return null; }

@@ -9,7 +9,8 @@ import {decodeNycLaunch} from './nyc-launch.js';
 async function one(v) {
   if (typeof v === 'string') return readPack(await inflate(bytesFromBase64(v)));
   if (v && typeof v.url === 'string') { // web build: deflated pack beside the page
-    const r = await (v.request ?? fetch(v.url,{priority:v.lazy?'low':'high',...(v.timeout?{signal:AbortSignal.timeout(v.timeout)}:{})})); if (!r.ok) throw new Error(`could not download ${v.url} (${r.status})`);
+    const again = () => new Promise((d) => setTimeout(d, 900)).then(() => fetch(v.url)); // one dropped download should not stop the game
+    const r = await (v.request ?? fetch(v.url,{priority:v.lazy?'low':'high',...(v.timeout?{signal:AbortSignal.timeout(v.timeout)}:{})}).then((q) => (q.ok || v.lazy || v.timeout ? q : again()), (e) => { if (v.lazy || v.timeout) throw e; return again(); })); if (!r.ok) throw new Error(`could not download ${v.url} (${r.status})`);
     return readPack(await inflate(new Uint8Array(await r.arrayBuffer())));
   }
   if (v instanceof Uint8Array) return readPack(v);
