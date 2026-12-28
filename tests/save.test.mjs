@@ -150,3 +150,22 @@ test('a missing character record is repaired instead of crashing boot', () => {
   assert.equal(r.state.character.archetype, 'paragon');
   assert.deepEqual(validate(r.state), []);
 });
+
+test('persisted malformed crisis entries cannot prevent startup or lose intact missions', async () => {
+  const { CrisisBoard } = await import('../src/sim/crises.js');
+  const s = defaultState(); s.stats.saved = 42;
+  const intact = { id: 11, template: 'border', a: 'A', b: 'B', lat: 12, lon: 34, tension: 99.99, age: 10, resolved: false, outcome: null };
+  s.world.crises = [null, 'junk', [], 7, intact];
+  s.world.flags = null;
+  const storage = mem(); storage.setItem(SAVE_KEY, JSON.stringify(s));
+  const { state } = loadFromStorage(storage);
+  const board = new CrisisBoard(state.world, () => 0.1, []);
+  assert.deepEqual(state.world.crises, [intact]);
+  assert.equal(board.seq, 12);
+  assert.equal(state.stats.saved, 42);
+  board.tick(1);
+  assert.equal(board.world.crises[0].outcome, 'war');
+  assert.equal(state.world.flags.wars, 1);
+  assert.ok(saveToStorage(state, storage));
+  assert.equal(loadFromStorage(storage).state.world.crises.length, 1);
+});

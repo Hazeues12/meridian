@@ -30,6 +30,10 @@ export class CrisisBoard {
   constructor(world, rng, countries, rep = null) {
     this.world = world; this.rng = rng; this.countries = countries.filter((c) => c && c.name); this.rep = rep; this.nextT = 90;
     if (!Array.isArray(world.crises)) world.crises = [];
+    // A persisted array can have corrupt entries while its enclosing save still validates.
+    // Retain record-shaped crises, but never let null or primitive values abort game startup.
+    world.crises = world.crises.filter((c) => c && typeof c === 'object' && !Array.isArray(c));
+    if (!world.flags || typeof world.flags !== 'object' || Array.isArray(world.flags)) world.flags = {};
     if (!Number.isFinite(world.tension)) world.tension = 20;
     this.seq = world.crises.reduce((m, c) => Math.max(m, c.id | 0), 0) + 1;
   }
