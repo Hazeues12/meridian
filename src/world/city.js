@@ -57,7 +57,9 @@ export const LED = { value: 0 }; // seconds, for the lights that run on tall bui
 // slightly noisy wall direction is off by metres, and every window would shimmer.
 const WINDOWS_VERT_DECL = 'varying vec3 vWPos, vLPos; attribute vec3 aBH; flat varying vec3 vBH; attribute vec4 aWL; varying float vAlong; flat varying vec3 vWall;';
 export const MAX_HOLES = 24;
-const WINDOWS_FRAG_DECL = `varying vec3 vWPos, vLPos; flat varying vec3 vBH; varying float vAlong; flat varying vec3 vWall; uniform float uNight, uLed; uniform vec4 uTone; uniform vec4 uXray; uniform int uHoleCount; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
+export const PANES = { value: Array.from({ length: LOW_POWER ? 6 : 12 }, () => new THREE.Vector4()) }; let paneN = 0; // where a shock has broken the windows: x, y, z, reach
+export function breakPanes(p, r) { for (const q of PANES.value) if (q.w > 0 && Math.hypot(q.x - p[0], q.y - p[1], q.z - p[2]) < Math.max(q.w, r) * 0.35) { q.w = Math.max(q.w, r); return; } PANES.value[paneN++ % PANES.value.length].set(p[0], p[1], p[2], r); }
+const WINDOWS_FRAG_DECL = `varying vec3 vWPos, vLPos; flat varying vec3 vBH; varying float vAlong; flat varying vec3 vWall; uniform float uNight, uLed; uniform vec4 uTone; uniform vec4 uXray; uniform vec4 uPanes[${PANES.value.length}]; uniform int uHoleCount; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 ${ROW_GLSL}`;
 // A New York front, laid out by row-plan.js: courses of brick, stone sills and lintels, sash windows set back in the wall, a cornice, a shopfront or a stoop floor.
@@ -257,6 +259,8 @@ const WINDOWS_FRAG_BODY = `
       else if (q.x > -.1 && q.x < sz.x + .1 && q.y < 0. && q.y > -.12) { diffuseColor.rgb = trim * 1.05; scB *= .3; } else if (q.x > -.1 && q.x < sz.x + .1 && q.y <= -.12 && q.y > -.24) diffuseColor.rgb *= .62;
     }
     float aa = 1.0 - smoothstep(0.12, 0.42, max(fwidth(cell.x), fwidth(cell.y)));
+    { float shock_ = 0.; for (int i = 0; i < ${PANES.value.length}; i++) { vec4 q = uPanes[i]; if (q.w > 0.) shock_ = max(shock_, 1. - length(vWPos - q.xyz) / q.w); }
+      if (shock_ > 0. && win > .3 && h21(id + vBH.xy * .37) < shock_ * 1.8) { vec2 c_ = f - .5; float an_ = atan(c_.y, c_.x), jag_ = .16 + .3 * h21(vec2(floor(an_ * 2.6), id.x + id.y * 3.)) + .08 * sin(an_ * 9. + id.x), gone_ = step(length(c_), jag_ + .12 * shock_); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012, .013, .015), gone_); win *= 1. - gone_; } } // broken panes: a dark hole with teeth of glass round it
     if (row < .5) win = mix(0.5, win, aa);
     float seed = h21(id + floor(vWPos.xz * 0.02));
     vec3 glass = mix(vec3(0.10, 0.15, 0.21), vec3(0.24, 0.33, 0.42), seed);
@@ -351,7 +355,7 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
   const curv = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     curv(shader, r);
-    shader.uniforms.uLed = LED; shader.uniforms.uTone = ROOF_TONE; shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes;shader.uniforms.uHoleCount=holeCount; shader.uniforms.uRoof = roof.tex; shader.uniforms.uRoofBox = roof.box; nearUniforms(shader); scanUniforms(shader); mirrorUniforms(shader);
+    shader.uniforms.uLed = LED; shader.uniforms.uTone = ROOF_TONE; shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes;shader.uniforms.uHoleCount=holeCount; shader.uniforms.uPanes = PANES; shader.uniforms.uRoof = roof.tex; shader.uniforms.uRoofBox = roof.box; nearUniforms(shader); scanUniforms(shader); mirrorUniforms(shader);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_VERT_DECL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -362,8 +366,16 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
       .replace('#include <common>', '#include <common>\n' + SCAN_GLSL + MIRROR_GLSL + NEAR_DECL + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'cityg19';
+  m.customProgramCacheKey = () => 'cityg20';
   return m;
+}
+
+/** The same walls on a building that has come apart (world/ruins.js): windows and surfaces stay where they were on the wall while the piece tumbles. */
+export function ruinSkin(city) {
+  const m = buildingMaterial(city.sharedNight, city.xray, city.holes, { value: 0 }), was = m.onBeforeCompile, swap = (s, a, b) => { if (!s.includes(a)) throw Error('ruin skin: ' + a.slice(0, 40)); return s.replace(a, b); };
+  m.onBeforeCompile = (s, r) => { was(s, r); s.vertexShader = 'attribute vec3 aR; attribute vec2 aT; varying vec3 vRN;\n' + swap(s.vertexShader, 'vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vLPos = transformed;', 'vWPos = aR; vLPos = vec3(aR.x - aT.x, aR.y, aR.z - aT.y); vRN = normal;');
+    s.fragmentShader = 'varying vec3 vRN;\n' + swap(s.fragmentShader, 'vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));', 'vec3 wn = normalize(vRN);'); };
+  m.customProgramCacheKey = () => 'cityg20-ruin'; return m;
 }
 
 // Floor slabs inside a broken-into building: concrete on top, lighter ceiling below, cut away around the hero and the wall holes.
@@ -828,6 +840,15 @@ export class City {
     if (!cell.orig) cell.orig = idx.array.slice();
     const s = cell.ranges[2 * k], n = cell.ranges[2 * k + 1];
     idx.array.fill(0, s, s + n); idx.needsUpdate = true;
+  }
+  /** The mesh a building is drawn in (it changes when its block is rebuilt), and hiding only the picture of it: the building itself stays. */
+  meshOf(i) { return this._recOf(i)?.cell?.bMesh ?? null; }
+  veil(i) { const c = this._recOf(i)?.cell; if (c) this._hideIn(c, i); }
+  /** A copy of the triangles building i is drawn with, or null while it has none. */
+  trianglesOf(i) {
+    const c = this._recOf(i)?.cell, k = c?.slot?.get(i); if (k === undefined || !c.bMesh) return null; const g = c.bMesh.geometry, idx = c.orig ?? g.index.array, s0 = c.ranges[2 * k], n = c.ranges[2 * k + 1]; if (!n) return null;
+    const A = g.attributes, pick = (a, w, T) => { const o = new T(n * w); for (let t = 0; t < n; t++) { const v = idx[s0 + t] * w; for (let q = 0; q < w; q++) o[t * w + q] = a[v + q]; } return o; };
+    return { n, off: c.bMesh.position, pos: pick(A.position.array, 3, Float32Array), col: pick(A.color.array, 3, Uint8Array), bh: pick(A.aBH.array, 3, Float32Array), wl: A.aWL ? pick(A.aWL.array, 4, Float32Array) : null };
   }
   /** Remove a building's mesh (its index range is collapsed to degenerate triangles). */
   hide(i) { this.index.kill(i); const c = this._recOf(i)?.cell; if (c) this._hideIn(c, i); }

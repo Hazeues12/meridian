@@ -22,6 +22,7 @@ export class Powers {
     let best = null;
     const bs = this.env.buildingsActive ? this.buildings : null;
     if (bs) { const h = bs.raycast(o[0], o[1], o[2], o[0] + d[0] * range, o[1] + d[1] * range, o[2] + d[2] * range); if (h) best = { kind: 'building', t: Math.hypot(h.x - o[0], h.y - o[1], h.z - o[2]), point: [h.x, h.y, h.z], id: h.i, normal: [h.nx, h.ny, h.nz] }; }
+    const loose = this.env.looseRay?.(o, d, range); if (loose && (!best || loose.t < best.t)) best = loose;
     for (const b of this.physics.bodies) {
       if (b === this.held) continue;
       const ox = b.x - o[0], oy = b.y - o[1], oz = b.z - o[2], tc = ox * d[0] + oy * d[1] + oz * d[2];
@@ -60,6 +61,7 @@ export class Powers {
     if (this.heat.on) {
       using = true;
       const seam = this.hooks?.weld?.(eye, dir, dt * Math.min(2.5, dpsMul)), hit = seam ? { kind: 'seam', point: seam } : this.castRay(eye, dir, range), end = hit ? hit.point : [eye[0] + dir[0] * range, eye[1] + dir[1] * range, eye[2] + dir[2] * range];
+      if (!B.douse && !B.bind && !B.push && !seam) this.env.sear?.(eye, dir, hit, dt, range); // it cuts what it crosses (world/ruins.js)
       this.lastHit = hit; this.beam?.set([eye[0] + dir[0] * 0.6, eye[1] - 0.05, eye[2] + dir[2] * 0.6], end, true);
       if (hit) {
         this.fx.emit('spark', hit.point, 3, [0, 4, 0], 1);
@@ -181,7 +183,7 @@ export class Powers {
 
   /** Physics impact -> damage and effects. Wire as Physics' onImpact callback. */
   onImpact(e) {
-    if (e.energy < 400) return;
+    if (e.energy < 400 || e.body.kind === 'debris') return; // gravel does not wreck buildings
     if (e.kind === 'building') {
       const r = this.damage.damage(e.id, e.energy * 0.05, e.point);
       this.fx.emit('dust', e.point, 6, [0, 2, 0], 2); this.fx.emit('spark', e.point, 8, [0, 4, 0], 2);
@@ -211,7 +213,7 @@ export function makeCollapseHandler({ state, index, city, physics, fx, bus, rng 
     const n = blocks ? 6 : Math.min(26, Math.max(6, Math.round(info.h / 6)));
     for (let k = 0; k < n; k++) physics?.add({ pos: [info.x + (rng() - 0.5) * 10, info.top - rng() * Math.min(info.h, 40), info.z + (rng() - 0.5) * 10], vel: [(rng() - 0.5) * 24, rng() * 8, (rng() - 0.5) * 24], radius: 0.8 + rng() * 1.4, mass: 4, kind: 'debris', bounce: 0.25 });
     const c = [info.x, info.base + Math.min(info.h * 0.5, 30), info.z];
-    fx.emit('boom', c, 8, [0, 4, 0], 12); fx.emit('dust', [info.x, info.base + 6, info.z], 60, [0, 6, 0], Math.max(12, Math.sqrt(info.area)));
+    if (!debris?.()?.ruins?.ready) fx.emit('boom', c, 8, [0, 4, 0], 12); fx.emit('dust', [info.x, info.base + 6, info.z], 60, [0, 6, 0], Math.max(12, Math.sqrt(info.area)));
     fx.emit('smoke', [info.x, info.base + 15, info.z], 30, [0, 10, 0], 16);
     bus.emit('building:collapsed', info);
     // parts stacked on this one (setbacks, towers on podiums) lose their support and come down too

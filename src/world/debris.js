@@ -168,6 +168,7 @@ export class Debris {
    * Returns the number of blocks, or 0 if the building could not be cut (it then falls the simple way).
    */
   fracture(i, hit = {}) {
+    const real = this.ruins?.ready ? this.ruins.fell(i, hit) : 0; if (real) return real; // solid matter (world/ruins.js); the blocks below are for machines that cannot run it
     const I = this.index, f = footprintOBB(I, i), bot = I.bot[i], top = I.top[i], h = top - bot;
     if (!(h > 2) || !(f.ha > 0.8)) return 0;
     const rgb = (this.wallRgb?.(i, h) ?? paletteColor(i, h, I.col[i])).map((c) => c / 255);
@@ -207,6 +208,7 @@ export class Debris {
 
   /** Lift building i whole (the caller checks strength). Returns the held piece. */
   lift(i) {
+    const solid = this.ruins?.ready ? this.ruins.lift(i) : null; if (solid) { this.stats.lifted++; return this.held = solid; }
     const I = this.index, f = footprintOBB(I, i), bot = I.bot[i], top = I.top[i], h = top - bot;
     const rgb = (this.wallRgb?.(i, h) ?? paletteColor(i, h, I.col[i])).map((c) => c / 255);
     let area = 0; const P = f.poly; for (let k = 0; k < P.length; k++) { const p = P[k], q = P[(k + 1) % P.length]; area += p[0] * q[1] - q[0] * p[1]; } area = Math.abs(area) / 2;
@@ -216,6 +218,7 @@ export class Debris {
   }
   /** Move the held piece toward a target point (in front of the hero), with a velocity so collisions see its motion. */
   carry(target, dt) {
+    if (this.held?.chunk) return this.ruins.carry(this.held, target, dt);
     const b = this.held?.box; if (!b) return;
     const k = Math.min(1, dt * 6); const nv = [0, 1, 2].map((q) => ((target[q] - b.p[q]) * k) / Math.max(dt, 1e-3));
     b.v = nv; b.p = b.p.map((x, q) => x + nv[q] * dt); b.w = [0, 0, 0];
@@ -232,6 +235,7 @@ export class Debris {
     }
   }
   throwHeld(vel) {
+    if (this.held?.chunk) { const p = this.held; this.held = null; this.ruins.release(p, vel); return p; }
     const p = this.held; if (!p) return null; this.held = null;
     const b = p.box; b.kinematic = false; b.invM = 1 / b.m; const [a, c, d] = b.half; b.invIb = [3 / (b.m * (c * c + d * d)), 3 / (b.m * (a * a + d * d)), 3 / (b.m * (a * a + c * c))];
     b.v = [...vel]; b.w = [(Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4]; b.wake(); b.thrown = true; this.thrownWhole = true;

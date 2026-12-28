@@ -1,0 +1,33 @@
+// Ground that breaks. A hard landing, a falling tower or a ground-pounding fist punches a crater: the street or lawn is cut away along a ragged edge, what lies under it
+// shows (asphalt, gravel, soil, a snapped pipe), slabs tip up round the rim and cracks run out across whatever surface is there. You and everything that falls can go down into it.
+import * as THREE from 'three';
+import { applyCurvature } from './terrain.js';
+import { PITS, PIT_MAX } from './ground-cut.js';
+/** How far the ragged rim lies at an angle, as a share of the radius. The shader (ground-cut.js) uses the same sum. */
+export const ragged = (a, s) => 1 + 0.07 * Math.sin(3 * a + s) + 0.055 * Math.sin(7 * a + 2.3 * s) + 0.035 * Math.sin(13 * a + 5 * s);
+export const deepOf = (R) => Math.min(9, 0.42 * R + 0.02 * R * R); // wider blows cave in deeper
+export function bowl(d, R, deep) { const t = d / R; return t >= 1 ? 0 : deep * Math.pow(1 - t * t, 0.75) * 0.88 + Math.min(0.55, deep * 0.35) * Math.min(1, (1 - t) * 14); }
+
+export class GroundBreak {
+  constructor(scene, { groundAt, wet = () => false, low = false, fx = null }) { Object.assign(this, { scene, groundAt, wet, low, fx }); this.list = []; this.version = 0; this.mat = applyCurvature(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide })); }
+  clear() { for (const c of this.list) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); } this.list = []; this._send(); }
+  /** How far the ground has gone down here (m). */
+  dent(x, z) { let m = 0; for (const c of this.list) { const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz); if (d < c.R * 1.17) m = Math.max(m, bowl(d, c.R * ragged(Math.atan2(dz, dx), c.s), c.deep)); } return m; }
+  /** Punch a crater. Returns it, or null where the ground cannot take one. */
+  hit(x, z, R) {
+    if (!(R > 0.8) || this.wet(x, z)) return null; for (const c of this.list) { const d = Math.hypot(c.x - x, c.z - z); if (d < c.R * 0.75) { if (R <= c.R * 1.05) return c; this._drop(c); x = (x + c.x) / 2; z = (z + c.z) / 2; R = Math.min(18, Math.hypot(R, c.R * 0.6)); break; } }
+    while (this.list.length >= (this.low ? Math.min(8, PIT_MAX) : PIT_MAX)) this._drop(this.list[0]); const c = { x, z, R, deep: deepOf(R), s: Math.random() * 6.28 }; c.y = this.groundAt(x, z); this.list.push(c); c.mesh = this._mesh(c); this.scene.add(c.mesh); this._send(); this.fx?.emit('dust', [x, c.y + 0.5, z], Math.min(60, 12 + R * 5) | 0, [0, 3 + R * 0.6, 0], 2 + R); return c;
+  }
+  _drop(c) { this.list.splice(this.list.indexOf(c), 1); this.scene.remove(c.mesh); c.mesh.geometry.dispose(); }
+  _send() { this.version++; const n = Math.min(PIT_MAX, this.list.length); for (let i = 0; i < n; i++) { const c = this.list[i]; PITS.uPit.value[i].set(c.x, c.z, c.R, c.s); } PITS.uPitN.value = n; }
+  _mesh(c) {
+    const P = [], C = [], idx = [], rings = [1.0, 0.985, 0.9, 0.79, 0.67, 0.54, 0.41, 0.28, 0.14, 0], N = c.R > 5 ? 44 : 30, g0 = (x, z) => this.groundAt(x, z), tone = (d) => (d < 0.02 ? [0.085, 0.084, 0.082] : d < 0.5 ? [0.10, 0.097, 0.092] : d < 1 ? [0.27, 0.25, 0.215] : [0.17, 0.118, 0.078]);
+    rings.forEach((t, k) => { for (let i = 0; i < N; i++) { const a = ((i + (k > 1 ? (k % 2) * 0.5 + (Math.random() - 0.5) * 0.7 : 0)) / N) * 6.2832, r = c.R * ragged(a, c.s) * (k > 1 && t ? t + (Math.random() - 0.5) * 0.07 : t), x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r, d = k === 0 ? 0 : bowl(t * c.R, c.R, c.deep) + (Math.random() - 0.5) * 0.1 * c.deep * (t < 0.9 ? 1 : 0.2), col = tone(d), j = 0.82 + Math.random() * 0.36; P.push(x - c.x, g0(x, z) - d + (k ? 0 : 0.03) - c.y, z - c.z); C.push(col[0] * j, col[1] * j, col[2] * j); if (k < rings.length - 1) { const u = k * N + i, v = k * N + ((i + 1) % N); idx.push(u, u + N, v, v, u + N, v + N); } } });
+    const lump = (x, y, z, sx, sy, sz, yaw, tip, col) => { const b = P.length / 3, cy = Math.cos(yaw), sn = Math.sin(yaw), ct = Math.cos(tip), st = Math.sin(tip), n = 5 + Math.floor(Math.random() * 2), ring = Array.from({ length: n }, (_, i) => { const a = (i + Math.random() * 0.6) / n * 6.2832; return [Math.cos(a) * sx * (0.75 + Math.random() * 0.3), Math.sin(a) * sz * (0.75 + Math.random() * 0.3)]; }); for (const h of [sy, -sy]) for (const [u, w] of ring) { const uu = u * ct - h * st, hh = u * st + h * ct; P.push(x + uu * cy - w * sn, y + hh, z + uu * sn + w * cy); const j = (h > 0 ? 1.12 : 0.6) * (0.9 + Math.random() * 0.2); C.push(col[0] * j, col[1] * j, col[2] * j); } for (let i = 1; i + 1 < n; i++) { idx.push(b, b + i + 1, b + i, b + n, b + n + i, b + n + i + 1); } for (let i = 0; i < n; i++) { const j = (i + 1) % n; idx.push(b + i, b + j, b + n + i, b + j, b + n + j, b + n + i); } };
+    const slabs = Math.round(6 + c.R * 1.8); for (let i = 0; i < slabs; i++) { const a = (i + Math.random() * 0.7) / slabs * 6.2832, r = c.R * ragged(a, c.s) * (0.97 + Math.random() * 0.2), x = Math.cos(a) * r, z = Math.sin(a) * r, w = (0.5 + Math.random() * 0.7) * Math.min(1.9, 0.5 + c.R * 0.18), tip = 0.18 + Math.random() * 0.5; lump(x, g0(c.x + x, c.z + z) - c.y + Math.sin(tip) * w * 0.55, z, w, 0.1, w * (0.7 + Math.random() * 0.6), a, -tip, Math.random() < 0.5 ? [0.12, 0.118, 0.115] : [0.30, 0.29, 0.27]); } // slabs heaved up round the edge
+    for (let i = 0; i < 8 + c.R * 3; i++) { const a = Math.random() * 6.2832, t = Math.sqrt(Math.random()) * 1.5, r = c.R * t, x = Math.cos(a) * r, z = Math.sin(a) * r, s = 0.08 + Math.random() ** 3 * Math.min(1, c.R * 0.14); lump(x, g0(c.x + x, c.z + z) - this.dentOf(c, x, z) - c.y + s * 0.4, z, s, s * 0.6, s, Math.random() * 6, Math.random() - 0.5, [0.24, 0.22, 0.2]); }
+    if (c.R > 3.4) { const a = c.s, y = -1.15; for (const e of [-1, 1]) { const r0 = c.R * 0.94, r1 = c.R * (0.45 + 0.2 * Math.random()), b = P.length / 3, K = 7; for (const [r, dy] of [[r0, 0], [r1, -0.12]]) for (let k = 0; k < K; k++) { const q = (k / K) * 6.2832, ux = -Math.sin(a) * Math.cos(q) * 0.2, uz = Math.cos(a) * Math.cos(q) * 0.2; P.push(Math.cos(a) * r * e + ux, y + dy + Math.sin(q) * 0.2, Math.sin(a) * r * e + uz); C.push(0.16, 0.13, 0.115); } for (let k = 0; k < K; k++) { const j = (k + 1) % K; idx.push(b + k, b + j, b + K + k, b + j, b + K + j, b + K + k); } } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, this.mat); m.position.set(c.x, c.y, c.z); m.receiveShadow = true; m.castShadow = true; return m;
+  }
+  dentOf(c, x, z) { return bowl(Math.hypot(x, z), c.R * ragged(Math.atan2(z, x), c.s), c.deep); }
+}

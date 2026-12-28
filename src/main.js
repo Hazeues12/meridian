@@ -73,7 +73,7 @@ import { XrayView } from './world/xrayview.js';
 import { FortressView } from './world/fortressview.js';
 import { InteriorMode } from './world/interior.js';
 import { ArmorColumn } from './world/armor.js';
-import { DetailOffer } from './ui/detail-offer.js'; import { SandMap } from './world/sand.js'; import { inAerialCoverage } from './data/drape.js'; import { orthoAt } from './data/ortho-sources.js'; import { wallsAt } from './data/walls.js'; import { noteWater, forgetWater } from './data/aquatic-habitats.js'; import { placeId, wallColour } from './world/citygeo.js'; import { NearPhoto } from './world/near-photo.js';
+import { Ruins } from './world/ruins.js'; import { GroundBreak } from './world/ground-break.js'; import { breakPanes } from './world/city.js'; import { bytesFromBase64 } from './data/pack.js'; import { DetailOffer } from './ui/detail-offer.js'; import { SandMap } from './world/sand.js'; import { inAerialCoverage } from './data/drape.js'; import { orthoAt } from './data/ortho-sources.js'; import { wallsAt } from './data/walls.js'; import { noteWater, forgetWater } from './data/aquatic-habitats.js'; import { placeId, wallColour } from './world/citygeo.js'; import { NearPhoto } from './world/near-photo.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
 import {StabilityBudget, STABILITY_LEVELS, PHONE_LEVELS, phonePixelRatio, stabilityPixelRatio} from './core/stability.js';
@@ -328,6 +328,11 @@ export class Game {
     const keyOf = (i) => { const k = this.stream.keyOf(i)??this.airportTerminals?.keyOf(i)??this.japan?.keyOf(i); if (k) this.destroyed.add(k); return k; };
     const fallen = makeCollapseHandler({ state, index: this.buildings, city: this.city, physics: this.physics, fx: this.fx, bus: this.bus, keyOf, blameless: () => !!this.online?.quiet, debris: () => this.debris, onUnsupported: (j, info) => this.damage.collapse(j, [info.x, this.buildings.bot[j], info.z], info.push) }); this.damage = new DamageModel(this.buildings, (info) => { if (!this.bridges?.broke(info)) fallen(info); });
     this.debris = new Debris({ scene: this.scene, index: this.buildings, groundAt, damage: this.damage, physics: this.physics, fx: this.fx, bus: this.bus, peds: () => this.traffic?.peds || [] }); this.debris.wallRgb = (i, h) => { const I = this.buildings, ll = this.frame.toLL((I.bb[4 * i] + I.bb[4 * i + 2]) / 2, (I.bb[4 * i + 1] + I.bb[4 * i + 3]) / 2); const id = placeId(I, i, this.frame); return wallColour(I, i, id, h, I.architecture?.get(i), null, id, wallsAt(ll.lat, ll.lon)); }; // rubble matches the wall it came from
+    this.pits = new GroundBreak(this.scene, { groundAt, low: LOW_POWER, fx: this.fx, wet: (x, z) => groundAt(x, z) < 0.3 || !!this.env.waterColumn?.(x, z) || !!this.tunnels?.cutAt?.(x, z) });
+    this.ruins = this.debris.ruins = new Ruins({ scene: this.scene, city: this.city, index: this.buildings, groundAt: (x, z) => groundAt(x, z) - this.pits.dent(x, z), damage: this.damage, physics: this.physics, fx: this.fx, bus: this.bus, low: LOW_POWER, dents: () => this.pits.version, dent: (p, R) => this.pits.hit(p[0], p[2], R), crush: (b) => this.debris._crushBodies(b), glass: (p, r) => { breakPanes(p, r); this._shards(p, r); }, boom: (p, E) => this.bus.emit('ruin:land', { pos: p, energy: E }) });
+    { const hurt = this.damage.damage.bind(this.damage); this.damage.damage = (i, amount, pt = null, o = null) => { const r = hurt(i, amount, pt, o); if (pt && amount >= 45 && !this.ruins._busy && this.buildings.alive[i] && !this.bridges?.owns(i)) this.ruins.tunnel(i, pt, Math.max(1, Math.min(6, Math.cbrt(amount) * 0.42)), o?.push ?? [0, 0, 0]); return r; }; } // whatever hits a building hard leaves its mark in it, whoever did it
+    this.bus.on('hero:impact', (e) => { const p = e.point; if (p && e.energy >= 600 && e.kind !== 'ground' && p[1] - groundAt(p[0], p[2]) < 7) this.pits.hit(p[0], p[2], 2.6); }); // a fist into the street
+    this.env.looseRay = (o, d, r) => this.ruins.ray(o, d, r); this.env.sear = (o, d, hit, dt, r) => this.ruins.beam(o, d, hit && hit.kind === 'building' && this.bridges?.owns(hit.id) ? { ...hit, kind: 'bridge' } : hit, dt, r);
     this.debris.world.env.windAt=this.env.windAt;this.debris.world.env.coastalAt=this.env.coastalAt;
     this._liftHooks = { brace: (fs) => this.bridges?.brace(fs) ?? false, weld: (eye, dir, n) => this.bridges?.weld(eye, dir, n) ?? null, // the grab power reaches for a building when no car or person is in reach
       lift: (eye, dir) => {
@@ -380,6 +385,7 @@ export class Game {
     this.env.castFoliage=(o,d,r)=>this.breakables.cast(o,d,r);
     this.env.heatFoliage=(p,q,x,z)=>this.breakables.hitPlant(p,q,x,z);
     this.bus.on('building:collapsed',e=>this.breakables.queue([e.x,e.base+1,e.z],Math.min(46,15+e.h*.35),Math.min(28,10+e.h*.23)));
+    setTimeout(() => this.ruins.start(async () => { const b = globalThis.__MERIDIAN_RAPIER__; if (b) return bytesFromBase64(b); const r = await fetch(new URL('phys/rapier.bin', globalThis.__MERIDIAN_BASE__ ?? document.baseURI)); if (!r.ok) throw Error('physics ' + r.status); return new Uint8Array(await r.arrayBuffer()); }).then(() => this._rehearse()), navigator.webdriver ? 0 : 2500); // the physics engine comes in quietly after the picture
     this.gfx.envTargets.push(this.crowd.carMat,this.crowd.trimMat, this.debris.glassMat); if (this.gfx.level === 0) for (const m of this.gfx.envTargets) { m.userData.metal = m.metalness; m.metalness = Math.min(0.12, m.metalness); } this.gfx.envT = 5; // let the first view render before baking reflections
     this._trafficAt = { x: 1e12, z: 1e12, n: -1, t: -1e9 };
     this.rng = mulberry32((state.seed ^ 0xa17c) >>> 0);
@@ -483,7 +489,7 @@ export class Game {
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
     this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.japan?.reset();this.seaWall?.reset();this.seaCities?.reset();this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.metro?.reset();this.parking?.reset();this.transit?.reset();this.market?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
-    this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
+    this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); this.ruins?.clear(); this.pits?.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.blasts?.reset(); this.online?.reframe(); this.cityShade?.reset?.(); this.flags3?.reset(); if (this.cine) this.cine.shot = null; this.grass?.reset(); this.sidewalks?.reset(); this.nyFront?.reset(); this.chase.reset();
     this._chicagoRun=null;this._bridgeSite=null;
@@ -760,7 +766,7 @@ export class Game {
 
   /** The floor of the open world: the ground, or where the sea is now, whichever the tide has left on top. */
   _shoreGround(x, z) {
-    const y = this.terrain.groundAt(x, z), t = TIDE.value; if (!t || y > Math.max(0, t)) return y; const wall = this.seaWall?.topAt(x, z); if (wall != null) return wall; const ll = this.frame.toLL(x, z), c = this.hf.oceanColumn(ll.lat, ll.lon); return c?.type === 'sea' ? Math.max(c.bed, t) : y;
+    const y = this.terrain.groundAt(x, z) - (this.pits?.list.length ? this.pits.dent(x, z) : 0), t = TIDE.value; if (!t || y > Math.max(0, t)) return y; const wall = this.seaWall?.topAt(x, z); if (wall != null) return wall; const ll = this.frame.toLL(x, z), c = this.hf.oceanColumn(ll.lat, ll.lon); return c?.type === 'sea' ? Math.max(c.bed, t) : y;
   }
   heroLocal() { const h = this.state.hero; const p = this.frame.toLocal(h.lat, h.lon); return { x: p.x, y: h.alt, z: p.z }; }
 
@@ -913,7 +919,7 @@ export class Game {
     this.nearPhoto.update(dt, fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vy || 0, fs.vz));
     try{this.terrain.update(fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vz));}
     finally{this.terrain.budget=terrainBudget;}
-    this.debris.update(dt, fs);
+    this.debris.update(dt, fs); this._tearThrough(fs); this.ruins.update(dt, fs);
     { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0); if (sp > 90 && !this.driving && !fs.depth) this._flyby(fs, sp); }
     NIGHT.value = this.sky.uniforms.uNight.value;
     (this.placeLabels ??= new PlaceLabels(this, LOW_POWER)).update(dt);
@@ -1007,10 +1013,24 @@ export class Game {
 
   /** People within r metres are thrown outward, harder the closer they are. */
   _shockwave(pt, r, strength) {
+    if (strength > 9) { breakPanes([pt[0], pt[1] + 4, pt[2]], Math.min(70, r * 0.9)); this._shards([pt[0], pt[1] + 6, pt[2]], r * 0.6); }
     this.breakables.queue(pt,r,strength*1.8);
     for (const p of this.traffic.peds) { const dx = p.x - pt[0], dz = p.z - pt[2], d = Math.hypot(dx, dz); if (d > r || p.rag) continue; const f = strength * (1 - d / r); this.bus.emit('ped:struck', { agent: p, vel: [(dx / (d || 1)) * f, f * 0.5, (dz / (d || 1)) * f] }); }
   }
 
+  /** Flying on inside a building: the tunnel goes with you, wall after wall. */
+  _tearThrough(fs) {
+    const i = fs.phasing, sp = Math.hypot(fs.vx, fs.vy || 0, fs.vz); if (!(i >= 0) || fs.ghost || sp < 45 || !this.ruins.homes.has(i) || !this.buildings.alive[i]) { this._bore = null; return; }
+    const r = 2 + Math.min(2.6, sp / 200), b = this._bore; if (b && b.i === i && Math.hypot(fs.x - b.x, fs.y - b.y, fs.z - b.z) < r * 1.3) return; const n = b && b.i === i ? Math.min(4, Math.ceil(Math.hypot(fs.x - b.x, fs.y - b.y, fs.z - b.z) / (r * 1.5))) : 1;
+    for (let k = 1; k <= n && this.buildings.alive[i]; k++) { const t = b && b.i === i ? k / n : 1, p = b && b.i === i ? [b.x + (fs.x - b.x) * t, b.y + (fs.y - b.y) * t, b.z + (fs.z - b.z) * t] : [fs.x, fs.y, fs.z]; this.ruins.tunnel(i, p, r, [fs.vx, fs.vy, fs.vz]); this.city.addHole(p, r); } this._bore = { i, x: fs.x, y: fs.y, z: fs.z };
+  }
+  /** The shaders of broken buildings and broken ground are prepared while nothing is happening, so the first blow does not stop the picture. */
+  async _rehearse() {
+    this.ruins.extra = [this.pits.mat]; const G = this.ruins.rehearse(); if (!G) return; try { await this.renderer.compileAsync(G, this.camera, this.scene); } catch { /* it is only a head start */ }
+    this.scene.add(G); setTimeout(() => { this.scene.remove(G); G.children[0]?.geometry.dispose(); }, 4000);
+  }
+  /** Glass raining off the walls near a blow. */
+  _shards(p, r) { const D = this.debris, I = this.buildings, n = LOW_POWER ? 16 : 46; let k = 0; I.queryRadius(p[0], p[2], r, (i) => { if (k > n || !I.alive[i] || I.top[i] < p[1] - r) return; const b = I.bb, x = Math.max(b[4 * i], Math.min(b[4 * i + 2], p[0])), z = Math.max(b[4 * i + 1], Math.min(b[4 * i + 3], p[2])); for (let q = 0; q < 6 && D.shards.length < 760; q++, k++) { const y = Math.max(I.bot[i] + 2, Math.min(I.top[i], p[1] + (Math.random() - 0.5) * r)); D.shards.push({ p: [x + (Math.random() - 0.5) * 3, y, z + (Math.random() - 0.5) * 3], v: [(p[0] - x) * 0.1 + (Math.random() - 0.5) * 7, Math.random() * 3, (p[2] - z) * 0.1 + (Math.random() - 0.5) * 7], r: [Math.random() * 6, Math.random() * 6, 0], w: [(Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12], t: 0 }); } }); }
   /** E: get into the nearest car (any car: traffic, parked, the one you just threw), or get out of the one you are driving. */
   _toggleCar() {
     const fs = this.fs;
@@ -1246,8 +1266,9 @@ export class Game {
         this.fx.emit('dust',e.point,9,[0,1,0],2);
       } else if (e.kind === 'breach') {
         const dmg = impactDamage(e.speed, e.absorbed), s = Math.min(1, e.speed / 400);
-        this.damage.damage(e.id, dmg, e.point, { fire: false, push: [fs.vx, fs.vy, fs.vz] });
-        if (!this.bridges?.owns(e.id)) { this.city.addHole(e.point, 2.4 + s * 3.5); this.city.showInterior(e.id); }
+        const own = this.bridges?.owns(e.id); let solid = false; this.ruins._busy = true; try { this.damage.damage(e.id, dmg * (this.ruins.ready ? 0.3 : 1), e.point, { fire: false, push: [fs.vx, fs.vy, fs.vz] }); } finally { this.ruins._busy = false; }
+        if (!own && this.buildings.alive[e.id]) solid = this.ruins.tunnel(e.id, e.point, 2.2 + s * 2.6, [fs.vx, fs.vy, fs.vz]);
+        if (!own) { this.city.addHole(e.point, 2.4 + s * 3.5); if (!solid) this.city.showInterior(e.id); }
         this.fx.emit('dust', e.point, 18 + s * 40, [0, 2, 0], 4 + s * 10); this.fx.emit('spark', e.point, 8, [0, 4, 0], 3);
         for (let k = 0; k < 2 + Math.round(s * 5); k++) this.physics.add({ pos: [e.point[0], e.point[1], e.point[2]], vel: [(fs.vx * 0.4) + (Math.random() - 0.5) * 12, Math.random() * 5, (fs.vz * 0.4) + (Math.random() - 0.5) * 12], radius: 0.5 + Math.random() * 0.6, mass: 120, kind: 'debris' });
         this.bus.emit('hero:impact', e);
@@ -1256,7 +1277,8 @@ export class Game {
         this.fx.emit('dust', e.point, 10, [0, 3, 0], 3); this.fx.emit('spark', e.point, 6, [0, 5, 0], 2);
         this.bus.emit('hero:impact', e);
       } else if (e.kind === 'ground' && e.speed > 150) {
-        this.fx.emit('boom', e.point, 4, [0, 4, 0], 6); this.fx.emit('dust', e.point, 40, [0, 8, 0], 14);
+        this.pits.hit(e.point[0], e.point[2], Math.min(15, 1.4 + e.speed / 42));
+        this.fx.emit('dust', e.point, 40, [0, 8, 0], 14);
         this._shockwave(e.point, Math.min(60, e.speed / 8), Math.min(25, e.speed / 20)); // the landing knocks people off their feet
         this.bus.emit('hero:impact', e);
       }

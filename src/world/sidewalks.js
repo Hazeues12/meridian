@@ -2,6 +2,7 @@
 // Beside each road near you this finds where the buildings start and lays slabs and a raised kerb up to them. Wide verges, parks and open country get none.
 import { until as till } from '../core/allowance.js';
 import * as THREE from 'three';
+import { cutGround } from './ground-cut.js';
 import { SCAN_GLSL, scanUniforms } from './scans.js';
 import { applyCurvature, CURV } from './terrain.js';
 import { inNewYork } from '../data/ny-lots.js';
@@ -17,7 +18,7 @@ export class Sidewalks {
           if (vS.z < .5) { col *= .86 + .2 * slab * mid_ + .16 * (big - .5); col = mix(col, col * vec3(.80, .82, .86), step(.88, swH(c + 9.1)) * mid_); col *= 1. - .42 * joint * near_; float cr = abs(swN(vS.xy * 1.7 + 31.) - .5); col *= 1. - .38 * step(.82, swH(c + 3.)) * (1. - smoothstep(.006, .02, cr)) * near_; // slabs, relaid patches, cracks
             vec2 g = floor(vS.xy * 3.1); vec2 gp = fract(vS.xy * 3.1) - .5 - .3 * (vec2(swH(g), swH(g + 7.)) - .5); col *= 1. - .4 * step(.9, swH(g + 2.7)) * step(length(gp), .09) * near_; col *= .95 + .1 * swH(floor(vS.xy * 60.)) * near_; }
           else if (vS.z > 1.5) { col *= .82 + .3 * big + .12 * (swH(floor(vS.xy * 40.)) - .5) * near_; float drip = smoothstep(.62, .8, swN(vS.xy * vec2(.45, 1.3) + 7.)); col *= 1. - .12 * drip * mid_; }
-          else col *= (.8 + .25 * swN(vS.xy * vec2(1.2, 9.))) * (1. - .5 * step(.485, abs(fract(vS.x / 2.4) - .5)) * mid_); diffuseColor.rgb = col; }`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n gRough = mix(.66, .22, uLampK.y * .85); if (uScan > .5) { vec3 a_ = dFdx(vViewPosition), b_ = dFdy(vViewPosition); vec2 da = dFdx(vS.xy), db = dFdy(vS.xy); float de = da.x * db.y - da.y * db.x; if (abs(de) > 1e-9) { vec3 T_ = -(a_ * db.y - b_ * da.y) / de, B_ = -(b_ * da.x - a_ * db.x) / de; normal = normalize(normal + T_ * swB.x + B_ * swB.y); } }'); }; m.customProgramCacheKey = () => 'pavement3';
+          else col *= (.8 + .25 * swN(vS.xy * vec2(1.2, 9.))) * (1. - .5 * step(.485, abs(fract(vS.x / 2.4) - .5)) * mid_); diffuseColor.rgb = col; }`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n gRough = mix(.66, .22, uLampK.y * .85); if (uScan > .5) { vec3 a_ = dFdx(vViewPosition), b_ = dFdy(vViewPosition); vec2 da = dFdx(vS.xy), db = dFdy(vS.xy); float de = da.x * db.y - da.y * db.x; if (abs(de) > 1e-9) { vec3 T_ = -(a_ * db.y - b_ * da.y) / de, B_ = -(b_ * da.x - a_ * db.x) / de; normal = normalize(normal + T_ * swB.x + B_ * swB.y); } }'); }; m.customProgramCacheKey = () => 'pavement3'; cutGround(m);
   }
   /** Ground heights at a few spots. Finer hills arrive after the first look, and paving laid before them would hang in the air. */
   _probe(x, z) { const o = []; for (const r of [0, 0.35, 0.8]) for (let k = 0; k < (r ? 6 : 1); k++) o.push(this.g.terrain.surfaceAt(x + Math.cos(k * 1.047) * r * this.R, z + Math.sin(k * 1.047) * r * this.R)); return o; }
