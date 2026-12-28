@@ -64,7 +64,7 @@ export function rock(r, n = 9) { let c = box(r * 2, r * 2, r * 2); for (let i = 
    A skin face is { p: [[x, y, z, u] ...], ... } with u the distance along its wall, so windows stay exactly where they were. */
 export function clipSkin(skin, n, d) { // the parts where n.x <= d
   const out = []; for (const f of skin) { let lo = 1e9, hi = -1e9; for (const p of f.p) { const s = dot(n, p) - d; if (s < lo) lo = s; if (s > hi) hi = s; } if (hi <= 1e-4) { out.push(f); continue; } if (lo >= -1e-4) continue;
-    const q = []; for (let i = 0; i < f.p.length; i++) { const a = f.p[i], b = f.p[(i + 1) % f.p.length], sa = dot(n, a) - d, sb = dot(n, b) - d; if (sa <= 0) q.push(a); if ((sa < 0 && sb > 0) || (sa > 0 && sb < 0)) { const t = sa / (sa - sb); q.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t]); } } if (q.length > 2) out.push({ ...f, p: q }); }
+    const q = []; for (let i = 0; i < f.p.length; i++) { const a = f.p[i], b = f.p[(i + 1) % f.p.length], sa = dot(n, a) - d, sb = dot(n, b) - d; if (sa <= 0) q.push(a); if ((sa < 0 && sb > 0) || (sa > 0 && sb < 0)) { const t = sa / (sa - sb); q.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t, ...(a.length > 4 ? [a[4] + (b[4] - a[4]) * t] : [])]); } } if (q.length > 2) out.push({ ...f, p: q }); }
   return out;
 }
 export const splitSkin = (skin, n, d) => [clipSkin(skin, n, d), clipSkin(skin, [-n[0], -n[1], -n[2]], -d)];

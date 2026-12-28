@@ -168,7 +168,7 @@ const CONTROLS = [['Arrow keys', 'Up / Down: forward and back · Left / Right: t
 
 export class UI {
   constructor(game) {
-    this.g = game; this.open = null; this.tab = 'dispatch'; this.t = 0; this.toastT = 0; this.hintT = 30; this.mmT = 0; this.placeT = 0; this.place = ''; this._roadName=''; this.adminLabels=new AdminLabelIndex(window.__MERIDIAN_HOSTED__?(window.__MERIDIAN_BASE__??document.baseURI):null); this.range = { shell: 'medium', veh: 'medium', zone: 'front', slope: 30, v: null, log: [] }; this.lifeLog = [];
+    this.g = game; this.open = null; this.tab = 'dispatch'; this.t = 0; this.toastT = 0; this.hintT = TOUCH ? 9 : 30; this.mmT = 0; this.placeT = 0; this.place = ''; this._roadName=''; this.adminLabels=new AdminLabelIndex(window.__MERIDIAN_HOSTED__?(window.__MERIDIAN_BASE__??document.baseURI):null); this.range = { shell: 'medium', veh: 'medium', zone: 'front', slope: 30, v: null, log: [] }; this.lifeLog = [];
     document.head.append(h('style', {}, CSS));
     this._hud(); this._menu(); this._mapUi(); this._marineUi();
     this.ext = new HeroicsUI(this, h); game.photo = new PhotoMode(game); // threats, phone, powers, alerts; photo mode (P)
@@ -187,7 +187,7 @@ export class UI {
     this.hintEl.textContent = TOUCH
       ? `${a.name}: left stick to ${fly ? 'fly' : 'move'} · drag to look · ${fly ? 'Up / Down to climb' : 'Jump to leap'} · ${a.labels.primary} and ${a.labels.secondary} are your powers`
       : `${a.name} · ${a.controls} · Tab menu · H all controls`;
-    this.hintT = 30; this.hintEl.style.opacity = 1;
+    this.hintT = TOUCH ? 9 : 30; this.hintEl.style.opacity = 1;
   }
   words(t) { const w = kitWords(t, this.kit, TOUCH); return TOUCH && w ? touchGoal(w) : w; }
 

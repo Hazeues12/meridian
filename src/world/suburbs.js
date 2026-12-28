@@ -52,6 +52,12 @@ function stands(B, x, y, z, w, d, a) {
   return false;
 }
 
+/** Is a spot inside a park, lawn or wood the map draws? Nobody lives there, and beside streets full of mapped houses an empty lot is simply empty. */
+export function greenAt(a) {
+  const P = a?.p_poly, R = a?.p_ring, v = a?.p_v, list = []; if (P && R && v) for (let i = 0; i + 1 < P.length; i++) { const s = R[P[i]], e = R[P[i] + 1]; if (e - s < 3) continue; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let k = s; k < e; k++) { x0 = Math.min(x0, v[2 * k]); x1 = Math.max(x1, v[2 * k]); z0 = Math.min(z0, v[2 * k + 1]); z1 = Math.max(z1, v[2 * k + 1]); } list.push([s, e, x0, z0, x1, z1]); }
+  return (x, z) => { for (const [s, e, x0, z0, x1, z1] of list) { if (x < x0 || x > x1 || z < z0 || z > z1) continue; let c = false; for (let i = s, j = e - 1; i < e; j = i++) { const zi = v[2 * i + 1], zj = v[2 * j + 1]; if ((zi > z) !== (zj > z) && x < ((v[2 * j] - v[2 * i]) * (z - zi)) / (zj - zi) + v[2 * i]) c = !c; } if (c) return true; } return false; };
+}
+
 export class Suburbs {
   /** g: the game. client: a TileClient of its own, so this never delays the streets around you. */
   constructor(g, client, { low = false, light = false } = {}) {
@@ -109,8 +115,8 @@ export class Suburbs {
     const S = this.g.stream, B = this.g.buildings; for (const r of S.near(fs.x, fs.z, 900)) {
       if (r.estDone || !r.detailDone || r.detailCut || r.tile.baked) continue; const cells = []; let ready = true; for (let i = 0; i < 24 && ready; i++) for (let j = 0; j < 24; j++) { const c = this.cover.at(r.b.x0 + (r.b.x1 - r.b.x0) * (i + 0.5) / 24, r.b.z0 + (r.b.z1 - r.b.z0) * (j + 0.5) / 24); if (c < 0) { ready = false; break; } if (c === COVER.urban) cells.push(1); } if (!ready) continue; r.estDone = true;
       const km2 = (r.b.x1 - r.b.x0) * (r.b.z1 - r.b.z0) / 1e6 * cells.length / 576, known = r.blk.n + (r.extra?.blk.n ?? 0), town = km2 >= 0.02 && known <= km2 * 420; // about 4 buildings a hectare means it is mapped
-      const count = (x, z, q) => { let n = 0; B.queryRadius(x, z, q, () => { n++; }); return n; }, dry = (x, z) => !this.g.env.waterColumn(x, z), bare = bareSettlements(r.tile.places, count, dry); if (!town && !bare.length) continue;
-      const inBare = (x, z) => bare.some((q) => Math.hypot(x - q.x, z - q.z) < q.r), tile = inferHouses(r.tile.arrays, (x, z) => (town && this.cover.at(x, z) === COVER.urban) || inBare(x, z), (x, z, q) => count(x, z, q) === 0 && dry(x, z), Math.round((town ? km2 * 900 : 0) + bare.reduce((n, q) => n + q.n * 2, 0)), bare); if (tile) { tile.keys = tile.keys.map((k) => { const [X, Z] = k.slice(4).split(',').map(Number), q = this.frame.toLL(X / 10, Z / 10); return `est:${q.lat.toFixed(5)},${q.lon.toFixed(5)}`; }); S.addEstimated(r, tile); this.stats.estimated += tile.keys.length; this.changed(r.b); } return;
+      const count = (x, z, q) => { let n = 0; B.queryRadius(x, z, q, () => { n++; }); return n; }, dry = (x, z) => !this.g.env.waterColumn(x, z), green = greenAt(r.tile.arrays), open = (x, z) => !green(x, z) && count(x, z, 260) < 14, bare = bareSettlements(r.tile.places, count, dry); if (!town && !bare.length) continue;
+      const inBare = (x, z) => bare.some((q) => Math.hypot(x - q.x, z - q.z) < q.r), tile = inferHouses(r.tile.arrays, (x, z) => (town && this.cover.at(x, z) === COVER.urban) || inBare(x, z), (x, z, q) => count(x, z, q) === 0 && dry(x, z) && open(x, z), Math.round((town ? km2 * 900 : 0) + bare.reduce((n, q) => n + q.n * 2, 0)), bare); if (tile) { tile.keys = tile.keys.map((k) => { const [X, Z] = k.slice(4).split(',').map(Number), q = this.frame.toLL(X / 10, Z / 10); return `est:${q.lat.toFixed(5)},${q.lon.toFixed(5)}`; }); S.addEstimated(r, tile); this.stats.estimated += tile.keys.length; this.changed(r.b); } return;
     }
   }
 }

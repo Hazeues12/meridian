@@ -5,6 +5,7 @@
 // Destroyed parts are remembered; crews rebuild a landmark a week (real time) after it falls.
 import * as THREE from 'three';
 import {sourceLandmarks} from './landmark-source-models.js';
+import { LIBERTY } from '../data/liberty.js';
 import {landmarkSite,replacesFootprint} from './landmark-site.js';
 import { addDetail } from './landmark-detail.js';
 
@@ -28,9 +29,9 @@ const tiers = (rs, c, h0 = 0) => { const P = []; let y = h0; for (const [r, h] o
 
 /** The landmarks: id, name, country, lat, lon, and parts (x east, z south, metres; y above the ground). */
 export const LANDMARKS = [
-  { id: 'eiffel', name: 'Eiffel Tower', country: 'France', lat: 48.85837, lon: 2.29448, parts: lattice(0x6e5c48, 0x5e4e3e) },
+  { id: 'eiffel', name: 'Eiffel Tower', country: 'France', lat: 48.85826, lon: 2.29450, clear: 80, parts: lattice(0x6e5c48, 0x5e4e3e) },
   { id: 'tokyo-tower', name: 'Tokyo Tower', country: 'Japan', lat: 35.65858, lon: 139.74543, parts: lattice(0xe8642c, 0xf0f0f0, 333) },
-  { id: 'liberty', name: 'Statue of Liberty', country: 'United States', lat: 40.68925, lon: -74.04450, parts: [B(0, 0, 90, 90, 0, 20, 0x9c9a92), B(0, 0, 20, 20, 20, 47, 0x9a8f80), CY(0, 0, 5.5, 47, 72, 0x5f9e8a, 4.6), CY(0, 0, 4.6, 72, 80, 0x5f9e8a, 3.4), CY(0, 0, 2.6, 80, 86, 0x5f9e8a, 2.2), B(3.2, 0, 1.8, 1.8, 80, 95, 0x5f9e8a), CY(3.2, 0, 1.6, 95, 99, 0xd6b24a, 2)] },
+  { id: 'liberty', name: 'Statue of Liberty', country: 'United States', lat: 40.68925, lon: -74.04450, clear: 34, parts: [{ s: 'poly', x: 0, z: 0, fp: Array.from({ length: 22 }, (_, k) => { const a = k / 22 * 6.28318 + 0.2, r = k % 2 ? 33 : 47; return [Math.cos(a) * r, Math.sin(a) * r]; }), y0: 0, y1: 8, c: 0x9a948a }, B(0, 0, 32, 32, 8, 20, 0xb3a790), B(0, 0, 19, 19, 20, 47, 0xb9ad96), CY(0, 0, 4.6, 47, 72, 0x5f9e8a, 3.9), CY(0, 0, 2.6, 72, 81.4, 0x5f9e8a, 1.6), B(-2.6, 2.8, 1.8, 1.8, 72, 89, 0x5f9e8a), CY(-2.66, 2.98, 1.4, 89, 93.3, 0xd6b24a, 0.6)] },
   { id: 'redeemer', name: 'Christ the Redeemer', country: 'Brazil', lat: -22.95192, lon: -43.21048, parts: [B(0, 0, 9, 9, 0, 8, 0xd8d2c6), CY(0, 0, 3.2, 8, 24, 0xe8e2d6, 2.4), B(0, 0, 28, 2.6, 24, 27, 0xe8e2d6), CY(0, 0, 1.4, 27, 33.8, 0xe8e2d6, 1.1)] },
   { id: 'big-ben', name: 'Elizabeth Tower (Big Ben)', country: 'United Kingdom', lat: 51.50073, lon: -0.12463, parts: [B(0, 0, 12, 12, 0, 55, 0xc8b07a), B(0, 0, 14, 14, 55, 68, 0xd2bc86), B(0, 0, 12, 12, 68, 78, 0xc8b07a), PY(0, 0, 11, 78, 96, 0x3c4a44)] },
   { id: 'giza', name: 'Great Pyramid of Giza', country: 'Egypt', lat: 29.97917, lon: 31.13417, parts: [PY(0, 0, 230, 0, 139, 0xc9b38a)] },
@@ -99,6 +100,11 @@ LANDMARKS.push(
   { id: 'hoover', name: 'Hoover Dam', country: 'United States', lat: 36.01600, lon: -114.73770, own: true, parts: Array.from({ length: 9 }, (_, i) => { const a = -0.62 + i * 0.155, R = 300; return B(Math.sin(a) * R, R - Math.cos(a) * R - 40, 48, 14 + (4 - Math.abs(i - 4)) * 10, -150, 71, 0xc8bca8, -a); }) },
   { id: 'louvre-pyramid', name: 'Louvre Pyramid', country: 'France', lat: 48.86100, lon: 2.33580, parts: [{ ...PY(0, 0, 35, 0, 21.6, 0x9ab0c0), hide: true, decor: [{ t: 'cyl', y: 10.8, r: 24.7, r2: 0.2, h: 21.6, seg: 4, ry: Math.PI / 4, c: 0xaac4d4, glass: 1 }, { t: 'cyl', y: 10.8, r: 24.8, r2: 0.25, h: 21.7, seg: 4, ry: Math.PI / 4, c: 0x6a7a84, lat: 1, w: 35, open: 1 }] }] },
 );
+// The red glass steps of Duffy Square: 27 lit steps over the ticket booth, on the outline the map gives.
+{ const A = [9.6, -4.9], B2 = [1.35, 10.9], C = [-7.7, 6], D2 = [-3.1, -12.1], at = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], strip = (s, e) => [at(B2, A, s), at(C, D2, s), at(C, D2, e), at(B2, A, e)], parts = []; // B-C is the foot, A-D the top
+  for (let k = 0; k < 9; k++) { const decor = []; for (let j = 0; j < 3; j++) { const i = k * 3 + j, y = 0.35 + (i + 1) * 0.172; decor.push({ t: 'polyTrim', fp: strip(i / 27, k === 8 && j === 2 ? 1 : (i + 1.12) / 27), y: y - 0.05, h: 0.1, c: 0xc8101c, emis: 0xb00810 }); decor.push({ t: 'polyTrim', fp: strip(i / 27, (i + 1) / 27), y: y / 2 - 0.05, h: y, c: 0x8e1018 }); } parts.push({ s: 'poly', x: 0, z: 0, fp: strip(k / 9, (k + 1) / 9), y0: -2, y1: 0.35 + (k * 3 + 1) * 0.172 - 0.12, c: 0x8e1018, decor }); }
+  for (const [a, b] of [[B2, A], [C, D2]]) { const n = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / n, uz = (b[1] - a[1]) / n; for (let q = 0; q < 6; q++) { const p = at(a, b, (q + 0.5) / 6), h = 0.35 + (q + 0.5) / 6 * 4.65 + 1.05; parts[Math.min(8, Math.floor((q + 0.5) * 1.5))].decor.push({ t: 'box', x: p[0], y: h / 2, z: p[1], w: n / 6 + 0.02, h, d: 0.06, ry: -Math.atan2(uz, ux), glass: 1, c: 0xdfeef2 }); } }
+  LANDMARKS.push({ id: 'red-steps', name: 'Red Steps, Duffy Square', country: 'United States', lat: 40.759148, lon: -73.984938, parts }); }
 LANDMARKS.push(...sourceLandmarks());
 addDetail(LANDMARKS); // curved legs, clock faces, crowns, onion domes, arcades, sails (world/landmark-detail.js)
 
@@ -147,6 +153,7 @@ export function decorMesh(d, mats) {
     const shape=new THREE.Shape();d.fp.forEach(([x,z],i)=>i?shape.lineTo(x,-z):shape.moveTo(x,-z));shape.closePath();
     g=new THREE.ExtrudeGeometry(shape,{depth:d.h,bevelEnabled:false});g.rotateX(-Math.PI/2);g.translate(0,-d.h/2,0);
   }
+  else if (d.t === 'liberty') { const raw = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0)).buffer, [p, t] = LIBERTY[d.k]; g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(new Int16Array(raw(p)), (v) => v / 500), 3)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(raw(t)), 1)); g.computeVertexNormals(); }
   else if (d.t === 'box') g = new THREE.BoxGeometry(d.w, d.h, d.d);
   else if (d.t === 'cyl') g = new THREE.CylinderGeometry(d.r2 ?? d.r, d.r, d.h, d.seg || 20, 1, !!d.open);
   else if (d.t === 'sph') g = new THREE.SphereGeometry(d.r, 20, 14, 0, d.phi || 2 * Math.PI, 0, d.theta || Math.PI);
@@ -229,13 +236,23 @@ export class Landmarks {
     const g=this.g,I=g.buildings;if(!r.blk||!I.blocks.has(r.blk)||!r.site)return;
     for(const [i,rec]of r.suppressed)if(g.city?._recOf?.(i)!==rec)r.suppressed.delete(i);
     I.queryRadius(r.x,r.z,r.site.R,(i)=>{
-      const rec=g.city?._recOf?.(i);
-      if(!rec||r.ids.has(i)||!I.alive[i]||!replacesFootprint(I,i,r.site))return;
+      const rec=g.city?._recOf?.(i),b=4*i,mine=r.L.clear&&Math.max(Math.abs(I.bb[b]-r.x),Math.abs(I.bb[b+2]-r.x),Math.abs(I.bb[b+1]-r.z),Math.abs(I.bb[b+3]-r.z))<r.L.clear; // everything the map draws of the monument itself lies in this square
+      if(!rec||r.ids.has(i)||!I.alive[i]||!mine&&!replacesFootprint(I,i,r.site))return;
       // New carefully sourced models may whitelist source feature IDs to avoid
       // replacing another mapped building with a similar footprint.
       if(r.L.sourceIds?.length&&!r.L.sourceIds.includes(Number(rec.tile?.arrays?.b_id?.[i-rec.blk.start])))return;
       r.suppressed.set(i,rec);g.city.hide(i);
     });
+  }
+  /** The landmark part i belongs to, for world/ruins.js: every part still standing with the triangles it is drawn with. A monument that is one thing is given whole, so it
+   *  falls as one; scattered ones (standing stones, sails) part by part. Null when i is no landmark. */
+  modelOf(i) {
+    for (const r of this.live.values()) { if (!r.ids.has(i)) continue; const I = this.g.buildings, mats = [], parts = [], shown = [], v = new THREE.Vector3();
+      for (const [q, k] of r.ids) { const pg = r.meshes[k]; if (!I.alive[q] || !pg?.visible || (r.L.own && q !== i)) continue; shown.push(pg); const pos = [], uv = [], mat = []; pg.updateWorldMatrix(true, true);
+        pg.traverse((o) => { if (!o.isMesh || !o.visible || o.isInstancedMesh) return; const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, P = g.attributes.position, U = g.attributes.uv, n = P.count - (P.count % 3); if (pos.length / 3 + n > 24000) return; let m = mats.indexOf(o.material); if (m < 0) { m = mats.length; mats.push(o.material); } for (let c = 0; c < n; c++) { v.fromBufferAttribute(P, c).applyMatrix4(o.matrixWorld); pos.push(v.x, v.y, v.z); uv.push(U ? U.getX(c) : 0, U ? U.getY(c) : 0); mat.push(m); } if (g !== o.geometry) g.dispose(); });
+        parts.push({ i: q, n: mat.length, pos, uv, mat }); }
+      if (!parts.some((p) => p.i === i)) return null; const hollow = parts.filter((p) => r.L.parts[r.ids.get(p.i)].lat).length > parts.length / 3; return { parts, mats, hollow, ground: r.g0, veil: () => { for (const m of shown) m.visible = false; }, show: () => { for (const m of shown) m.visible = true; } }; }
+    return null;
   }
   reset(){for(const id of [...this.live.keys()])this._remove(id);this.t=1.5;}
 

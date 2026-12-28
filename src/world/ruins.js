@@ -47,7 +47,7 @@ class Chunk {
   constructor(R, pieces, o) {
     this.R = R; this.id = uid++; this.pieces = new Set(pieces); this.fixed = !!o.fixed; this.home = o.home; this.born = R.t; this.still = 0; this.pv = [0, 0, 0]; const A = R.api, p = o.p, q = o.q ?? { x: 0, y: 0, z: 0, w: 1 };
     this.body = R.phys.createRigidBody((this.fixed ? A.RigidBodyDesc.fixed() : A.RigidBodyDesc.dynamic().setLinearDamping(0.012).setAngularDamping(0.12).setCanSleep(true)).setTranslation(...p).setRotation(q)); this.body.userData = this;
-    this.skin = new THREE.Mesh(new THREE.BufferGeometry(), R.skinMat); this.inner = new THREE.Mesh(new THREE.BufferGeometry(), R.innerMat); this.mesh = new THREE.Group(); this.mesh.add(this.skin, this.inner); for (const m of this.mesh.children) { m.castShadow = m.receiveShadow = true; } R.group.add(this.mesh);
+    this.skin = new THREE.Mesh(new THREE.BufferGeometry(), this.home.mats ?? R.skinMat); this.inner = new THREE.Mesh(new THREE.BufferGeometry(), R.innerMat); this.mesh = new THREE.Group(); this.mesh.add(this.skin, this.inner); for (const m of this.mesh.children) { m.castShadow = m.receiveShadow = true; } R.group.add(this.mesh);
     for (const x of this.pieces) this.collide(x); this.weigh(); R.chunks.add(this); this.sync();
   }
   collide(x) { x.body = this; const A = this.R.api, pts = M.hull(x.poly); let d = A.ColliderDesc.convexHull(pts); if (!d) { const s = x.poly; d = A.ColliderDesc.cuboid(...[0, 1, 2].map((k) => Math.max(0.05, (s.max[k] - s.min[k]) / 2))).setTranslation(...s.c); } x.col = this.R.phys.createCollider(d.setDensity(this.home.frame.density).setFriction(0.72).setRestitution(0.03), this.body); }
@@ -64,7 +64,8 @@ class Chunk {
   push(v, spin = 0) { if (this.fixed) return; const o = this.body.linvel(); this.body.setLinvel({ x: o.x + v[0], y: o.y + v[1], z: o.z + v[2] }, true); if (spin) { const w = this.body.angvel(); this.body.setAngvel({ x: w.x + rnd(-spin, spin), y: w.y + rnd(-spin, spin), z: w.z + rnd(-spin, spin) }, true); } }
   gone() { if (this.dead) return; this.dead = true; this.R.chunks.delete(this); this.R.stale.delete(this); this.R.group.remove(this.mesh); this.skin.geometry.dispose(); this.inner.geometry.dispose(); this.R.phys.removeRigidBody(this.body); }
   paint() {
-    if (this.dead) return; const H = this.home, O = H.o, P = [], N = [], C = [], B = [], W = [], Rp = [], T = []; const p2 = [], n2 = [], Q = [], I = [], C2 = [];
+    if (this.dead) return; const H = this.home; if (H.mats) return this._paintModel();
+    const O = H.o, P = [], N = [], C = [], B = [], W = [], Rp = [], T = []; const p2 = [], n2 = [], Q = [], I = [], C2 = [];
     for (const x of this.pieces) {
       for (const f of x.skin) for (let i = 1; i + 1 < f.p.length; i++) for (const v of [f.p[0], f.p[i], f.p[i + 1]]) { P.push(v[0], v[1], v[2]); N.push(...f.n); C.push(...f.c); B.push(...f.b); W.push(v[3], f.w[0], f.w[1], f.w[2]); Rp.push(v[0] + O[0], v[1] + O[1], v[2] + O[2]); T.push(H.t[0], H.t[1]); }
       const solid = x.poly.vol < 9 || x.rubble ? 1 : 0; for (const f of x.poly.f) { if (f.k === M.OUT || !S.open(x, f)) continue; for (let i = 1; i + 1 < f.p.length; i++) for (const v of [f.p[0], f.p[i], f.p[i + 1]]) { p2.push(v[0], v[1], v[2]); n2.push(...f.n); Q.push(v[0], v[1], v[2], H.ang); I.push(0, H.floor, solid, f.h ?? 0); C2.push(...H.frame.rubble); } }
@@ -74,6 +75,13 @@ class Chunk {
     put(this.skin, [['position', P, 3], ['normal', N, 3], ['color', C, 3], ['aBH', B, 3], ['aWL', W, 4], ['aR', Rp, 3], ['aT', T, 2]]); put(this.inner, [['position', p2, 3], ['normal', n2, 3], ['aQ', Q, 4], ['aI', I, 4], ['aC', C2, 3]]);
   }
 }
+/** A landmark wears the materials of its own model. */
+Chunk.prototype._paintModel = function () {
+  const H = this.home, by = H.mats.map(() => []), P = [], N = [], T = []; for (const x of this.pieces) for (const f of x.skin) by[f.m].push(f); const g = new THREE.BufferGeometry(); by.forEach((list, m) => { const a = P.length / 3; for (const f of list) for (let i = 1; i + 1 < f.p.length; i++) for (const v of [f.p[0], f.p[i], f.p[i + 1]]) { P.push(v[0], v[1], v[2]); N.push(...f.n); T.push(v[3], v[4] ?? 0); } if (P.length / 3 > a) g.addGroup(a, P.length / 3 - a, m); });
+  const ball = () => new THREE.Sphere(new THREE.Vector3(...this.c), this.r + 6), set = (g, n, a, k) => g.setAttribute(n, new THREE.Float32BufferAttribute(a, k)); set(g, 'position', P, 3); set(g, 'normal', N, 3); set(g, 'uv', T, 2); g.boundingSphere = ball(); this.skin.geometry.dispose(); this.skin.geometry = g; this.skin.visible = P.length > 0;
+  const p2 = [], n2 = [], Q = [], I = [], C2 = []; if (!H.hollow) for (const x of this.pieces) for (const f of x.poly.f) { if (f.k === M.OUT || !S.open(x, f)) continue; for (let i = 1; i + 1 < f.p.length; i++) for (const v of [f.p[0], f.p[i], f.p[i + 1]]) { p2.push(v[0], v[1], v[2]); n2.push(...f.n); Q.push(v[0], v[1], v[2], H.ang); I.push(0, H.floor, 1, f.h ?? 0); C2.push(...H.frame.rubble); } }
+  const q = new THREE.BufferGeometry(); set(q, 'position', p2, 3); set(q, 'normal', n2, 3); set(q, 'aQ', Q, 4); set(q, 'aI', I, 4); set(q, 'aC', C2, 3); q.boundingSphere = ball(); this.inner.geometry.dispose(); this.inner.geometry = q; this.inner.visible = p2.length > 0;
+};
 /** Steel in the concrete: bars and beams that stay in a broken face, bent the way it was torn and sagging under their own weight. The same bars every time, from the piece's number. */
 function bars(x, P, N, Q, I, C, H) {
   let s = (x.id * 48271) % 2147483647; const r = () => (s = (s * 48271) % 2147483647) / 2147483647, steel = H.steel; let left = steel ? 3 : 4;
@@ -96,22 +104,40 @@ export class Ruins {
     const g = new THREE.BufferGeometry(), at = (n, k) => g.setAttribute(n, new THREE.Float32BufferAttribute(new Float32Array(k * 3), k)); for (const [n, k] of [['position', 3], ['normal', 3], ['color', 3], ['aBH', 3], ['aWL', 4], ['aR', 3], ['aT', 2], ['aQ', 4], ['aI', 4], ['aC', 3], ['aA', 2]]) at(n, k);
     const G = new THREE.Group(); for (const m of [this.skinMat, this.innerMat, this.scars.mesh.material, ...(this.extra ?? [])]) { const s = new THREE.Mesh(g, m); s.frustumCulled = false; s.receiveShadow = true; G.add(s); } return G;
   }
-  clear() { for (const c of [...this.chunks]) c.gone(); for (const b of this.near.values()) this.phys.removeRigidBody(b.body); this.near.clear(); for (const h of this.homes.values()) if (!h.broken && this.index.valid[h.i]) this.city.show(h.i); this.homes.clear(); if (this.field) { this.phys.removeRigidBody(this.field.body); this.field = null; } this.scars.clear(); this.rays.clear(); }
+  clear() { for (const c of [...this.chunks]) c.gone(); for (const b of this.near.values()) this.phys.removeRigidBody(b.body); this.near.clear(); for (const h of new Set(this.homes.values())) if (!h.broken && this.index.valid[h.i]) h.show(); this.homes.clear(); if (this.field) { this.phys.removeRigidBody(this.field.body); this.field = null; } this.scars.clear(); this.rays.clear(); }
   /** The hurt building's body, made on the spot if it was whole. Null when this one cannot be turned into matter. */
   open(i) {
-    const had = this.homes.get(i); if (had) return had.main && !had.main.dead ? had : null; const I = this.index; if (!this.ready || !I.alive[i] || !I.valid[i] || this.homes.size >= this.live && !this._retire()) return null;
-    const f = footprintOBB(I, i), bot = I.bot[i], h = I.top[i] - bot; if (!(h > 1.5) || !(Math.min(f.ha, f.hb) > 0.8) || Math.max(f.ha, f.hb) > 160) return null;
+    let had = this.homes.get(i); if (had && had.vo !== this.index.vo[i]) { this.homes.delete(i); had = null; } /* the slot belongs to another building now */ if (had) return had.main && !had.main.dead ? had : null; const I = this.index; if (!this.ready || !I.alive[i] || !I.valid[i] || new Set(this.homes.values()).size >= this.live && !this._retire()) return null;
+    const own = this.modelOf?.(i) ?? null; if (own) return this._openModel(i, own);
+    const f = footprintOBB(I, i), bot = I.bot[i], h = I.top[i] - bot; if (!(h > 1.5) || !(Math.min(f.ha, f.hb) > 0.8) || Math.max(f.ha, f.hb) > 420) return null;
     const src = this.city.trianglesOf(i), o = [f.cx, bot, f.cz], faces = []; let top = h; if (!src) return null;
     for (let t = 0; t + 2 < src.n; t += 3) { const v = [0, 1, 2].map((k) => { const j = 3 * (t + k); return [src.pos[j] + src.off.x - o[0], src.pos[j + 1] + src.off.y - o[1], src.pos[j + 2] + src.off.z - o[2], src.wl ? src.wl[4 * (t + k)] : 0]; }), a = cross(sub(v[1], v[0]), sub(v[2], v[0])); if (Math.hypot(...a) < 1e-6) continue; const L = t + 2; top = Math.max(top, v[0][1], v[1][1], v[2][1]);
       faces.push({ p: v, n: norm(a), c: [0, 1, 2].map((k) => src.col[3 * L + k] / 255), b: [src.bh[3 * L], src.bh[3 * L + 1], src.bh[3 * L + 2]], w: src.wl ? [src.wl[4 * L + 1], src.wl[4 * L + 2], src.wl[4 * L + 3]] : [0, 7, 0] }); }
     const ground = this.groundAt(f.cx, f.cz), floating = bot > ground + 3 && ![[0, 0], [f.ha * 0.6, 0], [-f.ha * 0.6, 0]].some(([u, v]) => bot <= this.groundAt(f.cx + u * Math.cos(f.ang) - v * Math.sin(f.ang), f.cz + u * Math.sin(f.ang) + v * Math.cos(f.ang)) + 3), cos = Math.cos(f.ang), sin = Math.sin(f.ang);
     const P = S.blocks({ poly: f.poly, ha: f.ha, hb: f.hb, cos, sin, h: top, skin: faces, cap: this.cap, least: h < 14 ? 4.5 : 8, roof: (u, v) => { const y = I.roofAt(i, f.cx + u * cos - v * sin, f.cz + u * sin + v * cos); return Number.isFinite(y) ? y - bot : 0; } }); if (!P.length) return null;
-    const kind = S.frameOf(h), H = { i, o, t: [src.off.x, src.off.z], ang: f.ang, h, floor: h > 24 ? 3.6 : 3.1, frame: S.FRAMES[kind], kind, bars: kind !== 'brick', steel: kind === 'steel', broken: false, key: this.city.meshOf(i), at: this.t, floating, hits: 0 };
-    this.homes.set(i, H); H.main = new Chunk(this, P, { fixed: true, home: H, p: o }); H.vol = H.main.vol; H.load = S.loads(H.main.pieces, H.frame.density); this.city.veil(i); this._unnear(i); return H;
+    const kind = S.frameOf(h), H = { i, o, t: [src.off.x, src.off.z], ang: f.ang, h, floor: h > 24 ? 3.6 : 3.1, frame: S.FRAMES[kind], kind, bars: kind !== 'brick', steel: kind === 'steel', broken: false, vo: I.vo[i], mats: null, veil: () => this.city.veil(i), show: () => this.city.show(i), key: this.city.meshOf(i), at: this.t, floating, hits: 0 };
+    this.homes.set(i, H); H.main = new Chunk(this, P, { fixed: true, home: H, p: o }); H.vol = H.main.vol; H.load = S.loads(H.main.pieces, H.frame.density); H.veil(); this._unnear(i); return H;
   }
+  /** A landmark becomes one body of matter: all its parts, holding on to each other where they rest on one another. */
+  _openModel(i, own) {
+    const I = this.index, all = [], a = 4 * i, o = [(I.bb[a] + I.bb[a + 2]) / 2, own.ground, (I.bb[a + 1] + I.bb[a + 3]) / 2], each = Math.max(5, Math.floor(this.cap * 1.3 / own.parts.length)); let H0 = 0;
+    for (const P of own.parts) { const f = footprintOBB(I, P.i), bot = Math.max(I.bot[P.i], own.ground - 0.5), h = I.top[P.i] - bot, dx = f.cx - o[0], dy = bot - o[1], dz = f.cz - o[2]; if (!(h > 0.1)) continue; H0 = Math.max(H0, dy + h); const faces = [];
+      for (let t = 0; t + 2 < P.n; t += 3) { const v = [0, 1, 2].map((k) => { const j = 3 * (t + k); return [P.pos[j] - f.cx, P.pos[j + 1] - bot, P.pos[j + 2] - f.cz, P.uv[2 * (t + k)], P.uv[2 * (t + k) + 1]]; }), c = cross(sub(v[1], v[0]), sub(v[2], v[0])); if (Math.hypot(...c) > 1e-7) faces.push({ p: v, n: norm(c), m: P.mat[t] }); }
+      const low = dy < 3, B = S.blocks({ poly: f.poly, ha: f.ha, hb: f.hb, cos: Math.cos(f.ang), sin: Math.sin(f.ang), h, skin: faces, cap: each, least: clamp(Math.min(f.ha, f.hb), 1.5, 8), floating: !low }); for (const x of B) { x.poly = M.map(x.poly, (p) => [p[0] + dx, p[1] + dy, p[2] + dz], (n) => n); x.skin = x.skin.map((s) => ({ ...s, p: s.p.map((p) => [p[0] + dx, p[1] + dy, p[2] + dz, p[3], p[4]]) })); x.part = P.i; all.push(x); } }
+    if (!all.length) return null; { // a figure drawn as one mesh over several blocks: each bit of it goes with the block it is next to
+      const boxes = new Map(); for (const x of all) { const b = boxes.get(x.part) ?? [1e9, -1e9]; b[0] = Math.min(b[0], x.poly.min[1]); b[1] = Math.max(b[1], x.poly.max[1]); boxes.set(x.part, b); } const pool = []; for (const x of all) { const b = boxes.get(x.part), stay = []; for (const s of x.skin) { let y = 0; for (const p of s.p) y += p[1] / s.p.length; if (y > b[1] + 1.5 || y < b[0] - 1.5) pool.push([s, s.p[0]]); else stay.push(s); } x.skin = stay; }
+      for (const [s, p] of pool) { let best = all[0], bd = 1e9; for (const x of all) { let d = 0; for (let k = 0; k < 3; k++) d += Math.max(0, x.poly.min[k] - p[k], p[k] - x.poly.max[k]) ** 2; if (d < bd) { bd = d; best = x; } } best.skin.push(s); } }
+    S.bond(all, all); // models leave small gaps: a part that touches nothing below hangs on to the nearest piece that is there
+    for (let round = 0; round < 40; round++) { const loose = S.islands(new Set(all)).filter((g) => !g.some((x) => x.anchor)); if (!loose.length) break; const g = loose[0], mine = new Set(g); let best = null, bd = 1e9; for (const x of g) for (const y of all) { if (mine.has(y)) continue; let d = 0; for (let k = 0; k < 3; k++) d += Math.max(0, x.poly.min[k] - y.poly.max[k], y.poly.min[k] - x.poly.max[k]) ** 2; if (d < bd) { bd = d; best = [x, y]; } } if (!best) { for (const x of g) x.anchor = true; break; } best[0].bonds.add(best[1]); best[1].bonds.add(best[0]); }
+    const frame = own.hollow ? { ...S.FRAMES.steel, density: 60, hold: 5 } : S.FRAMES.concrete, H = { i, o, t: [0, 0], ang: 0, h: H0, floor: 4, frame, kind: 'model', bars: false, steel: false, broken: false, vo: I.vo[i], mats: own.mats, hollow: own.hollow, veil: own.veil, show: own.show, key: null, at: this.t, floating: false, hits: 0, parts: new Map(own.parts.map((p) => [p.i, 0])) };
+    for (const x of all) H.parts.set(x.part, (H.parts.get(x.part) || 0) + x.poly.vol); for (const q of H.parts.keys()) { this.homes.set(q, H); this._unnear(q); } H.main = new Chunk(this, all, { fixed: true, home: H, p: o }); H.vol = H.main.vol; H.load = S.loads(H.main.pieces, frame.density); H.veil(); return H;
+  }
+  /** Tell the game which parts of a landmark are no longer there. */
+  _partsGone(H) { const left = new Map(); if (!H.main.dead) for (const x of H.main.pieces) left.set(x.part, (left.get(x.part) || 0) + x.poly.vol); for (const [q, v] of H.parts) if (this.index.alive[q] && (left.get(q) || 0) < v * 0.55) { H.broken = true; const was = this._telling; this._telling = q; try { this.damage.collapse(q, null, null); } finally { this._telling = was; } } }
   _retire() { let best = null; for (const h of this.homes.values()) if (!h.broken && h.hits < 2 && this.t - h.at > 20 && (!best || h.at < best.at)) best = h; if (!best) { for (const h of this.homes.values()) if (h.broken && this.t - h.at > 25 && (!best || h.at < best.at)) best = h; } if (!best) return false; this.forget(best); return true; }
   /** Let go of a building: whole again if it was only scratched, otherwise its remains stay as scenery without weight. */
-  forget(H) { this.homes.delete(H.i); if (!H.broken) { H.main?.gone(); if (this.index.valid[H.i]) this.city.show(H.i); } else if (H.main && !H.main.dead) { H.main.resting = true; } }
+  _unlist(H) { this.homes.delete(H.i); if (H.parts) for (const q of H.parts.keys()) if (this.homes.get(q) === H) this.homes.delete(q); }
+  forget(H) { this._unlist(H); if (!H.broken) { H.main?.gone(); if (this.index.valid[H.i]) H.show(); } else if (H.main && !H.main.dead) { H.main.resting = true; } }
 
   /** After damage: what is no longer held up comes loose as its own body. kick(chunk) gives it a velocity. */
   settle(c, loose, kick) {
@@ -124,6 +150,7 @@ export class Ruins {
       const at = c.world(g[0].poly.c), sp = c.fixed ? [0, 0, 0] : c.speedAt(at), w = c.body.angvel(); for (const x of g) { c.pieces.delete(x); c.loosen(x); x.anchor = false; } const n = new Chunk(this, g, { p: [c.p.x, c.p.y, c.p.z], q: c.q, home: H }); n.body.setLinvel({ x: sp[0], y: sp[1], z: sp[2] }, true); if (!c.fixed) n.body.setAngvel(w, true); n.pv = sp; const k = kick?.(n); if (k) n.push(k, clamp(3 / (n.r + 0.4), 0.02, 3)); made.push(n);
     }
     if (!c.pieces.size) c.gone(); else c.weigh();
+    if (c.fixed && H.parts) { this._partsGone(H); return made; }
     if (c.fixed && !H.broken && (c.dead || (H.out = (H.out || 0) + out) > H.vol * 0.12)) this._broke(H, made);
     return made;
   }
@@ -131,7 +158,7 @@ export class Ruins {
   _broke(H, made) { H.broken = true; this.stats.broke++; const big = made.reduce((a, b) => (!a || b.vol > a.vol ? b : a), null), c = big?.wc ?? H.o; if (this.index.alive[H.i]) { this._telling = H.i; try { this.damage.collapse(H.i, c, big ? big.body.linvel() && [0, 0, 0] : null); } finally { this._telling = -1; } } }
   /** Called when the damage model says a building falls. Returns how many pieces came of it, 0 if it must fall the old way. */
   fell(i, hit = {}) {
-    if (this._telling === i) return 1; const H = this.open(i); if (!H) return 0; const c = H.main, f = this.index, push = hit.push || [0, 0, 0], pl = Math.hypot(push[0], push[2]), dir = pl > 0.5 ? [push[0] / pl, 0, push[2] / pl] : [Math.cos(i * 2.4), 0, Math.sin(i * 2.4)]; H.broken = true;
+    if (this._telling === i) return 1; { const L = this.homes.get(i); if (L?.parts && (!hit.point || L.main.dead)) return 1; } const H = this.open(i); if (!H) return 0; const c = H.main, f = this.index, push = hit.push || [0, 0, 0], pl = Math.hypot(push[0], push[2]), dir = pl > 0.5 ? [push[0] / pl, 0, push[2] / pl] : [Math.cos(i * 2.4), 0, Math.sin(i * 2.4)]; H.broken = true;
     if (H.floating) { const g = [...c.pieces]; for (const x of g) x.anchor = false; this.settle(c, new Set(), () => [dir[0] * 0.6, 0, dir[2] * 0.6]); return Math.max(1, this.chunks.size); }
     const y = clamp(hit.point ? hit.point[1] - H.o[1] : H.h * 0.3, Math.min(3, H.h * 0.4), Math.max(H.h * 0.6, H.h - 14)), at = hit.point ? [hit.point[0] - H.o[0], y, hit.point[2] - H.o[2]] : [0, y, 0], before = [...c.pieces], r = clamp(Math.cbrt(H.vol) * 0.24, 2.2, this.low ? 6.5 : 8.5);
     const loose = S.carve(c.pieces, at, r, { budget: this.low ? 34 : 70 }); // the wound, then the break runs from it across the building, leaning the way it was hit
@@ -169,15 +196,15 @@ export class Ruins {
   _cutDone(all) { // pieces the beam has crossed and left are cut along the way it took
     if (!this.rays.size) return; const by = new Map(); for (const x of this.rays) { if (!x.ray || !x.body || x.body.dead || !x.body.pieces.has(x)) { this.rays.delete(x); continue; } if (!all && x.ray.mark === this._mark) continue; this.rays.delete(x); const q = by.get(x.body) ?? []; q.push(x); by.set(x.body, q); }
     let n0 = 0; for (const [c, list] of by) { const before = [...c.pieces], cuts = []; for (const x of list) { const { a, b, d0, d1 } = x.ray; x.ray = null; const w = sub(b, a), dm = norm([d0[0] + d1[0], d0[1] + d1[1], d0[2] + d1[2]]), side = sub(w, dm.map((v) => v * dot(w, dm))), wide = Math.hypot(...side), size = Math.cbrt(x.poly.vol); if (wide < size * 0.32) continue; const n = norm(cross(side, dm)), d = dot(n, a); const f = S.slice(c.pieces, x, n, d, M.CUT, this.t); if (f.length > 1) { cuts.push([n, d, x.poly.c, size * 1.4]); n0++; } }
-      if (!cuts.length) continue; for (const k of cuts) S.part(c.pieces, ...k); c.mend(before); c.home.hits++; c.home.at = this.t; const made = this.settle(c, new Set(), (k) => { const n = cuts[0][0]; const s = n[1] < 0 ? -1 : 1, sl = [-n[0] * s, 0, -n[2] * s], l = Math.hypot(...sl); return l > 0.02 ? [-(sl[0] / l) * 0.8, 0, -(sl[2] / l) * 0.8] : [rnd(-0.3, 0.3), 0, rnd(-0.3, 0.3)]; });
-      for (const m of made) if (m.vol > 6) for (const x of m.pieces) if (x.col) { x.col.setFriction(0.05); x.col.setFrictionCombineRule(this.api.CoefficientCombineRule.Min); m.slick = this.t + 3; } } // a fresh cut is smooth: a heavy top slides down it
+      if (!cuts.length) continue; for (const k of cuts) S.part(c.pieces, ...k); c.mend(before); c.home.hits++; c.home.at = this.t; const made = this.settle(c, new Set(), (k) => { const n = cuts[0][0]; const s = n[1] < 0 ? -1 : 1, sl = [-n[0] * s, 0, -n[2] * s], l = Math.hypot(...sl); return l > 0.02 ? [-(sl[0] / l) * 1.3, 0, -(sl[2] / l) * 1.3] : [rnd(-0.3, 0.3), 0, rnd(-0.3, 0.3)]; });
+      for (const m of made) if (m.vol > 6) for (const x of m.pieces) if (x.col) { x.col.setFriction(0.012); x.col.setFrictionCombineRule(this.api.CoefficientCombineRule.Min); m.slick = this.t + 7; } } // a fresh cut is smooth: a heavy top slides down it
     this.stats.cuts += n0;
   }
 
   /* ---------- time ---------- */
   update(dt, hero) {
     this.t += dt; RUIN_TIME.value = this.t; this.scars.update(this.t); if (!this.ready) return; if (this._beam !== undefined && this.t - this._beam > 0.12) { this._beam = undefined; this._dwell = 0; this._cutDone(true); }
-    for (const H of this.homes.values()) { if (!this.index.valid[H.i]) { if (!H.broken) { H.main?.gone(); this.homes.delete(H.i); } else if (hero && Math.hypot(H.o[0] - hero.x, H.o[2] - hero.z) > 2500) this.homes.delete(H.i); } else if (!H.broken) { const k = this.city.meshOf(H.i); if (k && k !== H.key) { H.key = k; this.city.veil(H.i); } if (hero && Math.hypot(H.o[0] - hero.x, H.o[2] - hero.z) > 900 && this.t - H.at > 20) this.forget(H); } }
+    for (const H of new Set(this.homes.values())) { if (!this.index.valid[H.i] || H.vo !== this.index.vo[H.i]) { if (!H.broken) { H.main?.gone(); this._unlist(H); } else if (hero && Math.hypot(H.o[0] - hero.x, H.o[2] - hero.z) > 2500) this._unlist(H); } else if (!H.broken) { const k = this.city.meshOf(H.i); if (k && k !== H.key) { H.key = k; this.city.veil(H.i); } if (hero && Math.hypot(H.o[0] - hero.x, H.o[2] - hero.z) > 900 && this.t - H.at > 20) this.forget(H); } }
     this.awake = 0; for (const c of this.chunks) if (!c.fixed && !c.body.isSleeping()) this.awake++; if (hero) this._hero(hero, dt);
     if (this.awake) { if ((this._probeT -= dt) <= 0) { this._probeT = 0.4; this._around(); } const t0 = performance.now(); this.acc = Math.min(this.acc + dt, 3 / 60); while (this.acc >= 1 / 60) { this.acc -= 1 / 60; this._sub(); if (performance.now() - t0 > (this.low ? 9 : 12)) { this.acc = 0; break; } } this.stats.ms = performance.now() - t0; } // too much at once runs in slow motion instead of stopping the picture
     if (this.stale.size) { let k = this.low ? 6 : 14; for (const c of this.stale) { c.paint(); this.stale.delete(c); if (--k <= 0) break; } } this._tidy(hero);
@@ -185,7 +212,7 @@ export class Ruins {
   _sub() {
     for (const c of this.chunks) if (!c.fixed && !c.body.isSleeping()) { const v = c.body.linvel(); c.pv = [v.x, v.y, v.z]; } this.phys.step(); const land = [];
     for (const c of this.chunks) { if (c.fixed || c.body.isSleeping()) continue; c.sync(); const v = c.body.linvel(), w = c.body.angvel(), dv = Math.hypot(v.x - c.pv[0], v.y - c.pv[1], v.z - c.pv[2]); if (c.slick && this.t > c.slick) { c.slick = 0; for (const x of c.pieces) if (x.col) { x.col.setFriction(0.7); x.col.setFrictionCombineRule(this.api.CoefficientCombineRule.Average); } }
-      if (c.held) continue; if (v.x * v.x + v.y * v.y + v.z * v.z < 0.4 && w.x * w.x + w.y * w.y + w.z * w.z < 0.3 && this.t - c.born > 1.2) { if ((c.calm = (c.calm || 0) + 1) > 20) { c.calm = 0; c.body.sleep(); continue; } } else if (this.t - c.born > 16 && v.x * v.x + v.y * v.y + v.z * v.z < 2.5) { c.body.sleep(); continue; } else c.calm = 0; /* what has all but stopped is put to rest, so a finished collapse costs nothing */ if (dv > 1.4 && this.t - c.born > 0.08) land.push([c, dv]); else if (c.pieces.size > 24 && c.r > 16 && this.t - (c.bent ?? c.born) > 0.7 && Math.hypot(w.x, w.y, w.z) * c.r > 7) this._bend(c); // a falling tower cannot swing its own weight: it snaps on the way down
+      if (c.held) continue; if (!c.slick && v.x * v.x + v.y * v.y + v.z * v.z < 0.4 && w.x * w.x + w.y * w.y + w.z * w.z < 0.3 && this.t - c.born > 1.2) { if ((c.calm = (c.calm || 0) + 1) > 20) { c.calm = 0; c.body.sleep(); continue; } } else if (this.t - c.born > 16 && v.x * v.x + v.y * v.y + v.z * v.z < 2.5) { c.body.sleep(); continue; } else c.calm = 0; /* what has all but stopped is put to rest, so a finished collapse costs nothing */ if (dv > 1.4 && this.t - c.born > 0.08) land.push([c, dv]); else if (c.pieces.size > 24 && c.r > 16 && this.t - (c.bent ?? c.born) > 0.7 && Math.hypot(w.x, w.y, w.z) * c.r > 7) this._bend(c); // a falling tower cannot swing its own weight: it snaps on the way down
       if (this.crush && c.vol > 1.5 && v.x * v.x + v.y * v.y + v.z * v.z > 4) this.crush({ p: c.wc, v: [v.x, v.y, v.z], r: c.r, q: [c.q.x, c.q.y, c.q.z, c.q.w], half: c.half ??= this._half(c), velAt: (p) => c.speedAt(p) }); if (c.p.y + c.c[1] < -400) c.gone(); }
     land.sort((a, b) => b[0].mass * b[1] - a[0].mass * a[1]); for (const [c, dv] of land.slice(0, this.low ? 2 : 4)) if (!c.dead) this._impact(c, dv);
   }

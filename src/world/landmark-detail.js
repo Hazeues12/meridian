@@ -22,13 +22,15 @@ function lattice(L, H = 330) { // curving legs that meet under the first platfor
 export function addDetail(LANDMARKS) {
   const L = (id) => LANDMARKS.find((l) => l.id === id) || { parts: [] };
   lattice(L('eiffel')); lattice(L('tokyo-tower'), 333);
-  { // Statue of Liberty: a star-shaped fort, robe folds, the tablet, the seven-ray crown, a lit torch flame
-    const S = L('liberty'), g = 0x5f9e8a; hide(S, 0);
-    for (const ry of [0, Math.PI / 4]) add(S, 0, { t: 'box', y: 10, w: 78, h: 20, d: 78, ry, c: 0x9c9a92 });
-    add(S, 2, { t: 'lathe', y: 47, pts: [[0, 0], [6.6, 0], [6.2, 6], [5.6, 14], [5, 25]], c: g });
-    add(S, 3, { t: 'box', x: -4.2, y: 74, w: 1.2, h: 7, d: 4, rz: 0.25, c: g });
-    for (let i = 0; i < 7; i++) { const a = -Math.PI / 2 + (i - 3) * 0.42; add(S, 4, { t: 'cyl', x: Math.cos(a) * 2.6, y: 87, z: Math.sin(a) * 2.6, r: 0.35, r2: 0.05, h: 4, rz: -Math.cos(a) * 0.9, rx: Math.sin(a) * 0.9, c: g }); }
-    add(S, 6, { t: 'sph', x: 3.2, y: 99.8, r: 1.3, sy: 1.6, c: 0xffd27a, emis: 0xffb040 });
+  { // Statue of Liberty: the copper figure (sculpted by tools/sculpt-liberty.py), facing the harbour mouth; a granite pedestal with its loggias, on the star of Fort Wood
+    const S = L('liberty'), g = 0x6fa892, st = 0xb9ad96, dk = 0x6e6656; hide(S, 3, 4, 5, 6);
+    if (S.parts.length) {
+      add(S, 3, { t: 'liberty', k: 0, y: 47, ry: -2.449, c: g }); add(S, 6, { t: 'liberty', k: 1, y: 47, ry: -2.449, c: 0xe8b848, emis: 0xffa830 });
+      add(S, 0, { t: 'polyTrim', fp: S.parts[0].fp.map(([x, z]) => [x * 1.012, z * 1.012]), y: 7.7, h: 0.6, c: 0xaaa498 });
+      for (let k = 0; k < 4; k++) add(S, 1, { t: 'box', y: 9.2 + k * 3, w: 34.5 - k * 2.6, h: 2.4, d: 34.5 - k * 2.6, c: 0xada28c }); S.parts[1].hide = true;
+      add(S, 2, { t: 'box', y: 21.4, w: 21.4, h: 2.8, d: 21.4, c: st }, { t: 'box', y: 33.2, w: 19.8, h: 1, d: 19.8, c: st }, { t: 'box', y: 44.4, w: 20.6, h: 1.2, d: 20.6, c: st }, { t: 'box', y: 46.4, w: 18.2, h: 1.4, d: 18.2, c: st }, { t: 'box', y: 45.5, w: 21.6, h: 0.7, d: 21.6, c: st });
+      for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) { const at = (u, y, w, h, d, c, out) => ({ t: 'box', x: nx * out + nz * u, y, z: nz * out + nx * u, w: nx ? d : w, h, d: nx ? w : d, c }); add(S, 2, at(0, 38.7, 10.4, 8.2, 0.16, dk, 9.5)); for (let k = 0; k < 4; k++) add(S, 2, at(-4.5 + k * 3, 38.7, 0.9, 8.2, 0.5, st, 9.6)); add(S, 2, at(0, 28.4, 2.6, 5.2, 0.16, dk, 9.5)); for (const u of [-7.6, 7.6]) add(S, 2, at(u, 34, 2.4, 20, 0.5, st, 9.6)); for (let k = 0; k < 10; k++) add(S, 2, at(-8.1 + k * 1.8, 31.7, 1.05, 1.05, 0.3, 0xa39880, 9.6)); }
+    }
   }
   { const R = L('redeemer'), w = 0xe8e2d6; add(R, 1, { t: 'lathe', y: 8, pts: [[0, 0], [3.8, 0], [3.4, 6], [2.9, 16]], c: w }); add(R, 3, { t: 'sph', y: 32.2, r: 1.5, sy: 1.25, c: w }); }
   { // Big Ben: four lit clock faces, corner pinnacles, vertical stone ribs, gilded spire tip

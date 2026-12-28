@@ -210,11 +210,11 @@ export function makeCollapseHandler({ state, index, city, physics, fx, bus, rng 
     const key = keyOf ? keyOf(info.id) : info.id; // streamed buildings are saved by location, since slot ids change as tiles load
     if (key != null && d.length < 5000 && !d.includes(key)) d.push(key);
     if (!blameless()) state.stats.destroyed++;
-    const n = blocks ? 6 : Math.min(26, Math.max(6, Math.round(info.h / 6)));
+    const solid = !!debris?.()?.ruins?.ready, n = solid ? 0 : blocks ? 6 : Math.min(26, Math.max(6, Math.round(info.h / 6)));
     for (let k = 0; k < n; k++) physics?.add({ pos: [info.x + (rng() - 0.5) * 10, info.top - rng() * Math.min(info.h, 40), info.z + (rng() - 0.5) * 10], vel: [(rng() - 0.5) * 24, rng() * 8, (rng() - 0.5) * 24], radius: 0.8 + rng() * 1.4, mass: 4, kind: 'debris', bounce: 0.25 });
     const c = [info.x, info.base + Math.min(info.h * 0.5, 30), info.z];
     if (!debris?.()?.ruins?.ready) fx.emit('boom', c, 8, [0, 4, 0], 12); fx.emit('dust', [info.x, info.base + 6, info.z], 60, [0, 6, 0], Math.max(12, Math.sqrt(info.area)));
-    fx.emit('smoke', [info.x, info.base + 15, info.z], 30, [0, 10, 0], 16);
+    if (!solid) fx.emit('smoke', [info.x, info.base + 15, info.z], 30, [0, 10, 0], 16);
     bus.emit('building:collapsed', info);
     // parts stacked on this one (setbacks, towers on podiums) lose their support and come down too
     const bb = index.bb || [], x0 = bb[4 * info.id], z0 = bb[4 * info.id + 1], x1 = bb[4 * info.id + 2], z1 = bb[4 * info.id + 3];

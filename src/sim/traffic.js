@@ -364,6 +364,11 @@ export class Traffic {
   }
   roadNear(x,z,y){return this.roadContext(x,z,y)?.name??'';}
 
+  /** Craters and rubble in the road (hazards: [{ x, z, r, y }]): a driver brakes in front of them, waits, then turns round. */
+  _minding(a, dt) {
+    let near = Infinity; for (const h of this.hazards) { const dx = h.x - a.x, dz = h.z - a.z, ahead = dx * a.hx + dz * a.hz; if (ahead < -h.r * 0.5 || ahead > 30 + h.r + a.speed * 2 || Math.abs(dx * -a.hz + dz * a.hx) > h.r + 1.3 || Math.abs(h.y - a.y) > 6 + h.r) continue; near = Math.min(near, ahead - h.r); }
+    if (near === Infinity) { a.balked = 0; return; } a.target = Math.min(a.target, near < 5 ? 0 : (near - 5) * 0.6); if (near < 8 && a.speed < 1.2) { a.balked = (a.balked || 0) + dt; if (a.balked > 2.5 + (a.id ?? 0) % 4) { a.balked = -6; this._place(a, a.v, a.u, -a.dir); } }
+  }
   _advance(a, dist) {
     const { vs, rv } = this;
     let guard = 0;
@@ -520,6 +525,7 @@ export class Traffic {
         const here=this.coastalAt?.(a.x,a.z), aheadWater=this.coastalAt?.(a.x+a.hx*11,a.z+a.hz*11);
         const depth=Math.max(here&&here.level>a.y-.72?here.depth:0,aheadWater&&aheadWater.level>a.y-.72?aheadWater.depth:0);
         a.target = depth>.42?0:a.base*(1-depth*1.45);
+        if (this.hazards?.length) this._minding(a, dt);
         const gx = Math.floor(a.x / cell), gz = Math.floor(a.z / cell);
         for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
           const key=(gx+i)*65537+gz+j;
