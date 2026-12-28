@@ -34,7 +34,12 @@ test('flat roof colors and sparse metadata survive detail filtering and slot reu
 });
 test('NYC offline fallback receives actual source-matched architecture without altering baked heights',()=>{
  const pack=readPack(fs.readFileSync(new URL('../data/nyc.pack',import.meta.url))),b=new BakedTiles(pack),t=b.get(4824,6157,pack.header.origin),I=new BuildingIndex(t);
- assert.ok(I.architecture.size>1000);assert.ok(I.roofPlans.size>0);assert.equal(t.arrays.b_n.length,b.bTiles.get('14/4824/6157').length);
+ assert.ok(I.architecture.size>1000);assert.ok(I.roofPlans.size>0);
+ const ids=b.uniqueTiles.get('14/4824/6157');
+ assert.equal(t.stats.exactSourceDuplicates,3);
+ assert.equal(t.arrays.b_n.length,b.bTiles.get('14/4824/6157').length-3);
+ assert.deepEqual([...t.arrays.b_h],ids.map(i=>pack.arrays.b_h[i]));
+ assert.deepEqual([...t.arrays.b_minh],ids.map(i=>pack.arrays.b_minh[i]));
 });
 
 test('compact identity delta codec round-trips full precision IDs, negative coordinates and NYC packed keys',async()=>{

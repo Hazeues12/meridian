@@ -11,6 +11,39 @@ import { lon2tx, lat2ty, tileBounds, tileKey } from '../core/tiles.js';
 const Z = 14;
 export const llKey = (lat, lon, h, mh) => `${lat.toFixed(5)},${lon.toFixed(5)},${h},${mh}`; // h, mh in decimetres
 
+// Exact packed footprint identity, independent of ring start/winding. Do not
+// collapse outlines/annexes or different vertical parts that share a save key.
+function packedRingKey(a,vStart,i){
+  let x=a.b_anchor[2*i],z=a.b_anchor[2*i+1];const pts=[];
+  for(let j=vStart[i];j<vStart[i+1];j++){x+=a.b_v[2*j];z+=a.b_v[2*j+1];pts.push(x+','+z);}
+  if(pts.length>1&&pts[0]===pts.at(-1))pts.pop();
+  let low=pts[0],best=null;for(const q of pts)if(q<low)low=q;
+  for(let n=0;n<pts.length;n++)if(pts[n]===low)for(const d of [1,-1]){
+    const seq=[];for(let j=0;j<pts.length;j++)seq.push(pts[(n+d*j+pts.length)%pts.length]);
+    const key=seq.join(';');if(best===null||key<best)best=key;
+  }
+  return best;
+}
+// Candidate lookup by existing physical location/height key keeps the expensive
+// exact comparison limited to rare collisions. Original baked IDs/keys survive.
+export function uniqueBakedSlots(a,vStart,keys,ids){
+  const groups=new Map(),out=[];
+  for(const i of ids){
+    const k=keys[i],group=groups.get(k);
+    if(group===undefined){groups.set(k,out.length);out.push(i);continue;}
+    const candidates=typeof group==='number'?[group]:group;
+    const ring=packedRingKey(a,vStart,i);let matched=-1;
+    for(const at of candidates)if(packedRingKey(a,vStart,out[at])===ring){matched=at;break;}
+    if(matched>=0){
+      // Prefer a source-supplied color over unknown, not invented architecture.
+      if(!a.b_col[out[matched]]&&a.b_col[i])out[matched]=i;
+      continue;
+    }
+    candidates.push(out.length);groups.set(k,candidates);out.push(i);
+  }
+  return out;
+}
+
 export class BakedTiles {
   constructor(pack) {
     const a = this.a = pack.arrays, h = pack.header;
@@ -24,7 +57,7 @@ export class BakedTiles {
       this.keys[i] = llKey(ll.lat, ll.lon, a.b_h[i], a.b_minh[i]);
       get(bt, tileKey(Z, lon2tx(ll.lon, Z), lat2ty(ll.lat, Z))).push(i);
     }
-    this.bTiles = bt;
+    this.bTiles = bt;this.uniqueTiles=new Map();
     // road segments by midpoint tile
     const rt = new Map(), vs = a.r_vstart, rv = a.r_v;
     for (let p = 0; p + 1 < vs.length; p++) for (let v = vs[p]; v + 1 < vs[p + 1]; v++) {
@@ -48,7 +81,10 @@ export class BakedTiles {
     const a = this.a, key = tileKey(Z, x, y), same = Math.abs(origin.lat - this.origin.lat) < 1e-9 && Math.abs(origin.lon - this.origin.lon) < 1e-9;
     const to = same ? (px, pz) => [px, pz] : (() => { const f = new Frame(origin.lat, origin.lon); return (px, pz) => { const ll = this.frame.toLL(px, pz), q = f.toLocal(ll.lat, ll.lon); return [q.x, q.z]; }; })();
     // buildings: copy their packed records; only the anchor moves when the frame differs
-    const ids = this.bTiles.get(key) || [];
+    // Only inspect the requested tile, never stall startup to scan all NYC.
+    const rawIds=this.bTiles.get(key)??[];
+    if(!this.uniqueTiles.has(key))this.uniqueTiles.set(key,uniqueBakedSlots(a,this.vStart,this.keys,rawIds));
+    const ids=this.uniqueTiles.get(key);
     let V = 0; for (const i of ids) V += a.b_n[i];
     const b = { b_anchor: new Int32Array(ids.length * 2), b_h: new Uint16Array(ids.length), b_minh: new Uint16Array(ids.length), b_col: new Uint32Array(ids.length), b_n: new Uint8Array(ids.length), b_v: new Int16Array(V * 2) };
     let o = 0;const arch=[];
@@ -93,7 +129,7 @@ export class BakedTiles {
       x, y, z: Z, origin: { lat: origin.lat, lon: origin.lon }, baked: true,
       arrays: prepArrays({ ...b, r_class: Uint8Array.from(cls), r_flag: Uint8Array.from(flag), r_vstart: Uint32Array.from(vstart), r_v: Float32Array.from(v), ...polys('w'), ...polys('p') }).arrays,
       keys: ids.map((i) => this.keys[i]), places,pois:(nycPublicPlaces[x+'/'+y]??[]).map(p=>({...p,...f.toLocal(p.lat,p.lon)})),
-      shops: (this.shopRows[x + '/' + y] ?? []).map((r) => [...at(r[0], r[1]), r[2], r[3], r[4] || '']), statues: (this.statueRows[x + '/' + y] ?? []).map((r) => at(r[0], r[1])), stats: { buildings: ids.length, roads: cls.length },
+      shops: (this.shopRows[x + '/' + y] ?? []).map((r) => [...at(r[0], r[1]), r[2], r[3], r[4] || '']), statues: (this.statueRows[x + '/' + y] ?? []).map((r) => at(r[0], r[1])), stats: { buildings: ids.length, roads: cls.length, exactSourceDuplicates:rawIds.length-ids.length },
     };
   }
 }
