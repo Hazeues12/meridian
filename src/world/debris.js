@@ -210,8 +210,10 @@ export class Debris {
   lift(i) {
     const solid = this.ruins?.ready ? this.ruins.lift(i) : null; if (solid) { this.stats.lifted++; return this.held = solid; }
     const I = this.index, f = footprintOBB(I, i), bot = I.bot[i], top = I.top[i], h = top - bot;
+    if (!(h > 0) || ![f.cx, f.cz, f.ha, f.hb, f.ang, bot, top].every(Number.isFinite) || f.poly.length < 3 || f.poly.some(p => !p.every(Number.isFinite))) return null;
     const rgb = (this.wallRgb?.(i, h) ?? paletteColor(i, h, I.col[i])).map((c) => c / 255);
     let area = 0; const P = f.poly; for (let k = 0; k < P.length; k++) { const p = P[k], q = P[(k + 1) % P.length]; area += p[0] * q[1] - q[0] * p[1]; } area = Math.abs(area) / 2;
+    if (!(area > 0) || !Number.isFinite(area)) return null;
     const box = new Box({ p: [f.cx, bot + h / 2, f.cz], q: qaxis([0, 1, 0], -f.ang), half: [f.ha, h / 2, f.hb], mass: area * h * DENSITY, kinematic: true, data: { bid: i, whole: true, poly: P, rgb, f } });
     this.held = this._add(box, pieceGeometry(P, h / 2, rgb), i); this.stats.lifted++;
     return this.held;

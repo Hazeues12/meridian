@@ -48,7 +48,13 @@ class Chunk {
     this.R = R; this.id = uid++; this.pieces = new Set(pieces); this.fixed = !!o.fixed; this.home = o.home; this.born = R.t; this.still = 0; this.pv = [0, 0, 0]; const A = R.api, p = o.p, q = o.q ?? { x: 0, y: 0, z: 0, w: 1 };
     this.body = R.phys.createRigidBody((this.fixed ? A.RigidBodyDesc.fixed() : A.RigidBodyDesc.dynamic().setLinearDamping(0.012).setAngularDamping(0.12).setCanSleep(true)).setTranslation(...p).setRotation(q)); this.body.userData = this;
     this.skin = new THREE.Mesh(new THREE.BufferGeometry(), R.skinMat); this.inner = new THREE.Mesh(new THREE.BufferGeometry(), R.innerMat); this.mesh = new THREE.Group(); this.mesh.add(this.skin, this.inner); for (const m of this.mesh.children) { m.castShadow = m.receiveShadow = true; } R.group.add(this.mesh);
-    for (const x of this.pieces) this.collide(x); this.weigh(); R.chunks.add(this); this.sync();
+    try { for (const x of this.pieces) this.collide(x); this.weigh(); R.chunks.add(this); this.sync(); }
+    catch (error) { // A partial collider allocation must not leave a body, mesh or stale work behind.
+      R.chunks.delete(this); R.stale.delete(this); R.group.remove(this.mesh); this.skin.geometry.dispose(); this.inner.geometry.dispose();
+      try { R.phys.removeRigidBody(this.body); } catch { /* keep the original allocation error */ }
+      for (const x of this.pieces) { if (x.body === this) { x.body = null; x.col = null; } }
+      throw error;
+    }
   }
   collide(x) { x.body = this; const A = this.R.api, pts = M.hull(x.poly); let d = A.ColliderDesc.convexHull(pts); if (!d) { const s = x.poly; d = A.ColliderDesc.cuboid(...[0, 1, 2].map((k) => Math.max(0.05, (s.max[k] - s.min[k]) / 2))).setTranslation(...s.c); } x.col = this.R.phys.createCollider(d.setDensity(this.home.frame.density).setFriction(0.72).setRestitution(0.03), this.body); }
   loosen(x) { if (x.col) { this.R.phys.removeCollider(x.col, true); x.col = null; } }
@@ -107,7 +113,11 @@ export class Ruins {
     const ground = this.groundAt(f.cx, f.cz), floating = bot > ground + 3 && ![[0, 0], [f.ha * 0.6, 0], [-f.ha * 0.6, 0]].some(([u, v]) => bot <= this.groundAt(f.cx + u * Math.cos(f.ang) - v * Math.sin(f.ang), f.cz + u * Math.sin(f.ang) + v * Math.cos(f.ang)) + 3), cos = Math.cos(f.ang), sin = Math.sin(f.ang);
     const P = S.blocks({ poly: f.poly, ha: f.ha, hb: f.hb, cos, sin, h: top, skin: faces, cap: this.cap, least: h < 14 ? 4.5 : 8, roof: (u, v) => { const y = I.roofAt(i, f.cx + u * cos - v * sin, f.cz + u * sin + v * cos); return Number.isFinite(y) ? y - bot : 0; } }); if (!P.length) return null;
     const kind = S.frameOf(h), H = { i, o, t: [src.off.x, src.off.z], ang: f.ang, h, floor: h > 24 ? 3.6 : 3.1, frame: S.FRAMES[kind], kind, bars: kind !== 'brick', steel: kind === 'steel', broken: false, key: this.city.meshOf(i), at: this.t, floating, hits: 0 };
-    this.homes.set(i, H); H.main = new Chunk(this, P, { fixed: true, home: H, p: o }); H.vol = H.main.vol; H.load = S.loads(H.main.pieces, H.frame.density); this.city.veil(i); this._unnear(i); return H;
+    // Commit the replacement only after its rigid body and mesh exist.
+    H.main = new Chunk(this, P, { fixed: true, home: H, p: o });
+    try { H.vol = H.main.vol; H.load = S.loads(H.main.pieces, H.frame.density); this.city.veil(i); this._unnear(i); }
+    catch (error) { H.main.gone(); this.city.show(i); throw error; }
+    this.homes.set(i, H); return H;
   }
   _retire() { let best = null; for (const h of this.homes.values()) if (!h.broken && h.hits < 2 && this.t - h.at > 20 && (!best || h.at < best.at)) best = h; if (!best) { for (const h of this.homes.values()) if (h.broken && this.t - h.at > 25 && (!best || h.at < best.at)) best = h; } if (!best) return false; this.forget(best); return true; }
   /** Let go of a building: whole again if it was only scratched, otherwise its remains stay as scenery without weight. */
@@ -229,14 +239,35 @@ export class Ruins {
   }
   /** Take hold of a building whole: its body, free of the ground. */
   lift(i) {
-    const H = this.open(i); if (!H) return null; H.broken = true; const c = H.main, g = [...c.pieces]; for (const x of g) { c.pieces.delete(x); c.loosen(x); x.anchor = false; } const n = new Chunk(this, g, { p: [c.p.x, c.p.y, c.p.z], q: c.q, home: H }); c.gone(); n.held = true; n.body.setBodyType(this.api.RigidBodyType.KinematicVelocityBased, true); return { chunk: n, box: { get p() { return n.wc; }, get r() { return n.r; }, get m() { return n.mass; }, data: {} } };
+    let H;
+    try {
+      H = this.open(i); if (!H) return null; const c = H.main;
+      // The fixed body already owns the exact building colliders. Promote it
+      // in place: duplicating a whole compound is needless work on the grab frame.
+      c.body.setBodyType(this.api.RigidBodyType.KinematicVelocityBased, true);
+      // Match the previous dynamic body's damping when the held shell is released.
+      c.body.setLinearDamping(0.012); c.body.setAngularDamping(0.12);
+      c.fixed = false; c.held = true; H.broken = true; H.main = null; for (const x of c.pieces) x.anchor = false;
+      return { chunk: c, box: { get p() { return c.wc; }, get r() { return c.r; }, get m() { return c.mass; }, data: {} } };
+    } catch (error) {
+      this.stats.liftFallback = (this.stats.liftFallback || 0) + 1;
+      this.liftError = String(error?.message ?? error).slice(0, 180);
+      // The caller has the established simpler rigid-box lift. A failed solid
+      // promotion must not hide the original building or leave a stale home.
+      if (H && !H.broken) this.forget(H);
+      return null;
+    }
   }
   carry(h, target, dt) {
     const c = h.chunk; if (c.dead) return; c.sync(); const k = Math.min(1, dt * 6) / Math.max(dt, 1e-3), v = [0, 1, 2].map((q) => clamp((target[q] - c.wc[q]) * k, -140, 140)); c.body.setLinvel({ x: v[0], y: v[1], z: v[2] }, true); const sp = Math.hypot(...v); if (sp < 6) return; const u = v.map((x) => x / sp), hf = c.half ??= this._half(c); // swung into another building, it goes through it
-    for (const [a, b] of [[0, 0], [0.7, 0.5], [-0.7, 0.5], [0.7, -0.5], [-0.7, -0.5]]) { const p = c.world([c.c[0] + hf[0] * a, c.c[1] + hf[1] * b, c.c[2] + hf[2] * a]).map((x, q) => x + u[q] * hf[0] * 0.8), i = this.index.containsAt(...p); if (i < 0 || this.t - (this.cool.get(i) ?? -9) < 0.3) continue; this.cool.set(i, this.t); const E = 0.5 * Math.min(c.mass, 2e7) * sp * sp; this._busy = true; try { this.damage.damage(i, E / J_PER_HP, p, { fire: false, push: v }); } finally { this._busy = false; } if (this.index.alive[i]) this.tunnel(i, p, clamp(Math.cbrt(E / 1e5), 2, 6), v); this.bus?.emit('collateral', { by: 'hero', pos: p, weight: 2 }); }
+    // Neighbour probes can all hit distinct buildings in one carry frame. Keep
+    // the expensive fracture work bounded; untouched probes can be retried on
+    // the next frame, rather than starting five cascades synchronously.
+    let budget = this.low ? 1 : 2;
+    for (const [a, b] of [[0, 0], [0.7, 0.5], [-0.7, 0.5], [0.7, -0.5], [-0.7, -0.5]]) { if (budget <= 0) break; const p = c.world([c.c[0] + hf[0] * a, c.c[1] + hf[1] * b, c.c[2] + hf[2] * a]).map((x, q) => x + u[q] * hf[0] * 0.8), i = this.index.containsAt(...p); if (i < 0 || this.t - (this.cool.get(i) ?? -9) < 0.3) continue; budget--; this.cool.set(i, this.t); const E = 0.5 * Math.min(c.mass, 2e7) * sp * sp; this._busy = true; try { this.damage.damage(i, E / J_PER_HP, p, { fire: false, push: v }); } finally { this._busy = false; } if (this.index.alive[i]) this.tunnel(i, p, clamp(Math.cbrt(E / 1e5), 2, 6), v); this.bus?.emit('collateral', { by: 'hero', pos: p, weight: 2 }); }
   }
   release(h, vel) { const c = h.chunk; if (c.dead) return; c.held = false; c.body.setBodyType(this.api.RigidBodyType.Dynamic, true); c.body.setLinvel({ x: vel[0], y: vel[1], z: vel[2] }, true); c.body.setAngvel({ x: rnd(-0.2, 0.2), y: rnd(-0.2, 0.2), z: rnd(-0.2, 0.2) }, true); c.pv = [...vel]; c.born = this.t; }
-  report() { return { ready: this.ready, failed: this.failed, homes: this.homes.size, chunks: this.chunks.size, awake: this.awake, ...this.stats }; }
+  report() { return { ready: this.ready, failed: this.failed, liftError: this.liftError, homes: this.homes.size, chunks: this.chunks.size, awake: this.awake, ...this.stats }; }
 }
 
 /** The line heat vision draws on walls and ground: white-hot, then red, then a burn that stays a while. */
