@@ -97,10 +97,10 @@ function putTile(ctx, bmp, from, z, t, B, frame, x0, z0, k, comp) {
   const d = [(p.x - x0) * k, (p.z - z0) * k, (q.x - p.x) * k + 0.6, (q.z - p.z) * k + 0.6], f = 2 ** (z - from.z), w = bmp.width / f, src = [(t.x - from.x * f) * w, (t.y - from.y * f) * w, w, w]; // 0.6: no hairline between tiles
   ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bmp, ...src, ...d); if (comp) { ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = comp; ctx.drawImage(bmp, ...src, ...d); } ctx.restore();
 }
-const pics = new Map(); // decoded packed pictures
+const PICS = /iPhone|iPad|Android|Mobile/.test(self.navigator?.userAgent ?? '') ? 12 : 40, pics = new Map(); // decoded packed pictures, about a megabyte each
 async function localPic(kind, z, x, y, base) {
   const t = await best(kind, z, x, y, base); if (!t) return null; const key = kind + t.z + '/' + t.x + '/' + t.y; let p = pics.get(key);
-  if (!p) { p = createImageBitmap(new Blob([t.bytes], { type: 'image/webp' })); pics.set(key, p); if (pics.size > 40) { const k = pics.keys().next().value; pics.get(k).then((b) => b.close?.(), () => {}); pics.delete(k); } }
+  if (!p) { p = createImageBitmap(new Blob([t.bytes], { type: 'image/webp' })); pics.set(key, p); if (pics.size > PICS) { const k = pics.keys().next().value; pics.get(k).then((b) => b.close?.(), () => {}); pics.delete(k); } }
   return { bmp: await p, from: t };
 }
 /** The packed satellite picture. Where a patch is finer than the packed picture, the nearest coarser one is stretched. */

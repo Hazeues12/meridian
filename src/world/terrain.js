@@ -142,6 +142,13 @@ export class Terrain {
 
   setFrame(frame) { this.frame = frame; this.clear();this.drapeInflight=0;this.drape?.recenter?.();this.previewDrape?.recenter?.();this.previewJobs.clear();this.previewKeys.clear(); this.coast?.setFrame(frame); }
   /** Paint every ground image again (after switching aerial photos on or off). The old image stays until the new one is ready. */
+  /** Once a ground picture is on the graphics chip, the unpacked copy (a megabyte or four each, over a hundred on a phone) is let go. The minimap keeps a small one. */
+  _letGo(d, key) {
+    const big = (t, k) => { if (!t) return; t.onUpdate = () => { t.onUpdate = null; const b = d[k], now = this.drapes.get(key), all = now && now !== d && now[k] === b ? [d, now] : [d]; /* a repaint under way carries the same picture */ if (!b?.close) return; let small = null; if (k === 'bitmap') { const lv = +key[0], n = lv === 0 ? 96 : lv === 1 ? 256 : 0; if (n && typeof document !== 'undefined') { const c = Object.assign(document.createElement('canvas'), { width: n, height: n }); c.getContext('2d').drawImage(b, 0, 0, n, n); small = c; } } for (const o of all) { o[k] = small; o.sent = true; } b.close(); }; };
+    big(d.tex, 'bitmap'); big(d.glow, 'glowBitmap');
+  }
+  /** After the graphics chip lost everything: pictures whose copy is gone must be painted again. */
+  contextRestored() { for (const [key, d] of [...this.drapes]) if (d.sent) { this._dropDrape(key); const c = this.chunks.get(key); if (c) c.material = this.material; } }
   repaintDrapes() { for (const d of this.drapes.values()) if (!d.loading) d.retryAt = 1; }
   clear() {
     for (const m of this.chunks.values()) { this.group.remove(m); m.geometry.dispose(); }
@@ -176,14 +183,14 @@ export class Terrain {
   }
   _applyPreview(key,res,job=null){
     const d=this.drapes.get(key);
-    if(!this.chunks.has(key)||job&&d!==job||!job&&d?.bitmap&&!d.previewLoaded){
+    if(!this.chunks.has(key)||job&&d!==job||!job&&(d?.bitmap||d?.sent)&&!d.previewLoaded){
       res.bitmap?.close?.();res.glow?.close?.();return;
     }
     const target=d??{};
     target.tex?.dispose();target.mat?.dispose();target.bitmap?.close?.();target.glow?.dispose();target.glowBitmap?.close?.();
     const tex=new THREE.Texture(res.bitmap);tex.flipY=false;tex.colorSpace=THREE.SRGBColorSpace;tex.needsUpdate=true;
     const mat=this._withSea(drapeMaterial(tex));
-    Object.assign(target,{tex,mat,bitmap:res.bitmap,glow:null,glowBitmap:null,aerial:res.aerial??'none',previewLoaded:true,retryAt:1});
+    Object.assign(target,{tex,mat,bitmap:res.bitmap,glow:null,glowBitmap:null,aerial:res.aerial??'none',previewLoaded:true,retryAt:1,sent:false});this._letGo(target,key);
     this.drapes.set(key,target);this.chunks.get(key).material=mat;
     this.stats.previews=(this.stats.previews??0)+1;
   }
@@ -193,7 +200,7 @@ export class Terrain {
     for(const w of todo){
       if(this.previewJobs.size>=(this.stabilityTier>=2?1:2))break;
       const L=LEVELS[w.k],key=`${w.k}:${w.ix}:${w.iz}`,d=this.drapes.get(key);
-      if(!this.chunks.has(key)||this.previewJobs.has(key)||d?.bitmap&&!d.previewLoaded||d?.aerial==='ok'||d?.vectorPreview)continue;
+      if(!this.chunks.has(key)||this.previewJobs.has(key)||(d?.bitmap||d?.sent)&&!d.previewLoaded||d?.aerial==='ok'||d?.vectorPreview)continue;
       const recs=this.localMap(w.ix*L.size,w.iz*L.size,L.size);
       if(!recs.length)continue;
       const stamp=recs.map(r=>r.key+':'+r.tile.arrays.r_v.length).sort().join('|');
@@ -234,7 +241,7 @@ export class Terrain {
           let glow = null; if (res.glow) { glow = new THREE.Texture(res.glow); glow.flipY = false; glow.colorSpace = THREE.SRGBColorSpace; glow.anisotropy = 4; glow.needsUpdate = true; }
           const bare = drapeMaterial(tex, glow); if (glow && res.sea) bare.userData.seaMask = true; const mat = this._withSea(bare);
           this._dropDrape(key);
-          this.drapes.set(key, { tex, glow, mat, bitmap: res.bitmap, glowBitmap: res.glow, places: res.places,aerial:res.aerial, water: res.water, canopy: res.canopy ? { ...res.canopy, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size } : job.canopy, retryAt: res.partial ? Date.now()+45000 : 0 }); this.chunks.get(key).material = mat; this.stats.drapes++; if (res.canopy) this.canopyVersion = (this.canopyVersion ?? 0) + 1;
+          this.drapes.set(key, { tex, glow, mat, bitmap: res.bitmap, glowBitmap: res.glow, places: res.places,aerial:res.aerial, water: res.water, canopy: res.canopy ? { ...res.canopy, x0: w.ix * L.size, z0: w.iz * L.size, S: L.size } : job.canopy, retryAt: res.partial ? Date.now()+45000 : 0 }); this._letGo(this.drapes.get(key), key); this.chunks.get(key).material = mat; this.stats.drapes++; if (res.canopy) this.canopyVersion = (this.canopyVersion ?? 0) + 1;
         })
         .catch(() => { if (this.drapes.get(key)===job && this.chunks.has(key)) { const {loading,...kept}=job;this.drapes.set(key,{...kept,retryAt:Date.now()+(PC_FAST?12000:45000)});this.stats.drapeFailed++; } })
         .finally(() => { if(this.frame===frame)this.drapeInflight--; });

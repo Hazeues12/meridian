@@ -783,6 +783,7 @@ export class City {
   update(hx, hz, budgetMs = 6) {
     if (!this.active) return 0;
     if (this.leaving?.length) this._leave();
+    if (this.tooHigh) { for (const rec of this.recs.values()) { rec.task = null; if (rec.cell) { this._dropCell(rec); this.onHiddenCell?.(rec); break; } } return 0; } // one block a frame; they are built again on the way down
     budgetMs = slice(budgetMs, 1.5); const t0 = performance.now(); if (this.roofJob) this._roofQueue(hx, hz);
     const work = [];
     for (const rec of this.recs.values()) {

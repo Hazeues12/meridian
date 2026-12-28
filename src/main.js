@@ -899,7 +899,7 @@ export class Game {
     fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
     const aerialHeight=fs.y-this.env.groundAt(fs.x,fs.z);
     this.ascentLoad=ascentLoad(this.ascentLoad,aerialHeight,fs.vy||0,this.stream.inflight>0||this.terrain.queue.length>8||this.city.stats.cells<this.city.recs.size);
-    this.stream.ascentLoad=this.city.ascentLoad=this.terrain.ascentLoad=this.farCity.ascentLoad=this.ascentLoad;
+    this.city.tooHigh=aerialHeight>(this.city.tooHigh?13000:17000);this.stream.ascentLoad=this.city.ascentLoad=this.terrain.ascentLoad=this.farCity.ascentLoad=this.ascentLoad;
     this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.uniforms.uSunV.value.copy(this.sky.sunDir).transformDirection(this.camera.matrixWorldInverse); this.fx.uniforms.uLight.value = 1 - 0.78 * this.sky.uniforms.uNight.value; this.fx.update(dt); this.blasts.update(dt, this.sky.uniforms.uNight.value); this.ny.update(dt, fs.x, fs.z); this.scans.ease(this.stability?.tier ?? 0); if (!this.scans.failed && !this.scans.busy && this.stability?.tier !== 2 && !this.ascentLoad) this.scans.load(this.gfx.level === 2 ? 1024 : 512); this.sidewalks.update(dt, fs.x, fs.z, fs.y - this.terrain.groundAt(fs.x, fs.z)); this.groundShade.update(dt); this.cityShade.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vy, fs.vz)); if (!this.skipRender || this.drawGrass) this.grass.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vz)); this.gfx.speed = this.space?.active ? 0 : Math.hypot(fs.vx, fs.vy, fs.vz); this.bolts.update(dt);
     this.city.xray.value.set(fs.x, fs.y, fs.z, this.powers.xray ? 70 : 0);
     if (this.powers.xray) { // people still in danger inside emergency buildings show red
@@ -1359,7 +1359,7 @@ export class Game {
       banner('Graphics reset detected. Simulation paused. '+(saved?'Progress saved. ':'Last autosave kept. ')+'Waiting for recovery, or reload in recovery mode.',{reload:true});
     });
     this.canvas.addEventListener('webglcontextrestored', () => {
-      this._contextLost=false;this._last=performance.now();if(this.stability){this.stability.enabled=true;this.stability.tier=2;this._applyStability();}
+      this._contextLost=false;this._last=performance.now();this.terrain.contextRestored();if(this.stability){this.stability.enabled=true;this.stability.tier=2;this._applyStability();}
       document.getElementById('mbanner')?.remove();
       this.crashWatch?.recover('webgl-context-lost');
       this.ui?.toast('Graphics recovered. Recovery mode is active.',5);

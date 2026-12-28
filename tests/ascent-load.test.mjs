@@ -18,9 +18,9 @@ test('startup climb gates immediately at altitude and restores normal detail on 
  assert.equal(ascentLoad(false,0,60,true),false);
  assert.equal(ascentLoad(false,100,40,true),true);
  assert.equal(ascentLoad(false,100,40,false),false);
- assert.equal(ascentLoad(true,150,-40,true),true);
- assert.equal(ascentLoad(true,120,-40,true),false);
- assert.equal(ascentLoad(false,600,0,false),true);
+ assert.equal(ascentLoad(true,2000,40,false),true);
+ assert.equal(ascentLoad(true,2000,5,true),false);
+ assert.equal(ascentLoad(false,900,0,true),false,'cruising high up still loads roofs and detail');
  assert.equal(ascentLoad(true,NaN,0,true),false);
 });
 test('real baked Manhattan ascent admits one mapped base tile at a time; suppresses optional jobs, resumes and preserves slots',async()=>{
