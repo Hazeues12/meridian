@@ -69,3 +69,24 @@ test('carry collision work is bounded at each update and probes not handled yet 
     assert.equal(hits.length,low?2:3);assert.equal(new Set(hits).size,hits.length);
   }
 });
+
+test('failed ground-probe allocation preserves old physical ground and leaks no rigid bodies',async()=>{
+ const F=await fixture(); const {r,index}=F;try{
+   const held=r.lift(0);index.kill(0);r.release(held,[4,0,0]);r._around();assert.ok(r.field);
+   const ground=r.field,origBodies=r.phys.bodies.len(),origColliders=r.phys.colliders.len();
+   const c=held.chunk;c.body.setTranslation({x:2000,y:15,z:0},true);c.sync();
+   const cc=r.phys.createCollider.bind(r.phys);r.phys.createCollider=()=>{throw Error('probe memory exhausted')};
+   assert.doesNotThrow(()=>r._around());assert.strictEqual(r.field,ground);assert.equal(r.phys.bodies.len(),origBodies);assert.equal(r.phys.colliders.len(),origColliders);assert.equal(r.report().probeFailed,1);assert.equal(r._probeT,1);
+   r.phys.createCollider=cc;r._around();assert.notStrictEqual(r.field,ground);assert.equal(r.phys.bodies.len(),origBodies);assert.equal(r.phys.colliders.len(),origColliders);
+ }finally{F.dispose()}
+});
+test('failed nearby building collider allocation is rolled back and retried without leaking',async()=>{
+ const F=await fixture(); const {r,index}=F;try{
+   const old= r.open(0),c=old.main;const held=r.lift(0);r.release(held,[4,0,0]);
+   // The still standing fixture is a neighbour of the moving chunk; simulate a loaded adjacent slot by removing the home key.
+   r.homes.delete(0);index.alive[0]=1;r._around();assert.ok(r.near.has(0));const bodies=r.phys.bodies.len(),colliders=r.phys.colliders.len();
+   r._unnear(0);const baseBodies=r.phys.bodies.len(),baseColliders=r.phys.colliders.len();const cc=r.phys.createCollider.bind(r.phys);let n=0;r.phys.createCollider=(...a)=>{const col=cc(...a);if(++n===1)throw Error('neighbour memory exhausted');return col};
+   assert.doesNotThrow(()=>r._around());assert.equal(r.near.has(0),false);assert.equal(r.phys.bodies.len(),baseBodies);assert.equal(r.phys.colliders.len(),baseColliders);assert.equal(n,1);assert.equal(r.report().probeFailed,1);
+   r.phys.createCollider=cc;r._around();assert.ok(r.near.has(0));assert.equal(r.phys.bodies.len(),bodies);assert.equal(r.phys.colliders.len(),colliders);
+ }finally{F.dispose()}
+});

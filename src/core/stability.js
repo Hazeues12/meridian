@@ -13,7 +13,7 @@ export const PHONE_LEVELS=[
 ];
 export const PHONE_RATIO=1.75,PHONE_LEAST=1.1; // pixels drawn for each css pixel: wanted, and the least ever
 export class StabilityBudget{
- constructor({enabled=true,low=false,recovery=false,phone=false}={}){this.phone=phone;this.age=0;this.enabled=enabled;this.floor=low?1:0;this.tier=recovery?2:this.floor;this.bad=0;this.good=0;this.frames=0;}
+ constructor({enabled=true,low=false,recovery=false,phone=false}={}){this.phone=phone;this.age=0;this.enabled=enabled;this.floor=low?1:0;this.tier=recovery?2:this.floor;this.bad=0;this.good=0;this.frames=0;this.severe=0;}
  frame(ms,active=true,settled=false){
   if(this.phone)return this._phone(ms,active);
   if(!this.enabled||!active||!Number.isFinite(ms)||ms<=0){this.bad=this.good=this.frames=0;return false;}
@@ -27,8 +27,12 @@ export class StabilityBudget{
 }
 StabilityBudget.prototype._phone=function(ms,active){
  // A phone judges itself on recent play: the first half minute is all loading, and one busy moment must not cost the rest of the evening.
- if(!this.enabled||!active||!Number.isFinite(ms)||ms<=0)return false;
+ if(!this.enabled||!active||!Number.isFinite(ms)||ms<=0){this.severe=0;return false;}
  const sample=Math.min(ms,400);this.age+=sample;
+ // A repeated multi-second freeze isn't ordinary loading stutter. Bypass
+ // the initial grace period only after three severe stalls, then recover normally.
+ if(ms>=750)this.severe++;else if(ms<70)this.severe=Math.max(0,this.severe-1);
+ if(this.tier<2&&this.severe>=3){this.tier++;this.bad=this.good=this.frames=this.severe=0;return true;}
  if(ms>70){this.bad+=sample;this.frames++;this.good=Math.max(0,this.good-sample*3);}
  else{this.bad=Math.max(0,this.bad-sample*2);if(!this.bad)this.frames=0;if(ms<38)this.good+=sample;}
  if(this.tier<2&&this.age>30000&&this.bad>=3000&&this.frames>=8){this.tier++;this.bad=this.good=this.frames=0;return true;}

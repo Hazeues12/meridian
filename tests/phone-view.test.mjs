@@ -40,3 +40,11 @@ test('parks and sand are told apart on the ground map', () => {
   const sq = (x) => [x, 0, x + 10, 0, x + 10, 10, x, 10], a = { p_poly: [0, 1, 2], p_ring: [0, 4, 8], p_v: Float32Array.from([...sq(0), ...sq(50)]), p_cls: [3, 0] };
   assert.equal(sandRings(a, -5, -5, 90, 90).length, 1); assert.equal(sandRings(a, -5, -5, 90, 90, true)[0][0][0], 50);
 });
+test('repeated severe phone freezes enter recovery even in initial loading grace period', () => {
+  const b=new StabilityBudget({phone:true,low:true});
+  for(let i=0;i<3;i++)b.frame(2500,false,false);assert.equal(b.tier,1);
+  b.frame(2000,true,false);b.frame(16,true,false);assert.equal(b.tier,1,'one slow load is not enough');
+  b.frame(1000,true,false);b.frame(1200,true,false);assert.equal(b.tier,1);
+  assert.ok(b.frame(1200,true,false));assert.equal(b.tier,2);assert.ok(b.age<30000);
+  for(let i=0;i<700;i++)b.frame(16,true,false);assert.equal(b.tier,1);
+});
