@@ -542,7 +542,7 @@ export class City {
     this.falling = this.falling.filter((f) => { const own = f.i >= r.blk.start && f.i < r.blk.start + r.blk.n; if (own && f.mesh) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); } return !own; });
     this._dropCell(r); r.task = null; this.recs.delete(key);
   }
-  clear() { this.meshWorker?.reset();for (const f of this.falling) if (f.mesh) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); } this.falling = []; for (const i of [...this.rubble.keys()]) this._dropRubble(i); for (const i of [...this.interiors.keys()]) this._dropInterior(i); for (const k of [...this.recs.keys()]) this.removeTile(k); for (const v of this.holes.value) v.set(0, 0, 0, 0); this.holeN = 0;this.holeCount.value=0; }
+  clear() { this._leave(true); this.meshWorker?.reset();for (const f of this.falling) if (f.mesh) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); } this.falling = []; for (const i of [...this.rubble.keys()]) this._dropRubble(i); for (const i of [...this.interiors.keys()]) this._dropInterior(i); for (const k of [...this.recs.keys()]) this.removeTile(k); for (const v of this.holes.value) v.set(0, 0, 0, 0); this.holeN = 0;this.holeCount.value=0; }
   /** Give building i real floors (one slab per 3.4 m storey), so breaking in means flying between storeys, not into an empty shell. */
   showInterior(i) {
     const I = this.index;
@@ -624,7 +624,7 @@ export class City {
     preview=preview&&this.stats.cells===0;
     const { cx, cz, x0, z0, x1, z1, r } = rec.b, a = rec.tile.arrays, I = this.index;
     const all = []; for (let i = rec.blk.start; i < rec.blk.start + rec.blk.n; i++) if (I.valid[i]) all.push(i);
-    const ids = detail === 0 ? all : all.filter((i) => { const b = 4 * i; return I.top[i] - I.bot[i] >= 36 || (I.bb[b + 2] - I.bb[b]) * (I.bb[b + 3] - I.bb[b + 1]) >= 1500; });
+    const ids = detail === 0 || rec.key.endsWith(':est') ? all /* estimated homes have no stand-ins (world/suburbs.js) */ : all.filter((i) => { const b = 4 * i; return I.top[i] - I.bot[i] >= 36 || (I.bb[b + 2] - I.bb[b]) * (I.bb[b + 3] - I.bb[b + 1]) >= 1500; });
     const parts = [], districts = photoDistrictsForTile(this.frame, rec.b);
     if(preview)ids.sort((i,j)=>{const a=4*i,b=4*j;return Math.hypot((I.bb[a]+I.bb[a+2])*.5-hx,(I.bb[a+1]+I.bb[a+3])*.5-hz)-Math.hypot((I.bb[b]+I.bb[b+2])*.5-hx,(I.bb[b+1]+I.bb[b+3])*.5-hz)});
     const mk = (geo, mat, indexed,group) => {
@@ -753,6 +753,8 @@ export class City {
   /** The roof photo already loaded over a spot: extra-detail cells share their parent's. */
   roofOver(x, z) { for (const r of this.recs.values()) { const c = r.cell, b = r.b; if (c?.roof && x >= b.x0 && x < b.x1 && z >= b.z0 && z < b.z1) return c.roof; } return null; }
 
+  /** Take away blocks that were only waiting for their stand-ins. */
+  _leave(all = false) { for (let k = (this.leaving?.length ?? 0) - 1; k >= 0; k--) { const L = this.leaving[k], age = performance.now() - L.at; if (all || age > 4000 || age > 120 && !this.standIns?.(L.b)) { this.leaving.splice(k, 1); this._dropCell(L); } } }
   _dropCell(rec) {
     if (rec.heldRoof) { rec.heldRoof.tex.dispose(); rec.heldRoof.tex.image?.close?.(); rec.heldRoof = null; }
     const c = rec.cell; if (!c) return;
@@ -769,8 +771,8 @@ export class City {
   _publishCell(rec,cell){
     if(rec.cell===cell)return;
     const old=rec.cell,keep=old?.roofTex?{tex:old.roofTex,roof:old.roof,fade:old.roofFade,far:old.roofFar}:rec.heldRoof;if(old)old.roofTex=null;rec.heldRoof=null; // a rebuilt block keeps its roof photo: no second download, no flash of guessed roofs
-    this._dropCell(rec);rec.cell=cell;if(keep){if(cell.bMesh)this._putRoof(cell,keep);else rec.heldRoof=keep;}this.group.add(cell.group);
-    this.stats.cells++;this.renderVersion++;this.onVisibleCell?.(rec);
+    const first=!old||old.preview||old.detail!==cell.detail;if(old?.detail===0&&cell.detail===1&&old.bMesh&&this.standIns){for(const o of old.group.children)o.visible=o===old.bMesh;(this.leaving??=[]).push({cell:old,b:rec.b,at:performance.now()});rec.cell=null;}else this._dropCell(rec); /* the small houses stay until their stand-ins are up */rec.cell=cell;if(keep){if(cell.bMesh)this._putRoof(cell,keep);else rec.heldRoof=keep;}this.group.add(cell.group);
+    this.stats.cells++;this.renderVersion++;this.onVisibleCell?.(rec,first);
     for(const id of cell.slot?cell.slot.keys():[])if(!this.index.alive[id]){
       this._hideIn(cell,id);
       if(!rec.quiet?.has(id)&&!this.falling.some(f=>f.i===id))this.addRubble(id);
@@ -779,11 +781,12 @@ export class City {
   /** Build or refresh cells around (hx,hz) within the time budget. Returns the number of cells still being built. */
   update(hx, hz, budgetMs = 6) {
     if (!this.active) return 0;
+    if (this.leaving?.length) this._leave();
     budgetMs = slice(budgetMs, 1.5); const t0 = performance.now(); if (this.roofJob) this._roofQueue(hx, hz);
     const work = [];
     for (const rec of this.recs.values()) {
       const d = Math.hypot(rec.b.cx - hx, rec.b.cz - hz) - rec.b.r * 0.5;
-      if (d > (this.farRadius??FAR) + (this.stabilityTier?400:1500)) { if (rec.cell) this._dropCell(rec); rec.task = null; continue; }
+      if (d > (this.farRadius??FAR) + (this.stabilityTier?400:1500)) { if (rec.cell) { this._dropCell(rec); this.onHiddenCell?.(rec); } rec.task = null; continue; }
       if (d > (this.farRadius??FAR)) continue;
       const near=this.nearRadius??NEAR, inside=this.stabilityTier&&hx>=rec.b.x0-100&&hx<=rec.b.x1+100&&hz>=rec.b.z0-100&&hz<=rec.b.z1+100;
       let detail = inside||d<near ? 0 : 1;
@@ -842,6 +845,7 @@ export class City {
     idx.array.fill(0, s, s + n); idx.needsUpdate = true;
   }
   /** The mesh a building is drawn in (it changes when its block is rebuilt), and hiding only the picture of it: the building itself stays. */
+  shows(i) { const c = this._recOf(i)?.cell; return !!c?.bMesh && !!c.slot?.has(i); }
   meshOf(i) { return this._recOf(i)?.cell?.bMesh ?? null; }
   veil(i) { const c = this._recOf(i)?.cell; if (c) this._hideIn(c, i); }
   /** A copy of the triangles building i is drawn with, or null while it has none. */

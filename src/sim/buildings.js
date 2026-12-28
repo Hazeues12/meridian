@@ -174,11 +174,12 @@ export class BuildingIndex {
   }
 
   /** Index of an alive building whose volume contains the point, or -1. */
-  containsAt(x, y, z) {
+  /** any: also find a building that has been destroyed. */
+  containsAt(x, y, z, any = false) {
     const l = this._cellList(x, z);
     if (!l) return -1;
     for (const i of l) {
-      if (!this.alive[i] || y > this.top[i] || y < this.bot[i]) continue;
+      if (!this.alive[i] && !any || y > this.top[i] || y < this.bot[i]) continue;
       const b = 4 * i;
       if (x < this.bb[b] || x > this.bb[b + 2] || z < this.bb[b + 1] || z > this.bb[b + 3]) continue;
       if (y<=this.roofAt(i,x,z)&&this._pip(i, x, z)) return i;

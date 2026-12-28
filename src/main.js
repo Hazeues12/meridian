@@ -241,7 +241,7 @@ export class Game {
     const groundAt = (x, z) => this.terrain.groundAt(x, z);
     groundAt.geo=(x,z)=>{const {lat,lon}=this.frame.toLL(x,z);return {lon,route:miamiCauseway(lat,lon)};};
     this.buildings = new BuildingIndex();
-    this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight, this.water); this.city.onVisibleCell=()=>this.farCity?.nearChanged();this.city.frame = this.frame; // local materials use geographic positions
+    this.city = new City(this.scene, this.buildings, groundAt, this.sky.uniforms.uNight, this.water); this.city.onVisibleCell=(rec,first)=>{this.farCity?.nearChanged();if(first)this.suburbs?.changed(rec.b);};this.city.standIns=(b)=>this.suburbs?.pending(b);this.city.onHiddenCell=(rec)=>{this.farCity?.nearChanged();this.suburbs?.changed(rec.b);}; /* stand-ins leave when the real block is drawn, and return when it goes */this.city.frame = this.frame; // local materials use geographic positions
     this.dusable=new DuSableDetail(this.scene,this.sky.uniforms.uNight);
     this.riverwalk=new ChicagoRiverwalk(this.scene);
     this.streetKit=new StreetKit(this.scene,this.sky.uniforms.uNight,{lowPower:LOW_POWER});
@@ -343,6 +343,7 @@ export class Game {
         const t = (kg) => (kg >= 1e6 ? `${Math.round(kg / 1e6).toLocaleString()},000 tonnes` : `${Math.round(kg / 1000).toLocaleString()} tonnes`);
         if (mass > limit) { this.ui?.toast(`Too heavy: about ${t(mass)}. You can lift ${t(limit)} right now.`, 3); return null; }
         const piece = this.debris.lift(i);
+        if (!piece) { this.ui?.toast('Couldn’t safely lift that building. Try another one.', 3); return null; }
         this.buildings.kill(i); this.city.hide(i); this.city._dropInterior(i);
         const key = this.stream.keyOf(i)??this.japan?.keyOf(i), d = this.state.world.destroyed || (this.state.world.destroyed = []); if (key != null && !d.includes(key)) d.push(key);
         this.fx.emit('dust', [piece.box.p[0], this.buildings.bot[i] + 2, piece.box.p[2]], 50, [0, 4, 0], Math.max(10, piece.box.r * 0.6));

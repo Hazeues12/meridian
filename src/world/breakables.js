@@ -1,7 +1,7 @@
 import { until as till } from '../core/allowance.js';
 import * as THREE from 'three';
 import { VARIANTS, treeParts, barkMaterial,leafCards } from './tree-kit.js';
-import { flora, blossom, seedOf } from '../data/flora.js';
+import { flora, blossom } from '../data/flora.js'; import { PlantGrid, spot, pointKey, treeHeight, crownHeight } from './plant-grid.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RigidWorld, qaxis, qrot } from '../sim/rigid.js';
 import { PLANT, foliageContact, plantHit, shockAt, vehicleWeight } from '../sim/breakables.js';
@@ -10,8 +10,7 @@ import { photoStreetTrees } from '../data/photo-street-trees.js';
 import { sceneryRoadClear, buildingClearForTree, sceneryMapKey } from './scenery-clearance.js';
 
 const clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
-let SEED=0; // set from the place on Earth, so two cities never grow the same row of trees
-const hash=(x,z,k=0)=>{const n=Math.sin(x*127.1+z*311.7+(k+SEED)*72.9)*43758.5453;return n-Math.floor(n);};
+const hash=(x,z,k=0)=>{const n=Math.sin(x*127.1+z*311.7+k*72.9)*43758.5453;return n-Math.floor(n);};
 const unit=new THREE.Vector3(0,1,0);
 export const BREAK_YARD={lat:40.77597,lon:-73.97267};
 function inside(x,z,v,a,b){
@@ -74,7 +73,7 @@ export function botany(kind,variant=0){
  return [merge(wood),crown];
 }
 
-import { COVER_TREES } from './forest.js';
+import { COVER_TREES, TREE_STEP } from './forest.js';
 import { treeChance, plantCrown } from '../data/canopy.js';
 export class Breakables{
  constructor(game,low){
@@ -109,8 +108,9 @@ export class Breakables{
  }
  clearParts(){for(const p of this.parts)this._drop(p);this.parts.length=0;this.world.acc=0;}
  _drop(p){this.root.remove(p.mesh);this.world.remove(p.b);for(const m of p.owned||[])m.dispose();}
- _plant(id,x,z,kind,h){
-  const p=this.damage.get(id)||{id,x,z,kind,h,y:0,kx:0,kz:0,dx:0,dz:0,vx:0,vz:0};
+ /** v: the tree's own number, 0 to 1. The woods seen from afar draw it with the same one. */
+ _plant(id,x,z,kind,h,v=spot(...pointKey(this.g.frame,x,z),4)){
+  const p=this.damage.get(id)||{id,x,z,kind,h,v,y:0,kx:0,kz:0,dx:0,dz:0,vx:0,vz:0};
   p.y=this.g.terrain.surfaceAt(x,z);return p;
  }
  /** Choosing the trees around the hero is a few thousand small questions. Answers are remembered while the map stays as it is, and the work is
@@ -124,16 +124,16 @@ export class Breakables{
  }
  *_choose(fs,lat){
   const lon=this.g.state.hero.lon;
-  SEED=seedOf(this.g.frame);
+  const frame=this.g.frame;
   const x0=Math.round(fs.x/28),z0=Math.round(fs.z/28),near=this.g.stream.near(fs.x,fs.z,180);this.around=near;
   const map=sceneryMapKey(near)+':'+(this.g.town?.street.version??0)+':'+(this.g.suburbs?.cover.version??0)+':'+(this.g.terrain.canopyVersion??0)+':'+(this.g.ny?.version??0)+':'+(this.g.sidewalks?.version??0),signature=x0+':'+z0+':'+map;
   if(signature===this.center)return;this.center=signature;let tick=0;
-  if(this.fitFor!==map+SEED){this.fitFor=map+SEED;this.fit=new Map();}const fit=this.fit,once=(id,f)=>{let v=fit.get(id);if(v===undefined)fit.set(id,v=f()??null);return v;};
+  if(this.fitFor!==map||this.fitIn!==frame){this.fitFor=map;this.fitIn=frame;this.fit=new Map();}const fit=this.fit,once=(id,f)=>{let v=fit.get(id);if(v===undefined)fit.set(id,v=f()??null);return v;};
   const data=near.map(q=>({a:q.tile.arrays,b:q.b,p:polys(q.tile.arrays)})),out=[];
-  const step=this.low?12:10, reach=this.low?110:150, count=this.low?215:390;
-  const ox=Math.round(fs.x/step),oz=Math.round(fs.z/step),n=Math.ceil(reach/step);
-  for(let j=oz-n;j<=oz+n;j++)for(let i=ox-n;i<=ox+n;i++){
-   const x=(i+(hash(i,j,1)-.5)*.82)*step,z=(j+(hash(i,j,2)-.5)*.82)*step,r=hash(i,j,3);
+  const step=TREE_STEP[this.low?1:0], reach=this.low?110:150, count=this.low?215:390;
+  const grid=new PlantGrid(frame,step),oz=grid.row(fs.z),n=Math.ceil(reach/step)+1;
+  for(let j=oz-n;j<=oz+n;j++)for(let i=grid.col(fs.x,j)-n,e=i+2*n;i<=e;i++){
+   const [x,z]=grid.at(i,j),r=spot(i,j,3);
    if(Math.hypot(x-fs.x,z-fs.z)>reach||this.yard&&Math.hypot(x-this.yard.x,z-this.yard.z)<33)continue;
    if(++tick%24===0)yield;
    const got=once(i+','+j,()=>{
@@ -144,35 +144,35 @@ export class Breakables{
     const c=this.g.suburbs?.cover.at(x,z)??-1,chance=COVER_TREES[c]??0;if(r<chance)p={kind:c===1||c===8?2:1};
    }
    const seen=this.g.terrain.canopyAt?.(x,z)??-1; // an aerial photo shows which spots really have a tree: those are planted below, one per crown
-   if(!p||r>(p.kind===2?.93:p.kind===0?.48:.34)||seen>=0&&!(p.kind===2&&seen<.2)&&hash(i,j,6)>=.25)return null;
+   if(!p||r>(p.kind===2?.93:p.kind===0?.48:.34)||seen>=0&&!(p.kind===2&&seen<.2)&&spot(i,j,6)>=.25)return null;
    const y=this.g.env.groundAt(x,z);
    if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))return null;
    if(Math.max(Math.abs(this.g.env.groundAt(x+3,z)-y),Math.abs(this.g.env.groundAt(x,z+3)-y))>3)return null;
-   const r6=hash(i,j,6),kind=r6<.25?'brush':flora(lat,lon,hash(i,j,9)),h=kind==='brush'?.8+hash(i,j,5)*1.3:kind==='cactus'?2+hash(i,j,5)*4:4.5+hash(i,j,5)*(kind==='pine'||kind==='gum'||kind==='column'?9:7.8);
+   const kind=spot(i,j,6)<.25?'brush':flora(lat,lon,spot(i,j,4)),h=kind==='brush'?.8+spot(i,j,5)*1.3:treeHeight(kind,spot(i,j,5));
    const margin=kind==='brush'?Math.max(.6,h*.40):Math.max(.8,h*.075);
    if(!sceneryRoadClear(near,x,z,margin)||!buildingClearForTree(this.g.buildings,x,y,z,h,kind==='brush'))return null;
    return [kind,h];});
-   if(got)out.push(this._plant(i+','+j,x,z,got[0],got[1]));
+   if(got)out.push(this._plant(i+','+j,x,z,got[0],got[1],spot(i,j,4)));
   }
   for(const [cx,cz,size] of this.g.terrain.crownsNear?.(fs.x,fs.z,0,reach)??[]){if(out.length>=count*1.6)break;if(++tick%8===0)yield;
-   const a=Math.round(cx),b=Math.round(cz),y=this.g.terrain.surfaceAt(cx,cz);if(this.g.env.waterColumn?.(cx,cz)||this.yard&&Math.hypot(cx-this.yard.x,cz-this.yard.z)<33)continue;
-   const t=once('c'+cx+','+cz,()=>plantCrown(cx,cz,4.5+size*6.5+hash(a,b,5)*2.6,(x,z,h)=>sceneryRoadClear(near,x,z,.4)&&buildingClearForTree(this.g.buildings,x,y,z,h)));
-   if(t&&!out.some(q=>Math.hypot(q.x-t.x,q.z-t.z)<2.6))out.push(this._plant('c'+a+','+b,t.x,t.z,flora(lat,lon,hash(a,b,9),true),t.h));}
+   const [a,b]=pointKey(frame,cx,cz),y=this.g.terrain.surfaceAt(cx,cz);if(this.g.env.waterColumn?.(cx,cz)||this.yard&&Math.hypot(cx-this.yard.x,cz-this.yard.z)<33)continue;
+   const t=once('c'+cx+','+cz,()=>plantCrown(cx,cz,crownHeight(size,spot(a,b,5)),(x,z,h)=>sceneryRoadClear(near,x,z,.4)&&buildingClearForTree(this.g.buildings,x,y,z,h)));
+   if(t&&!out.some(q=>Math.hypot(q.x-t.x,q.z-t.z)<2.6))out.push(this._plant('c'+a+','+b,t.x,t.z,flora(lat,lon,spot(a,b,4),true),t.h,spot(a,b,4)));}
   // Street trees at their real mapped positions, where the city has mapped them.
   const census=this.g.ny?.treesNear(fs.x,fs.z,reach);
   if(census){ // New York counted every street tree: its place, species and trunk
    for(let k=out.length-1;k>=0;k--)if(this.g.sidewalks.offRoad(out[k].x,out[k].z)<9)out.splice(k,1);
    for(const [x0,z0,sp,cm] of census){if(out.length>=(this.low?230:440))break;if(++tick%8===0)yield;const at=this.g.sidewalks.treeSpot(x0,z0),x=at?at[0]:x0,z=at?at[1]:z0,y=this.g.terrain.surfaceAt(x,z);if(once('n'+x0+','+z0,()=>this.g.buildings.containsAt(x,y+1,z)>=0||!!this.g.env.waterColumn?.(x,z)||!sceneryRoadClear(near,x,z,.3)))continue;
-    const kind=sp===6&&this.bloom>.05?'cherry':sp===10?'pine':'broadleaf',h=Math.min(kind==='cherry'?7:17,3.6+cm*.17),p=this._plant('n'+Math.round(x0*2)+','+Math.round(z0*2),x,z,kind,h);p.sp=sp;p.pit=at?at[2]:0;out.push(p);}
+    const kind=sp===6&&this.bloom>.05?'cherry':sp===10?'pine':'broadleaf',h=Math.min(kind==='cherry'?7:17,3.6+cm*.17),p=this._plant('n'+Math.round(x0*2)+','+Math.round(z0*2),x,z,kind,h,spot(...pointKey(frame,x0,z0),4));p.sp=sp;p.pit=at?at[2]:0;out.push(p);}
   } else if(this.g.town){const real=this.g.town.street.near('trees',fs.x,fs.z,reach);
    for(const [x,z] of real){if(out.length>=(this.low?230:440))break;if(++tick%8===0)yield;const y=this.g.terrain.surfaceAt(x,z);if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))continue;
-    const r=hash(Math.round(x),Math.round(z),8);const kind=flora(lat,lon,r,true),h=5+r*5.5;
+    const [ka,kb]=pointKey(frame,x,z),r=spot(ka,kb,4);const kind=flora(lat,lon,r,true),h=5+r*5.5;
     // The trunk must stay clear of the rendered carriageway even when a
     // mapped tree point is snapped inaccurately by the source.
     if(once('s'+x+','+z,()=>!sceneryRoadClear(near,x,z,.38)||!buildingClearForTree(this.g.buildings,x,y,z,h)))continue;
     for(let k=out.length-1;k>=0;k--)if(Math.hypot(out[k].x-x,out[k].z-z)<2.8&&!out[k].id.startsWith('s'))out.splice(k,1);
     if(out.some(q=>Math.hypot(q.x-x,q.z-z)<1.4))continue;
-    out.push(this._plant('s'+Math.round(x*2)+','+Math.round(z*2),x,z,kind,h));}}
+    out.push(this._plant('s'+ka+','+kb,x,z,kind,h,r));}}
   // Verified greenery along a named tree-lined pedestrian corridor, using
   // mapped road alignment. Trees use the same sway/contact/destruction engine.
   for(const rec of near)for(const t of photoStreetTrees(rec.tile,rec.b,fs.x,fs.z,reach)){
@@ -207,7 +207,7 @@ export class Breakables{
   if(!brush){
    const len=h*.72,r=h*.047,angle=.12;
    const log=new THREE.Group(),crown=this._mesh(this.groups[kind][1].geometry,this.crowns[kind],[h*.88,h,h*.88]);
-   crown.position.y=-h*.53;crown.rotation.y=hash(p.x,p.z)*6.283;
+   crown.position.y=-h*.53;crown.rotation.y=p.v*6.283;
    log.add(this._mesh(this.wood,this.trunk,[r,len,r]),crown);
    this._piece('trunk',[p.x+x*.24,p.y+h*.53,p.z+z*.24],qaxis([z,0,-x],angle),[x*2.4,1,z*2.4],[z*1.1,0,-x*1.1],[r,len/2,r],h*h*3,log);
   }
@@ -323,7 +323,7 @@ export class Breakables{
   const v=this.temp;this.stumps.count=0;
   for(const p of this.plants){
    if(!p.broken)p.y=this.g.terrain.surfaceAt(p.x,p.z);
-   const set=this.sets[p.kind],pair=set[Math.floor(hash(p.x,p.z,3)*set.length)],[b,l]=pair,i=pair.n++;
+   const set=this.sets[p.kind],pair=set[Math.floor(p.v*97)%set.length],[b,l]=pair,i=pair.n++;
    if(i>=b.instanceMatrix.count)continue;
    const t=this.t*2.1+p.x*.43-p.z*.27,flex=PLANT[p.kind].heave;
    for(const a of ['x','z']){
@@ -332,7 +332,7 @@ export class Breakables{
     p[V]=(p[V]+((load-(p[D]||0))*19+(p[K]||0)*18)*dt)*Math.exp(-4.25*dt);
     p[D]=(p[D]||0)+p[V]*dt;p[K]=(p[K]||0)*Math.exp(-6*dt);
    }
-   const rot=hash(p.x,p.z)*6.283;
+   const own=(k)=>(p.v*(977+k*131))%1,rot=p.v*6.283;
    if(p.broken&&p.kind!=='brush'&&this.stumps.count<this.stumps.instanceMatrix.count){
     v.position.set(p.x,p.y+p.h*.075,p.z);v.rotation.set(0,rot,0);v.scale.set(p.h*.057,p.h*.15,p.h*.057);v.updateMatrix();
     this.stumps.setMatrixAt(this.stumps.count++,v.matrix);
@@ -342,8 +342,8 @@ export class Breakables{
    v.updateMatrix();b.setMatrixAt(i,v.matrix);l.setMatrixAt(i,v.matrix);
    const fade=p.kind==='broadleaf'||p.kind==='brush'||p.kind==='cherry'?clamp(season,0,1)*(1-this.bloom):0;
    const colors={palm:[.17,.43,.13],pine:[.10,.27,.14],broadleaf:[.18,.36,.12],brush:[.29,.43,.13],umbrella:[.27,.36,.13],column:[.09,.21,.11],gum:[.24,.36,.17],cactus:[.20,.36,.17],cherry:[.22+.62*this.bloom,.38+.18*this.bloom,.14+.52*this.bloom]};
-   const [r,g,blue]=colors[p.kind];const variation=.78+.39*hash(p.x,p.z,1);
-   {const gold=Math.min(1,fade*2.3)*(1-clamp((fade-.45)/.25,0,1)),bare=clamp((fade-.45)/.25,0,1);const t=hash(p.x,p.z,4),A=t<.2?[.52,.20,.05]:t<.62?[.60,.36,.06]:t<.86?[.62,.46,.10]:[.34,.36,.10],k2=gold*(.55+.45*hash(p.x,p.z,6)),m=(a,i,w)=>(a+(A[i]-a)*k2+(w-a-(A[i]-a)*k2)*bare)*variation;this.color.setRGB(m(r,0,.21),m(g,1,.17),m(blue,2,.13));}l.setColorAt(i,this.color);
+   const [r,g,blue]=colors[p.kind];const variation=.78+.39*own(1);
+   {const gold=Math.min(1,fade*2.3)*(1-clamp((fade-.45)/.25,0,1)),bare=clamp((fade-.45)/.25,0,1);const t=own(4),A=t<.2?[.52,.20,.05]:t<.62?[.60,.36,.06]:t<.86?[.62,.46,.10]:[.34,.36,.10],k2=gold*(.55+.45*own(6)),m=(a,i,w)=>(a+(A[i]-a)*k2+(w-a-(A[i]-a)*k2)*bare)*variation;this.color.setRGB(m(r,0,.21),m(g,1,.17),m(blue,2,.13));}l.setColorAt(i,this.color);
   }
   this.stumps.instanceMatrix.needsUpdate=true;
   // bare winter crowns need fewer twigs than a summer crown needs leaves

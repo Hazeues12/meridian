@@ -48,7 +48,13 @@ class Chunk {
     this.R = R; this.id = uid++; this.pieces = new Set(pieces); this.fixed = !!o.fixed; this.home = o.home; this.born = R.t; this.still = 0; this.pv = [0, 0, 0]; const A = R.api, p = o.p, q = o.q ?? { x: 0, y: 0, z: 0, w: 1 };
     this.body = R.phys.createRigidBody((this.fixed ? A.RigidBodyDesc.fixed() : A.RigidBodyDesc.dynamic().setLinearDamping(0.012).setAngularDamping(0.12).setCanSleep(true)).setTranslation(...p).setRotation(q)); this.body.userData = this;
     this.skin = new THREE.Mesh(new THREE.BufferGeometry(), this.home.mats ?? R.skinMat); this.inner = new THREE.Mesh(new THREE.BufferGeometry(), R.innerMat); this.mesh = new THREE.Group(); this.mesh.add(this.skin, this.inner); for (const m of this.mesh.children) { m.castShadow = m.receiveShadow = true; } R.group.add(this.mesh);
-    for (const x of this.pieces) this.collide(x); this.weigh(); R.chunks.add(this); this.sync();
+    try { for (const x of this.pieces) this.collide(x); this.weigh(); R.chunks.add(this); this.sync(); }
+    catch (error) { // A partial collider allocation must not leave a body, mesh or stale work behind.
+      R.chunks.delete(this); R.stale.delete(this); R.group.remove(this.mesh); this.skin.geometry.dispose(); this.inner.geometry.dispose();
+      try { R.phys.removeRigidBody(this.body); } catch { /* keep the original allocation error */ }
+      for (const x of this.pieces) { if (x.body === this) { x.body = null; x.col = null; } }
+      throw error;
+    }
   }
   collide(x) { x.body = this; const A = this.R.api, pts = M.hull(x.poly); let d = A.ColliderDesc.convexHull(pts); if (!d) { const s = x.poly; d = A.ColliderDesc.cuboid(...[0, 1, 2].map((k) => Math.max(0.05, (s.max[k] - s.min[k]) / 2))).setTranslation(...s.c); } x.col = this.R.phys.createCollider(d.setDensity(this.home.frame.density).setFriction(0.72).setRestitution(0.03), this.body); }
   loosen(x) { if (x.col) { this.R.phys.removeCollider(x.col, true); x.col = null; } }
@@ -106,7 +112,8 @@ export class Ruins {
   }
   clear() { for (const c of [...this.chunks]) c.gone(); for (const b of this.near.values()) this.phys.removeRigidBody(b.body); this.near.clear(); for (const h of new Set(this.homes.values())) if (!h.broken && this.index.valid[h.i]) h.show(); this.homes.clear(); if (this.field) { this.phys.removeRigidBody(this.field.body); this.field = null; } this.scars.clear(); this.rays.clear(); }
   /** The hurt building's body, made on the spot if it was whole. Null when this one cannot be turned into matter. */
-  open(i) {
+  open(i) { try { return this._open(i); } catch (error) { this.stats.openFailed = (this.stats.openFailed || 0) + 1; this.liftError = String(error?.message ?? error).slice(0, 180); return null; } } // out of physics memory: the building keeps standing, the game keeps running
+  _open(i) {
     let had = this.homes.get(i); if (had && had.vo !== this.index.vo[i]) { this.homes.delete(i); had = null; } /* the slot belongs to another building now */ if (had) return had.main && !had.main.dead ? had : null; const I = this.index; if (!this.ready || !I.alive[i] || !I.valid[i] || new Set(this.homes.values()).size >= this.live && !this._retire()) return null;
     const own = this.modelOf?.(i) ?? null; if (own) return this._openModel(i, own);
     const f = footprintOBB(I, i), bot = I.bot[i], h = I.top[i] - bot; if (!(h > 1.5) || !(Math.min(f.ha, f.hb) > 0.8) || Math.max(f.ha, f.hb) > 420) return null;
@@ -116,7 +123,11 @@ export class Ruins {
     const ground = this.groundAt(f.cx, f.cz), floating = bot > ground + 3 && ![[0, 0], [f.ha * 0.6, 0], [-f.ha * 0.6, 0]].some(([u, v]) => bot <= this.groundAt(f.cx + u * Math.cos(f.ang) - v * Math.sin(f.ang), f.cz + u * Math.sin(f.ang) + v * Math.cos(f.ang)) + 3), cos = Math.cos(f.ang), sin = Math.sin(f.ang);
     const P = S.blocks({ poly: f.poly, ha: f.ha, hb: f.hb, cos, sin, h: top, skin: faces, cap: this.cap, least: h < 14 ? 4.5 : 8, roof: (u, v) => { const y = I.roofAt(i, f.cx + u * cos - v * sin, f.cz + u * sin + v * cos); return Number.isFinite(y) ? y - bot : 0; } }); if (!P.length) return null;
     const kind = S.frameOf(h), H = { i, o, t: [src.off.x, src.off.z], ang: f.ang, h, floor: h > 24 ? 3.6 : 3.1, frame: S.FRAMES[kind], kind, bars: kind !== 'brick', steel: kind === 'steel', broken: false, vo: I.vo[i], mats: null, veil: () => this.city.veil(i), show: () => this.city.show(i), key: this.city.meshOf(i), at: this.t, floating, hits: 0 };
-    this.homes.set(i, H); H.main = new Chunk(this, P, { fixed: true, home: H, p: o }); H.vol = H.main.vol; H.load = S.loads(H.main.pieces, H.frame.density); H.veil(); this._unnear(i); return H;
+    // Commit the replacement only after its rigid body and mesh exist.
+    H.main = new Chunk(this, P, { fixed: true, home: H, p: o });
+    try { H.vol = H.main.vol; H.load = S.loads(H.main.pieces, H.frame.density); H.veil(); this._unnear(i); }
+    catch (error) { H.main.gone(); H.show(); throw error; }
+    this.homes.set(i, H); return H;
   }
   /** A landmark becomes one body of matter: all its parts, holding on to each other where they rest on one another. */
   _openModel(i, own) {
@@ -130,10 +141,12 @@ export class Ruins {
     S.bond(all, all); // models leave small gaps: a part that touches nothing below hangs on to the nearest piece that is there
     for (let round = 0; round < 40; round++) { const loose = S.islands(new Set(all)).filter((g) => !g.some((x) => x.anchor)); if (!loose.length) break; const g = loose[0], mine = new Set(g); let best = null, bd = 1e9; for (const x of g) for (const y of all) { if (mine.has(y)) continue; let d = 0; for (let k = 0; k < 3; k++) d += Math.max(0, x.poly.min[k] - y.poly.max[k], y.poly.min[k] - x.poly.max[k]) ** 2; if (d < bd) { bd = d; best = [x, y]; } } if (!best) { for (const x of g) x.anchor = true; break; } best[0].bonds.add(best[1]); best[1].bonds.add(best[0]); }
     const frame = own.hollow ? { ...S.FRAMES.steel, density: 60, hold: 5 } : S.FRAMES.concrete, H = { i, o, t: [0, 0], ang: 0, h: H0, floor: 4, frame, kind: 'model', bars: false, steel: false, broken: false, vo: I.vo[i], mats: own.mats, hollow: own.hollow, veil: own.veil, show: own.show, key: null, at: this.t, floating: false, hits: 0, parts: new Map(own.parts.map((p) => [p.i, 0])) };
-    for (const x of all) H.parts.set(x.part, (H.parts.get(x.part) || 0) + x.poly.vol); for (const q of H.parts.keys()) { this.homes.set(q, H); this._unnear(q); } H.main = new Chunk(this, all, { fixed: true, home: H, p: o }); H.vol = H.main.vol; H.load = S.loads(H.main.pieces, frame.density); H.veil(); return H;
+    for (const x of all) H.parts.set(x.part, (H.parts.get(x.part) || 0) + x.poly.vol); H.main = new Chunk(this, all, { fixed: true, home: H, p: o });
+    try { H.vol = H.main.vol; H.load = S.loads(H.main.pieces, frame.density); H.veil(); } catch (error) { H.main.gone(); H.show(); throw error; }
+    for (const q of H.parts.keys()) { this.homes.set(q, H); this._unnear(q); } return H;
   }
   /** Tell the game which parts of a landmark are no longer there. */
-  _partsGone(H) { const left = new Map(); if (!H.main.dead) for (const x of H.main.pieces) left.set(x.part, (left.get(x.part) || 0) + x.poly.vol); for (const [q, v] of H.parts) if (this.index.alive[q] && (left.get(q) || 0) < v * 0.55) { H.broken = true; const was = this._telling; this._telling = q; try { this.damage.collapse(q, null, null); } finally { this._telling = was; } } }
+  _partsGone(H) { const left = new Map(); if (H.main && !H.main.dead) for (const x of H.main.pieces) left.set(x.part, (left.get(x.part) || 0) + x.poly.vol); for (const [q, v] of H.parts) if (this.index.alive[q] && (left.get(q) || 0) < v * 0.55) { H.broken = true; const was = this._telling; this._telling = q; try { this.damage.collapse(q, null, null); } finally { this._telling = was; } } }
   _retire() { let best = null; for (const h of this.homes.values()) if (!h.broken && h.hits < 2 && this.t - h.at > 20 && (!best || h.at < best.at)) best = h; if (!best) { for (const h of this.homes.values()) if (h.broken && this.t - h.at > 25 && (!best || h.at < best.at)) best = h; } if (!best) return false; this.forget(best); return true; }
   /** Let go of a building: whole again if it was only scratched, otherwise its remains stay as scenery without weight. */
   _unlist(H) { this.homes.delete(H.i); if (H.parts) for (const q of H.parts.keys()) if (this.homes.get(q) === H) this.homes.delete(q); }
@@ -158,7 +171,7 @@ export class Ruins {
   _broke(H, made) { H.broken = true; this.stats.broke++; const big = made.reduce((a, b) => (!a || b.vol > a.vol ? b : a), null), c = big?.wc ?? H.o; if (this.index.alive[H.i]) { this._telling = H.i; try { this.damage.collapse(H.i, c, big ? big.body.linvel() && [0, 0, 0] : null); } finally { this._telling = -1; } } }
   /** Called when the damage model says a building falls. Returns how many pieces came of it, 0 if it must fall the old way. */
   fell(i, hit = {}) {
-    if (this._telling === i) return 1; { const L = this.homes.get(i); if (L?.parts && (!hit.point || L.main.dead)) return 1; } const H = this.open(i); if (!H) return 0; const c = H.main, f = this.index, push = hit.push || [0, 0, 0], pl = Math.hypot(push[0], push[2]), dir = pl > 0.5 ? [push[0] / pl, 0, push[2] / pl] : [Math.cos(i * 2.4), 0, Math.sin(i * 2.4)]; H.broken = true;
+    if (this._telling === i) return 1; { const L = this.homes.get(i); if (L?.parts && (!hit.point || !L.main || L.main.dead)) return 1; } const H = this.open(i); if (!H) return 0; const c = H.main, f = this.index, push = hit.push || [0, 0, 0], pl = Math.hypot(push[0], push[2]), dir = pl > 0.5 ? [push[0] / pl, 0, push[2] / pl] : [Math.cos(i * 2.4), 0, Math.sin(i * 2.4)]; H.broken = true;
     if (H.floating) { const g = [...c.pieces]; for (const x of g) x.anchor = false; this.settle(c, new Set(), () => [dir[0] * 0.6, 0, dir[2] * 0.6]); return Math.max(1, this.chunks.size); }
     const y = clamp(hit.point ? hit.point[1] - H.o[1] : H.h * 0.3, Math.min(3, H.h * 0.4), Math.max(H.h * 0.6, H.h - 14)), at = hit.point ? [hit.point[0] - H.o[0], y, hit.point[2] - H.o[2]] : [0, y, 0], before = [...c.pieces], r = clamp(Math.cbrt(H.vol) * 0.24, 2.2, this.low ? 6.5 : 8.5);
     const loose = S.carve(c.pieces, at, r, { budget: this.low ? 34 : 70 }); // the wound, then the break runs from it across the building, leaning the way it was hit
@@ -256,14 +269,35 @@ export class Ruins {
   }
   /** Take hold of a building whole: its body, free of the ground. */
   lift(i) {
-    const H = this.open(i); if (!H) return null; H.broken = true; const c = H.main, g = [...c.pieces]; for (const x of g) { c.pieces.delete(x); c.loosen(x); x.anchor = false; } const n = new Chunk(this, g, { p: [c.p.x, c.p.y, c.p.z], q: c.q, home: H }); c.gone(); n.held = true; n.body.setBodyType(this.api.RigidBodyType.KinematicVelocityBased, true); return { chunk: n, box: { get p() { return n.wc; }, get r() { return n.r; }, get m() { return n.mass; }, data: {} } };
+    let H;
+    try {
+      H = this._open(i); if (!H) return null; const c = H.main;
+      // The fixed body already owns the exact building colliders. Promote it
+      // in place: duplicating a whole compound is needless work on the grab frame.
+      c.body.setBodyType(this.api.RigidBodyType.KinematicVelocityBased, true);
+      // Match the previous dynamic body's damping when the held shell is released.
+      c.body.setLinearDamping(0.012); c.body.setAngularDamping(0.12);
+      c.fixed = false; c.held = true; H.broken = true; H.main = null; for (const x of c.pieces) x.anchor = false;
+      return { chunk: c, box: { get p() { return c.wc; }, get r() { return c.r; }, get m() { return c.mass; }, data: {} } };
+    } catch (error) {
+      this.stats.liftFallback = (this.stats.liftFallback || 0) + 1;
+      this.liftError = String(error?.message ?? error).slice(0, 180);
+      // The caller has the established simpler rigid-box lift. A failed solid
+      // promotion must not hide the original building or leave a stale home.
+      if (H && !H.broken) this.forget(H);
+      return null;
+    }
   }
   carry(h, target, dt) {
     const c = h.chunk; if (c.dead) return; c.sync(); const k = Math.min(1, dt * 6) / Math.max(dt, 1e-3), v = [0, 1, 2].map((q) => clamp((target[q] - c.wc[q]) * k, -140, 140)); c.body.setLinvel({ x: v[0], y: v[1], z: v[2] }, true); const sp = Math.hypot(...v); if (sp < 6) return; const u = v.map((x) => x / sp), hf = c.half ??= this._half(c); // swung into another building, it goes through it
-    for (const [a, b] of [[0, 0], [0.7, 0.5], [-0.7, 0.5], [0.7, -0.5], [-0.7, -0.5]]) { const p = c.world([c.c[0] + hf[0] * a, c.c[1] + hf[1] * b, c.c[2] + hf[2] * a]).map((x, q) => x + u[q] * hf[0] * 0.8), i = this.index.containsAt(...p); if (i < 0 || this.t - (this.cool.get(i) ?? -9) < 0.3) continue; this.cool.set(i, this.t); const E = 0.5 * Math.min(c.mass, 2e7) * sp * sp; this._busy = true; try { this.damage.damage(i, E / J_PER_HP, p, { fire: false, push: v }); } finally { this._busy = false; } if (this.index.alive[i]) this.tunnel(i, p, clamp(Math.cbrt(E / 1e5), 2, 6), v); this.bus?.emit('collateral', { by: 'hero', pos: p, weight: 2 }); }
+    // Neighbour probes can all hit distinct buildings in one carry frame. Keep
+    // the expensive fracture work bounded; untouched probes can be retried on
+    // the next frame, rather than starting five cascades synchronously.
+    let budget = this.low ? 1 : 2;
+    for (const [a, b] of [[0, 0], [0.7, 0.5], [-0.7, 0.5], [0.7, -0.5], [-0.7, -0.5]]) { if (budget <= 0) break; const p = c.world([c.c[0] + hf[0] * a, c.c[1] + hf[1] * b, c.c[2] + hf[2] * a]).map((x, q) => x + u[q] * hf[0] * 0.8), i = this.index.containsAt(...p); if (i < 0 || this.t - (this.cool.get(i) ?? -9) < 0.3) continue; budget--; this.cool.set(i, this.t); const E = 0.5 * Math.min(c.mass, 2e7) * sp * sp; this._busy = true; try { this.damage.damage(i, E / J_PER_HP, p, { fire: false, push: v }); } finally { this._busy = false; } if (this.index.alive[i]) this.tunnel(i, p, clamp(Math.cbrt(E / 1e5), 2, 6), v); this.bus?.emit('collateral', { by: 'hero', pos: p, weight: 2 }); }
   }
   release(h, vel) { const c = h.chunk; if (c.dead) return; c.held = false; c.body.setBodyType(this.api.RigidBodyType.Dynamic, true); c.body.setLinvel({ x: vel[0], y: vel[1], z: vel[2] }, true); c.body.setAngvel({ x: rnd(-0.2, 0.2), y: rnd(-0.2, 0.2), z: rnd(-0.2, 0.2) }, true); c.pv = [...vel]; c.born = this.t; }
-  report() { return { ready: this.ready, failed: this.failed, homes: this.homes.size, chunks: this.chunks.size, awake: this.awake, ...this.stats }; }
+  report() { return { ready: this.ready, failed: this.failed, liftError: this.liftError, homes: this.homes.size, chunks: this.chunks.size, awake: this.awake, ...this.stats }; }
 }
 
 /** The line heat vision draws on walls and ground: white-hot, then red, then a burn that stays a while. */

@@ -45,10 +45,12 @@ function material(night) {
   }; m.customProgramCacheKey = () => 'suburb'; return m;
 }
 
-/** Is a full building already here? Its middle can be a courtyard, so look at the quarters too. */
-function stands(B, x, y, z, w, d, a) {
-  if (B.containsAt(x, y, z) >= 0) return true; const c = Math.cos(a), s = Math.sin(a);
-  for (const [u, v] of [[.42, 0], [-.42, 0], [0, .42], [0, -.42], [.3, .3], [-.3, -.3], [.3, -.3], [-.3, .3]]) { const p = u * w, q = v * d; if (B.containsAt(x + p * c - q * s, y, z + p * s + q * c) >= 0) return true; }
+/** Is a full building already drawn here, or was it until someone broke it? Its middle can be a courtyard, so look at the quarters too.
+ *  One that is known but not drawn yet does not count: its stand-in stays until then, or the street would blink. */
+function stands(g, x, y, z, w, d, a) {
+  const B = g.buildings, is = (px, pz) => { const i = B.containsAt(px, y, pz, true); return i >= 0 && (g.city.shows?.(i) ?? true); };
+  if (is(x, z)) return true; const c = Math.cos(a), s = Math.sin(a);
+  for (const [u, v] of [[.42, 0], [-.42, 0], [0, .42], [0, -.42], [.3, .3], [-.3, -.3], [.3, -.3], [-.3, .3]]) { const p = u * w, q = v * d; if (is(x + p * c - q * s, z + p * s + q * c)) return true; }
   return false;
 }
 
@@ -72,9 +74,12 @@ export class Suburbs {
   /** The full buildings changed somewhere: look again at what to hide there. */
   changed(b) { for (const r of this.recs.values()) if (r.mesh && (!b || (r.b.x0 < b.x1 && r.b.x1 > b.x0 && r.b.z0 < b.z1 && r.b.z1 > b.z0))) this.dirty.add(r); }
 
+  /** Are the stand-ins of an area still to be put up? */
+  pending(b) { const on = (r) => r.b.x0 < b.x1 && r.b.x1 > b.x0 && r.b.z0 < b.z1 && r.b.z1 > b.z0; if (this.job && on(this.job.r)) return true; for (const r of this.dirty) if (on(r)) return true; return false; }
+
   update(dt, hero, fs, speed, alt) {
     if (!this.client?.workers?.length) return; const on = !this.g.space?.active && alt < 24000; this.root.visible = on && !this.g.underwater?.active && !this.g.interior?.active; if (!on) return;
-    if (this.job) this._work(till(2.2)); else if (this.dirty.size) { const r = this.dirty.values().next().value; this.dirty.delete(r); if (r.data) this.job = { r, i: 0, first: false, shown: [0, 0] }; }
+    if (this.job) this._work(till(2.2)); else if (this.dirty.size) { let r = null, best = Infinity; for (const q of this.dirty) { const b = q.b, d = Math.hypot(Math.max(0, b.x0 - fs.x, fs.x - b.x1), Math.max(0, b.z0 - fs.z, fs.z - b.z1)) + (14 - q.z) * 900; if (d < best) { best = d; r = q; } } this.dirty.delete(r); if (r.data) this.job = { r, i: 0, first: false, shown: [0, 0] }; }
     if ((this.t -= dt) > 0) return; this.t = 0.5; this.cover.want(hero.lat, hero.lon); if (speed < 900) this._estimate(fs);
     const want = [], keep = new Set(), kx = 111320 * Math.max(0.05, Math.cos(hero.lat * Math.PI / 180));
     for (const [z, r0, r1, cap] of this.rings) { const dx = r1 / kx, dy = r1 / 111320;
@@ -91,19 +96,21 @@ export class Suburbs {
 
   /** Fill one tile's houses and blocks, a little each frame. */
   _work(until) {
-    const J = this.job, { r } = J, { box, big } = r.data, n = big.length, B = this.g.buildings, fs = this.g.fs, O = this.o; if (this.recs.get(r.key) !== r) { this.job = null; return; }
+    const J = this.job, { r } = J, { box, big } = r.data, n = big.length, tone = r.data.tone, fs = this.g.fs, O = this.o; if (this.recs.get(r.key) !== r) { this.job = null; return; }
     if (!r.mesh) {
       let houses = 0; for (let i = 0; i < n; i++) if (box[i * 6 + 5] < 8.5 && box[i * 6 + 2] * box[i * 6 + 3] < 420) houses++; const counts = [n - houses, houses], cx = (r.b.x0 + r.b.x1) / 2, cz = (r.b.z0 + r.b.z1) / 2;
       r.mesh = counts.map((c, k) => { const g = new THREE.BufferGeometry(); for (const a in this.geo[k].attributes) g.setAttribute(a, this.geo[k].attributes[a]); g.setAttribute('aRoofCol', new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, c) * 3), 3)); const m = new THREE.InstancedMesh(g, this.mat, Math.max(1, c)); m.count = 0; m.position.set(cx, 0, cz); m.name = 'suburb ' + r.key; m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, Math.max(0, this.g.terrain.groundAt(cx, cz) || 0) + 100, 0), Math.hypot(r.b.x1 - r.b.x0, r.b.z1 - r.b.z0) / 2 + 700); this.root.add(m); return m; });
       r.roofs = ROOFS[roofSet(this.g.town?.region)]; this.stats.tiles++;
     }
     J.m ??= r.mesh.map((m) => ({ mat: new Float32Array(m.instanceMatrix.count * 16), col: new Float32Array(m.instanceMatrix.count * 3), roof: new Float32Array(m.instanceMatrix.count * 3) })); const cx = r.mesh[0].position.x, cz = r.mesh[0].position.z;
-    J.full ??= (this.g.stream?.near?.(cx, cz, 1) ?? []).filter((q) => q.detailDone && !q.detailCut && !q.tile?.baked && q.blk?.n && this.g.city.recs.get(q.key)?.cell); const full = J.full; // tiles whose every building already stands there in full
+    J.full ??= (this.g.stream?.near?.(cx, cz, 1) ?? []).filter((q) => q.detailDone && !q.detailCut && !q.tile?.baked && q.blk?.n && this.g.city.recs.get(q.key)?.cell?.detail === 0); const full = J.full; // tiles whose every building already stands there in full
+    J.taken ??= [...this.g.city.recs.values()].filter((q) => q.cell?.bMesh && !q.key.includes(':')).map((q) => q.b); // blocks the far skyline has handed over: what they leave out for being small is ours
+    const taken = (x, z) => J.taken.some((q) => x >= q.x0 && x < q.x1 && z >= q.z0 && z < q.z1);
     for (; J.i < n; J.i++) {
       if ((J.i & 63) === 0 && performance.now() > until) return; const o = J.i * 6, x = box[o], z = box[o + 1], w = box[o + 2], d = box[o + 3], h = box[o + 5];
-      if (r.ring0 && Math.hypot(x - fs.x, z - fs.z) < r.ring0) continue; if (big[J.i]) continue; if (Math.hypot(x - fs.x, z - fs.z) < 5200 && full.some((q) => x >= q.b.x0 && x < q.b.x1 && z >= q.b.z0 && z < q.b.z1)) continue; // the skyline (world/farcity.js) or the full tile has it
-      const y = this.g.terrain.groundAt(x, z); if (y < -0.4 && h < 9) continue; if (Math.hypot(x - fs.x, z - fs.z) < 9500 && stands(B, x, y + 1.2, z, w, d, box[o + 4])) continue; // the full building is here
-      const k = h < 8.5 && w * d < 420 ? 1 : 0, s = J.shown[k]++, M = J.m[k], v = Math.abs(Math.sin(x * 0.313 + z * 0.717) * 997) % 1; O.position.set(x - cx, y - 1, z - cz); O.rotation.set(0, -box[o + 4], 0); O.scale.set(w, (k ? h + Math.min(2.4, d * 0.22) : h) + 1, d); O.updateMatrix(); O.matrix.toArray(M.mat, s * 16);
+      if (r.ring0 && Math.hypot(x - fs.x, z - fs.z) < r.ring0) continue; if (big[J.i] && !taken(x, z)) continue; if (Math.hypot(x - fs.x, z - fs.z) < 5200 && full.some((q) => x >= q.b.x0 && x < q.b.x1 && z >= q.b.z0 && z < q.b.z1)) continue; // the skyline (world/farcity.js) or the full tile has it
+      const y = this.g.terrain.groundAt(x, z); if (y < -0.4 && h < 9) continue; if (Math.hypot(x - fs.x, z - fs.z) < 9500 && stands(this.g, x, y + 1.2, z, w, d, box[o + 4])) continue; // the full building is here
+      const k = h < 8.5 && w * d < 420 ? 1 : 0, s = J.shown[k]++, M = J.m[k], v = tone[J.i] / 256; O.position.set(x - cx, y - 1, z - cz); O.rotation.set(0, -box[o + 4], 0); O.scale.set(w, (k ? h + Math.min(2.4, d * 0.22) : h) + 1, d); O.updateMatrix(); O.matrix.toArray(M.mat, s * 16);
       const c = this.c.setHex(WALLS[Math.floor(v * WALLS.length)]); M.col.set([c.r, c.g, c.b], s * 3); const q = this.c.setHex(k ? r.roofs[Math.floor(v * 31) % r.roofs.length] : [0x8b8a86, 0x9d9a93, 0x77797b][Math.floor(v * 17) % 3]); M.roof.set([q.r, q.g, q.b], s * 3);
     }
     let shown = 0; r.mesh.forEach((m, k) => { m.instanceMatrix.array.set(J.m[k].mat); m.instanceMatrix.needsUpdate = true; m.instanceColor ??= new THREE.InstancedBufferAttribute(new Float32Array(m.instanceMatrix.count * 3), 3); m.instanceColor.array.set(J.m[k].col); m.instanceColor.needsUpdate = true; const R = m.geometry.attributes.aRoofCol; R.array.set(J.m[k].roof); R.needsUpdate = true; m.count = J.shown[k]; m.visible = m.count > 0; shown += m.count; });
@@ -116,7 +123,7 @@ export class Suburbs {
       if (r.estDone || !r.detailDone || r.detailCut || r.tile.baked) continue; const cells = []; let ready = true; for (let i = 0; i < 24 && ready; i++) for (let j = 0; j < 24; j++) { const c = this.cover.at(r.b.x0 + (r.b.x1 - r.b.x0) * (i + 0.5) / 24, r.b.z0 + (r.b.z1 - r.b.z0) * (j + 0.5) / 24); if (c < 0) { ready = false; break; } if (c === COVER.urban) cells.push(1); } if (!ready) continue; r.estDone = true;
       const km2 = (r.b.x1 - r.b.x0) * (r.b.z1 - r.b.z0) / 1e6 * cells.length / 576, known = r.blk.n + (r.extra?.blk.n ?? 0), town = km2 >= 0.02 && known <= km2 * 420; // about 4 buildings a hectare means it is mapped
       const count = (x, z, q) => { let n = 0; B.queryRadius(x, z, q, () => { n++; }); return n; }, dry = (x, z) => !this.g.env.waterColumn(x, z), green = greenAt(r.tile.arrays), open = (x, z) => !green(x, z) && count(x, z, 260) < 14, bare = bareSettlements(r.tile.places, count, dry); if (!town && !bare.length) continue;
-      const inBare = (x, z) => bare.some((q) => Math.hypot(x - q.x, z - q.z) < q.r), tile = inferHouses(r.tile.arrays, (x, z) => (town && this.cover.at(x, z) === COVER.urban) || inBare(x, z), (x, z, q) => count(x, z, q) === 0 && dry(x, z) && open(x, z), Math.round((town ? km2 * 900 : 0) + bare.reduce((n, q) => n + q.n * 2, 0)), bare); if (tile) { tile.keys = tile.keys.map((k) => { const [X, Z] = k.slice(4).split(',').map(Number), q = this.frame.toLL(X / 10, Z / 10); return `est:${q.lat.toFixed(5)},${q.lon.toFixed(5)}`; }); S.addEstimated(r, tile); this.stats.estimated += tile.keys.length; this.changed(r.b); } return;
+      const inBare = (x, z) => bare.some((q) => Math.hypot(x - q.x, z - q.z) < q.r), tile = inferHouses(r.tile.arrays, (x, z) => (town && this.cover.at(x, z) === COVER.urban) || inBare(x, z), (x, z, q) => count(x, z, q) === 0 && dry(x, z) && open(x, z), Math.round((town ? km2 * 900 : 0) + bare.reduce((n, q) => n + q.n * 2, 0)), bare, r.x * 4099 + r.y); if (tile) { tile.keys = tile.keys.map((k) => { const [X, Z] = k.slice(4).split(',').map(Number), q = this.frame.toLL(X / 10, Z / 10); return `est:${q.lat.toFixed(5)},${q.lon.toFixed(5)}`; }); S.addEstimated(r, tile); this.stats.estimated += tile.keys.length; this.changed(r.b); } return;
     }
   }
 }

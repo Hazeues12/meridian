@@ -74,10 +74,10 @@ async function areaJob(d) {
   if (kind === 'survey') { const t = await surveyJob(cap, base); self.postMessage({ id, tile: { list: [...t], cut: t.cut } }, t.flatMap((q) => [q.tri.buffer, q.g.y.buffer])); return; }
   if (LOCAL && kind === 'boxes') { // the same buildings the full tiles will show, as light boxes; coarser squares join their four (or sixteen) tiles
     const k = 2 ** (14 - z), parts = []; for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) { const b = await localVector(14, x * k + i, y * k + j, base); if (b) parts.push(boxesOf(b, x * k + i, y * k + j, 14, origin, Math.ceil(cap / k / k))); }
-    const n = parts.reduce((s, p) => s + p.big.length, 0), box = new Float32Array(n * 6), big = new Uint8Array(n); let o = 0; for (const p of parts) { box.set(p.box, o * 6); big.set(p.big, o); o += p.big.length; } self.postMessage({ id, tile: { x, y, z, box, big } }, [box.buffer, big.buffer]); return;
+    const n = parts.reduce((s, p) => s + p.big.length, 0), box = new Float32Array(n * 6), big = new Uint8Array(n), tone = new Uint8Array(n); let o = 0; for (const p of parts) { box.set(p.box, o * 6); big.set(p.big, o); tone.set(p.tone, o); o += p.big.length; } self.postMessage({ id, tile: { x, y, z, box, big, tone } }, [box.buffer, big.buffer, tone.buffer]); return;
   }
   if (LOCAL) { const g = await localCover(x, y, z, base); self.postMessage({ id, tile: g }, [g.buffer]); return; }
-  if (kind === 'boxes') { let buf; if (z === 14) buf = await overtureTile(14, x, y, true, base); else { const pm = await overture(); buf = (await pm.getZxy(z, x, y, AbortSignal.timeout(15000)))?.data; } const t = boxesOf(buf ? new Uint8Array(buf) : null, x, y, z, origin, cap); self.postMessage({ id, tile: t }, [t.box.buffer, t.big.buffer]); return; }
+  if (kind === 'boxes') { let buf; if (z === 14) buf = await overtureTile(14, x, y, true, base); else { const pm = await overture(); buf = (await pm.getZxy(z, x, y, AbortSignal.timeout(15000)))?.data; } const t = boxesOf(buf ? new Uint8Array(buf) : null, x, y, z, origin, cap); self.postMessage({ id, tile: t }, [t.box.buffer, t.big.buffer, t.tone.buffer]); return; }
   await overture(); if (!ovRel) throw Error('no Overture release reachable'); baseP ??= new PMTiles(ovUrl(ovRel, 'base')); const row = await baseP.getZxy(z, x, y, AbortSignal.timeout(15000)), g = coverOf(row?.data ? new Uint8Array(row.data) : null); self.postMessage({ id, tile: g }, [g.buffer]);
 }
 async function bounded(promise,ms){
