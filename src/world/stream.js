@@ -92,8 +92,8 @@ export class WorldStream {
     if (speed > 700) return;
     const target=tileKey(Z,wrapTileX(lon2tx(lon,Z),Z),lat2ty(lat,Z));
     want.sort((a,b)=>Number(b.r.key===target)-Number(a.r.key===target)||a.d-b.d);
-    for (const { r } of want) { if (this.inflight >= this.maxInflight) break; this._load(r); }
-    if(speed<420&&(!this.deferDetail||!this.inflight&&!want.length)){this._nearbyDetail(lon2tx(lon,Z),lat2ty(lat,Z),hx,hz);if(speed<65)this._nearbyBakedRoads(target,hx,hz);}
+    for (const { r } of want) { if (this.inflight >= (this.ascentLoad?Math.min(1,this.maxInflight):this.maxInflight)) break; this._load(r); }
+    if(!this.ascentLoad&&speed<420&&(!this.deferDetail||!this.inflight&&!want.length)){this._nearbyDetail(lon2tx(lon,Z),lat2ty(lat,Z),hx,hz);if(speed<65)this._nearbyBakedRoads(target,hx,hz);}
   }
 
   // The legacy NYC bake intentionally omitted service roads and paths. Keep the
@@ -141,6 +141,7 @@ export class WorldStream {
     try{
       const raw=await this.net.getDetail(r.x,r.y,Z,origin);
       if(fid!==this.frameId||this.recs.get(r.key)!==r||r.state!=='ready'||!this.net.overture)return;
+      if(this.ascentLoad){r.detailRetry=Date.now()+3000;return;}
       if(!raw){r.detailRetry=Date.now()+60000;return;}
       r.detailDone=true;
       // Optional richer style data can arrive after the playable footprint.

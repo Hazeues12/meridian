@@ -733,7 +733,7 @@ export class City {
 
   /** Real roof photos, nearest cells first and one or two at a time. A cell whose turn has not come, or whose photo failed, is asked again. */
   _roofQueue(hx, hz) {
-    const now = performance.now(); if (!this.roofJob || this.stabilityTier >= 2 || now < (this.roofT ?? 0) || (this.roofBusy ?? 0) >= (LOW_POWER ? 1 : 2)) return; this.roofT = now + 120;
+    const now = performance.now(); if (!this.roofJob || this.ascentLoad || this.stabilityTier >= 2 || now < (this.roofT ?? 0) || (this.roofBusy ?? 0) >= (LOW_POWER ? 1 : 2)) return; this.roofT = now + 120;
     let best = null, bd = Infinity; for (const rec of this.recs.values()) { const c = rec.cell; if (rec.heldRoof && c?.bMesh) { this._putRoof(c, rec.heldRoof); rec.heldRoof = null; } if (c?.bMesh && rec.key.endsWith(':detail')) { const o = this.roofOver(rec.b.cx, rec.b.cz); if (o && c.wears !== o) { c.wears = o; this._wearRoof(c.bMesh, o); } } if (!c?.bMesh || (c.roofTex && !(c.roofFar && !c.detail)) || c.roofBusy || c.preview || rec.key.endsWith(':detail') || now < (c.roofWait ?? 0) || !this.aerialAt?.(rec.b.cx, rec.b.cz)) continue; const d = Math.hypot(rec.b.cx - hx, rec.b.cz - hz) + c.detail * 1500 + (c.roofTex ? 900 : 0); if (d < bd) { bd = d; best = rec; } }
     if (best) this._roofPhoto(best);
   }
@@ -741,6 +741,7 @@ export class City {
   _roofPhoto(rec) {
     const c = rec.cell, { x0, z0, x1, z1 } = rec.b, S = Math.max(x1 - x0, z1 - z0); c.roofBusy = true; this.roofBusy = (this.roofBusy ?? 0) + 1;
     this.roofJob(x0, z0, S, c.detail).then((bitmap) => {
+      if (this.ascentLoad) { bitmap?.close?.(); return; }
       if (!bitmap) { c.roofWait = performance.now() + 4000; return; }
       const now = rec.cell; if (!now?.bMesh || (now !== c && now.roofTex && !(now.roofFar && !c.detail))) { bitmap.close?.(); return; } // rebuilt while the photo was on its way: the new block wears it
       const from = now.roofTex ? { tex: now.roofTex } : null, tex = new THREE.Texture(bitmap); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;

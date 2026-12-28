@@ -85,7 +85,7 @@ export class FarCity {
     if (speed > 700||this.deferNew) return;
     want.sort((a, b) => a.d - b.d);
     for (const { r, d } of want) {
-      if (this.inflight >= FAR.inflight) break;
+      if (this.inflight >= (this.ascentLoad?1:FAR.inflight)) break;
       const fid = this.frameId; r.state = 'loading'; this.inflight++;
       const farOut = d > R * 0.7; // the outer ring keeps only the bigger buildings
       this.client.paint({ kind: 'buildings', origin: { lat: this.frame.lat0, lon: this.frame.lon0 }, x: r.x, y: r.y, minH: farOut ? 20 : 10, minArea: farOut ? 3000 : 800, cap: farOut ? (this.stabilityTier>=2?100:FAR.cap / 3 | 0) : this.stabilityTier>=2?180:FAR.cap })
