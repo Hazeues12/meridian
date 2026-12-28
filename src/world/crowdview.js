@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Ragdoll, J as RJ } from '../sim/ragdoll.js';
 import { CAR_MODELS, ARMORED, POLICE, RELIEF, SERVICE_PAINT, carGeometry, pickCar, carMaterials } from './cars.js';
 const TRUCK = CAR_MODELS.find((m) => m.id === 'truck'), BUS=CAR_MODELS.find(m=>m.id==='bus');
-import { buildPersonParts, lookOf, PeopleMesh, peopleMaterials } from './people.js';
+import { buildPersonParts, lookForActor, PeopleMesh, peopleMaterials } from './people.js';
 import { LOW_POWER, LIGHT, TOUCH } from '../core/device.js';
 import { AvatarCrowd, AvatarLibrary, poolFor, whoIs } from './avatars.js';
 
@@ -131,7 +131,7 @@ export class CrowdView {
 
   ragdoll(a, vel, y = null) {
     if (a.rag || this.traffic.peds.reduce((n, q) => n + (q.rag ? 1 : 0), 0) >= 60) return;
-    const look = a.look || (a.look = lookOf(a.id)), sp = Math.hypot(...vel);
+    const look = lookForActor(a), sp = Math.hypot(...vel);
     a.rag = new Ragdoll(a.x, y ?? (this.env ? this.env.groundAt(a.x, a.z) : a.y), a.z, a.hx || 0, a.hz || -1, look.scale, vel);
     a.detached = true; a.speed = 0; a.ragT = 0;
     if (sp > 11 && !a.dead) { a.dead = true; this.bus.emit('collateral', { kind: 'person', civilians: 1, pos: [a.x, a.y, a.z], by: 'hero' }); } // a blow that hard is usually fatal
@@ -195,7 +195,7 @@ export class CrowdView {
     return [F, o];
   }
   /** Who this agent looks like, if that person's files are here. */
-  _person(a, look) { if (!this.avatars) return null; const P = (this.pools ??= new Map()), r = this.region ?? 0; let pool = P.get(r); if (!pool) P.set(r, (pool = poolFor(r, this.many))); if (a.faceR !== r || a.faceL !== look) { a.faceR = r; a.faceL = look; a.face = a.suspect ? 'M18' : whoIs(a.id, look, pool); } return this.library.want(a.face); }
+  _person(a, look) { if (!this.avatars) return null; const P = (this.pools ??= new Map()), r = a.faceRegion ??= this.region ?? 0; let pool = P.get(r); if (!pool) P.set(r, (pool = poolFor(r, this.many))); if (a.faceR !== r || a.faceL !== look) { a.faceR = r; a.faceL = look; a.face = a.suspect ? 'M18' : whoIs(a.lookSeed ?? a.id, look, pool); } return this.library.want(a.face); }
 
   _draw(dt=1/60,hero={x:0,y:0,z:0}) {
     const T = this.traffic, m = this._m, q = this._q, e = this._e, p = this._p, s = this._s, c = this._c;
@@ -267,8 +267,7 @@ export class CrowdView {
     const AV = this.avatars, eye = this.view; AV?.begin();
     for (const a of T.peds) {
       if (near + far + k + (AV?.drawn ?? 0) >= this.maxPeds) break;
-      const age = a.citizen?.age ?? 0; if (!a.look || a.lookAge !== age) { a.look = lookOf(a.id, age); a.lookAge = age; }
-      const look = a.look, run = a.panicT > 0; const face = this._person(a, look), size = face ? 1.735 * look.scale / face.tall : 1; if (a.rag) { if (face) { const [F, o] = this._limpFrames(a.rag, size); if (AV.putLimp(face, a, F, o, size)) continue; } if (k < 64) this._drawRag(a, k++, look); continue; }
+      const look = lookForActor(a), run = a.panicT > 0; const face = this._person(a, look), size = face ? 1.735 * look.scale / face.tall : 1; if (a.rag) { if (face) { const [F, o] = this._limpFrames(a.rag, size); if (AV.putLimp(face, a, F, o, size)) continue; } if (k < 64) this._drawRag(a, k++, look); continue; }
       const v = a.dead || a.frozenT > 0 ? 0 : a.speed ?? 0, want = v > 0.2 ? Math.min(1, 0.45 + v * 0.42) : 0; a.stride = (a.stride ?? want) + (want - (a.stride ?? want)) * Math.min(1, dt * 6); a.step = ((a.step ?? a.phase ?? a.id) + v * dt * (run ? 3.1 : 5.6) / look.scale) % 6283.18; // feet keep pace with the ground
       e.set(0, -Math.atan2(a.hx, -a.hz), 0); q.setFromEuler(e); p.set(a.x, a.y, a.z);
       if (face) {

@@ -45,12 +45,12 @@ export class TownLife {
     this.signalView.update(dt, this.signals, cam, { ground, region: this.region, above, city:g.city });
     this.signs.update(dt, cam, { stream: g.stream, B: g.buildings, hour: g.clock.civilHour, region: this.region.id, above, hidden, traffic: T, ground, frame: g.frame, city:g.city, news: g.news?.map?.((n) => n.text ?? n.headline ?? n.title ?? (typeof n === 'string' ? n : '')).filter(Boolean) });
     this.civic.update(dt, cam, { street: this.street, stream: g.stream, signs: this.signs, B: g.buildings, ground, above, hidden, country: this.region?.id });
-    this.far.update(dt, T, fs, { ground, clear: T.pedClear, above, hidden });
+    this.far.update(dt, T, fs, { ground: (x,z)=>g.terrain.scenerySurfaceAt(x,z), clear: T.pedClear, above, hidden });
     const a = this.at, n = g.stream.near(fs.x, fs.z, 650).reduce((q, r) => q + 1 + (r.extra ? 1 : 0) + (r.est ? 1 : 0), 0); if ((this.t -= dt) <= 0) { this.t = this.stabilityTier>=2?3:1.5; if (above < 400 && (!a || Math.hypot(fs.x - a.x, fs.z - a.z) > 380 || a.n !== n || a.stream !== this.street.frame)) { this.at = { x: fs.x, z: fs.z, n, stream: this.street.frame }; this._settle(fs); } }
     this.people.sweep(g.clock.civilHour); const lit = Math.min(1, this.signs.stats.shops / (LOW_POWER ? 50 : 130)); this.glow = (this.glow ?? 0) + (lit - (this.glow ?? 0)) * Math.min(1, dt * 0.8); // shopfronts light the street
     if ((this.tidy -= dt) <= 0) { // walkers who have arrived go indoors; people whose walker is gone are free to go out again
-      this.tidy = 0.6; for (let i = T.peds.length - 1; i >= 0; i--) { const p = T.peds[i]; if (!p.dest || p.keep || p.wait || p.rag || p.detached || p.talkT > 0) continue; if (Math.hypot(p.x - p.dest.x, p.z - p.dest.z) < 12) { if (g.transit?.join(p, p.dest)) continue; if (p.citizen) p.citizen.ped = null; T.peds.splice(i, 1); this.arrived = (this.arrived || 0) + 1; } }
-      const on = new Set(T.peds); for (const p of this.people.people) if (p.ped && !on.has(p.ped)) p.ped = null;
+      this.tidy = 0.6; for (let i = T.peds.length - 1; i >= 0; i--) { const p = T.peds[i]; if (!p.dest || p.keep || p.wait || p.rag || p.detached || p.talkT > 0) continue; if (Math.hypot(p.x - p.dest.x, p.z - p.dest.z) < 12) { if (g.transit?.join(p, p.dest)) continue; this.people.release(p); T.peds.splice(i, 1); this.arrived = (this.arrived || 0) + 1; } }
+      const on = new Set(T.peds); for (const p of this.people.people) if (p.ped && !on.has(p.ped)) this.people.release(p.ped);
       this._front(fs, above);
     }
   }
@@ -70,7 +70,8 @@ export class TownLife {
     const g = this.g, fs = g.fs; if (fs.mode === 'fly' || g.driving || g.interior.active) return false; let best = null, bd = 2.8;
     for (const a of g.traffic.peds) { if (a.dead || a.rag || a.keep || a.detached || a.panicT > 0) continue; const d = Math.hypot(a.x - fs.x, a.z - fs.z); if (d < bd && Math.abs(a.y - fs.y) < 3) { bd = d; best = a; } }
     if (!best) return false; for (const i of g.director.active()) { const zone = g.director.rescueAt(i, fs); if (zone?.atAltitude && i.status === 'open' && zone.distance < 60) return false; }
-    const p = best.citizen || this.people.bind(best); if (!p) return false; best.talkT = 4; const w = this.people.chat(p, g.clock.civilHour, g.clock.t / 86400, (g.state.met ??= {})); this.last = w; g.voice?.say('greet');
+    const p = this.people.bind(best); best.talkT = 4;
+    if (!p) { g.ui?.toast('Passerby · “Good to see you.”', 4); g.voice?.say('greet'); return true; } const w = this.people.chat(p, g.clock.civilHour, g.clock.t / 86400, (g.state.met ??= {})); this.last = w; g.voice?.say('greet');
     g.ui?.toast(`${w.name}, ${w.age}, ${w.role}. “${w.line}”${w.to ? ` Off to ${w.to}.` : ''}`, 6); return true;
   }
 }
