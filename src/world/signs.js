@@ -1,5 +1,6 @@
 // Shop signs and advertising on the real buildings. Every mapped shop gets a board on the wall it stands behind, facing the street, with its
 // parody name (data/businesses.js). Busy corners also get lit advertising screens. Boards go when their building does.
+import { until as till } from '../core/allowance.js';
 import * as THREE from 'three';
 import { BoardSet } from './boards.js';
 import { CATS, isOpen, seedOf, unpackShops, PUBLIC } from '../data/businesses.js';
@@ -113,7 +114,7 @@ export class Signs {
   update(dt, cam, { stream, B, hour, region, above, hidden, traffic, ground, news, frame, city }) {
     for (const b of [this.ads, this.signs, this.tickers]) b.uniforms.uT.value = (b.uniforms.uT.value + dt) % 5040; if (news) this.news = news; const on = !hidden && above < 420; this.root.visible = on; if (!on) { this.last = null; return; }
     if ((this.frame = (this.frame || 0) + 1) % 2) this.signs.paint(this.low ? 1 : 3); else if (this.frame % 8 === 0) { this.ads.paint(1); this.tickers.paint(1); }
-    if (this.todo?.length) { const t0 = performance.now(); while (this.todo.length && performance.now() - t0 < 1.2) { const [s, rec] = this.todo.shift(); if (rec.tile && rec.blk) this._place(s, this._tile(rec), B, this.asia); } }
+    if (this.todo?.length) { const end = till(1.2); while (this.todo.length && performance.now() < end) { const [s, rec] = this.todo.shift(); if (rec.tile && rec.blk) this._place(s, this._tile(rec), B, this.asia); } }
     this.t -= dt; if (this.t > 0 && this.last && Math.hypot(cam.x - this.last.x, cam.z - this.last.z) < 14) return; this.t = 0.5; this.last = { x: cam.x, z: cam.z };
     for (const k of this.cache.keys()) if (!stream.recs.has(k)) this.cache.delete(k);
     const rendered=i=>!city||city.renderedBuilding(i); const near = this.near(stream, cam.x, cam.z, this.R), asia = [392, 156, 158, 344, 410, 446].includes(region); this.stats.shops = near.length;

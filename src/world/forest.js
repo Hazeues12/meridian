@@ -1,6 +1,7 @@
 // Trees beyond the ones you can touch. Woods stand where satellites see tree cover (ESA WorldCover through Overture Maps), with odd trees in
 // scrub, farmland and gardens. Each spot is fixed, so the same tree is there when you come back. Every tree is one small shape, drawn in
 // batches; further out one shape stands for a clump. Near trees (world/breakables.js) take over within about 150 m.
+import { until as till } from '../core/allowance.js';
 import * as THREE from 'three';
 import { treeFar, leafCards } from './tree-kit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -36,7 +37,7 @@ export class Forest {
     if(this.nextCheck<=0||this.mapKey==null){this.nextCheck=.85;this.mapKey=sceneryMapKey(g.stream.near(cam.x,cam.z,this.rings.at(-1)[1]+80));}
     const revision=this.mapKey+':'+(g.terrain.surfaceVersion??0)+':'+(g.terrain.canopyVersion??0),f=g.fs??cam;
     if (!this.job && speed < 1500 && (!a || Math.hypot(cam.x - a.x, cam.z - a.z) > 70 + speed * 0.25 || a.v !== (cover?.version??0)||a.revision!==revision)) this.job = { x: cam.x, z: cam.z, fx:f.x,fz:f.z,revision, v: cover?.version??0, ring: 0, j: null, n: [], lon: g.state.hero.lon ?? 0, out: this.mesh.map(() => []), lat: g.state.hero.lat, winter: Math.abs(g.state.hero.lat) < 27 ? 0 : g.clock.winter(g.state.hero.lat) };
-    if (this.job) this._work(performance.now() + (speed > 200 ? 2.4 : 1.4));
+    if (this.job) this._work(till(speed > 200 ? 2.4 : 1.4));
   }
   _work(until) {
     SEED = seedOf(this.g.frame);

@@ -1,3 +1,4 @@
+import { until as till } from '../core/allowance.js';
 import * as THREE from 'three';
 import { VARIANTS, treeParts, barkMaterial,leafCards } from './tree-kit.js';
 import { flora, blossom, seedOf } from '../data/flora.js';
@@ -116,13 +117,15 @@ export class Breakables{
   * spread over frames; the trees already standing stay until the new set is whole. */
  refresh(fs,lat){
   if(!this.job){if(this.t<(this.next??0))return;this.next=this.t+.55;this.job=this._choose({x:fs.x,z:fs.z},lat);}
-  const end=performance.now()+(this.plants?.length>(this.yard?.plants?.length??0)?1.6:1e9);let q;do q=this.job.next();while(!q.done&&performance.now()<end);
-  if(q.done)this.job=null;
+  const end=this.plants?.length>(this.yard?.plants?.length??0)?till(1.6):Infinity;let q;
+  if(this.around?.some(r=>!r.tile)){this.job=this.around=null;this.center=null;return;} // a tile this was reading has gone: start over with what is loaded
+  do q=this.job.next();while(!q.done&&performance.now()<end);
+  if(q.done)this.job=this.around=null;
  }
  *_choose(fs,lat){
   const lon=this.g.state.hero.lon;
   SEED=seedOf(this.g.frame);
-  const x0=Math.round(fs.x/28),z0=Math.round(fs.z/28),near=this.g.stream.near(fs.x,fs.z,180);
+  const x0=Math.round(fs.x/28),z0=Math.round(fs.z/28),near=this.g.stream.near(fs.x,fs.z,180);this.around=near;
   const map=sceneryMapKey(near)+':'+(this.g.town?.street.version??0)+':'+(this.g.suburbs?.cover.version??0)+':'+(this.g.terrain.canopyVersion??0)+':'+(this.g.ny?.version??0)+':'+(this.g.sidewalks?.version??0),signature=x0+':'+z0+':'+map;
   if(signature===this.center)return;this.center=signature;let tick=0;
   if(this.fitFor!==map+SEED){this.fitFor=map+SEED;this.fit=new Map();}const fit=this.fit,once=(id,f)=>{let v=fit.get(id);if(v===undefined)fit.set(id,v=f()??null);return v;};
@@ -308,7 +311,7 @@ export class Breakables{
   }
   for(const e of this.pulses.splice(0,4))this._blast(e);
   this.world.env.buildings=this.g.env.buildingsActive?this.g.buildings:null;
-  this.world.step(dt);
+  this.world.step(dt, 4);
   for(let i=this.parts.length-1;i>=0;i--){
    const p=this.parts[i],b=p.b;
    if(b.age>(['trunk','chassis'].includes(p.type)?68:28)||Math.hypot(b.p[0]-fs.x,b.p[2]-fs.z)>360){

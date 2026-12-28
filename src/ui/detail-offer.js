@@ -6,9 +6,15 @@ export class Headroom {
   frame(ms, sharp) { if (this.done || !(ms > 0) || ms > 1000) return false; this.good = sharp && ms <= this.limit ? this.good + ms : Math.max(0, this.good - ms * 10); if (this.good < this.need) return false; this.done = true; return true; }
 }
 const KEY = 'meridian.detailOffer', asked = () => { try { return localStorage.getItem(KEY); } catch { return 'no'; } };
+/** A browser drawing without the graphics chip is the commonest reason a strong computer crawls. Say so at once, in words that fix it. */
+export function softwareCard(g) {
+  if (typeof document === 'undefined' || typeof navigator !== 'undefined' && navigator.webdriver) return false; let s = false; try { s = !!g.performanceStatus?.().softwareRenderer; } catch { /* the browser hides it */ } if (!s) return false;
+  const c = document.createElement('div'); c.id = 'software-card'; c.setAttribute('role', 'alert'); c.style.cssText = 'position:fixed;left:50%;top:90px;transform:translateX(-50%);z-index:70;width:min(420px,88vw);padding:16px 18px;border-radius:12px;background:#3a1717;color:#fff;font:15px/1.5 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5)';
+  c.append('Your browser is not using your graphics chip, so the game will be very slow. In Chrome or Edge open Settings, System, turn on "Use graphics acceleration when available", then restart the browser.'); const b = document.createElement('button'); b.textContent = 'OK'; b.style.cssText = 'display:block;margin-top:10px;padding:8px 18px;border-radius:8px;border:1px solid #fff8;background:transparent;color:#fff;cursor:pointer'; b.onclick = () => c.remove(); c.append(b); document.body.append(c); return true;
+}
 export class DetailOffer {
   constructor(game) { this.g = game; this.on = PC_FAST && !RECOVERY_LIGHT && !asked() && !(typeof navigator !== 'undefined' && navigator.webdriver); this.room = new Headroom(); }
-  frame(ms) { const g = this.g; if (!this.on || g.paused || g.creator?.open || g.ui?.open) return; if (this.room.frame(ms, (g.governor?.step ?? 0) === 0 && !g.stability?.tier)) { this.on = false; this.show(); } }
+  frame(ms) { const g = this.g; if (!this.told && (this.age = (this.age ?? 0) + ms) > 4000) { this.told = true; if (softwareCard(g)) this.on = false; } if (!this.on || g.paused || g.creator?.open || g.ui?.open) return; if (this.room.frame(ms, (g.governor?.step ?? 0) === 0 && !g.stability?.tier)) { this.on = false; this.show(); } }
   show() {
     if (typeof document === 'undefined') return; const c = document.createElement('div'); c.id = 'detail-offer'; c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Full detail');
     c.style.cssText = 'position:fixed;right:18px;top:120px;z-index:60;width:min(300px,80vw);padding:14px 16px;border-radius:12px;background:rgba(10,16,28,.92);color:#eef4ff;font:14px/1.45 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.4)';

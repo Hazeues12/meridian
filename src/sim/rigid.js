@@ -114,12 +114,13 @@ export class RigidWorld {
   remove(b) { const i = this.boxes.indexOf(b); if (i >= 0) this.boxes.splice(i, 1); }
   awake() { let n = 0; for (const b of this.boxes) if (!b.asleep && b.dynamic) n++; return n; }
 
-  step(dt) {
-    if (!this.boxes.length) return;
+  /** budget: ms this may take. A collapse that needs more runs in slow motion for a moment instead of stopping the picture. */
+  step(dt, budget = Infinity) {
+    if (!this.boxes.length) return; const t0 = budget < Infinity ? performance.now() : 0;
     // busy scenes (a big collapse) trade a little precision for speed: 60 steps a second and 8 passes instead of 90 and 10
     const busy = this.awake() > 60, h = busy ? 1 / 60 : H; this.iters = busy ? 8 : 10;
     this.acc = Math.min(this.acc + Math.max(0, dt), 4 * h); // never more than 4 substeps a frame (slow motion rather than a stall)
-    while (this.acc >= h) { this._sub(h); this.acc -= h; }
+    while (this.acc >= h) { this._sub(h); this.acc -= h; if (budget < Infinity && performance.now() - t0 > budget) { this.acc = Math.min(this.acc, h * .99); break; } }
   }
 
   _sub(h) {

@@ -1,5 +1,6 @@
 // Rendering quality. Low keeps phones fast; Medium adds sun shadows near the hero, filmic tone mapping and sky reflections;
 // High adds sharper, farther shadows, full-resolution rendering and bloom so lit windows glow at night. Both finish the picture in world/post.js.
+import { keepShaders, trimUploads } from '../core/gpu-thrift.js';
 import { WaterLens } from './water-lens.js';
 import { TOUCH } from '../core/device.js';
 import * as THREE from 'three';
@@ -107,11 +108,11 @@ export class Renderer {
     // Zero-instance leaf batches must not trigger shader/program setup.
     // Restore visibility immediately so game state and later spawns are untouched.
     const empty=this.emptyBatches??=[];empty.length=0;
-    this.scene.traverseVisible(o=>{if(o.isInstancedMesh&&o.count===0&&!o.children.length){empty.push(o);o.visible=false;}});
+    this.scene.traverseVisible(o=>{if(!o.isInstancedMesh)return;if(o.count===0&&!o.children.length){empty.push(o);o.visible=false;}else trimUploads(o);});
     try{
     if (this.planar && this.waterLevel && (!this.under || (this.planar.k = 0))) { const raw = RAW.value; RAW.value = 1; try { this.planar.draw(this.camera, 1 / 60, this.waterLevel, this.planarHide ?? this.mirrorHide ?? [], this.speed ?? 0); } finally { RAW.value = raw; } }
     if (this.post) this.post.render(this.scene, this.camera, { sunDir: this.sky.sunDir, day: Math.max(0, Math.min(1, this.sky.sunDir.y * 5 + 0.25)), night, speed: this.speed ?? 0, air: this.air ?? 1, wet: this.wet ?? 0, haze: this.scene.fog?.color, clear: this.clear ?? 1, shocks: this.shocks, rain: this.rain ?? 0, dof: this.dof, airlight: this._airlight(night) }); else { if (this.renderer.screen?.on) (this.finish ??= new LightFinish(this.renderer, this.renderer.screen)).night = night; this.renderer.screen?.begin(); this.renderer.render(this.scene, this.camera); this.renderer.screen?.end(); }
     this.waterLens.render(this.renderer,this.camera,this.waterTransition);
-    }finally{for(const o of empty)o.visible=true;empty.length=0;}
+    }finally{for(const o of empty)o.visible=true;empty.length=0;keepShaders(this.renderer);}
   }
 }

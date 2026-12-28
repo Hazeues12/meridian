@@ -1,3 +1,4 @@
+import { until as till } from '../core/allowance.js';
 import { groundDetail } from './ground-detail.js';
 import {decodedPaintRecords} from '../data/decoded-map-paint.js';
 import { LOCAL } from '../data/localmap.js';
@@ -317,7 +318,7 @@ export class Terrain {
       return 4;
     };
     work.sort((a,b)=>priority(a)-priority(b)||a.k-b.k||a.d-b.d);
-    const deadline=performance.now()+(this.timeSlice??Infinity);
+    const deadline=this.timeSlice?till(this.timeSlice,1.2):Infinity;
     for(const w of work){
       if(built>=budget)break;
       const key=`${w.k}:${w.ix}:${w.iz}`;

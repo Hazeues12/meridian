@@ -1,6 +1,7 @@
 // Cloth that hangs and flies by its own weight and the real wind: flags on roof poles near you. Each is a net of 13 by 8 points tied by threads (the same kind of
 // simulation as the hero's cape); the wind pushes on each little face by how squarely it meets it, which is what makes a flag roll and snap by itself.
 // Only flags that can be drawn exactly from plain shapes are used; elsewhere no flag flies rather than a wrong one. Which roofs carry a pole is made up.
+import { until as till } from '../core/allowance.js';
 import * as THREE from 'three';
 export const NX = 13, NY = 8;
 const V = (...c) => ({ d: 'v', c }), Hh = (...c) => ({ d: 'h', c }), X = (bg, a, b) => ({ d: 'x', bg, a, b }), O = (bg, o, at = 0.5) => ({ d: 'o', bg, o, at });
@@ -51,7 +52,8 @@ export class Flags {
   }
   update(dt) {
     const g = this.g, c = g.camera.position; this.root.visible = !g.space?.active && !g.underwater?.active && c.y - g.terrain.groundAt(c.x, c.z) < 600; if (!this.root.visible) return; if ((this.t -= dt) <= 0) { this.t = 1.1; this._place(); } const w = g.weather.wind;
-    for (const f of this.f) { if (f.id == null) continue; if (!g.buildings.alive[f.id]) { f.id = null; f.root.visible = false; continue; } let gx = 0, gz = 0; const h = g.fs, dx = f.root.position.x - h.x, dy = f.root.position.y + 6 - h.y, dz = f.root.position.z - h.z, d = Math.hypot(dx, dy, dz); if (d < 45) { const k = (1 - d / 45) * 0.8; gx = h.vx * k; gz = h.vz * k; } // the wake of someone flying past
-      f.cloth.step(dt, Math.max(-45, Math.min(45, w.x * 1.35 + gx)), Math.max(-45, Math.min(45, w.z * 1.35 + gz))); const a = f.mesh.geometry.attributes; a.position.array.set(f.cloth.p); a.position.needsUpdate = true; f.mesh.geometry.computeVertexNormals(); }
+    const look = g.camera.getWorldDirection(this.look ??= new THREE.Vector3()); this.n = (this.n ?? 0) + 1;
+    for (const f of this.f) { if (f.id == null) continue; f.late = (f.late ?? 0) + dt; { const x = f.root.position.x - c.x, y = f.root.position.y - c.y, z = f.root.position.z - c.z, far = Math.hypot(x, y, z); if (far > 25 && (x * look.x + y * look.y + z * look.z < far * .3 || far > 110 && (this.n + f.id) % 3)) continue; } /* behind you, or too far to see each ripple */ if (!g.buildings.alive[f.id]) { f.id = null; f.root.visible = false; continue; } let gx = 0, gz = 0; const h = g.fs, dx = f.root.position.x - h.x, dy = f.root.position.y + 6 - h.y, dz = f.root.position.z - h.z, d = Math.hypot(dx, dy, dz); if (d < 45) { const k = (1 - d / 45) * 0.8; gx = h.vx * k; gz = h.vz * k; } // the wake of someone flying past
+      const lag = Math.min(.05, f.late); f.late = 0; f.cloth.step(lag, Math.max(-45, Math.min(45, w.x * 1.35 + gx)), Math.max(-45, Math.min(45, w.z * 1.35 + gz))); const a = f.mesh.geometry.attributes; a.position.array.set(f.cloth.p); a.position.needsUpdate = true; f.mesh.geometry.computeVertexNormals(); }
   }
 }

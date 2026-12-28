@@ -1,3 +1,4 @@
+import { until as till } from '../core/allowance.js';
 import {nearPublicPlaces} from '../data/public-places.js';
 import {pickDetails} from '../data/detail-pick.js';
 import {Frame} from '../core/geo.js';
@@ -68,6 +69,7 @@ export class WorldStream {
 
   /** Call every frame. speed in m/s: nothing new is requested above 700 m/s, since the city can't be seen at those speeds anyway. */
   update(lat, lon, hx, hz, speed = 0) {
+    this.seat();
     const kx = Math.max(0.05, Math.cos((lat * Math.PI) / 180)) * 111320, R = this.radius;
     const x0 = lon2tx(lon - R / kx, Z), x1 = lon2tx(lon + R / kx, Z), y0 = lat2ty(lat + R / 111320, Z), y1 = lat2ty(lat - R / 111320, Z);
     const want = [];
@@ -231,12 +233,21 @@ export class WorldStream {
   _inBox(B) { const b = this.bakedBox; return B.east > b.minLon && B.west < b.maxLon && B.north > b.minLat && B.south < b.maxLat; }
 
   /** Finer elevation arrived for a lat/lon box: re-seat buildings of loaded tiles there and have the city rebuild them. */
+  /** The ground changed under these tiles: put their buildings back on it, a few milliseconds a frame. */
   reseat(B) {
+    this.seats ??= new Map();
     for (const r of this.recs.values()) {
       if (r.state !== 'ready') continue;
       const L = r.b.ll; if (L.east < B.west || L.west > B.east || L.north < B.south || L.south > B.north) continue;
-      this.index.reseatBlock(r.blk, this.groundAt); this.city?.markDirty?.(r.key);
-      for(const q of [r.extra,r.est])if(q){this.index.reseatBlock(q.blk,this.groundAt);this.city?.markDirty?.(q.key);}
+      for (const q of [{ blk: r.blk, key: r.key }, r.extra, r.est]) if (q) this.seats.set(q.key, { r, q, i: q.blk.start });
+    }
+  }
+  seat(budget = 2) {
+    const S = this.seats; if (!S?.size) return; const I = this.index, end = till(budget);
+    for (const [key, s] of S) {
+      const b = s.q.blk, stop = b.start + b.n; if (this.recs.get(s.r.key) !== s.r || s.r.state !== 'ready' || I.blocks && !I.blocks.has(b)) { S.delete(key); continue; }
+      for (; s.i < stop; s.i++) { if (I.valid[s.i]) I._seat(s.i, this.groundAt); if ((s.i & 7) === 7 && performance.now() > end) { s.i++; if (s.i < stop) return; break; } }
+      if (s.i >= stop) { S.delete(key); this.city?.markDirty?.(s.q.key); } if (performance.now() > end) return;
     }
   }
 

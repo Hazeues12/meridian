@@ -1,3 +1,4 @@
+import { until as till, slice, frameBegins, frameEnds } from './core/allowance.js';
 import './core/fast-math.js';
 import { Screen, reversedDepth } from './core/depth.js';
 import { CityShade } from './world/shade.js';
@@ -647,7 +648,7 @@ export class Game {
       const j=this._roadJob;
       if(j.frame!==this.frame||Math.hypot(fs.x-j.x,fs.z-j.z)>1600||j.snapshot.some(r=>this.stream.recs.get(r.key)?.tile?.arrays.r_v!==r.tile.arrays.r_v)){this._roadJob=null;a.n=-1;}
       else{
-        const until=performance.now()+(j.sameFrame?3:10);
+        const until=till(j.sameFrame?3:10,1);
         do{const r=j.gen.next();if(r.done){this._roadJob=null;this._installTraffic(r.value,j.moved,j.sameFrame);return;}}while(performance.now()<until);
         return;
       }
@@ -684,7 +685,7 @@ export class Game {
   _advanceTrafficData(){
     const j=this._trafficDataJob;if(!j)return;
     if(j.T!==this.traffic||j.frame!==this.frame){this._trafficDataJob=null;return;}
-    const until=performance.now()+3;
+    const until=till(3);
     do{if(j.gen.next().done){this._trafficDataJob=null;break;}}while(performance.now()<until);
   }
   *_applyDataSteps(T) {
@@ -896,7 +897,7 @@ export class Game {
     // loading moving without throwing full unbounded work onto one frame.
     const firstGround=this.terrain.queue.some(q=>q.k===0)||this.terrain.chunks.size<12;
     const sparse=this.city.recs.size>1&&this.city.stats.cells<Math.min(3,this.city.recs.size)||firstGround;
-    const slowView=dtRaw>=.075;
+    const slowView=dtRaw>=.075;this._thin=sparse;
     if(PC_FAST||this.stability?.tier)this.terrain.timeSlice=this.stability?.tier>=2?(firstGround?5:2):this.stability?.tier===1?(sparse?6:3):sparse?(slowView?12:8):5;
     const terrainBudget=this.terrain.budget;
     if(!this._firstTerrain){this._firstTerrain=true;this.terrain.budget=Math.min(1,terrainBudget);}
@@ -1280,7 +1281,7 @@ export class Game {
       this._raf = requestAnimationFrame(loop);
       const dt = (t - this._last) / 1000; this._last = t;
       if(this._contextLost||document.hidden)return;
-      const cpu0 = performance.now(); this.guard.run(() => this.step(dt)); if (this.speedTest.on) this.guard.run(() => this.speedTest.frame(dt, performance.now() - cpu0));
+      const cpu0 = performance.now(); { const v = Math.hypot(this.fs.vx || 0, this.fs.vy || 0, this.fs.vz || 0), slow = v < 12; frameBegins(this._thin ? (slow ? 22 : 9) : slow ? 8 : 6); } /* standing in an empty place, fill it fast; on the move, keep the picture moving */ this.guard.run(() => this.step(dt)); frameEnds(); if (this.speedTest.on) this.guard.run(() => this.speedTest.frame(dt, performance.now() - cpu0));
       if(!document.hidden)(this.detailOffer??=new DetailOffer(this)).frame(dt*1000);
       if(!document.hidden&&this.renderer.info.render.frame>0)this.perfReport.frame(dt*1000,this.city.stats.cells>0,!this.paused&&!this.creator?.open);
       this._startSurvey?.();

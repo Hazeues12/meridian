@@ -206,12 +206,13 @@ export class StreetKit{
   this.stats.lit=lit;
   if(this.t>0&&this.last&&Math.hypot(camera.x-this.last.x,camera.z-this.last.z)<38)return;
   this.t=.62;this.last={x:camera.x,z:camera.z};
-  const choices=[];
+  const choices=[];let planned=0;
   for(const rec of city.recs.values()){
    const b=rec.b;
    if(!b||camera.x<b.x0-this.radius||camera.x>b.x1+this.radius||camera.z<b.z0-this.radius||camera.z>b.z1+this.radius)continue;
    let cached=this.cache.get(rec);
-   if(!cached||cached.roadY!==rec.roadY){
+   if((!cached||cached.roadY!==rec.roadY)&&planned){this.t=0;this.last=null;if(!cached)continue;} // one tile's street plan a frame
+   else if(!cached||cached.roadY!==rec.roadY){planned++;
     const original=streetPlan(rec,{limit:this.low?220:300,open,water,y:ground});
     cached={roadY:rec.roadY,rows:original};this.cache.set(rec,cached);
    }

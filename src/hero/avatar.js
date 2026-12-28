@@ -230,10 +230,10 @@ export class Avatar {
         keep(b);
       }
     }
-    const pos = this.capeMesh.geometry.attributes.position.array, bs = this.buildings;
+    const pos = this.capeMesh.geometry.attributes.position.array, bs = this.buildings; let walls = false; bs?.queryRadius(mx, mz, 4, () => { walls = true; }); // nothing to bump into: skip every wall test
     for (let k = 0; k < N; k++) {
       const i=k*3,gy=(s.wetColumn&&wet>.12?s.wetColumn.bed:this.groundAt(p[i],p[i+2]))+.03;
-      if (bs && k >= COLS && bs.containsAt(p[i], p[i + 1], p[i + 2]) >= 0) { p[i] = q[i]; p[i + 1] = q[i + 1]; p[i + 2] = q[i + 2]; } // walls and roofs push the cloth back out
+      if (walls && k >= COLS && bs.containsAt(p[i], p[i + 1], p[i + 2]) >= 0) { p[i] = q[i]; p[i + 1] = q[i + 1]; p[i + 2] = q[i + 2]; } // walls and roofs push the cloth back out
       if (p[i + 1] < gy) { p[i + 1] = gy; q[i] += (p[i] - q[i]) * 0.5; q[i + 1] = gy; q[i + 2] += (p[i + 2] - q[i + 2]) * 0.5; } // drags on the ground with friction
       pos[i] = p[i]; pos[i + 1] = p[i + 1]; pos[i + 2] = p[i + 2];
     }

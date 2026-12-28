@@ -1,5 +1,6 @@
 // Pavements from kerb to house wall. Maps draw a footway as a thin line; in a built-up street the whole strip between the road and the buildings is paved.
 // Beside each road near you this finds where the buildings start and lays slabs and a raised kerb up to them. Wide verges, parks and open country get none.
+import { until as till } from '../core/allowance.js';
 import * as THREE from 'three';
 import { SCAN_GLSL, scanUniforms } from './scans.js';
 import { applyCurvature, CURV } from './terrain.js';
@@ -37,7 +38,7 @@ export class Sidewalks {
   update(dt, x, z, high) {
     const g = this.g; if (this.T !== g.traffic) this._share(); if (this.mesh) this.mesh.visible = !g.space?.active && !g.underwater?.active && high < 500; if (high > 400 || g.space?.active) return; this.t -= dt; const n = g.stream.stats?.tiles ?? g.city.recs.size, B = (g.stream.stats?.buildings ?? 0) + g.buildings.exact.size;
     if (!this.job && this.t <= 0 && (!this.at || Math.hypot(x - this.at[0], z - this.at[1]) > this.R * 0.3 || this.at[2] !== n || Math.abs(this.at[3] - B) > 40 || this._moved())) { this.t = 1; this.at = [x, z, n, B]; this.lie = this._probe(x, z); this.job = this._lay(x, z); }
-    if (this.job) { const end = performance.now() + 2; while (performance.now() < end) if (this.job.next().done) { this.job = null; break; } }
+    if (this.job) { const end = till(2); while (performance.now() < end) if (this.job.next().done) { this.job = null; break; } }
   }
   *_lay(x, z) {
     const g = this.g, I = g.buildings, T = g.terrain, pos = [], col = [], aS = [], idx = [], roads = this._roads(x, z), us = g.town?.region?.id === 840, base = us ? [0.37, 0.345, 0.305] : [0.36, 0.35, 0.335], stone = [0.23, 0.23, 0.232]; yield;

@@ -27,7 +27,7 @@ export class Screen {
   get on() { return !!this.r.capabilities?.reversedDepthBuffer; }
   begin() {
     if (!this.on) return; const { r, size } = this; r.getDrawingBufferSize(size); let t = this.t;
-    if (!t) { const d = new THREE.DepthTexture(size.x, size.y, THREE.FloatType); d.minFilter = d.magFilter = THREE.NearestFilter; t = this.t = new THREE.WebGLRenderTarget(size.x, size.y, { samples: this.samples, depthTexture: d, resolveDepthBuffer: false, colorSpace: THREE.SRGBColorSpace }); t.isXRRenderTarget = true; /* tone and colour as on the screen itself */ }
+    if (!t) { const d = new THREE.DepthTexture(size.x, size.y, THREE.FloatType); d.minFilter = d.magFilter = THREE.NearestFilter; t = this.t = new THREE.WebGLRenderTarget(size.x, size.y, { samples: this.samples, depthTexture: d, resolveDepthBuffer: false, colorSpace: THREE.SRGBColorSpace }); if (this.samples) t.texture.internalFormat = 'RGBA8'; /* the smoothed copy and the picture must share a format, or the copy fails and the screen stays black */ t.isXRRenderTarget = true; /* tone and colour as on the screen itself */ }
     else if (t.width !== size.x || t.height !== size.y) t.setSize(size.x, size.y);
     r.setRenderTarget(t);
   }

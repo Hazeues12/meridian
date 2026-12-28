@@ -18,8 +18,10 @@ export function footing(p, at) { const g = p.g, votes = new Map(); let cells = 0
  * Pair surveyed buildings with the map's. area(id): footprint in m2; upper(id): a part of a building that starts above the ground.
  * Returns { on: Map(id -> parts), gone: ids the survey covers with something else, extra: parts the map has no building for }.
  */
-export function pair(parts, at, area, upper = () => false) {
-  const on = new Map(), extra = [], cover = new Map(), F = []; for (const p of parts) { const { cells, votes } = footing(p, at), s2 = p.g.s * p.g.s; if (!cells) continue; F.push([p, cells, votes, s2]); for (const [i, n] of votes) cover.set(i, (cover.get(i) ?? 0) + n * s2); }
+/** The same, a few buildings at a time: matching a block of Manhattan in one go stopped the picture for 70 ms. */
+export function pair(...a) { const it = pairSteps(...a); let r; do r = it.next(); while (!r.done); return r.value; }
+export function* pairSteps(parts, at, area, upper = () => false) {
+  const on = new Map(), extra = [], cover = new Map(), F = []; let n_ = 0; for (const p of parts) { if (++n_ % 4 === 0) yield; const { cells, votes } = footing(p, at), s2 = p.g.s * p.g.s; if (!cells) continue; F.push([p, cells, votes, s2]); for (const [i, n] of votes) cover.set(i, (cover.get(i) ?? 0) + n * s2); }
   // a big map outline that only a shed fell inside keeps its own shape; where the map stacks outlines, the closest fit takes the survey
   for (const [p, cells, votes, s2] of F) { let best = -1, most = 0, small = 0, any = 0; for (const [i, n] of votes) { if (upper(i)) continue; any += n; const a = area(i); if (cover.get(i) < a * 0.35) continue; if (n > most * 1.05 || (n > most * 0.95 && a < small)) { most = Math.max(most, n); best = i; small = a; } } if (best >= 0 && (most > cells * 0.3 || most * s2 > small * 0.5)) { const l = on.get(best); if (l) l.push(p); else on.set(best, [p]); } else if (any < cells * 0.25) extra.push(p); }
   const gone = []; for (const [i, c] of cover) if (!on.has(i) && c > area(i) * 0.55) gone.push(i); return { on, gone, extra };

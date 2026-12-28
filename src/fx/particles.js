@@ -116,6 +116,7 @@ export class Particles {
       this.pos[3 * i] = pos[0] + (r() - 0.5) * spread; this.pos[3 * i + 1] = pos[1] + (r() - 0.5) * spread; this.pos[3 * i + 2] = pos[2] + (r() - 0.5) * spread;
       const sp = kind === 'spark' ? 18 : kind === 'boom' ? 6 : 3;
       this.vel[3 * i] = v[0] + (r() - 0.5) * sp * spread; this.vel[3 * i + 1] = v[1] + (r() - 0.2) * sp * spread; this.vel[3 * i + 2] = v[2] + (r() - 0.5) * sp * spread;
+      { const s = this.span ??= [0, 0]; if (s[1] <= s[0]) { s[0] = i; s[1] = i + 1; } else { if (i < s[0]) s[0] = i; if (i >= s[1]) s[1] = i + 1; } }
       this.age[i] = 0; this.life[i] = K.life[0] + r() * (K.life[1] - K.life[0]);
       this.aWater[i]=PUFF[kind]??(kind==='bubble'?2:kind==='spray'?1:0); this.kind[i] = ki; this.size0[i] = K.size[0] + r() * (K.size[1] - K.size[0]);
     }
@@ -124,12 +125,13 @@ export class Particles {
   alive() { let n = 0; for (let i = 0; i < this.cap; i++) if (this.age[i] < this.life[i]) n++; return n; }
 
   update(dt) {
-    const d = Math.min(dt, 0.1);
-    for (let i = 0; i < this.cap; i++) {
+    const d = Math.min(dt, 0.1), [from, to] = this.span ?? [0, this.cap]; let lo = this.cap, hi = 0; // only the stretch of the ring that holds living particles is stepped, sent and drawn
+    for (let i = from; i < to; i++) {
       const a = this.age[i] += d;
       const dead = a >= this.life[i];
       const ci = 4 * i;
       if (dead) { this.aColor[ci + 3] = 0; this.aColorN[ci + 3] = 0; this.aSize[i] = 0; continue; }
+      if (i < lo) lo = i; hi = i + 1;
       const K = KINDS[KIND_LIST[this.kind[i]]], t = a / this.life[i], drag = Math.exp(-K.drag * d);
       this.vel[3 * i] *= drag; this.vel[3 * i + 2] *= drag; this.vel[3 * i + 1] = this.vel[3 * i + 1] * drag - K.g * d; // K.g > 0 pulls down, < 0 lifts (smoke, fire)
       this.pos[3 * i] += this.vel[3 * i] * d; this.pos[3 * i + 1] += this.vel[3 * i + 1] * d; this.pos[3 * i + 2] += this.vel[3 * i + 2] * d;
@@ -138,8 +140,10 @@ export class Particles {
       col[ci + 3] = K.a * (t < 0.1 ? t / 0.1 : 1 - (t - 0.1) / 0.9); other[ci + 3] = 0;
       this.aAge[i] = t; this.aSize[i] = this.size0[i] * (1 + K.grow * t);
     }
-    this.geoAdd.getAttribute('position').needsUpdate = true; this.geoAdd.getAttribute('aSize').needsUpdate = true;
-    this.geoAdd.getAttribute('aWater').needsUpdate=true;this.geoAdd.getAttribute('aAge').needsUpdate=true;this.geoAdd.getAttribute('aColor').needsUpdate = true; this.pointsN.geometry.getAttribute('aColor').needsUpdate = true;
+    const some = hi > lo; this.span = some ? [lo, hi] : [0, 0]; this.points.visible = this.pointsN.visible = some; if (!some) return;
+    const n = this.pointsN.geometry, all = [...['position', 'aSize', 'aWater', 'aAge', 'aColor'].map((k) => this.geoAdd.getAttribute(k)), n.getAttribute('aColor')];
+    for (const at of all) { at.clearUpdateRanges(); at.addUpdateRange(lo * at.itemSize, (hi - lo) * at.itemSize); at.needsUpdate = true; }
+    this.geoAdd.setDrawRange(lo, hi - lo); n.setDrawRange(lo, hi - lo);
   }
 
   /** Shift every live particle (local-frame re-anchor). */

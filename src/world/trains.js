@@ -1,5 +1,6 @@
 // Draws the railway around the hero (sim/rail.js moves it): rails and sleepers on every mapped track, platforms at named stations, and the trains.
 // Also the ways a hero meets a train: ride one, stop one with bare hands, and now and then catch a runaway. Models and liveries are our own.
+import { until as till } from '../core/allowance.js';
 import * as THREE from 'three';
 import { Rail, KIND, along, ONBRIDGE } from '../sim/rail.js';
 import { inZone } from './bridge-break.js';
@@ -49,7 +50,7 @@ export class Trains {
 
   /** Read the loaded tiles' tracks, thick enough with points to follow the ground. */
   _load() {
-    const g = this.g, fs = g.fs, recs = [...g.city.recs.values()].filter((r) => r.b && r.tile.arrays.r_class?.includes(8) && Math.hypot(r.b.cx - fs.x, r.b.cz - fs.z) < LINE_R + r.b.r), lie = (r) => [0.2, 0.5, 0.8].map((k) => Math.round(g.terrain.groundAt(r.b.x0 + (r.b.x1 - r.b.x0) * k, r.b.z0 + (r.b.z1 - r.b.z0) * k) / 3)).join('/'), stamp = recs.map((r) => r.key + ':' + r.tile.arrays.r_class.length + ':' + lie(r)) /* laid again when finer hills arrive, or the line would hang in the air */.sort().join() + '|' + Math.round(fs.x / 450) + ',' + Math.round(fs.z / 450); if (stamp === this.stamp) return; this.stamp = stamp; this.job = this._lay(recs); if (!this.rail.lines.length) { for (const _ of this.job); this.job = null; }
+    const g = this.g, fs = g.fs, recs = [...g.city.recs.values()].filter((r) => r.b && r.tile.arrays.r_class?.includes(8) && Math.hypot(r.b.cx - fs.x, r.b.cz - fs.z) < LINE_R + r.b.r), lie = (r) => [0.2, 0.5, 0.8].map((k) => Math.round(g.terrain.groundAt(r.b.x0 + (r.b.x1 - r.b.x0) * k, r.b.z0 + (r.b.z1 - r.b.z0) * k) / 3)).join('/'), stamp = recs.map((r) => r.key + ':' + r.tile.arrays.r_class.length + ':' + lie(r)) /* laid again when finer hills arrive, or the line would hang in the air */.sort().join() + '|' + Math.round(fs.x / 450) + ',' + Math.round(fs.z / 450); if (stamp === this.stamp) return; this.stamp = stamp; this.job = this._lay(recs); this.around = recs; if (!this.rail.lines.length && g.skipRender) { for (const _ of this.job); this.job = null; }
   }
   /** Rails, trains and platforms from the map, a little each frame. */
   *_lay(recs) {
@@ -82,7 +83,8 @@ export class Trains {
   _blocked = (l, s, dir) => { const Z = this.g.bridges?.zones ?? []; if (this.wrecks.length) for (let d = 4; d < 320; d += 8) { const a = along(l, s + dir * d); for (const w of this.wrecks) if (Math.hypot(w.box.p[0] - a[0], w.box.p[2] - a[2]) < w.len / 2 + 2 && Math.abs(w.box.p[1] - a[1]) < 5) return d; } if (l.kind === 4) for (let d = 3; d < 26; d += 4) { const a = along(l, s + dir * d); for (const c of this.g.traffic.cars) if (!c.gone && Math.abs(c.x - a[0]) < 2.3 && Math.abs(c.z - a[2]) < 2.3 && Math.abs(c.y - a[1]) < 3) return d + 9; } if (!Z.length) return null; for (let d = 0; d < 500; d += 12) { const a = along(l, s + dir * d); if (Z.some((q) => inZone(q, a[0], a[2], a[1], 4))) return d; if (s + dir * d < 0 || s + dir * d > l.L) break; } return null; };
   update(dt) {
     const g = this.g, fs = g.fs, on = !g.space?.active && !g.underwater?.active; this.root.visible = on && g.camera.position.y < 9000; if (!on) return; if ((this.t -= dt) <= 0) { this.t = 1.2; if (Math.hypot(fs.vx || 0, fs.vz || 0) < 900) { if (!this.job) this._load(); } this._trouble(); if (this.wrecks.length) this._clear(1.2); }
-    if (this.job) { const end = performance.now() + 2; let r; do r = this.job.next(); while (!r.done && performance.now() < end); if (r.done) this.job = null; }
+    if (this.job && this.around?.some((r) => !r.tile)) { this.job = this.around = null; this.stamp = null; } // a tile it was reading has gone
+    if (this.job) { const end = till(2); let r; do r = this.job.next(); while (!r.done && performance.now() < end); if (r.done) this.job = null; }
     if (!this.rail.trains.length && !this.rail.lines.length && !this.wrecks.length) return; this._heroes(dt); this.rail.update(dt, { hour: g.clock.civilHour, blocked: this._blocked }); if ((this.xt = (this.xt ?? 0) - dt) <= 0) { this.xt = 0.25; this._crossings(); } if (this.wrecks.length) this._sink(Math.min(dt, 0.1)); this._draw(); this._ride(dt);
   }
   _draw() {

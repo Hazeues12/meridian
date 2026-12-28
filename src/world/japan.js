@@ -1,9 +1,10 @@
 // Real building shapes from published surveys: Japan's here, every other country's by way of data/survey-sources.js. The survey's blocks (Project PLATEAU, data/plateau-tile.js) near the hero are fetched from its own server, matched to the buildings
 // the map already has, and drawn in their place, so they break, burn and fall like any other building. Buildings the map lacks are added.
+import { until as till } from '../core/allowance.js';
 import index from '../data/local/plateau.json' with { type: 'json' };
 import { LOCAL } from '../data/localmap.js';
 import { decodeTile } from '../data/tiledecode.js';
-import { pair, blockOf } from '../sim/exact.js';
+import { pairSteps, blockOf } from '../sim/exact.js';
 import { surveysAt, hasCell } from '../data/survey-sources.js';
 const HOST = 'https://assets.cms.plateau.reearth.io/assets/', RAD = Math.PI / 180;
 export class Japan {
@@ -49,12 +50,12 @@ export class Japan {
     const b = { wait: true, at: 0 }, A = index.A[i], [dir, ext] = A[2][p].split('|'); this.blocks.set(key, b); this.busy++; this.client.area('plateau', 0, 0, 0, null, `${HOST}${A[1]}/${dir}${n}${ext}`).then((r) => { b.v = r; this.stats.blocks++; if (this.blocks.get(key) === b) this.changed(); }).catch(() => { b.at = performance.now() + 45000; this.stats.failed++; }).finally(() => { b.wait = false; this.busy = Math.max(0, this.busy - 1); });
   }
   _start() { this.done = this.ver; this.first = null; this.job = this._match(); }
-  _work() { const t = performance.now(); while (performance.now() - t < (this.stabilityTier>=2?1.5:4)) if (this.job.next().done) { this.job = null; break; } }
+  _work() { const end = till(this.stabilityTier>=2?1.5:4); while (performance.now() < end) if (this.job.next().done) { this.job = null; break; } }
   flush() { this._start(); while (!this.job.next().done); this.job = null; }
   *_match() {
     const g = this.g, I = g.buildings, C = g.city, parts = []; this._unadd(); for (const [key, b] of this.blocks) if (b.v) b.v.forEach((q, k) => { let p = b.p?.[k]; if (!p || p.F !== g.frame) { const o = g.frame.toLocal(q.lat, q.lon); p = { x: o.x, z: o.z, h: q.h, tri: q.tri, g: q.g, use: q.use, floors: q.floors, key: b.c ? `sv${q.lat.toFixed(5)},${q.lon.toFixed(5)}` : 'jp' + key + '.' + k, F: g.frame }; (b.p ??= [])[k] = p; } parts.push(p); }); yield;
     const on = new Map(), extra = [], gone = new Set(), at = (x, z) => I.footprintsAt(x, z), area = (i) => I.areaOf(i), up = (i) => I.minh[i] > 2.5, cells = new Map(); // neighbours go together, so a footprint two blocks share is judged once
-    for (const p of parts) { const k = Math.floor(p.x / 160) + ',' + Math.floor(p.z / 160), l = cells.get(k); if (l) l.push(p); else cells.set(k, [p]); } for (const l of cells.values()) { const r = pair(l, at, area, up); for (const [i, q] of r.on) { const o = on.get(i); if (o) o.push(...q); else on.set(i, q); } for (const i of r.gone) gone.add(i); extra.push(...r.extra); yield; }
+    for (const p of parts) { const k = Math.floor(p.x / 160) + ',' + Math.floor(p.z / 160), l = cells.get(k); if (l) l.push(p); else cells.set(k, [p]); } for (const l of cells.values()) { const r = yield* pairSteps(l, at, area, up); for (const [i, q] of r.on) { const o = on.get(i); if (o) o.push(...q); else on.set(i, q); } for (const i of r.gone) gone.add(i); extra.push(...r.extra); yield; }
     const dirty = new Set(), rec = (i) => C._recOf(i); for (const [i, q] of on) { gone.delete(i); if (!I.valid[i] || I.exact.get(i)?.parts.length === q.length) continue; I.setExact(i, q); const r = rec(i); if (r) dirty.add(r.key); }
     for (const i of gone) { if (!I.valid[i] || !I.alive[i]) continue; const r = rec(i); if (!r) continue; (r.quiet ??= new Set()).add(i); C.hide(i); } yield;
     if (extra.length) { const o = { lat: g.frame.lat0, lon: g.frame.lon0 }, tile = decodeTile(new Uint8Array(0), 14552, 6451, 14, o); Object.assign(tile.arrays, blockOf(extra)); tile.keys = extra.map((p) => p.key); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of extra) { x0 = Math.min(x0, p.x - 60); x1 = Math.max(x1, p.x + 60); z0 = Math.min(z0, p.z - 60); z1 = Math.max(z1, p.z + 60); }

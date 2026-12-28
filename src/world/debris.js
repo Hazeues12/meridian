@@ -243,7 +243,7 @@ export class Debris {
   update(dt, hero) {
     for (const p of this.pieces) { const b = p.box; if (b.releaseAt !== undefined && b.age >= b.releaseAt) { b.kinematic = false; b.invM = 1 / b.m; const [a, c, d] = b.half; b.invIb = [3 / (b.m * (c * c + d * d)), 3 / (b.m * (a * a + d * d)), 3 / (b.m * (a * a + c * c))]; b.v = [...b.kick]; b.w = [b.kick[2] * 0.05, 0, -b.kick[0] * 0.05]; delete b.releaseAt; b.wake(); } }
     if (hero) for (const p of this.pieces) { const b = p.box; if (!b.asleep && b.dynamic && b.age > 2 && Math.hypot(b.p[0] - hero.x, b.p[2] - hero.z) > 800 && b.v[0] * b.v[0] + b.v[1] * b.v[1] + b.v[2] * b.v[2] < 9) { b.asleep = true; b.v = [0, 0, 0]; b.w = [0, 0, 0]; } } // far away and slow: settle now
-    this.world.step(dt);
+    this.world.step(dt, 6);
     for (const p of [...this.pieces]) {
       this._place(p); const b = p.box, d = b.data || {};
       // a thrown whole building that lands hard breaks into storeys where it lies

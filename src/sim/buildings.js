@@ -59,7 +59,7 @@ export class BuildingIndex {
     return high;
   }
 
-  _key(cx, cz) { return (cz + 0x8000) * 0x10000 + (cx + 0x8000); }
+  _key(cx, cz) { return ((cz & 0x7fff) << 15) | (cx & 0x7fff); } // stays a small integer: larger ones make every lookup several times slower
 
   /**
    * Add the buildings of one tile/pack. Arrays use the baked layout (b_anchor dm, b_v deltas dm, b_n, b_h dm, b_minh dm, b_col).

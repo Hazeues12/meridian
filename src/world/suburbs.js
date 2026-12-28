@@ -3,6 +3,7 @@
 //     building arrives near you. Close by from the full map tiles, further out from the thinned ones.
 //  2. Cover: what grows or stands on the ground (ESA WorldCover through Overture), for forests and for spotting towns nobody has mapped.
 //  3. Estimated houses along real streets in such towns.
+import { until as till } from '../core/allowance.js';
 import * as THREE from 'three';
 import { lon2tx, lat2ty, tileBounds, wrapTileX } from '../core/tiles.js';
 import { CURV } from './terrain.js'; import { applySeason } from './season.js';
@@ -67,7 +68,7 @@ export class Suburbs {
 
   update(dt, hero, fs, speed, alt) {
     if (!this.client?.workers?.length) return; const on = !this.g.space?.active && alt < 24000; this.root.visible = on && !this.g.underwater?.active && !this.g.interior?.active; if (!on) return;
-    if (this.job) this._work(performance.now() + 2.2); else if (this.dirty.size) { const r = this.dirty.values().next().value; this.dirty.delete(r); if (r.data) this.job = { r, i: 0, first: false, shown: [0, 0] }; }
+    if (this.job) this._work(till(2.2)); else if (this.dirty.size) { const r = this.dirty.values().next().value; this.dirty.delete(r); if (r.data) this.job = { r, i: 0, first: false, shown: [0, 0] }; }
     if ((this.t -= dt) > 0) return; this.t = 0.5; this.cover.want(hero.lat, hero.lon); if (speed < 900) this._estimate(fs);
     const want = [], keep = new Set(), kx = 111320 * Math.max(0.05, Math.cos(hero.lat * Math.PI / 180));
     for (const [z, r0, r1, cap] of this.rings) { const dx = r1 / kx, dy = r1 / 111320;
