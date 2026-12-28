@@ -64,10 +64,13 @@ export function rock(r, n = 9) { let c = box(r * 2, r * 2, r * 2); for (let i = 
    A skin face is { p: [[x, y, z, u] ...], ... } with u the distance along its wall, so windows stay exactly where they were. */
 export function clipSkin(skin, n, d) { // the parts where n.x <= d
   const out = []; for (const f of skin) { let lo = 1e9, hi = -1e9; for (const p of f.p) { const s = dot(n, p) - d; if (s < lo) lo = s; if (s > hi) hi = s; } if (hi <= 1e-4) { out.push(f); continue; } if (lo >= -1e-4) continue;
-    const q = []; for (let i = 0; i < f.p.length; i++) { const a = f.p[i], b = f.p[(i + 1) % f.p.length], sa = dot(n, a) - d, sb = dot(n, b) - d; if (sa <= 0) q.push(a); if ((sa < 0 && sb > 0) || (sa > 0 && sb < 0)) { const t = sa / (sa - sb); q.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t, ...(a.length > 4 ? [a[4] + (b[4] - a[4]) * t] : [])]); } } if (q.length > 2) out.push({ ...f, p: q }); }
+    const q = []; for (let i = 0; i < f.p.length; i++) { const a = f.p[i], b = f.p[(i + 1) % f.p.length], sa = dot(n, a) - d, sb = dot(n, b) - d; if (sa <= 0) q.push(a); if ((sa < 0 && sb > 0) || (sa > 0 && sb < 0)) { const t = sa / (sa - sb); q.push(a.map((v, k) => v + (b[k] - v) * t)); /* wall distance, texture place, paint: whatever a corner carries */ } } if (q.length > 2) out.push({ ...f, p: q }); }
   return out;
 }
 export const splitSkin = (skin, n, d) => [clipSkin(skin, n, d), clipSkin(skin, [-n[0], -n[1], -n[2]], -d)];
 /** Where a ray (from o along d) goes in and out of a shape, or null. */
 export function through(poly, o, d) { let a = 0, b = 1e9; for (const f of poly.f) { const v = dot(f.n, d), s = dot(f.n, sub(f.p[0], o)); if (Math.abs(v) < 1e-9) { if (s < 0) return null; continue; } const t = s / v; if (v < 0) { if (t > a) a = t; } else if (t < b) b = t; if (a > b) return null; } return [a, b]; }
+/** Tilt a shape or a skin: lift(p) metres of extra height at each corner. Its faces are given their new directions. */
+export const tilt = (poly, lift) => finish(poly.f.map((f) => { const p = f.p.map((q) => [q[0], q[1] + lift(q), q[2]]); let n = f.n; for (let i = 1; i + 1 < p.length; i++) { const c = cross(sub(p[i], p[0]), sub(p[i + 1], p[0])); if (Math.hypot(...c) > 1e-6) { n = norm(c); break; } } return { ...f, p, n }; }));
+export const tiltSkin = (skin, lift) => skin.map((f) => ({ ...f, p: f.p.map((q) => { const o = [...q]; o[1] += lift(q); return o; }) }));
 export function faceArea(f) { let x = 0, y = 0, z = 0; const o = f.p[0]; for (let i = 1; i + 1 < f.p.length; i++) { const c = cross(sub(f.p[i], o), sub(f.p[i + 1], o)); x += c[0]; y += c[1]; z += c[2]; } return Math.hypot(x, y, z) / 2; }
