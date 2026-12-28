@@ -3,6 +3,7 @@
 // same map gives each lamp its reflection. One texture instead of hundreds of lights. Real lamp positions where they are mapped, else evenly along the streets.
 import * as THREE from 'three';
 import { LOW_POWER, LIGHT } from '../core/device.js';
+import { roadHalfWidth } from '../data/world-traffic.js';
 export const BEAMS = LIGHT ? 2 : LOW_POWER ? 3 : 8; // cars near you whose headlights light the road
 export const MAP_N = 256, MAP_M = 448, HGT = 64, POLE = 5.7;
 class SharedTexture extends THREE.DataTexture { clone() { return this; } } // materials copy their uniforms: they must all keep this one
@@ -41,7 +42,26 @@ THREE.ShaderChunk.lights_fragment_end += '\n reflectedLight.directDiffuse += dif
 
 /** Adds one lamp's pool of light to the map. out: Float32Array RGB + height. Pure, for tests. */
 export function splat(out, N, u, v, r, col, y) { const x0 = Math.max(0, Math.floor(u - r)), x1 = Math.min(N - 1, Math.ceil(u + r)), y0 = Math.max(0, Math.floor(v - r)), y1 = Math.min(N - 1, Math.ceil(v + r)); for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) { const d = Math.hypot(i + 0.5 - u, j + 0.5 - v) / r; if (d >= 1) continue; const f = (1 - d * d) ** 2 / (1 + d * d * 9), o = (j * N + i) * 4; out[o] += col[0] * f; out[o + 1] += col[1] * f; out[o + 2] += col[2] * f; if (d < 0.6 || out[o + 3] === 0) out[o + 3] = y; } }
-const WARM = [0.66, 0.43, 0.2], WHITE = [0.52, 0.55, 0.56], HALF = { 1: 8, 2: 6, 3: 5, 4: 4.2, 5: 3.4 }, GAP = { 1: 44, 2: 34, 3: 31, 4: 31, 5: 35 };
+const WARM = [0.66, 0.43, 0.2], WHITE = [0.52, 0.55, 0.56], GAP = { 1: 44, 2: 34, 3: 31, 4: 31, 5: 35 };
+
+// Inference only: do not put a pole inside the drawn surface of any nearby
+// ground-level carriageway (including another street at a junction). Real mapped
+// positions are not moved. Reuse the existing traffic grid, so the work is bounded
+// to nearby segments rather than sweeping the whole city.
+const widthOf = (T,p) => roadHalfWidth(T.cls[p],T.lanes?.[p],T.form?.[p],!!T.dir?.[p]);
+export function inferredLampClear(T,x,z,r=.35) {
+  const gx=Math.floor(x/128),gz=Math.floor(z/128);
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const v of T.grid.get((gx+i)*65537+gz+j)??[]){
+    const p=T.segPoly[v];
+    if(T.flags?.[p]||T.layer?.[p])continue;
+    const k=2*v,ax=T.rv[k],az=T.rv[k+1],dx=T.rv[k+2]-ax,dz=T.rv[k+3]-az,L=dx*dx+dz*dz;
+    if(L<.01)continue;
+    const t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/L));
+    const d2=(x-ax-t*dx)**2+(z-az-t*dz)**2,half=widthOf(T,p)+r;
+    if(d2<half*half)return false;
+  }
+  return true;
+}
 
 export class LampLight {
   constructor(g) { this.g = g; this.t = 0; this.buf = new Float32Array(MAP_N * MAP_N * 4); this.at = null; this.list = []; this.cum = null; }
@@ -49,8 +69,8 @@ export class LampLight {
   /** Lamps along the streets near a point, both sides in turn: [x, z, y, class]. Stable: measured from the start of each mapped street. */
   _streets(x, z, R) {
     const T = this.g.traffic, B = this.g.buildings, out = []; if (!T?.grid) return out; if (this.cumFor !== T) { this.cumFor = T; const c = this.cum = new Float32Array(T.rv.length / 2); for (let p = 0; p < T.cls.length; p++) for (let v = T.vs[p] + 1; v < T.vs[p + 1]; v++) c[v] = c[v - 1] + Math.hypot(T.rv[2 * v] - T.rv[2 * v - 2], T.rv[2 * v + 1] - T.rv[2 * v - 1]); }
-    const c = this.cum, seen = new Set(), G = 128, spots = new Map(); for (let gx = Math.floor((x - R) / G); gx <= Math.floor((x + R) / G); gx++) for (let gz = Math.floor((z - R) / G); gz <= Math.floor((z + R) / G); gz++) for (const v of T.grid.get(gx * 65537 + gz) ?? []) { if (seen.has(v)) continue; seen.add(v); const p = T.segPoly[v], k = T.cls[p]; if (k > 5 || T.flags?.[p]) continue; const step = GAP[k], a = c[v], b = c[v + 1], end = c[T.vs[p + 1] - 1], hw = (T.lanes?.[p] ? T.lanes[p] * 1.7 + 0.4 : HALF[k]) + 0.8, ax = T.rv[2 * v], az = T.rv[2 * v + 1], L = b - a || 1, ux = (T.rv[2 * v + 2] - ax) / L, uz = (T.rv[2 * v + 3] - az) / L;
-      for (let n = Math.ceil((a - 7) / step); n * step + 7 < b; n++) { const s = n * step + 7; if (s < a || (end > 34 && s > end - 7)) continue; for (const e of k <= 2 ? [1, -1] : [n % 2 ? 1 : -1]) { const X = ax + ux * (s - a) - uz * hw * e, Z = az + uz * (s - a) + ux * hw * e; if (Math.hypot(X - x, Z - z) > R) continue; const key = Math.round(X / 9) + ',' + Math.round(Z / 9); if (spots.has(key)) continue; spots.set(key, 1); const y = this.g.terrain.surfaceAt(X, Z); if (B.containsAt(X, y + 1, Z) >= 0) continue; out.push([X, Z, y, k]); } } } return out;
+    const c = this.cum, seen = new Set(), G = 128, spots = new Map(); for (let gx = Math.floor((x - R) / G); gx <= Math.floor((x + R) / G); gx++) for (let gz = Math.floor((z - R) / G); gz <= Math.floor((z + R) / G); gz++) for (const v of T.grid.get(gx * 65537 + gz) ?? []) { if (seen.has(v)) continue; seen.add(v); const p = T.segPoly[v], k = T.cls[p]; if (k < 1 || k > 5 || T.flags?.[p] || T.layer?.[p] || T.form?.[p]===3) continue; const step = GAP[k], a = c[v], b = c[v + 1], end = c[T.vs[p + 1] - 1], hw = widthOf(T,p) + 0.8, ax = T.rv[2 * v], az = T.rv[2 * v + 1], L = b - a || 1, ux = (T.rv[2 * v + 2] - ax) / L, uz = (T.rv[2 * v + 3] - az) / L;
+      for (let n = Math.ceil((a - 7) / step); n * step + 7 < b; n++) { const s = n * step + 7; if (s < a || (end > 34 && s > end - 7)) continue; for (const e of k <= 2 ? [1, -1] : [n % 2 ? 1 : -1]) { const X = ax + ux * (s - a) - uz * hw * e, Z = az + uz * (s - a) + ux * hw * e; if (Math.hypot(X - x, Z - z) > R || !inferredLampClear(T,X,Z) || this.g.env?.waterColumn?.(X,Z)) continue; const key = Math.round(X / 9) + ',' + Math.round(Z / 9); if (spots.has(key)) continue; spots.set(key, 1); const y = this.g.terrain.surfaceAt(X, Z); if (B.containsAt(X, y + 1, Z) >= 0) continue; out.push([X, Z, y, k]); } } } return out;
   }
   /** What the street furniture should stand on: the same lamps that light the map. */
   near(x, z, r) { return this.list.filter((l) => Math.hypot(l[0] - x, l[1] - z) < r); }
@@ -64,7 +84,13 @@ export class LampLight {
   update(dt, night, wet) {
     const g = this.g, c = g.camera.position, k = THREE.MathUtils.smoothstep(night, 0.3, 0.8), low = c.y - g.terrain.groundAt(c.x, c.z) < 420 && !g.space?.active && !g.underwater?.active; LAMP.k.value.x = low ? k * 1.15 : 0; LAMP.k.value.y = Math.min(1, wet); if (low && k > 0) this._beams(c); if ((this.t -= dt) > 0) return; this.t = 0.5; if (!low) return;
     if (this.at && this.for === g.traffic && Math.hypot(c.x - this.at[0], c.z - this.at[1]) < 36 && this.fall === (g.traffic.shut?.size ?? 0) && performance.now() - this.at[2] < 9000) return; this.at = [c.x, c.z, performance.now()]; this.for = g.traffic; this.fall = g.traffic.shut?.size ?? 0;
-    const R = MAP_M / 2 - 6, real = g.town?.street?.near('lamps', c.x, c.z, R) ?? []; const inferred = this._streets(c.x, c.z, R); this.list = real.length >= 6 ? real.map(([x, z]) => [x, z, g.terrain.surfaceAt(x, z), 4]) : inferred; if (real.length >= 6) for (const l of inferred) if (!real.some((q) => Math.abs(q[0] - l[0]) < 34 && Math.abs(q[1] - l[1]) < 34)) this.list.push(l); // the mapped lamps, and ours where nobody mapped any
+    const R = MAP_M / 2 - 6, real = g.town?.street?.near('lamps', c.x, c.z, R) ?? [];
+    // Even one surveyed lamp is preferable to an inferred one. Reject impossible
+    // terrain/building positions, but do not relocate valid mapped poles.
+    this.list = [];
+    for(const [x,z] of real){const y=g.terrain.surfaceAt(x,z);if(!Number.isFinite(y)||g.env?.waterColumn?.(x,z)||g.buildings.containsAt(x,y+1,z)>=0||this.list.some(q=>Math.hypot(q[0]-x,q[1]-z)<1.6))continue;this.list.push([x,z,y,4]);}
+    const mapped=this.list.slice(),inferred=this._streets(c.x,c.z,R);
+    for(const l of inferred)if(!mapped.some(q=>Math.hypot(q[0]-l[0],q[1]-l[1])<17))this.list.push(l); // mapped lamps, estimates only in gaps
     if (k <= 0) return; const px = MAP_M / MAP_N, x0 = Math.round((c.x - MAP_M / 2) / px) * px, z0 = Math.round((c.z - MAP_M / 2) / px) * px, y0 = g.terrain.groundAt(c.x, c.z), B = this.buf.fill(0);
     for (const [x, z, y, cls] of this.list) splat(B, MAP_N, (x - x0) / px, (z - z0) / px, (cls <= 2 ? 23 : 18) / px, Math.abs(Math.sin(x * 0.7 + z * 1.3)) > 0.35 ? WARM : WHITE, y - y0);
     for (const s of g.town?.fronts?.(c.x, c.z, 150) ?? []) splat(B, MAP_N, (s[0] - x0) / px, (s[1] - z0) / px, 8 / px, [0.42, 0.37, 0.28], g.terrain.surfaceAt(s[0], s[1]) - y0); // lit shop windows spill onto the pavement

@@ -2,6 +2,7 @@
 // keeps hours, and is the same person every time you come back: everything follows from where they live. How many are children,
 // workers, unemployed or old, and what kind of work there is, follows the country's real figures (World Bank).
 // No real person is described: names are common first and last names put together at random.
+import { dutyDay } from './citizen-calendar.js';
 import { CATS, economyOf, seedOf } from '../data/businesses.js';
 const H = (n) => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
 const L = (s) => s.split(' ');
@@ -72,11 +73,18 @@ export class Citizens {
   plan(p, hour) {
     const trip = (j) => (j ? Math.min(0.75, Math.hypot(j.x - p.home.x, j.z - p.home.z) / 4700 + 0.06) : 0.1), h = hour;
     if (p.job && p.type !== 'jobless') {
-      const via = p.via, t = via ? trip(via) + 0.1 : trip(p.job), within = (a, b) => (h >= a && h < b) || (h + 24 >= a && h + 24 < b), place = p.type === 'child' ? 'school' : 'work';
-      if (within(p.from - t, p.from)) return { st: 'out', to: via ?? p.job, why: via ? 'ride' : place, u: (h + (h < p.from - t ? 24 : 0) - p.from + t) / t };
-      if (within(p.from + 4, p.from + 4.6) && p.to - p.from > 6 && H(p.s + 8) < 0.45 && !via) return { st: 'out', to: p.shop, why: 'shop', u: 0.5 };
-      if (within(p.from, p.to)) return { st: place };
-      if (within(p.to, p.to + t)) return { st: 'out', to: p.home, why: 'home', u: (h + (h < p.to ? 24 : 0) - p.to) / t };
+      const via = p.via, t = via ? trip(via) + 0.1 : trip(p.job), place = p.type === 'child' ? 'school' : 'work';
+      // A shift belongs to the civil day on which it begins. Previous-night work
+      // and early departures for tomorrow's shift must survive local midnight.
+      for(const offset of [0,-1,1]){
+        const day=Number.isInteger(this.civilDay)?this.civilDay+offset:undefined;
+        if(!dutyDay(p,day,this.country))continue;
+        const from=p.from+offset*24,to=p.to+offset*24,within=(a,b)=>h>=a&&h<b;
+        if(within(from-t,from))return {st:'out',to:via??p.job,why:via?'ride':place,u:(h-from+t)/t};
+        if(within(from+4,from+4.6)&&to-from>6&&H(p.s+8)<.45&&!via)return p.shop?{st:'out',to:p.shop,why:'shop',u:.5}:{st:place};
+        if(within(from,to))return {st:place};
+        if(within(to,to+t))return {st:'out',to:p.home,why:'home',u:(h-to)/t};
+      }
     }
     if (p.shop && Math.abs(h - p.shopAt) < 0.55 && H(p.s + 9) < (p.type === 'worker' ? 0.4 : 0.8)) return { st: 'out', to: h < p.shopAt ? p.shop : p.home, why: h < p.shopAt ? (p.type === 'retired' && H(p.s + 10) < 0.5 ? 'stroll' : 'shop') : 'home', u: 0.5 };
     return { st: 'home' };
@@ -86,14 +94,14 @@ export class Citizens {
   sweep(hour, all = false) {
     this.hour = hour; const P = this.people, n = all ? P.length : Math.min(P.length, 160); if (!P.length) return;
     if (all || this.cursor === 0) { if (!all && this._c) this.n = this._c; this._c = { home: 0, work: 0, school: 0, out: 0 }; if (all) this.cursor = 0; }
-    for (let k = 0; k < n; k++) { const p = P[this.cursor]; const w = this.plan(p, hour); p.st = w.st; p.to2 = w.to; p.why = w.why; this._c[w.st]++; if (++this.cursor >= P.length) { this.cursor = 0; if (all) this.n = this._c; break; } }
+    for (let k = 0; k < n; k++) { const p = P[this.cursor]; const w = this.plan(p, hour); p.st = w.st; p.to2 = w.to; p.why = w.why; if(p.ped && !p.ped.keep && !p.ped.rag && !p.ped.detached && !(p.ped.talkT>0)) p.ped.dest=w.st==='out'?w.to:(w.st==='home'?p.home:p.job); this._c[w.st]++; if (++this.cursor >= P.length) { this.cursor = 0; if (all) this.n = this._c; break; } }
   }
 
   /** Give a walker on the street a life: someone who is out right now, whose way passes near here. */
   bind(a) {
-    const P = this.people; if (!P.length) return null; let best = null, bs = Infinity;
+    const P = this.people; if (!P.length) return null; if(a.citizen?.ped===a)return a.citizen; let best = null, bs = Infinity;
     for (let t = 0; t < 24; t++) { const p = P[Math.floor(H(a.id * 131 + t * 17) * P.length)]; if (p.st !== 'out' || p.ped || !p.to2) continue; const d = Math.hypot(p.to2.x - a.x, p.to2.z - a.z) + Math.hypot(p.home.x - a.x, p.home.z - a.z) * 0.3; if (d < bs) { bs = d; best = p; } }
-    if (!best) { best = P[Math.floor(H(a.id * 977) * P.length)]; a.citizen = best; a.dest = null; return best; }
+    if (!best) { a.citizen = null; a.dest = null; return null; }
     best.ped = a; a.citizen = best; a.dest = best.to2; return best;
   }
   name(p) { const [f, l] = NAMES[OF[this.country]] ?? NAMES.en; return `${f[Math.floor(H(p.s + 21) * f.length)]} ${l[Math.floor(H(p.s + 22) * l.length)]}`; }

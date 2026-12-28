@@ -2,6 +2,7 @@
 // It owns the threat ladder (petty crime up to world-ending), district wellbeing, restraint, solar power and growth,
 // the named villains, world-ending events, live Earth feeds and the story, and wires them into the running Game.
 // Each piece is a pure module under sim/ (unit-tested); this file only connects them to the world and to each other.
+import { CivicResponse, civicServiceCaps } from '../sim/civic-response.js';
 import { ThreatLadder, LEVEL, ensureLadder } from '../sim/threats.js';
 import { Wellbeing } from '../sim/wellbeing.js';
 import { Restraint, RESTRAINT_TEXT } from '../sim/restraint.js';
@@ -48,7 +49,7 @@ export class Heroics {
   constructor(game) {
     this.g = game; const st = game.state, h = (st.heroics && typeof st.heroics === 'object') ? st.heroics : (st.heroics = {});
     for (const k of ['ladder', 'wellbeing', 'restraint', 'growth', 'villains', 'cat', 'story', 'live', 'opts']) if (!h[k] || typeof h[k] !== 'object') h[k] = {};
-    this.s = h; ensureLadder(h.ladder);
+    this.s = h; this.civicResponse=new CivicResponse(h.civicResponse); h.civicResponse=this.civicResponse.s; ensureLadder(h.ladder);
     this.ladder = new ThreatLadder(h.ladder, game.rng); this.wellbeing = new Wellbeing(h.wellbeing); this.restraint = new Restraint(h.restraint);
     this.growth = new Growth(h.growth); this.villains = new VillainBoard(h.villains, game.rng); this.cat = new Catastrophe(h.cat);
     this.story = new Story(h.story, game.rng); this.live = new LiveEarth(h.live);
@@ -97,7 +98,7 @@ export class Heroics {
       if (this.wellbeing.get(i.district) < 25) this.text('districtBroken', { place: i.place });
       if (this.story.s && g.state.life.shiftT > 0) { this.story.suspect(1.5); }
     });
-    b.on('collateral', (e) => { if (!e.pos) return; const ll = g.frame.toLL(e.pos[0], e.pos[2]), d = districtLL(ll.lat, ll.lon); if (e.by === 'hero') this.wellbeing.collateral(d, Math.max(0.5, e.weight || e.civilians || 1)); else if (e.villain) this.wellbeing.apply(d, -2.5 * (e.weight || 1), 0.3); });
+    b.on('collateral', (e) => { if (!e.pos) return; const ll = g.frame.toLL(e.pos[0], e.pos[2]), d = districtLL(ll.lat, ll.lon); if (e.by === 'hero') { this.wellbeing.collateral(d, Math.max(0.5, e.weight || e.civilians || 1)); const r=this.civicResponse.record({district:d,by:e.by,weight:Math.max(.5,e.weight||e.civilians||1),time:g.clock.utcMs,quiet:!!g.online?.quiet,training:!!e.training}); if(r&&r.level>r.from){this.news('CIVIC NOTICE: '+r.label+' · property damage under review'); this.note(r.label+' — repair obligations remain.',4);} } else if (e.villain) this.wellbeing.apply(d, -2.5 * (e.weight || 1), 0.3); });
     b.on('building:collapsed', (i) => { const ll = g.frame.toLL(i.x, i.z); this.wellbeing.apply(districtLL(ll.lat, ll.lon), -2); });
     b.on('hero:impact', (e) => { const sp = e.speed || 0; if (sp > 40 || e.boss) { this.hitStop = Math.min(0.09, 0.03 + sp / 4000); this.shake = Math.min(2.5, this.shake + sp / 220); this.rumble(Math.min(1, sp / 300), 180); } });
     b.on('building:collapsed', () => { this.shake = Math.min(2.5, this.shake + 0.6); this.rumble(0.5, 300); });
@@ -214,6 +215,16 @@ export class Heroics {
     // the city
     this.wellbeing.tick(dt, this.here(), f.mode === 'fly' && agl < 150 && sp < 60 && agl > 2);
     this.story.tick(dt);
+    // Reuse the existing fictional patrol/relief actors and traffic budget.
+    // No new per-frame scans, assets, vehicles or tactical AI.
+    if((this.civicAt=(this.civicAt??0)-dt)<=0) {
+      this.civicAt=1;
+      const T=g.traffic;
+      if(T?.services){
+        if(this.civicTraffic!==T){this.civicTraffic=T;this.civicBase={...T.services};}
+        Object.assign(T.services,civicServiceCaps(this.civicBase,this.civicResponse.status(this.here()).level,T.maxCars));
+      }
+    }
     // speed: sonic booms break windows and knock people down if you go supersonic low over them
     for (const e of this.speedFx.update(dt, f, agl, (f.y - agl) < 1 && !g.hf.isLand(h.lat, h.lon))) if (e === 'boom') {
       g.audio?.boom?.(30, 1.6); this.shake = Math.max(this.shake, 1.2); this.rumble(0.8, 350);
