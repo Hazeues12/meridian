@@ -38,8 +38,8 @@ const EVENTS = { adult: [['newjob', 'I changed jobs. Same street, better boss.']
 const SPAN = 11; // days between chances for something to change
 
 export class Citizens {
-  constructor({ max = 4000 } = {}) { this.max = max; this.people = []; this.homes = []; this.jobs = []; this.at = null; this.econ = economyOf(840); this.n = { home: 0, work: 0, school: 0, out: 0 }; this.cursor = 0; }
-  reset() { this.people = []; this.at = null; this.homes = []; this.jobs = []; }
+  constructor({ max = 4000 } = {}) { this.max = max; this.people = []; this.homes = []; this.jobs = []; this.at = null; this.econ = economyOf(840); this.n = { home: 0, work: 0, school: 0, out: 0 }; this.cursor = 0; this.bySeed = new Map(); }
+  reset() { this.people = []; this.at = null; this.homes = []; this.jobs = []; this.bySeed.clear(); }
 
   /**
    * Fill the town. homes: [{x, z, key, floors, area}] nearest first; jobs: [{x, z, cat, name}].
@@ -47,7 +47,7 @@ export class Citizens {
    */
   settle(homes, jobs, country, density = 4000, transit = []) {
     this.day ??= 0; const far = transit.length ? Math.min(0.55, 0.06 + density / 24000) : 0; // the bigger the town, the more people ride to work
-    for (const b of homes) b.folk = null; this.homes = homes; this.jobs = jobs; this.country = country; const E = this.econ = economyOf(country); this.people = [];
+    for (const b of homes) b.folk = null; this.homes = homes; this.jobs = jobs; this.country = country; const E = this.econ = economyOf(country); this.people = []; this.bySeed.clear();
     const floor = homes.reduce((s, b) => s + b.area * b.floors, 0) || 1, land = homes.length ? Math.PI * Math.max(200, Math.hypot(homes.at(-1).x - homes[0].x, homes.at(-1).z - homes[0].z)) ** 2 / 1e6 : 1;
     const perM2 = Math.min(0.035, Math.max(0.002, (density * land) / floor)); // people per square metre of floor
     const schools = jobs.filter((j) => j.cat === 'school'), work = jobs.filter((j) => j.cat !== 'worship');
@@ -61,7 +61,8 @@ export class Citizens {
         else if (H(s + 4) * 100 < E.jobless * 1.6 || !work.length) p.type = 'jobless';
         else { p.job = nearestOf(work, b, s); const [o, c] = CATS[p.job.cat].hours, len = Math.min(8.5, c - o), late = Math.max(0, c - o - len); p.from = (o + late * H(s + 5)) % 24; p.to = p.from + len; if (H(s + 30) < far) p.via = nearestOf(transit, b, s + 60); }
         p.shopAt = 9.5 + H(s + 6) * 11; p.shop = jobs.length ? jobs[Math.floor(H(s + 7) * jobs.length)] : null;
-        p.n = this.people.length; p.of = b; this.people.push(p); (b.folk ??= []).push(p);
+        if (this.bySeed.has(s)) continue; // one identity even if two generated homes hash alike
+        p.n = this.people.length; p.of = b; this.people.push(p); this.bySeed.set(s, p); (b.folk ??= []).push(p);
       }
       if (this.people.length >= this.max) break;
     }
@@ -91,11 +92,24 @@ export class Citizens {
 
   /** Give a walker on the street a life: someone who is out right now, whose way passes near here. */
   bind(a) {
-    const P = this.people; if (!P.length) return null; let best = null, bs = Infinity;
-    for (let t = 0; t < 24; t++) { const p = P[Math.floor(H(a.id * 131 + t * 17) * P.length)]; if (p.st !== 'out' || p.ped || !p.to2) continue; const d = Math.hypot(p.to2.x - a.x, p.to2.z - a.z) + Math.hypot(p.home.x - a.x, p.home.z - a.z) * 0.3; if (d < bs) { bs = d; best = p; } }
-    if (!best) { best = P[Math.floor(H(a.id * 977) * P.length)]; a.citizen = best; a.dest = null; return best; }
-    best.ped = a; a.citizen = best; a.dest = best.to2; return best;
+    const prior = a.citizen;
+    if (prior && this.bySeed.get(prior.s) === prior && prior.ped === a) return prior;
+    if (prior?.ped === a) prior.ped = null;
+    // A streamed roster rebuild must not turn an existing walker into a different person.
+    // Reattach only to their own identity; otherwise this actor becomes an anonymous passerby.
+    if (a.citizen !== undefined || a.lookSeed !== undefined) {
+      const same = prior && this.bySeed.get(prior.s);
+      if (same?.st === 'out' && same.to2 && !same.ped) return this._attach(a, same);
+      a.citizen = null; a.dest = null; return null;
+    }
+    const P = this.people; let best = null, bs = Infinity;
+    for (let t = 0; t < 24 && P.length; t++) { const p = P[Math.floor(H(a.id * 131 + t * 17) * P.length)]; if (p.st !== 'out' || p.ped || !p.to2) continue; const d = Math.hypot(p.to2.x - a.x, p.to2.z - a.z) + Math.hypot(p.home.x - a.x, p.home.z - a.z) * 0.3; if (d < bs) { bs = d; best = p; } }
+    if (!best) { a.citizen = null; return null; }
+    return this._attach(a, best);
   }
+  _attach(a, p) { p.ped = a; a.citizen = p; a.dest = p.to2; a.lookSeed = p.s; a.lookAge = p.age; return p; }
+  release(a) { if (a.citizen?.ped === a) a.citizen.ped = null; a.citizen = null; a.dest = null; }
+
   name(p) { const [f, l] = NAMES[OF[this.country]] ?? NAMES.en; return `${f[Math.floor(H(p.s + 21) * f.length)]} ${l[Math.floor(H(p.s + 22) * l.length)]}`; }
   /** What they do, in a few words. */
   role(p) { return p.type === 'child' ? 'at school' : p.type === 'retired' ? 'retired' : p.type === 'jobless' ? 'between jobs' : `${JOB[p.job.cat] ?? 'worker'} ${p.via ? `across town, takes the ${p.via.kind}` : `at ${p.job.name}`}`; }

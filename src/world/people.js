@@ -80,6 +80,14 @@ export function lookOf(id, age = 0) {
     face: [h(1.17),h(1.91),h(2.49),h(3.37)], flags: hair + (skirt ? 8 : 0) + (coat ? 16 : 0) + (pack ? 32 : 0) + (sleeve ? 64 : 0) + (shorts || skirt ? 128 : 0) };
 }
 
+/** Cache appearance for this actor; named residents originate in their permanent household seed. */
+export function lookForActor(a) {
+  a.lookSeed ??= a.citizen?.s ?? a.id;
+  a.lookAge ??= a.citizen?.age ?? 0;
+  if (!a.look) a.look = lookOf(a.lookSeed, a.lookAge);
+  return a.look;
+}
+
 const DECL = `attribute vec3 aKind; attribute vec4 aTone, aPose; attribute vec3 aTone2; attribute vec4 aFace; uniform float uFaceTime; varying vec3 vTone;
 vec3 tone_(float v) { return vec3(floor(v / 65536.), mod(floor(v / 256.), 256.), mod(v, 256.)) / 255.; }
 bool bit_(float f, float b) { return mod(floor(f / b), 2.) > .5; }
