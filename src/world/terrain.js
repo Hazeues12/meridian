@@ -208,7 +208,7 @@ export class Terrain {
     }
   }
   _requestDrapes(want) {
-    if(PC_FAST)this._requestLocalPreviews(want);
+    if(PC_FAST&&!this.ascentLoad)this._requestLocalPreviews(want);
     if (!this.drape?.ok) return;
     const todo = [];
     for (const w of want.values()) {
@@ -218,7 +218,7 @@ export class Terrain {
     }
     todo.sort((a, b) => a.k - b.k || a.d - b.d);
     for (const w of todo) {
-      if (this.drapeInflight >= (this.stabilityTier>=1?1:PC_FAST?2:LIGHT ? 1 : LOW_POWER ? 2 : 3)) break;
+      if (this.drapeInflight >= (this.ascentLoad||this.stabilityTier>=1?1:PC_FAST?2:LIGHT ? 1 : LOW_POWER ? 2 : 3)) break;
       const key = w.key, L = LEVELS[w.k], D = DRAPE[w.k];
       const previous=this.drapes.get(key);
       const job = { ...previous, loading: true },frame=this.frame;

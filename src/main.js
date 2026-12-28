@@ -76,6 +76,7 @@ import { ArmorColumn } from './world/armor.js';
 import { Ruins } from './world/ruins.js'; import { GroundBreak } from './world/ground-break.js'; import { breakPanes } from './world/city.js'; import { bytesFromBase64 } from './data/pack.js'; import { DetailOffer } from './ui/detail-offer.js'; import { SandMap } from './world/sand.js'; import { inAerialCoverage } from './data/drape.js'; import { orthoAt } from './data/ortho-sources.js'; import { wallsAt } from './data/walls.js'; import { noteWater, forgetWater } from './data/aquatic-habitats.js'; import { placeId, wallColour } from './world/citygeo.js'; import { NearPhoto } from './world/near-photo.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
+import {ascentLoad} from './core/ascent-load.js';
 import {StabilityBudget, STABILITY_LEVELS, PHONE_LEVELS, phonePixelRatio, stabilityPixelRatio} from './core/stability.js';
 import { Governor, StartupGraphics } from './core/governor.js';
 import { Bolts } from './fx/bolts.js';
@@ -896,7 +897,10 @@ export class Game {
     }
     fs.wetColumn=fs.depth>.06?diveWater:null;
     fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
-    this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.uniforms.uSunV.value.copy(this.sky.sunDir).transformDirection(this.camera.matrixWorldInverse); this.fx.uniforms.uLight.value = 1 - 0.78 * this.sky.uniforms.uNight.value; this.fx.update(dt); this.blasts.update(dt, this.sky.uniforms.uNight.value); this.ny.update(dt, fs.x, fs.z); this.scans.ease(this.stability?.tier ?? 0); if (!this.scans.failed && !this.scans.busy && this.stability?.tier !== 2) this.scans.load(this.gfx.level === 2 ? 1024 : 512); this.sidewalks.update(dt, fs.x, fs.z, fs.y - this.terrain.groundAt(fs.x, fs.z)); this.groundShade.update(dt); this.cityShade.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vy, fs.vz)); if (!this.skipRender || this.drawGrass) this.grass.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vz)); this.gfx.speed = this.space?.active ? 0 : Math.hypot(fs.vx, fs.vy, fs.vz); this.bolts.update(dt);
+    const aerialHeight=fs.y-this.env.groundAt(fs.x,fs.z);
+    this.ascentLoad=ascentLoad(this.ascentLoad,aerialHeight,fs.vy||0,this.stream.inflight>0||this.terrain.queue.length>8||this.city.stats.cells<this.city.recs.size);
+    this.stream.ascentLoad=this.city.ascentLoad=this.terrain.ascentLoad=this.farCity.ascentLoad=this.ascentLoad;
+    this.fx.setViewport(this.renderer.domElement.height, this.camera.fov); this.fx.uniforms.uSunV.value.copy(this.sky.sunDir).transformDirection(this.camera.matrixWorldInverse); this.fx.uniforms.uLight.value = 1 - 0.78 * this.sky.uniforms.uNight.value; this.fx.update(dt); this.blasts.update(dt, this.sky.uniforms.uNight.value); this.ny.update(dt, fs.x, fs.z); this.scans.ease(this.stability?.tier ?? 0); if (!this.scans.failed && !this.scans.busy && this.stability?.tier !== 2 && !this.ascentLoad) this.scans.load(this.gfx.level === 2 ? 1024 : 512); this.sidewalks.update(dt, fs.x, fs.z, fs.y - this.terrain.groundAt(fs.x, fs.z)); this.groundShade.update(dt); this.cityShade.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vy, fs.vz)); if (!this.skipRender || this.drawGrass) this.grass.update(dt, fs.x, fs.y, fs.z, Math.hypot(fs.vx, fs.vz)); this.gfx.speed = this.space?.active ? 0 : Math.hypot(fs.vx, fs.vy, fs.vz); this.bolts.update(dt);
     this.city.xray.value.set(fs.x, fs.y, fs.z, this.powers.xray ? 70 : 0);
     if (this.powers.xray) { // people still in danger inside emergency buildings show red
       const trapped = new Map();
@@ -931,7 +935,7 @@ export class Game {
     // on its geometry instead of making the player wait through dozens of
     // frames. Return to the normal smooth streaming budget immediately.
     const firstCity=this.city.stats.cells===0&&this.city.recs.size>0;
-    this.city.update(fs.x, fs.z, this.stability?.tier>=2?(firstCity?5:2):this.stability?.tier===1?(firstCity?7:sparse?5:3):PC_FAST?(firstCity?9:sparse?(slowView?9:6):3):firstCity?(LOW_POWER?10:24):(LOW_POWER?4:6)); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
+    const cityBudget=this.stability?.tier>=2?(firstCity?5:2):this.stability?.tier===1?(firstCity?7:sparse?5:3):PC_FAST?(firstCity?9:sparse?(slowView?9:6):3):firstCity?(LOW_POWER?10:24):(LOW_POWER?4:6); this.city.update(fs.x,fs.z,this.ascentLoad?Math.min(3,cityBudget):cityBudget); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
     const elev = this.clock.sunElevation(hero.lat);
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
     this.markers.update(this.camera.position, performance.now() * 0.001);
