@@ -10,6 +10,11 @@ const GLSL = `
     vec3 c0_ = diffuseColor.rgb; float l0_ = dot(c0_, vec3(.3333)), veg_ = smoothstep(-.018, .004, c0_.g - max(c0_.r, c0_.b)) * (1. - smoothstep(.12, .2, l0_));
     c0_ *= 1. + .95 * exp(-l0_ * 9.); c0_ = mix(c0_, dot(c0_, vec3(.3, .55, .15)) * vec3(.93, 1.32, .5), veg_ * .72); diffuseColor.rgb = mix(diffuseColor.rgb, c0_, lift_);
   }
+  float pv_ = paveHere(vGd.xy) * (1. - smoothstep(220., 420., vGd.z));
+  if (pv_ > .01) { // downtown the photo shows treetops, roof edges and shadows smeared over what is paving underfoot
+    float lp_ = dot(diffuseColor.rgb, vec3(.3333)), t_ = gdN(vGd.xy * .11) * .6 + gdN(vGd.xy * .43) * .4; vec2 u_ = abs(fract(vGd.xy / 3.05) - .5) * 3.05; float jw_ = .02 + fwidth(vGd.x) + fwidth(vGd.y);
+    vec3 pc_ = vec3(.300, .288, .264) * (.80 + .22 * t_ + .5 * (clamp(lp_, .06, .34) - .2)) * (1. - .13 * (1. - min(smoothstep(0., jw_, 1.525 - u_.x), smoothstep(0., jw_, 1.525 - u_.y))) * (1. - smoothstep(.1, .5, jw_))); diffuseColor.rgb = mix(diffuseColor.rgb, pc_, pv_ * .94);
+  }
   float low_ = 1. - smoothstep(45., 170., vGd.z);
   if (low_ > .004) { // a photo carries the shadows of the hour it was taken: standing in the street, the ground in them is paving or grass, not black
     vec3 c1_ = diffuseColor.rgb; float l1_ = dot(c1_, vec3(.3333)); vec3 floor_ = mix(vec3(.128, .124, .115), vec3(.066, .098, .040), smoothstep(1.15, 1.5, c1_.g / max(max(c1_.r, c1_.b), .002)) * smoothstep(.004, .016, c1_.g - max(c1_.r, c1_.b)));
@@ -52,5 +57,5 @@ export function groundDetail(m) {
   const before = m.onBeforeCompile, key = m.customProgramCacheKey?.bind(m); m.onBeforeCompile = (sh, r) => {
     before?.call(m, sh, r); scanUniforms(sh); sandUniforms(sh); sh.vertexShader = 'varying vec3 vGd;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n { vec3 g_ = (modelMatrix * vec4(position, 1.)).xyz; vGd = vec3(g_.xz, distance(g_, cameraPosition)); }');
     sh.fragmentShader = FN + sh.fragmentShader.replace('#include <emissivemap_fragment>', GLSL);
-  }; m.customProgramCacheKey = () => (key ? key() : '') + '+grain8'; return m;
+  }; m.customProgramCacheKey = () => (key ? key() : '') + '+grain9'; return m;
 }

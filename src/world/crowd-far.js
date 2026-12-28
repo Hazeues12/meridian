@@ -4,13 +4,13 @@ import * as THREE from 'three';
 import { buildFarPerson } from './people.js';
 import { walkShare } from '../data/trafficcounts.js';
 const HALF = { 1: 7, 2: 5.5, 3: 4.5, 4: 3.6, 5: 3, 7: 1.8 };
-const SKIN = [0xf0c8a4, 0xd9a57c, 0xb57b52, 0x8a5636, 0x5d3a26], CLOTH = [0x24304a, 0x7a2f2f, 0x31543f, 0x8b8f96, 0x1d1f23, 0xc9b28a, 0x4a5f8a, 0xb5563c, 0xe4e0d6, 0x5a3d5c, 0x2f6f73, 0xd2a13a];
+const SKIN = [0xf0c8a4, 0xd9a57c, 0xb57b52, 0x8a5636, 0x5d3a26], CLOTH = [0x1d2230, 0x17181b, 0x2b3a55, 0x4a4d52, 0x8b8f96, 0xb9b2a2, 0x5a4a3c, 0x3d4a3a, 0xd6d2c8, 0x2a2c30, 0x6d3a3a, 0x3f5470, 0x7d6a52, 0x24262b, 0x9c5a4a];
 const rnd = (n) => { const s = Math.sin(n * 91.3458) * 47453.5453; return s - Math.floor(s); };
 /** Walkers per metre as the eye should see them: a busy street keeps its crowd, a suburban path gets a stroller or two. */
 export const quiet = (w) => { const t = Math.max(0, Math.min(1, (w - 0.1) / 0.28)); return w * (t * t * (3 - 2 * t)) ** 1.4 + Math.min(w, 0.006); };
 export class FarCrowd {
   constructor(scene, { low = false, light = false } = {}) {
-    this.cap = light ? 450 : low ? 1100 : 5200; this.R = low ? 300 : 470; const g = new THREE.InstancedBufferGeometry(), f = buildFarPerson(); g.index = f.index; for (const k in f.attributes) g.setAttribute(k, f.attributes[k]);
+    this.cap = light ? 700 : low ? 1300 : 5200; this.R = low ? 300 : 470; const g = new THREE.InstancedBufferGeometry(), f = buildFarPerson(); g.index = f.index; for (const k in f.attributes) g.setAttribute(k, f.attributes[k]);
     const A = (n, name) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(this.cap * n), n); g.setAttribute(name, a); return a; };
     this.a = A(4, 'aFrom'); this.b = A(4, 'aTo'); this.c1 = A(3, 'aShirt'); this.c2 = A(3, 'aLegs'); this.c3 = A(3, 'aSkin'); g.instanceCount = 0; this.geo = g; this.u = { uT: { value: 0 }, uHero: { value: new THREE.Vector3() } };
     const m = new THREE.MeshLambertMaterial(); m.onBeforeCompile = (s) => {

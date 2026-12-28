@@ -4,10 +4,13 @@ import { Ragdoll, J as RJ } from '../sim/ragdoll.js';
 import { CAR_MODELS, ARMORED, POLICE, RELIEF, SERVICE_PAINT, carGeometry, pickCar, carMaterials } from './cars.js';
 const TRUCK = CAR_MODELS.find((m) => m.id === 'truck'), BUS=CAR_MODELS.find(m=>m.id==='bus');
 import { buildPersonParts, lookOf, PeopleMesh, peopleMaterials } from './people.js';
-import { LOW_POWER, LIGHT } from '../core/device.js';
+import { LOW_POWER, LIGHT, TOUCH } from '../core/device.js';
+import { AvatarCrowd, AvatarLibrary, poolFor, whoIs } from './avatars.js';
 
 import { vehicleHit, vehicleWeight } from '../sim/breakables.js';
 
+const FROST = [0.62, 0.85, 1.1];
+const PC_LIGHT = LOW_POWER && !TOUCH;
 const BODY_NEAR = 85, BODY_FAR = 115, BODY_CAP = 30;
 function crumpledFront(geometry,model){
  const g=geometry.clone(),p=g.attributes.position;
@@ -36,10 +39,12 @@ export class CrowdView {
     this.carById = new Map(this.carModels.map((c) => [c.m.id, c]));
     // people: one jointed body in a detailed mesh close by and a light one further off; separate pieces only for those knocked limp
     const ppl = peopleMaterials(); this.nearCap = LIGHT ? 26 : LOW_POWER ? 60 : 190; this.people = [new PeopleMesh(this.nearCap, 0, ppl), new PeopleMesh(maxPeds, 1, ppl)]; for (const q of this.people) scene.add(q.mesh);
+    // photographed people, once their files have arrived; the jointed bodies above stand in until then and wherever they cannot be loaded
+    if (typeof document !== 'undefined' && typeof createImageBitmap === 'function') { this.library = new AvatarLibrary(globalThis.__MERIDIAN_BASE__ ?? document.baseURI, { half: LOW_POWER }); this.avatars = new AvatarCrowd(this.library, scene, { first: TOUCH ? 1 : 0, caps: LOW_POWER ? [10, 24, 40] : [22, 40, 60], shadow: !TOUCH }); this.many = TOUCH ? 6 : PC_LIGHT ? 12 : 99; }
     const maxRag = 64;
     const P = this.person = buildPersonParts(), pm = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
     this.pedParts = { body: new THREE.InstancedMesh(P.body, pm, maxRag), head: new THREE.InstancedMesh(P.head, pm, maxRag), armL: new THREE.InstancedMesh(P.arm, pm, maxRag), armR: new THREE.InstancedMesh(P.arm, pm, maxRag), legL: new THREE.InstancedMesh(P.leg, pm, maxRag), legR: new THREE.InstancedMesh(P.leg, pm, maxRag) };
-    this.pedMesh = { get count() { return this.of.people[0].mesh.count + this.of.people[1].mesh.count + this.of.pedParts.body.count; }, of: this }; // how many are drawn
+    this.pedMesh = { get count() { return this.of.people[0].mesh.count + this.of.people[1].mesh.count + this.of.pedParts.body.count + (this.of.avatars?.drawn ?? 0); }, of: this }; // how many are drawn
     for (const m of Object.values(this.pedParts)) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.castShadow = true; scene.add(m); }
     const thG = new THREE.BoxGeometry(1, 1, 1); this.threatMesh = new THREE.InstancedMesh(thG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x330808 }), 40);
     this.threatMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.threatMesh.frustumCulled = false; this.threatMesh.count = 0; scene.add(this.threatMesh);
@@ -184,6 +189,14 @@ export class CrowdView {
     c.setHex(look.skin); PP.head.setColorAt(k, c); c.setHex(look.bottom); PP.legL.setColorAt(k, c); PP.legR.setColorAt(k, c);
   }
 
+  _limpFrames(R, sc) { // six pieces: trunk, head, arms, legs, each hung from its joint
+    const F = (this._lf ??= Array.from({ length: 6 }, () => new THREE.Matrix4())), v = (i) => new THREE.Vector3(R.p[3 * i], R.p[3 * i + 1], R.p[3 * i + 2]), o = v(RJ.pelvis), right = v(RJ.shR).sub(v(RJ.shL)), x = new THREE.Vector3(), z = new THREE.Vector3();
+    [[RJ.pelvis, RJ.neck, 1], [RJ.neck, RJ.head, 1], [RJ.shL, RJ.handL], [RJ.shR, RJ.handR], [RJ.hipL, RJ.footL], [RJ.hipR, RJ.footR]].forEach(([a, b, up], i) => { const at = v(a), y = up ? v(b).sub(at) : at.clone().sub(v(b)); if (y.lengthSq() < 1e-8) y.set(0, 1, 0); y.normalize(); x.copy(right).addScaledVector(y, -right.dot(y)); if (x.lengthSq() < 1e-6) x.set(1, 0, 0).addScaledVector(y, -y.x); x.normalize(); z.crossVectors(x, y); F[i].makeBasis(x.multiplyScalar(sc), y.multiplyScalar(sc), z.multiplyScalar(sc)).setPosition(at.sub(o)); });
+    return [F, o];
+  }
+  /** Who this agent looks like, if that person's files are here. */
+  _person(a, look) { if (!this.avatars) return null; const P = (this.pools ??= new Map()), r = this.region ?? 0; let pool = P.get(r); if (!pool) P.set(r, (pool = poolFor(r, this.many))); if (a.faceR !== r || a.faceL !== look) { a.faceR = r; a.faceL = look; a.face = a.suspect ? 'M18' : whoIs(a.id, look, pool); } return this.library.want(a.face); }
+
   _draw(dt=1/60,hero={x:0,y:0,z:0}) {
     const T = this.traffic, m = this._m, q = this._q, e = this._e, p = this._p, s = this._s, c = this._c;
     for(const cm of this.carModels)cm.n=cm.nLight=cm.nIntact=cm.nDent=cm.nFar=cm.nNear=0;
@@ -251,16 +264,22 @@ export class CrowdView {
     this.signalMesh.count=lights;this.signalMesh.instanceMatrix.needsUpdate=true;if(this.signalMesh.instanceColor)this.signalMesh.instanceColor.needsUpdate=true;
     this.carLampMesh.count=lamps;this.carLampMesh.instanceMatrix.needsUpdate=true;if(this.carLampMesh.instanceColor)this.carLampMesh.instanceColor.needsUpdate=true;
     let k = 0, near = 0, far = 0; const PP = this.pedParts, [close, light] = this.people, reach = LIGHT ? 14 : LOW_POWER ? 20 : 34;
+    const AV = this.avatars, eye = this.view; AV?.begin();
     for (const a of T.peds) {
-      if (near + far + k >= this.maxPeds) break;
+      if (near + far + k + (AV?.drawn ?? 0) >= this.maxPeds) break;
       const age = a.citizen?.age ?? 0; if (!a.look || a.lookAge !== age) { a.look = lookOf(a.id, age); a.lookAge = age; }
-      const look = a.look, run = a.panicT > 0; if (a.rag) { if (k < 64) this._drawRag(a, k++, look); continue; }
+      const look = a.look, run = a.panicT > 0; const face = this._person(a, look), size = face ? 1.735 * look.scale / face.tall : 1; if (a.rag) { if (face) { const [F, o] = this._limpFrames(a.rag, size); if (AV.putLimp(face, a, F, o, size)) continue; } if (k < 64) this._drawRag(a, k++, look); continue; }
       const v = a.dead || a.frozenT > 0 ? 0 : a.speed ?? 0, want = v > 0.2 ? Math.min(1, 0.45 + v * 0.42) : 0; a.stride = (a.stride ?? want) + (want - (a.stride ?? want)) * Math.min(1, dt * 6); a.step = ((a.step ?? a.phase ?? a.id) + v * dt * (run ? 3.1 : 5.6) / look.scale) % 6283.18; // feet keep pace with the ground
-      e.set(0, -Math.atan2(a.hx, -a.hz), 0); q.setFromEuler(e); p.set(a.x, a.y, a.z); s.setScalar(look.scale); m.compose(p, q, s); s.set(1, 1, 1);
+      e.set(0, -Math.atan2(a.hx, -a.hz), 0); q.setFromEuler(e); p.set(a.x, a.y, a.z);
+      if (face) {
+        const dx = a.x - hero.x, dz = a.z - hero.z, d = Math.hypot(dx, dz); if (eye && d > 12 && (a.x - eye.x) * eye.dx + (a.z - eye.z) * eye.dz < -4) continue; // well behind the camera
+        s.setScalar(size); m.compose(p, q, s); s.set(1, 1, 1); if (AV.put(face, a, m, { v, scale: size, dt, lod: d < (LOW_POWER ? 9 : 16) ? 0 : d < (LOW_POWER ? 30 : 48) ? 1 : 2, still: a.dead || a.frozenT > 0, tint: a.frozenT > 0 ? FROST : null, chat: a.talkT > 0 ? 'talk' : '' })) continue;
+      }
+      s.setScalar(look.scale); m.compose(p, q, s); s.set(1, 1, 1);
       const tint = a.frozenT > 0 ? 0xa9d8f0 : 0, L = a.suspect ? (a.darkLook ??= { ...look, top: 0x17171b, coat: 0x17171b, bottom: 0x1d1d22, flags: (look.flags & ~7) | 5 }) : look;
       if (near < this.nearCap && Math.hypot(a.x - hero.x, a.z - hero.z) < reach) close.put(near++, m, L, a.step, a.stride, run ? 1 : 0, tint); else light.put(far++, m, L, a.step, a.stride, run ? 1 : 0, tint);
     }
-    close.done(near); light.done(far);
+    close.done(near); light.done(far); AV?.end(this.visible);
     for (const mesh of Object.values(PP)) { mesh.count = k; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; }
     let th = 0; // threat machines (drones, rogue mech) come straight from their physics bodies
     for (const b of this.physics.bodies) {

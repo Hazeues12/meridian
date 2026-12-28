@@ -90,6 +90,20 @@ function partGeometry(name, left = false) {
   GEO.set(key, g); return g;
 }
 
+/** A smooth sheet over a coarse net of ROWS x COLS points: curved between them, with soft gathers that start at the shoulders and open toward the hem. */
+export function capeGrid(R, C, mr, mc) {
+  const nr = (R - 1) * mr + 1, nc = (C - 1) * mc + 1, n = nr * nc, geo = new THREE.BufferGeometry(), idx = [], v = new Float32Array(n), W = [], P = new Float32Array(n * 3), S = new Float32Array(nr * C * 6);
+  for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) { const i = r * nc + c; v[i] = r / (nr - 1); if (r < nr - 1 && c < nc - 1) idx.push(i, i + nc, i + 1, i + 1, i + nc, i + nc + 1); }
+  const cr = (t) => [(-t + 2 * t * t - t * t * t) / 2, (2 - 5 * t * t + 3 * t * t * t) / 2, (t + 4 * t * t - 3 * t * t * t) / 2, (t * t * t - t * t) / 2], cl = (a, m) => Math.max(0, Math.min(m, a));
+  const row = Array.from({ length: nr }, (_, r) => { const a = Math.min(R - 2, Math.floor(r / mr)), t = r / mr - a; return [cl(a - 1, R - 1), a, a + 1, cl(a + 2, R - 1), ...cr(t)]; }), col = Array.from({ length: nc }, (_, c) => { const a = Math.min(C - 2, Math.floor(c / mc)), t = c / mc - a; W.push(c / (nc - 1)); return [cl(a - 1, C - 1), a, a + 1, cl(a + 2, C - 1), ...cr(t)]; });
+  geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); geo.setIndex(idx);
+  const fit = (p, m) => {
+    for (let r = 0; r < nr; r++) { const w = row[r]; for (let c = 0; c < C; c++) for (let a = 0; a < 3; a++) { let s = 0, q = 0; for (let k = 0; k < 4; k++) { const j = (w[k] * C + c) * 3 + a; s += p[j] * w[4 + k]; q += m[j] * w[4 + k]; } S[(r * C + c) * 6 + a] = s; S[(r * C + c) * 6 + 3 + a] = q; } }
+    for (let r = 0; r < nr; r++) { const d = r / (nr - 1), amp = 0.011 + 0.03 * Math.sqrt(d); for (let c = 0; c < nc; c++) { const w = col[c], i = (r * nc + c) * 3, u = W[c], g = (Math.sin(u * 37.7 + Math.sin(d * 3 + u * 5) * 0.7) + 0.45 * Math.sin(u * 23 + 1.3 + d * 2)) * amp * Math.min(1, Math.min(u, 1 - u) * 14 + 0.25); for (let a = 0; a < 3; a++) { let s = 0, q = 0; for (let k = 0; k < 4; k++) { const j = (r * C + w[k]) * 6 + a; s += S[j] * w[4 + k]; q += S[j + 3] * w[4 + k]; } P[i + a] = s + q * g; } } }
+    geo.attributes.position.needsUpdate = true; geo.computeVertexNormals();
+  };
+  return { geo, n, v, fit };
+}
 export class Avatar {
   /** scene: THREE.Scene. groundAt(x,z) keeps the cape off the street. */
   constructor(scene, groundAt) {
@@ -134,8 +148,8 @@ export class Avatar {
   // (force grows with airspeed squared along the cloth normal, which is what makes it billow and flap); collides with the body.
   // Real cloth hardly stretches: after each solve no link may exceed 110% of its length (enforced from the shoulders down).
   _initCape(scene) {
-    const ROWS = 14, COLS = 9, N = ROWS * COLS;
-    this.cape = { ROWS, COLS, seg: 0.1, top: 0.52, hem: 1.02, p: new Float32Array(N * 3), q: new Float32Array(N * 3), n: new Float32Array(N * 3), ready: false, acc: 0, links: [] };
+    const ROWS = 14, COLS = 11, N = ROWS * COLS;
+    this.cape = { ROWS, COLS, seg: 0.1, top: 0.66, hem: 1.5, p: new Float32Array(N * 3), q: new Float32Array(N * 3), n: new Float32Array(N * 3), ready: false, acc: 0, links: [] };
     const C = this.cape, rowW = (r) => C.top + (C.hem - C.top) * (r / (ROWS - 1)), id = (r, c) => r * COLS + c;
     const restBetween = (r1, c1, r2, c2) => { const x1 = (c1 / (COLS - 1) - 0.5) * rowW(r1), x2 = (c2 / (COLS - 1) - 0.5) * rowW(r2); return Math.hypot(x2 - x1, (r2 - r1) * C.seg); };
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
@@ -155,7 +169,8 @@ export class Avatar {
     const base = new THREE.Color(HERO.cape), trim = new THREE.Color(HERO.capeTrim), col = geo.attributes.color;
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const t = r >= ROWS - 2 ? trim : base; const k = 1 - (r / ROWS) * 0.18; col.setXYZ(id(r, c), t.r * k, t.g * k, t.b * k); }
     // smooth cloth shading (not the body's cel bands), so folds and the curve over the back read as fabric
-    this.capeMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide }));
+    const fine = this._capeFine = capeGrid(ROWS, COLS, 2, 3); for (let i = 0; i < fine.n; i++) { const t = fine.v[i] > 0.93 ? trim : base, k = 1 - fine.v[i] * 0.15; fine.geo.attributes.color.setXYZ(i, t.r * k, t.g * k, t.b * k); }
+    this._capeGeo = geo; this.capeMesh = new THREE.Mesh(fine.geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide }));
     this.capeMesh.frustumCulled = false; this.capeMesh.castShadow = true;
     scene.add(this.capeMesh);
   }
@@ -190,7 +205,7 @@ export class Avatar {
     C.acc = Math.min(C.acc + dt, 4 * H);
     // air the cloth feels: the real wind minus the hero's own motion, capped (past ~90 m/s it is just a streaming flag either way)
     const pin = (c) => { const t = c / (COLS - 1), i = c * 3; p[i] = q[i] = anchorL[0] + (anchorR[0] - anchorL[0]) * t; p[i + 1] = q[i + 1] = anchorL[1] + (anchorR[1] - anchorL[1]) * t; p[i + 2] = q[i + 2] = anchorL[2] + (anchorR[2] - anchorL[2]) * t; };
-    const nrm = this.capeMesh.geometry.attributes.normal?.array;
+    const nrm = this._capeGeo.attributes.normal?.array;
     while (C.acc >= H) {
       C.acc -= H;
       const t = performance.now() * 0.001;
@@ -230,15 +245,14 @@ export class Avatar {
         keep(b);
       }
     }
-    const pos = this.capeMesh.geometry.attributes.position.array, bs = this.buildings; let walls = false; bs?.queryRadius(mx, mz, 4, () => { walls = true; }); // nothing to bump into: skip every wall test
+    const pos = this._capeGeo.attributes.position.array, bs = this.buildings; let walls = false; bs?.queryRadius(mx, mz, 4, () => { walls = true; }); // nothing to bump into: skip every wall test
     for (let k = 0; k < N; k++) {
       const i=k*3,gy=(s.wetColumn&&wet>.12?s.wetColumn.bed:this.groundAt(p[i],p[i+2]))+.03;
       if (walls && k >= COLS && bs.containsAt(p[i], p[i + 1], p[i + 2]) >= 0) { p[i] = q[i]; p[i + 1] = q[i + 1]; p[i + 2] = q[i + 2]; } // walls and roofs push the cloth back out
       if (p[i + 1] < gy) { p[i + 1] = gy; q[i] += (p[i] - q[i]) * 0.5; q[i + 1] = gy; q[i + 2] += (p[i + 2] - q[i + 2]) * 0.5; } // drags on the ground with friction
       pos[i] = p[i]; pos[i + 1] = p[i + 1]; pos[i + 2] = p[i + 2];
     }
-    this.capeMesh.geometry.attributes.position.needsUpdate = true;
-    this.capeMesh.geometry.computeVertexNormals();
+    this._capeGeo.computeVertexNormals(); this._capeFine.fit(pos, this._capeGeo.attributes.normal.array); // the cloth is worked out on a coarse net and drawn as a smooth, gathered sheet
   }
 
   /** s: flight state {x,y,z,vx,vy,vz,yaw,pitch,roll,mode,grounded,hSpeed}. */

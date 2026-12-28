@@ -1,4 +1,4 @@
-import {lastCrash} from './crashwatch.js';
+import {needsLight,freshStart} from './crashwatch.js';
 // Input type and render workload are independent. A desktop can use the
 // efficient renderer without gaining a phone's touch overlay.
 const mm = (q) => typeof matchMedia === 'function' && matchMedia(q).matches;
@@ -10,7 +10,8 @@ const ls=k=>{try{return typeof localStorage!=='undefined'?localStorage.getItem(k
 // Start fast by default on PCs. Full-detail mode is a deliberate, reversible
 // choice in Options, not inferred from a GPU name or number of processors.
 const pref=query.get('perf'),lightQ=query.get('light');
-export const RECOVERY_LIGHT=lightQ==='1'||lightQ!=='0'&&(ls('meridian.light')==='1'||browser&&!!lastCrash());
+if(browser)freshStart();
+export const RECOVERY_LIGHT=lightQ==='1'||lightQ!=='0'&&(ls('meridian.light')==='1'||browser&&needsLight());
 export const PC_FAST=browser&&!TOUCH&&(RECOVERY_LIGHT||pref==='1'||pref!=='0'&&ls('meridian.pcDetail')!=='full');
 export const LOW_POWER=TOUCH||PC_FAST;
 export const LIGHT=RECOVERY_LIGHT||PC_FAST;

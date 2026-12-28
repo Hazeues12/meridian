@@ -76,7 +76,7 @@ import { ArmorColumn } from './world/armor.js';
 import { DetailOffer } from './ui/detail-offer.js'; import { SandMap } from './world/sand.js'; import { inAerialCoverage } from './data/drape.js'; import { orthoAt } from './data/ortho-sources.js'; import { wallsAt } from './data/walls.js'; import { noteWater, forgetWater } from './data/aquatic-habitats.js'; import { placeId, wallColour } from './world/citygeo.js'; import { NearPhoto } from './world/near-photo.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
-import {StabilityBudget, STABILITY_LEVELS, stabilityPixelRatio} from './core/stability.js';
+import {StabilityBudget, STABILITY_LEVELS, PHONE_LEVELS, phonePixelRatio, stabilityPixelRatio} from './core/stability.js';
 import { Governor, StartupGraphics } from './core/governor.js';
 import { Bolts } from './fx/bolts.js';
 import { Arcs } from './sim/arcs.js';
@@ -452,7 +452,7 @@ export class Game {
     { const q = new URLSearchParams(location.search); if (q.has('creator') || (!this.state.character.created && !navigator.webdriver && !q.has('nocreator'))) this.creator.show(); } // first start: make your hero (skipped by automated tests)
     const stabilityOpt=new URLSearchParams(location.search).get('stability');
     const stableEnabled=stabilityOpt==='1'||stabilityOpt!=='0'&&!navigator.webdriver;
-    this.stability=new StabilityBudget({enabled:stableEnabled,low:stableEnabled&&LOW_POWER,recovery:stableEnabled&&RECOVERY_LIGHT});
+    this.stability=new StabilityBudget({phone:TOUCH,enabled:stableEnabled,low:stableEnabled&&LOW_POWER,recovery:stableEnabled&&RECOVERY_LIGHT});
     if(stableEnabled)this._applyStability();
     this._resize();
     addEventListener('resize', () => this._resize());
@@ -559,13 +559,20 @@ export class Game {
     return haversine(lat, lon, this.nycOrigin.lat, this.nycOrigin.lon) < 120000 ? new Frame(this.nycOrigin.lat, this.nycOrigin.lon) : new Frame(lat, lon);
   }
 
+  /** 0..1: how much of a downtown this is, from the heights of the buildings around you. */
+  _downtown(x, z) {
+    const n = performance.now(); if (this._tallAt && n - this._tallAt < 2000) return this._tall; this._tallAt = n;
+    const I = this.buildings, h = []; I.queryRadius(x, z, 130, (i) => { if (I.alive[i]) h.push(I.top[i] - I.base[i]); });
+    h.sort((a, b) => b - a); const m = h.slice(0, Math.max(6, h.length >> 1)).reduce((a, b) => a + b, 0) / Math.max(6, h.length >> 1);
+    return this._tall = Math.max(0, Math.min(1, (m - 26) / 16));
+  }
   _resolution(scale=this._resScale??.72){
     this._resScale=scale;
-    const ratio=stabilityPixelRatio(innerWidth,innerHeight,devicePixelRatio,this.gfx.q.ratio,scale,this.stability?.tier??0);
+    const ratio=TOUCH?phonePixelRatio(innerWidth,innerHeight,devicePixelRatio,scale,this.stability?.tier??0):stabilityPixelRatio(innerWidth,innerHeight,devicePixelRatio,this.gfx.q.ratio,scale,this.stability?.tier??0);
     if(Math.abs(this.renderer.getPixelRatio()-ratio)>.005){this.renderer.setPixelRatio(ratio);this.gfx.resize();}
   }
   _applyStability(){
-    const tier=this.stability.tier,q=STABILITY_LEVELS[tier];
+    const tier=this.stability.tier,q=(TOUCH?PHONE_LEVELS:STABILITY_LEVELS)[tier];
     this.scans?.ease(tier);
     this.city.stabilityTier=tier;this.city.nearRadius=tier?Math.min(NEAR,q.near):NEAR;this.city.farRadius=tier?Math.min(FAR,q.far):FAR;
     this.terrain.stabilityTier=tier;this.farCity.stabilityTier=tier;this.farCity.deferNew=tier>=2;
@@ -574,12 +581,12 @@ export class Game {
     this.crowd.modelBuildBudget=tier?1:Infinity;
     this.crowd.nearCap=Math.min(this.crowd.nearCapOriginal??=this.crowd.nearCap,tier>=2?12:tier===1?22:Infinity);
     this.crowd.wheelDetailCap=Math.min(this.crowd.wheelCapOriginal??=this.crowd.wheelDetailCap,tier>=2?4:tier===1?8:Infinity);
-    this.town.far.setBudget?.(tier>=2?90:tier===1?220:Infinity);
+    this.town.far.setBudget?.(TOUCH?(tier>=2?500:1000):tier>=2?90:tier===1?220:Infinity);
     this.town.people.max=Math.min(this.town.peopleMax??=this.town.people.max,tier>=2?300:tier===1?550:Infinity);
     this.town.stabilityTier=tier;this.japan.stabilityTier=tier;this.debris.stabilityTier=tier;
     this.crowdBudget.setStability(tier);this.traffic.maxPeds=this.crowdBudget.target;this.traffic.maxCars=this.crowdBudget.carTarget;this.traffic.cand.t=-1e9;
     if(tier&&this.gfx.level>0){this.startGraphics=null;this.gfx.set(0);}
-    this._resolution(tier>=2?.45:tier===1?.64:1);
+    this._resolution(TOUCH?1:tier>=2?.45:tier===1?.64:1);
   }
   performanceStatus(){
     const r=this.perfReport.snapshot(),info=this.renderer.info;
@@ -819,7 +826,7 @@ export class Game {
     }
     this._advanceTrafficData();
     if(this.crowdBudget.update(dtRaw)){this.traffic.maxPeds=this.crowdBudget.target;this.traffic.maxCars=this.crowdBudget.carTarget;this.traffic.cand.t=-1e9;}
-    this.traffic.hour = this.clock.civilHour; this.traffic.update(dt, fs); this.crowd.night=this.sky.uniforms.uNight.value;this.crowd.update(dt, fs);
+    this.traffic.hour = this.clock.civilHour; this.traffic.update(dt, fs); this.crowd.night=this.sky.uniforms.uNight.value;this.crowd.region=this.town?.region?.id??0;{const c=this.camera,d=c.getWorldDirection(this._cd??=new THREE.Vector3()),l=Math.hypot(d.x,d.z)||1;this.crowd.view=d.y<-.8?null:{x:c.position.x,z:c.position.z,dx:d.x/l,dz:d.z/l};}this.crowd.update(dt, fs);
     this.town.update(dt);
     this.breakables.update(dt,fs,hero.lat,this.weather.wind,this.clock.winter(hero.lat));
     this.wildlife.update(dt, hero); this.aviation.update(dt, hero, this.clock.sunElevation(hero.lat)); this.aviation.trackCamera(dt, hero, fs, this.aim, inp);
@@ -902,7 +909,7 @@ export class Game {
     const terrainBudget=this.terrain.budget;
     if(!this._firstTerrain){this._firstTerrain=true;this.terrain.budget=Math.min(1,terrainBudget);}
     if ((this._waterT = (this._waterT ?? 0) - dt) <= 0) { this._waterT = .25; noteWater(this.terrain.waterTone(fs.x, fs.z)); }
-    (this.sandMap ??= new SandMap()).update(dt, fs.x, fs.z, (x, z, m) => this.stream.near(x, z, m));
+    (this.sandMap ??= new SandMap()).update(dt, fs.x, fs.z, (x, z, m) => this.stream.near(x, z, m), this._downtown(fs.x, fs.z));
     this.nearPhoto.update(dt, fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vy || 0, fs.vz));
     try{this.terrain.update(fs.x, fs.z, fs.y - Math.max(0, this.env.groundAt(fs.x, fs.z)), Math.hypot(fs.vx, fs.vz));}
     finally{this.terrain.budget=terrainBudget;}
@@ -1299,7 +1306,7 @@ export class Game {
       this.governor = new Governor((k) => { if(this.stability?.enabled)this._resolution(k);else{this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.gfx.q.ratio) * k);this.gfx.resize();} }, { target: LOW_POWER ? 33.4 : 16.7, floor: PC_FAST?.5:LOW_POWER ? 0.7 : 0, window:PC_FAST?16:45,preferSpeed:PC_FAST });
       this.governor.enabled = auto;
       if(PC_FAST||this.startGraphics){this.governor.step=2;this.governor.hold=1200;}
-      if(this.stability?.enabled)this._resolution(this.stability.tier>=2?.45:this.stability.tier===1?.64:PC_FAST?.72:1);
+      if(this.stability?.enabled)this._resolution(TOUCH?1:this.stability.tier>=2?.45:this.stability.tier===1?.64:PC_FAST?.72:1);
       if (!navigator.webdriver) this.renderer.debug.checkShaderErrors = false; // reading shader logs stalls parallel compiling
       // build the solar system and compile its shaders while nothing is happening, so leaving Earth doesn't freeze
       if (!PC_FAST && !navigator.webdriver && window.requestIdleCallback) setTimeout(() => window.requestIdleCallback((idle) => {

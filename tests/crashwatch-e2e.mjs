@@ -10,8 +10,8 @@ try {
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   const url = pathToFileURL(resolve(target)).href;
   await page.goto(url); await page.waitForFunction('window.__meridian?.ui', { timeout: 120000 });
-  // pretend the tab was killed mid-flight: an unclean session note, 2 minutes old in play time
-  await page.evaluate(() => { localStorage.removeItem('meridian.light'); localStorage.removeItem('meridian.crashes'); localStorage.setItem('meridian.session', JSON.stringify({ t: Date.now() - 5000, clean: false, alive: 120, lat: '40.700', lon: '-74.000' })); });
+  // pretend the tab was killed mid-flight: an unclean session note, the second in a row
+  await page.evaluate(() => { localStorage.removeItem('meridian.light'); localStorage.removeItem('meridian.crashes'); localStorage.setItem('meridian.session', JSON.stringify({ t: Date.now() - 5000, clean: false, alive: 120, streak: 1, lat: '40.700', lon: '-74.000' })); });
   await page.evaluate(() => { Storage.prototype.setItem = function () {}; }); // this first tab stops writing: as if it had been killed
   const page2 = await browser.newPage(); page2.on('pageerror', (e) => errors.push(e.message)); await page2.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await page2.goto(url); await page2.waitForFunction('window.__meridian?.ui', { timeout: 120000 }); await new Promise((r) => setTimeout(r, 3500));
