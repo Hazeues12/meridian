@@ -1,0 +1,17 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {readPack} from '../src/data/pack.js';import {BakedTiles} from '../src/data/bakedtiles.js';import {BuildingIndex} from '../src/sim/buildings.js';import {Frame} from '../src/core/geo.js';import {HeightField} from '../src/world/heightfield.js';import {KnownBridges,knownFor,layDecks} from '../src/world/bridge-deck.js';import {WorldStream} from '../src/world/stream.js';import {roadClearance} from '../src/world/road-clearance.js';import viaduct from '../src/data/local/nyc-viaduct-clearance.json' with {type:'json'};
+const nyc=readPack(fs.readFileSync('data/nyc.pack')),world=readPack(fs.readFileSync('data/world.pack')),origin=nyc.header.origin,frame=new Frame(origin.lat,origin.lon),hf=new HeightField(world,nyc),ground=(x,z)=>{const p=frame.toLL(x,z);return Math.max(0,hf.heightAt(p.lat,p.lon));};
+test('verified Grand Central side drives clear corrected upper station and retained lower mass, preserving source key and roads',()=>{
+ const baked=new BakedTiles(nyc),original=new BuildingIndex(nyc,ground),W=new WorldStream({frame}),K=new KnownBridges(),recs=[];for(let x=4824;x<=4826;x++)for(let y=6156;y<=6158;y++)recs.push({x,y,tile:baked.get(x,y,origin),b:W._bounds(x,y)});
+ for(const r of recs)layDecks(r,recs,ground,knownFor(K,frame,r.b,ground));const r=recs.find(r=>r.x===4825&&r.y===6157),oldId=86395;assert.equal(baked.keyOfId(oldId),viaduct.key);
+ const target=r.tile.keys.indexOf(viaduct.key),I=new BuildingIndex(r.tile,ground);assert.ok(target>=0);assert.equal(I.vn[target],viaduct.upperRing.length);assert.equal(I.hgt[target],46);assert.equal(I.minh[target],2.5);assert.ok(I.areaOf(target)>8000);assert.equal(r.tile.keys.filter(k=>k===r.tile.keys.at(-1)).length,1);
+ const before=roadClearance(r.tile.arrays,r.roadY,original,{groundAt:ground}),after=roadClearance(r.tile.arrays,r.roadY,I,{groundAt:ground});let B=before.hits.filter(h=>h.buildings.includes(oldId)),A=after.hits.filter(h=>h.buildings.includes(target)||h.buildings.includes(r.tile.keys.length-1));console.log('Grand Central conflicts',B.length,A.length,'all',before.hits.length,after.hits.length);assert.ok(B.length>=30);assert.equal(A.length,0);
+ // Survey mismatch: do not apply a patch to a changed source geometry.
+ const v=baked.vStart[oldId];nyc.arrays.b_v[v*2]++;try{const mismatch=baked.get(4825,6157,origin);assert.equal(mismatch.arrays.b_n[target],viaduct.expected.length);assert.equal(mismatch.arrays.b_minh[target],0);}finally{nyc.arrays.b_v[v*2]--;}
+});
+test('elevated clearance checks actual 3D height, preserving bridges above roofs, skybridges and tunnels',()=>{
+ const a={r_class:[2,2,2],r_flag:[1,1,0],r_vstart:[0,2,4,6],r_v:[0,0,20,0,0,5,20,5,0,10,20,10]},y=[8,8,8,8,0,0],I={containsAt(x,h,z){return x>4&&x<16&&z===5&&h>7&&h<12?10:x>4&&x<16&&z===0&&h<5?11:-1}};const r=roadClearance(a,y,I);assert.equal(r.hits.length,1);assert.equal(r.hits[0].p,1);assert.deepEqual(r.hits[0].buildings,[10]);assert.equal(roadClearance(a,y,I,{maxSamples:2}).exhausted,true);
+});
+
+test('an elevated building part above the headroom and a genuinely lower road remain valid',()=>{
+ const a={r_class:[2,2,2],r_flag:[1,1,0],r_layer:[1,1,0],r_vstart:[0,2,4,6],r_v:[0,0,20,0,0,5,20,5,0,10,20,10]},y=[8,8,8,8,0,0],I={containsAt(x,h,z){return x>4&&x<16&&z===0&&h>=14?7:x>4&&x<16&&z===5&&h>=10&&h<=13?8:z===10?9:-1}};const r=roadClearance(a,y,I);assert.equal(r.hits.length,1);assert.deepEqual(r.hits[0].buildings,[8]);assert.throws(()=>roadClearance(a,y,I,{step:0}),RangeError);
+});

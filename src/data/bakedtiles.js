@@ -1,6 +1,7 @@
 import { prepArrays } from './bridge-prep.js';
 import nycPublicPlaces from './local/nyc-public-places.json' with {type:'json'};
 import nycArchitecture from './local/architecture-nyc.js';
+import viaduct from './local/nyc-viaduct-clearance.json' with {type:'json'};
 // Serves the baked New York pack as z14 tiles in the same shape tiledecode.js produces, so the city streams the same way online
 // or offline (and inside the Claude artifact, which blocks network tiles). Tiles fully inside the baked area come from here first;
 // edge tiles that the bake only partly covers prefer the network and fall back to the partial baked tile.
@@ -85,15 +86,24 @@ export class BakedTiles {
     const rawIds=this.bTiles.get(key)??[];
     if(!this.uniqueTiles.has(key))this.uniqueTiles.set(key,uniqueBakedSlots(a,this.vStart,this.keys,rawIds));
     const ids=this.uniqueTiles.get(key);
-    let V = 0; for (const i of ids) V += a.b_n[i];
-    const b = { b_anchor: new Int32Array(ids.length * 2), b_h: new Uint16Array(ids.length), b_minh: new Uint16Array(ids.length), b_col: new Uint32Array(ids.length), b_n: new Uint8Array(ids.length), b_v: new Int16Array(V * 2) };
+    const rows = ids.map(i=>({i,key:this.keys[i]}));
+    // Grand Central's old generalized footprint includes the open-air Park
+    // Avenue viaduct terraces. Match the exact source ring before applying a
+    // reviewed upper-body outline; retain the station below the roadway.
+    const candidate = key === tileKey(14,4825,6157) && this.origin.lat===viaduct.origin[0] && this.origin.lon===viaduct.origin[1] ? rows.find(r=>r.key===viaduct.key) : null;
+    if(candidate){const i=candidate.i,n=a.b_n[i],v=this.vStart[i];let X=a.b_anchor[2*i],Z=a.b_anchor[2*i+1],match=n===viaduct.expected.length;
+      for(let k=0;k<n&&match;k++){X+=a.b_v[2*(v+k)];Z+=a.b_v[2*(v+k)+1];match=X===viaduct.expected[k][0]&&Z===viaduct.expected[k][1];}
+      if(match){candidate.ring=viaduct.upperRing;candidate.min=25;const ll=this.frame.toLL(a.b_anchor[2*i]/10,a.b_anchor[2*i+1]/10);rows.push({i,h:25,key:llKey(ll.lat,ll.lon,25,0)});}}
+    let V = 0; for (const r of rows) V += r.ring?.length ?? a.b_n[r.i];
+    const b = { b_anchor: new Int32Array(rows.length * 2), b_h: new Uint16Array(rows.length), b_minh: new Uint16Array(rows.length), b_col: new Uint32Array(rows.length), b_n: new Uint8Array(rows.length), b_v: new Int16Array(V * 2) };
     let o = 0;const arch=[];
-    ids.forEach((i, j) => {
-      const [ax, az] = to(a.b_anchor[2 * i] / 10, a.b_anchor[2 * i + 1] / 10);
+    rows.forEach((r, j) => {const i=r.i;
+      const A=r.ring?.[0]??[a.b_anchor[2*i],a.b_anchor[2*i+1]], [ax, az] = to(A[0]/10,A[1]/10);
       b.b_anchor[2 * j] = Math.round(ax * 10); b.b_anchor[2 * j + 1] = Math.round(az * 10);
-      const meta=nycArchitecture[this.keys[i]];if(meta)arch.push(j,...meta);
-      b.b_h[j] = a.b_h[i]; b.b_minh[j] = a.b_minh[i]; b.b_col[j] = a.b_col[i]; b.b_n[j] = a.b_n[i];
-      b.b_v.set(a.b_v.subarray(2 * this.vStart[i], 2 * this.vStart[i + 1]), 2 * o); o += a.b_n[i];
+      const meta=nycArchitecture[r.key];if(meta)arch.push(j,...meta);
+      b.b_h[j] = r.h??a.b_h[i]; b.b_minh[j] = r.min??a.b_minh[i]; b.b_col[j] = a.b_col[i]; b.b_n[j] = r.ring?.length??a.b_n[i];
+      if(r.ring){let [X,Z]=A;for(const [x,z] of r.ring){b.b_v[2*o]=x-X;b.b_v[2*o+1]=z-Z;X=x;Z=z;o++;}}
+      else{b.b_v.set(a.b_v.subarray(2 * this.vStart[i], 2 * this.vStart[i + 1]), 2 * o); o += a.b_n[i];}
     });
     b.b_arch=Uint32Array.from(arch);
     // roads: consecutive segments of one polyline inside this tile become one polyline
@@ -128,8 +138,8 @@ export class BakedTiles {
     return {
       x, y, z: Z, origin: { lat: origin.lat, lon: origin.lon }, baked: true,
       arrays: prepArrays({ ...b, r_class: Uint8Array.from(cls), r_flag: Uint8Array.from(flag), r_vstart: Uint32Array.from(vstart), r_v: Float32Array.from(v), ...polys('w'), ...polys('p') }).arrays,
-      keys: ids.map((i) => this.keys[i]), places,pois:(nycPublicPlaces[x+'/'+y]??[]).map(p=>({...p,...f.toLocal(p.lat,p.lon)})),
-      shops: (this.shopRows[x + '/' + y] ?? []).map((r) => [...at(r[0], r[1]), r[2], r[3], r[4] || '']), statues: (this.statueRows[x + '/' + y] ?? []).map((r) => at(r[0], r[1])), stats: { buildings: ids.length, roads: cls.length, exactSourceDuplicates:rawIds.length-ids.length },
+      keys: rows.map(r=>r.key), places,pois:(nycPublicPlaces[x+'/'+y]??[]).map(p=>({...p,...f.toLocal(p.lat,p.lon)})),
+      shops: (this.shopRows[x + '/' + y] ?? []).map((r) => [...at(r[0], r[1]), r[2], r[3], r[4] || '']), statues: (this.statueRows[x + '/' + y] ?? []).map((r) => at(r[0], r[1])), stats: { buildings: rows.length, roads: cls.length, exactSourceDuplicates:rawIds.length-ids.length },
     };
   }
 }
