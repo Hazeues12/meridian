@@ -180,9 +180,12 @@ export class Traffic {
     this._dMax = dm || 1;
     this._pedCdf = []; this._nearPedCdf = [];
     this._pedWeight = 0; this._nearPedWeight = 0;
+    // A crowd bigger than the device can show: the full people stand close to you, where you would miss them; simple figures (world/farcrowd.js) fill the
+    // streets beyond. Where everyone fits, they are spread as they really are.
+    let real = 0; for (const v of pedList) real += (this.walk?.[v] ?? 0.025) * length(v); const share = walkShareOf(this.hour), R = this.maxPeds <= 200 ? 62 : 120; this.crush = Math.max(0, Math.min(1, 1 - this.maxPeds / Math.max(1, real * share))); this.crushR = R; let sum = 0;
     for (const v of pedList) {
-      const weight = (this.walk?.[v] ?? 0.025) * length(v);
-      if (!(weight > 0)) continue;
+      const raw = (this.walk?.[v] ?? 0.025) * length(v), away = Math.hypot((this.rv[2 * v] + this.rv[2 * v + 2]) / 2 - this.cand.x, (this.rv[2 * v + 1] + this.rv[2 * v + 3]) / 2 - this.cand.z), weight = raw * (1 - this.crush * (1 - 0.004 - 0.996 * Math.exp(-((away / R) ** 2))));
+      if (!(weight > 0)) continue; sum += raw;
       this._pedWeight += weight;
       this._pedCdf.push([this._pedWeight, v]);
       const x = (this.rv[2 * v] + this.rv[2 * v + 2]) / 2, z = (this.rv[2 * v + 1] + this.rv[2 * v + 3]) / 2;
@@ -193,7 +196,7 @@ export class Traffic {
     }
     // Apply the device's representation budget before the hour curve. Otherwise dense downtowns
     // stay at the cap at 3 a.m. despite a large drop in the underlying estimate.
-    this.pedTarget = Math.min(this.maxPeds, Math.round(Math.min(this._pedWeight, this.pedAreaLimit?.(this.cand.x,this.cand.z)??Infinity, 1.15 * this.maxPeds) * walkShareOf(this.hour)));
+    this.pedTarget = Math.min(this.maxPeds, Math.round(Math.min(sum, this.pedAreaLimit?.(this.cand.x,this.cand.z)??Infinity, 1.15 * this.maxPeds) * walkShareOf(this.hour)));
   }
   _sampleFoot(preferNear = false) {
     const near = preferNear && this._nearPedWeight > 0;
@@ -520,12 +523,15 @@ export class Traffic {
         if (!a.rag && !a.detached && !a.keep && !a.wait && Math.hypot(a.x - hx, a.z - hz) > 170) { this.peds.splice(i, 1); leaving++; }
       }
     }
+    if (this.crush > .3 && this.peds.length > this.pedTarget * .7 && this.time >= (this.nextPull ?? 0)) { // those who have wandered far off are simple figures again, and someone new steps out near you
+      this.nextPull = this.time + .4; const out = this.crushR * 2.6; let n = 0; for (let i = this.peds.length - 1; i >= 0 && n < 3; i--) { const a = this.peds[i]; if (!a.rag && !a.detached && !a.keep && !a.wait && !a.dead && !(a.panicT > 0) && Math.hypot(a.x - hx, a.z - hz) > out) { this.peds.splice(i, 1); n++; } }
+    }
     if (this.peds.length < this.pedTarget) for (let tries = 0; tries < (this.maxPeds>360?5:3) && this.peds.length < this.pedTarget; tries++) {
       const v = this._sampleFoot(this.peds.length < this.pedTarget * .60);
       if (v === null) break;
       if (this.shut?.has(v)) continue;
       const a = this.spawn('ped', v), mode = this.foot[this.segPoly[v]], bridge = this.flags?.[this.segPoly[v]] === 1;
-      if (this.peds.length > this.pedTarget * .55 && Math.hypot(a.x - hx, a.z - hz) < 48) continue;
+      if (this.peds.length > this.pedTarget * .55 && Math.hypot(a.x - hx, a.z - hz) < (this.crush > .3 ? 20 : 48)) continue;
       if (this.pedClear && !this.pedClear(a.x, a.y, a.z, bridge)) {
         if (mode !== 1) continue;
         a.side *= -1; this._place(a, v, a.u, a.dir);

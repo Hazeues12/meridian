@@ -1,0 +1,13 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { inflateSync } from 'node:zlib'; import * as THREE from 'three';
+import { ROCK_INDEX, ROCK_DATA } from '../src/data/rock-shapes.js'; import { ROCKS, rockAt, ARCHES } from '../src/data/geology.js'; import { rockiness, Rocks } from '../src/world/rocks.js'; import { propShape, bagHeap } from '../src/world/prop-kit.js'; import { PROP_INDEX } from '../src/data/street-props.js';
+test('every shape a region asks for is baked, whole, and in bounds', () => {
+  for (const [f, r] of Object.entries(ROCKS)) for (const id of [...r[1], ...r[2]]) assert.ok(ROCK_INDEX[id], f + ' ' + id); for (const a of ARCHES) { assert.ok(ROCK_INDEX[a[3]]); assert.ok(ROCKS[a[6]]); }
+  const raw = inflateSync(Buffer.from(ROCK_DATA, 'base64')); for (const [id, L] of Object.entries(ROCK_INDEX)) for (const [p, v, t, n, a] of L) { assert.ok(n % 3 === 0 && a + v <= raw.length, id); const ix = new Uint16Array(raw.buffer.slice(raw.byteOffset + t, raw.byteOffset + t + n * 2)); assert.ok(Math.max(...ix) < v, id); }
+});
+test('rock type follows the place, and stays put', () => { assert.equal(rockAt(38.74, -109.5), 'redrock'); assert.equal(rockAt(37.6, -112.16), 'hoodoo'); assert.equal(rockAt(64.1, -19), 'basalt'); assert.equal(rockAt(24.9, 110.4), 'karst'); assert.equal(rockAt(37.74, -119.6), 'granite'); assert.equal(rockAt(-30.1, 60.2), rockAt(-30.4, 61.1)); });
+test('cliffs are stony, towns and fields are not', () => { assert.equal(rockiness(0.1, 5, 0), 0); assert.equal(rockiness(0.1, 4, 0), 0); assert.ok(rockiness(0.9, 7, 0) > 0.7); assert.ok(rockiness(0.05, 3, 0) < 0.05); assert.ok(rockiness(0.6, 1, 0) < rockiness(0.6, 3, 0)); });
+test('stones stop a walker and burst before someone fast', () => {
+  const R = Object.create(Rocks.prototype), m = { geometry: { boundingBox: new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 0.7, 0.5)) } }; Object.assign(R, { g: { fx: { emit() {} } }, near: [{ key: 'a', x: 0, y: 0, z: 0, size: 2, m }], gone: new Set(), at: {} });
+  const w = { x: 0.3, y: 0.5, z: 0, vx: -3, vy: 0, vz: 0 }; R._touch(w, 3); assert.ok(w.x > 0.9 && w.vx >= 0 && R.near.length === 1); const f = { x: 0.3, y: 0.5, z: 0, vx: -90, vy: 0, vz: 0 }; R._touch(f, 90); assert.equal(R.near.length, 0); assert.ok(R.gone.has('a')); assert.equal(f.vx, -90);
+});
+test('scanned props stand on the ground at real size', () => { for (const id of Object.keys(PROP_INDEX)) { const g = propShape(id); g.computeBoundingBox(); const b = g.boundingBox; assert.ok(Math.abs(b.min.y) < 0.03 && b.max.y > 0.3 && b.max.y < 1.3, id + ' ' + b.min.y + ' ' + b.max.y); } assert.ok(bagHeap().attributes.position.count > 800); });

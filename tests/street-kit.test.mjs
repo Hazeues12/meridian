@@ -22,7 +22,7 @@ test('street kit batches real geometry, caps phones, brightens lenses and hides 
  const world=new THREE.Scene(),night={value:0},kit=new StreetKit(world,night,{lowPower:true}),city={recs:new Map([['a',rec]])};
  const options={ground:clear.y,open:clear.open,water:clear.water};
  kit.update(1,{x:165,y:9,z:109},city,options);
- assert.ok(kit.stats.count>10&&kit.stats.count<=70&&kit.stats.kinds>=3,JSON.stringify(kit.stats));
+ assert.ok(kit.stats.count>10&&kit.stats.count<=110&&kit.stats.kinds>=3,JSON.stringify(kit.stats));
  for(const type of STREET_TYPES)assert.ok(kit.batches[type].geometry.attributes.position.count>100);
  assert.equal(kit.batches.lens.count,kit.batches.lamp.count);
  const byDay=kit.lens.color.r; night.value=1;kit.update(1,{x:165,y:9,z:109},city,options);

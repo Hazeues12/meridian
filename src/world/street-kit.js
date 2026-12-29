@@ -1,6 +1,6 @@
 // Original low-poly roadside objects. This decor uses the loaded road network
 // for context; it is not a survey of individual lamp, rack or bench locations.
-import * as THREE from 'three';
+import * as THREE from 'three'; import {propShape,propMaterial,bagHeap} from './prop-kit.js';
 import { rawColour } from './raw-colour.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -14,8 +14,9 @@ const dist=(x,z,r)=>{
  return Math.hypot(x-r.x-t*r.dx,z-r.z-t*r.dz);
 };
 
-export const STREET_TYPES=['lamp','bench','rack','bin','planter','cabinet'];
-const RADIUS={lamp:.35,bench:1.02,rack:.72,bin:.38,planter:.55,cabinet:.41};
+export const STREET_TYPES=['lamp','bench','rack','bin','planter','cabinet','bags'];
+const SCANNED=new Set(['bin','bags','cabinet']);
+const RADIUS={lamp:.35,bench:1.02,rack:.72,bin:.38,planter:.55,cabinet:.52,bags:1.1};
 
 /** Read actual road widths when present, infer a conservative sidewalk otherwise. */
 export function streetPlan(rec,{limit=40,open=()=>true,water=()=>false,y=()=>0}={}){
@@ -60,10 +61,11 @@ export function streetPlan(rec,{limit=40,open=()=>true,water=()=>false,y=()=>0}=
     const nx=-hz*side,nz=hx*side,x=r.x+hx*s,z=r.z+hz*s;
     const style=roll(u+s,v,side)> .52?'warm':'neutral';
     candidates.push({type:'lamp',r,x,z,nx,nz,inset:.65,style});
-    if(r.c<=4&&roll(u+s,v,side+3)>.43){
-     const options=['bench','rack','bin','planter','cabinet'];
+    if(r.c<=4&&roll(u+s,v,side+3)>.3){
+     const options=r.c<=3?['bench','rack','bin','planter','cabinet','bags']:['bench','rack','bin','planter','cabinet'];
      const type=options[Math.floor(roll(u,v,s)*options.length)];
      candidates.push({type,r,x:x+hx*6.3,z:z+hz*6.3,nx,nz,inset:1.36,style});
+     if(r.c<=3)candidates.push({type:options[Math.floor(roll(v,s,u)*options.length)],r,x:x+hx*17,z:z+hz*17,nx,nz,inset:1.2,style});
     }
    }
   }
@@ -132,11 +134,7 @@ function geometryKit(){
    }
    b(1.25,.07,.08,0,.035,-.29,steel);b(1.25,.07,.08,0,.035,.29,steel);
  });
- make('bin',(b,c,s)=>{
-  c(.23,.16,.09,0,.045,0,concrete);c(.29,.224,.69,0,.41,0,0x314640);
-  c(.312,.306,.065,0,.772,0,dark);c(.257,.303,.14,0,.86,0,0x4f6258);
-  b(.26,.087,.032,0,.866,-.259,dark);b(.152,.05,.019,0,.61,-.291,0x869b90);
- });
+ library.bin=propShape('bin');library.bags=bagHeap(); // scanned (world/prop-kit.js)
  make('planter',(b,c,s,add)=>{
   c(.49,.38,.36,0,.18,0,0x918579);c(.507,.486,.074,0,.366,0,0xb8aa94);c(.45,.45,.025,0,.398,0,0x392e23);
   for(let k=0;k<9;k++){
@@ -144,11 +142,7 @@ function geometryKit(){
    add(new THREE.IcosahedronGeometry(.215,0),Math.cos(t)*r,.54+k%3*.07,Math.sin(t)*r,k%2?0x476338:0x687e45);
   }
  });
- make('cabinet',(b,c)=>{
-  b(.68,.13,.51,0,.065,0,concrete);b(.57,1.01,.42,0,.6,0,0x727f83);b(.62,.055,.47,0,1.127,0,zinc);
-  b(.486,.87,.028,0,.62,-.218,0x8c9594);b(.045,.21,.034,.156,.62,-.244,dark);
-  for(let i=0;i<5;i++)b(.28,.016,.018,0,.31+.038*i,-.241,dark);
- });
+ library.cabinet=propShape('cabinet');
  return library;
 }
 
@@ -157,7 +151,7 @@ function geometryKit(){
 export class StreetKit{
  constructor(scene,night,{lowPower=false}={}){
   this.root=new THREE.Group();this.root.name='Street kit';scene.add(this.root);
-  this.night=night;this.low=lowPower;this.radius=lowPower?265:420;this.limit=lowPower?70:130;this.cache=new WeakMap();
+  this.night=night;this.low=lowPower;this.radius=lowPower?265:420;this.limit=lowPower?110:200;this.cache=new WeakMap();
   this.models=null;this.batches={};this.stats={count:0,kinds:0,lit:false};this.last=null;this.t=0;this.rows=[];
  }
  _init(){
@@ -165,7 +159,7 @@ export class StreetKit{
   const standard=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.86,metalness:.03});
   this.lens=new THREE.MeshBasicMaterial({color:0x716d55,vertexColors:true,toneMapped:false});
   for(const [type,geo] of Object.entries(this.models)){
-   const m=new THREE.InstancedMesh(geo,type==='lens'?this.lens:standard,this.limit);
+   const m=new THREE.InstancedMesh(geo,type==='lens'?this.lens:SCANNED.has(type)?propMaterial(this.low):standard,this.limit);
    m.name='Street '+type;m.count=0;m.frustumCulled=false;m.receiveShadow=true;
    this.root.add(m);this.batches[type]=m;
   }
@@ -238,7 +232,7 @@ export class StreetKit{
    if(!choices.some(r=>r.type==='lamp'&&Math.hypot(r.x-q.x,r.z-q.z)<2))choices.push(q);
   }
   choices.sort((a,b)=>a.d-b.d);
-  this.rows=choices.slice(0,this.limit);
+  {const most=Math.ceil(this.limit*.5);let lamps=0;this.rows=choices.filter(q=>q.type!=='lamp'||lamps++<most).slice(0,this.limit);} // lamps leave room for the rest
   this.root.visible=this.rows.length>0;
   if(!this.rows.length){this.stats.count=this.stats.kinds=0;return;}
   if(!this.models){this._init();this._light();}

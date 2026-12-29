@@ -144,8 +144,14 @@ export class Terrain {
   /** Paint every ground image again (after switching aerial photos on or off). The old image stays until the new one is ready. */
   /** Once a ground picture is on the graphics chip, the unpacked copy (a megabyte or four each, over a hundred on a phone) is let go. The minimap keeps a small one. */
   _letGo(d, key) {
-    const big = (t, k) => { if (!t) return; t.onUpdate = () => { t.onUpdate = null; const b = d[k], now = this.drapes.get(key), all = now && now !== d && now[k] === b ? [d, now] : [d]; /* a repaint under way carries the same picture */ if (!b?.close) return; let small = null; if (k === 'bitmap') { const lv = +key[0], n = lv === 0 ? 96 : lv === 1 ? 256 : 0; if (n && typeof document !== 'undefined') { const c = Object.assign(document.createElement('canvas'), { width: n, height: n }); c.getContext('2d').drawImage(b, 0, 0, n, n); small = c; } } for (const o of all) { o[k] = small; o.sent = true; } b.close(); }; };
+    const big = (t, k) => { if (!t) return; t.onUpdate = () => { t.onUpdate = null; const b = d[k], now = this.drapes.get(key), all = now && now !== d && now[k] === b ? [d, now] : [d]; /* a repaint under way carries the same picture */ if (!b?.close) return; let small = null; if (k === 'bitmap') { const lv = +key[0], n = lv === 0 ? 96 : lv === 1 ? 256 : 0; if (n && typeof document !== 'undefined') { const c = Object.assign(document.createElement('canvas'), { width: n, height: n }); c.getContext('2d').drawImage(b, 0, 0, n, n); small = c; } } for (const o of all) { o[k] = small; o.sent = true; } if (small) this.tones = (this.tones ?? 0) + 1; b.close(); }; };
     big(d.tex, 'bitmap'); big(d.glow, 'glowBitmap');
+  }
+  /** The colour the picture of the ground has here, [r, g, b] 0 to 1 as displayed, softened over some metres. Null while no picture is ready. */
+  toneAt(x, z) {
+    for (const k of [0, 1]) { const S = LEVELS[k].size, ix = Math.floor(x / S), iz = Math.floor(z / S), d = this.drapes.get(`${k}:${ix}:${iz}`), c = d?.bitmap; if (!c?.getContext) continue; if (d.toneOf !== c) { const n = 48, t = Object.assign(document.createElement('canvas'), { width: n, height: n }).getContext('2d', { willReadFrequently: true }); t.drawImage(c, 0, 0, n, n); d.tone = t.getImageData(0, 0, n, n).data; d.toneOf = c; }
+      const o = 4 * (Math.min(47, Math.floor((z / S - iz) * 48)) * 48 + Math.min(47, Math.floor((x / S - ix) * 48))); return [d.tone[o] / 255, d.tone[o + 1] / 255, d.tone[o + 2] / 255]; }
+    return null;
   }
   /** After the graphics chip lost everything: pictures whose copy is gone must be painted again. */
   contextRestored() { for (const [key, d] of [...this.drapes]) if (d.sent) { this._dropDrape(key); const c = this.chunks.get(key); if (c) c.material = this.material; } }

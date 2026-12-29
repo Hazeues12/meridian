@@ -1,6 +1,6 @@
 // Statues on their real mapped spots, hydrants at theirs, and the tower, dome, minaret or tiered roof that tells you what a place of worship is.
 // The shapes are our own simple models, not copies of the real artworks or buildings.
-import * as THREE from 'three';
+import * as THREE from 'three'; import { propShape, propMaterial } from './prop-kit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { seedOf } from '../data/businesses.js';
 const paint = (g, hex) => { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
@@ -28,9 +28,9 @@ export class CivicView {
     this.low = low; this.root = new THREE.Group(); this.root.name = 'Civic'; scene.add(this.root); this.o = new THREE.Object3D(); this.t = 0; this.sets = null; this.stats = { statues: 0, towers: 0, hydrants: 0 };
   }
   _init() {
-    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.18 }), I = (g, n, name) => { const i = new THREE.InstancedMesh(g, m, n); i.name = name; i.count = 0; i.frustumCulled = false; i.receiveShadow = true; this.root.add(i); return i; };
-    const hyd = kit(cyl(0.13, 0.16, 0.6, 0, 0.3, 0, 0xb5342a), ball(0.14, 0, 0.62, 0, 0xb5342a), cyl(0.07, 0.07, 0.44, 0, 0.42, 0, 0xc9c3b5, 8, Math.PI / 2));
-    this.sets = { statue: STATUES().map((g, k) => I(g, this.low ? 16 : 40, 'statue ' + k)), hydrant: I(hyd, this.low ? 40 : 110, 'hydrants'), lid: I(kit(box(0.4, 0.024, 0.28, 0, 0.012, 0, 0x4a4845), box(0.32, 0.012, 0.2, 0, 0.03, 0, 0x373532)), this.low ? 40 : 110, 'hydrant lids') }; this.faith = Object.fromEntries(Object.entries(FAITH()).map(([k, g]) => [k, I(g, 24, 'faith ' + k)]));
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.18 }), I = (g, n, name, own = m) => { const i = new THREE.InstancedMesh(g, own, n); i.name = name; i.count = 0; i.frustumCulled = false; i.receiveShadow = true; this.root.add(i); return i; };
+    const hyd = propShape('hydrant'); // scanned (world/prop-kit.js)
+    this.sets = { statue: STATUES().map((g, k) => I(g, this.low ? 16 : 40, 'statue ' + k)), hydrant: I(hyd, this.low ? 40 : 110, 'hydrants', propMaterial(this.low)), lid: I(kit(box(0.4, 0.024, 0.28, 0, 0.012, 0, 0x4a4845), box(0.32, 0.012, 0.2, 0, 0.03, 0, 0x373532)), this.low ? 40 : 110, 'hydrant lids') }; this.faith = Object.fromEntries(Object.entries(FAITH()).map(([k, g]) => [k, I(g, 24, 'faith ' + k)]));
   }
   reset() { this.last = null; }
   update(dt, cam, { street, stream, signs, B, ground, above, hidden, country }) {
