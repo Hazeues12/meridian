@@ -439,7 +439,7 @@ export class Terrain {
   /** Cut coarse ground away under finer ground. Where finer ground has gone the hole is closed at once; the rest may take a few frames (meanwhile the two lie on each other). */
   _clipLOD(ms=3){
     if(!this._lodChanged)return;this._lodChanged=false;
-    const has=(k,x,z)=>this.chunks.has(`${k}:${x}:${z}`),todo=[],end=typeof document==='undefined'?Infinity:performance.now()+ms;
+    const has=(k,x,z)=>this.chunks.has(`${k}:${x}:${z}`),todo=[],end=this.timeSlice===Infinity?Infinity:performance.now()+ms; // flush() asks for everything now
     for(const [key,m] of this.chunks){
       const [k,x,z]=key.split(':').map(Number);if(!k)continue;
       const ratio=LEVELS[k].size/LEVELS[k-1].size;
