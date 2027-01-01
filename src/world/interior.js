@@ -8,6 +8,8 @@ import * as THREE from 'three';
 import earcut from 'earcut';
 import {airportHallLayout,airportEntryPoint} from './airport-hall.js';
 import {PeopleMesh,lookOf} from './people.js';
+import {seedOf} from '../data/businesses.js';
+import {placeIndoor,indoorPose,indoorContact,indoorMoveClear} from '../sim/indoor-citizens.js';
 
 export const STOREY = 3.4;
 const EYE = 1.62, BODY = 0.35, WALK = 4.2, RUN = 7.5, WALL_T = 0.14, DOOR = 1.3, CORR = 2.4;
@@ -21,7 +23,8 @@ const FIT = { // [what fills the floor, spacing along, spacing across, who stand
   bank: ['seat', 3.2, 3.6, 0.35], salon: ['chair', 2.6, 3, 0.5], garage: ['lift', 7, 6.5, 0.3], gym: ['treadmill', 2.6, 3, 0.45], library: ['books', 4, 2.4, 0.2], museum: ['exhibit', 5, 5, 0.35], theatre: ['row', 6.6, 1.4, 0.6], worship: ['pew', 5.4, 1.6, 0.25],
   hospital: ['ward', 3.4, 3.4, 0.5], school: ['pupil', 1.9, 1.9, 0.7], hotel: ['bed', 4.5, 4.5, 0.4],
 };
-export function layoutStorey(I, i, storey, room = null, near = null) {
+export function layoutStorey(I, i, storey, room = null, near = null, stableKey = null) {
+  const layoutSeed=stableKey==null?i:seedOf(String(stableKey)); if(stableKey!=null&&room!=='airport') near=null;
   const open = storey === 0 && OPEN.has(room), fitted = FIT[room] && (open || storey === 0 || ['hospital', 'school', 'hotel', 'museum', 'library'].includes(room)) ? room : null;
   const o = I.vo[i], n = I.vn[i], pts = [];
   for (let k = 0; k < n; k++) pts.push([I.xz[2 * (o + k)], I.xz[2 * (o + k) + 1]]);
@@ -52,7 +55,7 @@ export function layoutStorey(I, i, storey, room = null, near = null) {
   }
   const stair = { u0: a1 - 5, u1: a1 - 0.6, v0: hasCorr ? vc - CORR / 2 : b0 + 0.6, v1: hasCorr ? vc + CORR / 2 : b0 + 3 };
   // rooms along the long axis, both sides of the corridor (or one open row in a narrow building)
-  const rw = office ? 6 : 4.5, cuts = []; for (let u = a0 + rw; u < stair.u0 - 1.5; u += rw * (0.85 + 0.3 * hash(i + Math.round(u * 7)))) cuts.push(u);
+  const rw = office ? 6 : 4.5, cuts = []; for (let u = a0 + rw; u < stair.u0 - 1.5; u += rw * (0.85 + 0.3 * hash(layoutSeed + Math.round(u * 7)))) cuts.push(u);
   const sides = hasCorr ? [[b0, vc - CORR / 2, vc - CORR / 2], [vc + CORR / 2, b1, vc + CORR / 2]] : [[b0, b1, null]];
   for (const [s0, s1, wallV] of sides) {
     let prev = a0;
@@ -69,7 +72,7 @@ export function layoutStorey(I, i, storey, room = null, near = null) {
   const furn = [], people = [];
   if (fitted) return fitOut(furn, people, stair, rooms);
   rooms.forEach((r, k) => {
-    const cu = (r.u0 + r.u1) / 2, cv = (r.v0 + r.v1) / 2, s = i * 977 + storey * 131 + k * 17;
+    const cu = (r.u0 + r.u1) / 2, cv = (r.v0 + r.v1) / 2, s = layoutSeed * 977 + storey * 131 + k * 17;
     if (!inside(cu, cv)) return;
     if (office) {
       for (let du = -1; du <= 1; du += 2) for (let dv = -1; dv <= 1; dv += 2) { const u = cu + du * Math.min(1.4, (r.u1 - r.u0) / 4), v = cv + dv * Math.min(1.2, (r.v1 - r.v0) / 4); if (inside(u, v)) furn.push({ kind: 'desk', at: toW(u, v), rot: ang }); }
@@ -81,7 +84,7 @@ export function layoutStorey(I, i, storey, room = null, near = null) {
   });
   return done(furn, people, stair, rooms);
   }
-  function done(furn, people, stair, rooms, counter = null) { return { i, storey, floorY, top: I.top[i], storeys: storeysOf(h), ring: pts, walls, rooms, stair, toW, toL, inside, office, room: fitted, counter, people: people.slice(0, 90), furn: furn.slice(0, 420), ang, entry: null }; }
+  function done(furn, people, stair, rooms, counter = null) { return { i, storey, floorY, top: I.top[i], storeys: storeysOf(h), ring: pts, walls, rooms, stair, toW, toL, inside, office, room: fitted, counter, people: people.slice(0, 90), furn: furn.slice(0, 420).map((f,k)=>stableKey==null?f:{...f,id:`${stableKey}:floor:${storey}:layout:${fitted??'room'}:object:${k}`}), ang, entry: null }; }
   /** A shop, ward, classroom or hall: a counter by the door (or an altar, stage or board at the far end) and rows of the right thing. */
   function fitOut(furn, people, stair, rooms) {
     const [kind, su, sv, busy] = FIT[fitted], clear = (u, v, m) => inside(u, v) && inside(u + m, v) && inside(u - m, v) && inside(u, v + m) && inside(u, v - m) && !(u > stair.u0 - 1.4 && u < stair.u1 + 1 && v > stair.v0 - 1.2 && v < stair.v1 + 1.2);
@@ -94,7 +97,7 @@ export function layoutStorey(I, i, storey, room = null, near = null) {
     const spots = []; let n = 0; for (let u = a0 + 1.4; u < a1 - 1; u += su) for (let v = b0 + 1.2; v < b1 - 0.9; v += sv) {
       if (!clear(u, v, Math.min(1, su / 3)) || (counter && Math.abs(u - counter.u) < 2.4 && Math.abs(v - counter.v) < 2.6) || (near && Math.hypot(u - nu, v - nv) < 1.8) || n++ > 4000) continue; spots.push([u, v, n]); }
     if (near) spots.sort((p, q) => Math.hypot(p[0] - nu, p[1] - nv) - Math.hypot(q[0] - nu, q[1] - nv));
-    for (const [u, v, n] of spots.slice(0, kind === 'shelf' || kind === 'books' ? 130 : 260)) { const s = i * 977 + storey * 131 + n * 17;
+    for (const [u, v, n] of spots.slice(0, kind === 'shelf' || kind === 'books' ? 130 : 260)) { const s = layoutSeed * 977 + storey * 131 + n * 17;
       furn.push({ kind, at: toW(u, v), rot: ang, tone: hash(s) }); if (hash(s + 3) < busy * 0.5) people.push({ at: toW(u + (hash(s + 4) - 0.5) * 0.8, v + sv * 0.42), yaw: hash(s + 11) * 6.28, shirt: hash(s + 13) });
     }
     return done(furn, people, stair, rooms, counter);
@@ -160,26 +163,26 @@ export class InteriorMode {
   }
 
   /** Step in: building i at the storey nearest height y, standing at (x, z) or the nearest spot inside. */
-  enter(i, x, y, z, trappedCount = 0, shop = null) {
+  enter(i, x, y, z, trappedCount = 0, shop = null, occupied = null) {
     this.shop = shop; this.door = [x, z]; this.buyT = 0; this.item = 0;
     const I = this.B; if (!I.valid[i]) return false;
     const storey = shop?.room==='airport'?0:Math.max(0, Math.min(storeysOf(I.top[i] - I.base[i]) - 1, Math.floor((y - I.base[i]) / STOREY)));
-    this.building = i; this.trappedLeft = trappedCount; this._build(storey);
+    this.occupied?.release(); this.occupied=occupied; this.incidentAuthority=trappedCount>0; this.building = i; this.trappedLeft = trappedCount; this._build(storey);
     let p = this.L.entry??[x,z]; if (!I._pip(i, p[0], p[1])) { const [cx, cz] = this.L.toW(...this._centreOfRoom()); p = [cx, cz]; }
     [this.pos.x, this.pos.z] = collide(p[0], p[1], this.L.walls); this.active = true; this.t = 0;
     return true;
   }
-  leave() { this.active = false; this._clear(); this.lamp.intensity = 0; this.hemi.intensity = 0; this.fire.intensity = 0; }
+  leave() { this.active = false; this.occupied?.release(); this.occupied=null; this._clear(); this.lamp.intensity = 0; this.hemi.intensity = 0; this.fire.intensity = 0; }
 
   _centreOfRoom() { const r = this.L.rooms.find((q) => this.L.inside((q.u0 + q.u1) / 2, (q.v0 + q.v1) / 2)) || this.L.rooms[0]; return r ? [(r.u0 + r.u1) / 2, (r.v0 + r.v1) / 2] : [0, 0]; }
   _clear() {
     for (const c of [...this.group.children]) if(c.isMesh){this.group.remove(c);c.geometry.dispose();if(c.userData.airportOwned){c.material.map?.dispose();c.material.dispose();c.customDepthMaterial?.dispose();}}
-    this.airportActors=null;this.airportBoard=null;
+    this.airportActors=null;this.airportBoard=null;this.indoorActors=null;this.indoorRows=[];this.nearCitizen=null;this.occupied?.release();
   }
 
   _build(storey) {
     this._clear();
-    const L = this.L = layoutStorey(this.B, this.building, storey, this.shop?.room, this.door), y = L.floorY, H = L.ceiling??STOREY - 0.25;
+    const L = this.L = layoutStorey(this.B, this.building, storey, this.shop?.room, this.door, this.occupied?.key), y = L.floorY, H = L.ceiling??STOREY - 0.25;
     const pos = [], col = [], push = (x, yy, z, c) => { pos.push(x, yy, z); col.push(...c); };
     const quad = (a, b, c, d, cl) => { for (const p of [a, b, c, a, c, d]) push(p[0], p[1], p[2], cl); };
     const box = (cx, cy, cz, sx, sy, sz, rot, cl) => { // an oriented box
@@ -221,7 +224,7 @@ export class InteriorMode {
     // people (and the trapped, standing by the windows furthest from the stairs)
     this.trapped = [];
     const person = (x, z, yaw, shirt, cl) => { box(x, y, z, 0.32, 0.85, 0.22, yaw, [0.22, 0.24, 0.3]); box(x, y + 0.85, z, 0.42, 0.62, 0.26, yaw, cl || [0.3 + shirt * 0.6, 0.35 + (1 - shirt) * 0.4, 0.55 - shirt * 0.3]); box(x, y + 1.47, z, 0.2, 0.24, 0.22, yaw, [0.78, 0.62, 0.5]); };
-    for (const p of L.people) person(p.at[0], p.at[1], p.yaw, p.shirt);
+    if(!this.occupied) for (const p of L.people) person(p.at[0], p.at[1], p.yaw, p.shirt);
     // the trapped wait in the rooms furthest from the stairs, a few per floor until everyone is placed
     const want = Math.min(this.trappedLeft, 6), [su,sv]=L.room==='airport'?L.toL(...L.entry):[(S.u0+S.u1)/2,(S.v0+S.v1)/2];
     const far = L.rooms.filter((r) => L.inside((r.u0 + r.u1) / 2, (r.v0 + r.v1) / 2)).sort((a, b) => Math.hypot((b.u0 + b.u1) / 2 - su, (b.v0 + b.v1) / 2 - sv) - Math.hypot((a.u0 + a.u1) / 2 - su, (a.v0 + a.v1) / 2 - sv));
@@ -233,6 +236,21 @@ export class InteriorMode {
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3)); gg.computeVertexNormals(); const gm = new THREE.Mesh(gg, this.glass); gm.frustumCulled = false; this.group.add(gm);
     this.walls = [...L.walls,...(L.obstacleWalls??[])];for(const r of [L.ring,...(L.holes??[])])for(let k=0;k<r.length;k++)this.walls.push([...r[k],...r[(k+1)%r.length]]);
     if(L.room==='airport')this._makeAirportActors(L);
+    else if(this.occupied&&!this.incidentAuthority){this.indoorActors=new PeopleMesh(24,0);this.indoorActors.mesh.userData.airportOwned=true;this.indoorActors.mesh.name='Fictional residents';this.indoorActors.mesh.castShadow=false;this.group.add(this.indoorActors.mesh);this._updateIndoor();}
+  }
+  _updateIndoor(){
+    const C=this.occupied,P=this.indoorActors,L=this.L;if(!C||!P)return;
+    this.indoorRows=placeIndoor(L,C.roster(L),24,C.memory?.()); C.claim(this.indoorRows);
+    this.indoorRows.forEach(a=>{a.look=lookOf(a.seed,a.p.age);});this.indoorRefresh=1;
+    this._poseIndoor();
+  }
+  _poseIndoor(){
+    const C=this.occupied,P=this.indoorActors;if(!C||!P)return;
+    const O=this.indoorObject??=new THREE.Object3D(),concern=C.concerned?.()??false;
+    this.indoorRows.forEach((a,k)=>{
+      const p=indoorPose(a,this.t,concern),look=a.look;if(this.active&&!indoorMoveClear([a.renderX??a.x,a.renderZ??a.z],[p.x,p.z],[this.pos])){p.x=a.renderX??a.x;p.z=a.renderZ??a.z;p.stride=0;}a.renderX=p.x;a.renderZ=p.z;O.position.set(p.x,a.y,p.z);O.rotation.set(0,p.yaw,0);O.scale.setScalar(look.scale);O.updateMatrix();
+      P.put(k,O.matrix,look,p.phase,p.stride,0);
+    });P.done(this.indoorRows.length);
   }
   _makeAirportActors(L){
     const paths=L.paths??[],count=paths.length;
@@ -298,13 +316,13 @@ export class InteriorMode {
   /** One frame inside. inp: game input snapshot; aim: {yaw, pitch}. Returns events: [{kind:'exit'|'rescue'|'storey'|'fly'}]. */
   step(dt, inp, aim, opts = {}) {
     const ev = []; if (!this.active) return ev;
-    this.t += dt; const L = this.L;
+    this.t += dt; const L = this.L; if(this.indoorActors){if((this.indoorRefresh-=dt)<=0)this._updateIndoor();else this._poseIndoor();}
     if(L.room==='airport'){this._updateAirportActors(this.t);this._updateAirportBoard(opts.airportFlights??[]);}
     // walk, relative to where you look
     const f = [Math.sin(aim.yaw), -Math.cos(aim.yaw)], r = [Math.cos(aim.yaw), Math.sin(aim.yaw)], sp = inp.boost || inp.run ? RUN : WALK;
     let vx = (f[0] * (inp.throttle || 0) + r[0] * (inp.strafe || 0)) * sp, vz = (f[1] * (inp.throttle || 0) + r[1] * (inp.strafe || 0)) * sp;
     const prior=[this.pos.x,this.pos.z];const next=collide(this.pos.x+vx*dt,this.pos.z+vz*dt,this.walls);
-    if(this.B._pip(L.i,...next))[this.pos.x,this.pos.z]=next;else [this.pos.x,this.pos.z]=prior;
+    if(this.B._pip(L.i,...next)&&indoorMoveClear(prior,next,this.indoorRows??[]))[this.pos.x,this.pos.z]=next;else [this.pos.x,this.pos.z]=prior;
     // stairs: in the stairwell, Space climbs and C goes down a storey
     const [u, v] = L.toL(this.pos.x, this.pos.z), S = L.stair, onStair = u > S.u0 && u < S.u1 && v > S.v0 - 0.5 && v < S.v1 + 0.5;
     this.onStair = onStair;
@@ -323,6 +341,8 @@ export class InteriorMode {
     const C = L.counter, sell = this.shop?.items?.length && C && Math.hypot(C.at[0] - this.pos.x, C.at[1] - this.pos.z) < 2.9; this.atCounter = !!sell; this.buyT = Math.max(0, (this.buyT || 0) - dt);
     if (sell && inp.interactHeld && nearT < 0 && !this.buyT) { if ((this.hold2 = (this.hold2 || 0) + dt) > 0.5) { this.hold2 = 0; this.buyT = 1.6; ev.push({ kind: 'buy', item: this.item ?? 0 }); } } else if (!inp.interactHeld) { if (sell && this.hold2 > 0 && this.hold2 < 0.3 && this.shop.items.length > 1) { this.item = ((this.item ?? 0) + 1) % this.shop.items.length; ev.push({ kind: 'browse', item: this.item }); } this.hold2 = 0; } // a tap: the next thing on the shelf
     if (inp.interact && nearT < 0 && !sell && (this.byOuterWall||L.room==='airport') && L.storey === 0) ev.push({ kind: 'exit' });
+    const nearCitizen=!sell&&nearT<0&&!(this.byOuterWall&&this.L.storey===0)&&!onStair&&this.indoorRows?.find(q=>indoorContact(this.L,q,this.pos.x,this.pos.z));
+    this.nearCitizen=nearCitizen||null; if(inp.interact&&nearCitizen&&!ev.length)ev.push({kind:'occupant',seed:nearCitizen.seed,activity:this.occupied?.concerned()?'concerned after a fictional incident':nearCitizen.activity});
     if (inp.toggleFly) ev.push({ kind: 'fly' });
     // light: warm room light that follows you, daylight through the windows, firelight in a burning building
     this.lamp.position.set(this.pos.x, L.floorY + 2.6, this.pos.z); this.lamp.intensity = 2.2;
@@ -333,5 +353,5 @@ export class InteriorMode {
 
   /** Camera: eye height, looking where you aim. */
   eye() { return [this.pos.x, this.L.floorY + EYE, this.pos.z]; }
-  get label() { const L = this.L; if(L?.room==='airport')return (this.shop?.airport??'Airport')+' public concourse · inferred layout · E: exit · F: fly out';return L ? `${this.shop && (L.room || L.storey === 0) ? this.shop.name : 'Inside'}${this.atCounter ? ((it) => ` · hold E: ${it.name}, ${it.left === 0 ? 'sold out' : it.tag ?? '$' + it.price.toFixed(2)}${this.shop.items.length > 1 ? ' · tap E: next' : ''}`)(this.shop.items[this.item ?? 0] ?? this.shop.items[0]) : ''} · floor ${L.storey + 1} of ${L.storeys}${this.onStair ? ' · stairs: Space up, C down' : ''}${this.nearTrapped ? ' · hold E to carry them out' : ''}${this.byOuterWall && L.storey === 0 ? ' · E: go outside' : ''} · F: fly out` : ''; }
+  get label() { const L = this.L; if(L?.room==='airport')return (this.shop?.airport??'Airport')+' public concourse · inferred layout · E: exit · F: fly out';return L ? `${this.shop && (L.room || L.storey === 0) ? this.shop.name : 'Inside'}${this.atCounter ? ((it) => ` · hold E: ${it.name}, ${it.left === 0 ? 'sold out' : it.tag ?? '$' + it.price.toFixed(2)}${this.shop.items.length > 1 ? ' · tap E: next' : ''}`)(this.shop.items[this.item ?? 0] ?? this.shop.items[0]) : ''} · floor ${L.storey + 1} of ${L.storeys}${this.onStair ? ' · stairs: Space up, C down' : ''}${this.nearTrapped ? ' · hold E to carry them out' : ''}${this.byOuterWall && L.storey === 0 ? ' · E: go outside' : ''}${this.nearCitizen?' · E: talk to resident':''} · F: fly out` : ''; }
 }

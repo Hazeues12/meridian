@@ -25,11 +25,18 @@ export function landmarkSite(L,x,z,ground,footprint){
   const ix=earcut(r.flat(),null,2),triangles=[];for(let i=0;i<ix.length;i+=3)triangles.push([r[ix[i]],r[ix[i+1]],r[ix[i+2]]]);
   return {triangles,b:bounds(r),r,lo:y+p.y0,hi:y+p.y1};
  });
- return {parts,R:Math.max(1,...parts.flatMap(p=>p.r.map(([a,b])=>Math.hypot(a-x,b-z))))};
+ const all=parts.map(p=>p.b),box=(Math.max(...all.map(b=>b[2]))-Math.min(...all.map(b=>b[0])))*(Math.max(...all.map(b=>b[3]))-Math.min(...all.map(b=>b[1])));
+ return {parts,box,all:[Math.min(...all.map(b=>b[0])),Math.min(...all.map(b=>b[1])),Math.max(...all.map(b=>b[2])),Math.max(...all.map(b=>b[3]))],R:Math.max(1,...parts.flatMap(p=>p.r.map(([a,b])=>Math.hypot(a-x,b-z))))};
 }
 export function replacesFootprint(I,i,site){
  if(!I.valid[i]||!I.alive[i])return false;
- const b=I.bb.subarray(i*4,i*4+4),o=I.vo[i],n=I.vn[i],over=[];const low=I.bot[i],high=I.top[i],height=high-low;
+ const b=I.bb.subarray(i*4,i*4+4);
+ // The map's own drawing of the same monument: its middle stands inside the model and it is no bigger. (A mall or a square under a tower is bigger, and stays.)
+ const mx=(b[0]+b[2])/2,mz=(b[1]+b[3])/2;
+ const size=(b[2]-b[0])*(b[3]-b[1]),all=site.all;
+ if(all&&size>.5*site.box&&size<1.7*site.box&&Math.hypot(mx-(all[0]+all[2])/2,mz-(all[1]+all[3])/2)<.14*Math.sqrt(site.box))return true; // a ring or a court: its middle is empty, but it is the same outline
+ if(size<1.7*site.box&&site.parts.some(p=>mx>p.b[0]&&mx<p.b[2]&&mz>p.b[1]&&mz<p.b[3]&&p.lo<I.top[i]+2&&p.hi>I.bot[i]-12))return true; // not what merely stands under an overhanging part
+ const o=I.vo[i],n=I.vn[i],over=[];const low=I.bot[i],high=I.top[i],height=high-low;
  for(const p of site.parts){
   if(b[2]<=p.b[0]||b[0]>=p.b[2]||b[3]<=p.b[1]||b[1]>=p.b[3])continue;
   if(Math.min(high,p.hi)-Math.max(low,p.lo)<Math.min(2,Math.max(.4,height*.25)))continue;

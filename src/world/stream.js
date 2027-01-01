@@ -303,6 +303,13 @@ export class WorldStream {
     return best;
   }
 
+  /** Out in the wild: the park or reserve this spot lies in (a national park first), and the named summit close by. */
+  wildNear(x, z) {
+    let park = null, peak = null, bd = 1800; const rank = (c) => (/national/.test(c) ? 0 : /reserve|protected/.test(c) ? 2 : 1), inside = (r) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
+    for (const r of this.near(x, z, 1800)) for (const n of r.tile?.nature ?? []) { if (n.cls === 'peak') { const d = Math.hypot(n.x - x, n.z - z); if (d < bd) { bd = d; peak = n; } } else if ((!park || rank(n.cls) < rank(park.cls) || rank(n.cls) === rank(park.cls) && /National Park/.test(n.name) && !/National Park/.test(park.name)) && inside(n.ring)) park = n; }
+    return { park, peak, distance: bd };
+  }
+
   /** True if tiles with buildings or roads are loaded close to (x,z). */
   hasCity(x, z, m = 400) { return this.near(x, z, m).some((r) => r.blk.n > 0 || r.tile.arrays.r_class.length > 0); }
 

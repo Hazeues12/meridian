@@ -1,3 +1,4 @@
+import {indoorCandidates,noteIndoorIncident,indoorConcern,indoorRoomMemory} from '../sim/indoor-citizens.js';
 // The living town around the hero, in one place: shops and their signs, traffic lights, the people and their days, the packed crowd,
 // statues and towers. Everything here is fed by the map tiles already loaded for the city, so it follows you anywhere on Earth.
 import { StreetData } from '../data/street-data.js';
@@ -31,13 +32,34 @@ export class TownLife {
   /** Who lives and works around here, a little each frame. */
   *_settle(fs) {
     let step = 0; const g = this.g, B = g.buildings, recs = g.stream.near(fs.x, fs.z, 650); if (!recs.length) return; const homes = [], jobs = [], busy = new Set();
-    for (const [, s] of this.signs.near(g.stream, fs.x, fs.z, 900)) { jobs.push(s); if (['school', 'hospital', 'office', 'civic', 'worship', 'museum'].includes(s.cat) && s.at) busy.add(s.at.i); if (jobs.length > 900) break; if (++step % 40 === 0) yield; }
+    for (const [, s] of this.signs.near(g.stream, fs.x, fs.z, 900)) { jobs.push({ ...s, buildingKey: s.at && g.stream.keyOf(s.at.i) }); if (['school', 'hospital', 'office', 'civic', 'worship', 'museum'].includes(s.cat) && s.at) busy.add(s.at.i); if (jobs.length > 900) break; if (++step % 40 === 0) yield; }
     for (const rec of recs) for (const r of [rec, rec.extra, rec.est]) for (let k = 0; k < (r?.blk?.n ?? 0); k++) { if (++step % 200 === 0) { yield; if (!r.blk) break; } const i = r.blk.start + k; if (!B.alive[i] || busy.has(i)) continue; const q = 4 * i, x = (B.bb[q] + B.bb[q + 2]) / 2, z = (B.bb[q + 1] + B.bb[q + 3]) / 2, d = Math.hypot(x - fs.x, z - fs.z); if (d > 650) continue;
-      const area = (B.bb[q + 2] - B.bb[q]) * (B.bb[q + 3] - B.bb[q + 1]) * 0.7, h = B.top[i] - B.base[i]; if (area < 30 || h < 2.6) continue; if (area > 700 && h < 14) { if (jobs.length < 60) jobs.push({ x, z, cat: 'office', name: 'the works' }); continue; } homes.push({ d, x, z, i, key: r.tile.keys[k], area, floors: Math.max(1, Math.round(h / 3.4)) }); }
+      const area = (B.bb[q + 2] - B.bb[q]) * (B.bb[q + 3] - B.bb[q + 1]) * 0.7, h = B.top[i] - B.base[i]; if (area < 30 || h < 2.6) continue; if (area > 700 && h < 14) { if (jobs.length < 60) jobs.push({ x, z, cat: 'office', name: 'the works', buildingKey: r.tile.keys[k] }); continue; } homes.push({ d, x, z, i, key: r.tile.keys[k], area, floors: Math.max(1, Math.round(h / 3.4)) }); }
     homes.sort((a, b) => a.d - b.d); homes.length = Math.min(homes.length, 1500); const ll = g.frame.toLL(fs.x, fs.z);
     yield; this.people.hour = g.clock.civilHour; yield* this.people.settleSteps(homes, jobs, this.region.id, g.populationDensity?.(ll.lat, ll.lon) || 3000, g.transit?.places() ?? []); for (const a of g.traffic.peds) if (!a.keep) this.people.bind(a);
   }
 
+  interiorKey(i){return this.g.stream.keyOf(i)??this.g.japan?.keyOf?.(i);}
+  interiorContext(i,shop){
+    const g=this.g,C=this.people,key=this.interiorKey(i);if(key==null||shop?.room==='airport')return null;
+    if(!this.at||Math.hypot(g.fs.x-this.at.x,g.fs.z-this.at.z)>380)for(const _ of this._settle(g.fs));
+    // Stable mapped ID is required; absent roster is an empty room, not invented identities.
+    const matches=j=>j.buildingKey!=null?j.buildingKey===key:g.buildings._pip(i,j.x,j.z);
+    const blocked=()=>new Set([...g.traffic.peds,...(g.transit?.wait??[]).map(q=>q.a).filter(Boolean)].map(a=>a.lookSeed??a.citizen?.s));
+    return {key,memory:()=>indoorRoomMemory(g.state.world,key), release:()=>C.interiorClaims.clear(),
+      roster:L=>{
+        if(!g.buildings.alive[i]||this.interiorKey(i)!==key)return [];
+        const excluded=blocked();for(const p of C.people)if(p.ped&&!excluded.has(p.s))C.release(p.ped);
+        return indoorCandidates(C,key,L.storeys,g.clock.civilHour,excluded,matches,!!shop);
+      },
+      claim:rows=>{C.interiorClaims=new Set(rows.map(a=>a.seed));},
+      concerned:()=>indoorConcern(g.state.world,key,g.clock.t/86400),
+      now:()=>g.clock.t};
+  }
+  noteInteriorIncident(i){const key=this.interiorKey(i);noteIndoorIncident(this.g.state.world,key,this.g.clock.t/86400);}
+  chatInterior(seed,activity){const g=this.g,p=this.people.bySeed.get(seed);if(!p||!this.people.interiorClaims.has(seed))return false;
+    const w=this.people.chat(p,g.clock.civilHour,g.clock.t/86400,(g.state.met??={}));this.last=w;g.voice?.say('greet');
+    g.ui?.toast(`${w.name}, ${w.age}, ${w.role} · ${activity}. “${w.line}”`,6);return true;}
   update(dt) {
     LED.value = (LED.value + dt) % 6283; const g = this.g, fs = g.fs, T = g.traffic, cam = g.camera.position, hidden = !!g.space?.active || g.underwater?.active || g.interior.active, ground = (x, z) => g.terrain.surfaceAt(x, z), above = Math.max(0, cam.y - ground(cam.x, cam.z)), fast = Math.hypot(fs.vx || 0, fs.vz || 0) > 260;
     if (hidden || fast) { this.glow = 0; this.signals.t += dt; for (const r of [this.signs.root, this.signalView.root, this.civic.root, this.far.mesh]) r.visible = false; return; }

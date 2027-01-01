@@ -38,8 +38,8 @@ const EVENTS = { adult: [['newjob', 'I changed jobs. Same street, better boss.']
 const SPAN = 11; // days between chances for something to change
 
 export class Citizens {
-  constructor({ max = 4000 } = {}) { this.max = max; this.people = []; this.homes = []; this.jobs = []; this.at = null; this.econ = economyOf(840); this.n = { home: 0, work: 0, school: 0, out: 0 }; this.cursor = 0; this.bySeed = new Map(); }
-  reset() { this.people = []; this.at = null; this.homes = []; this.jobs = []; this.bySeed.clear(); }
+  constructor({ max = 4000 } = {}) { this.max = max; this.people = []; this.homes = []; this.jobs = []; this.at = null; this.econ = economyOf(840); this.n = { home: 0, work: 0, school: 0, out: 0 }; this.cursor = 0; this.bySeed = new Map(); this.interiorClaims = new Set(); }
+  reset() { this.people = []; this.at = null; this.homes = []; this.jobs = []; this.bySeed.clear(); this.interiorClaims.clear(); }
 
   /**
    * Fill the town. homes: [{x, z, key, floors, area}] nearest first; jobs: [{x, z, cat, name}].
@@ -101,11 +101,11 @@ export class Citizens {
     // Reattach only to their own identity; otherwise this actor becomes an anonymous passerby.
     if (a.citizen !== undefined || a.lookSeed !== undefined) {
       const same = prior && this.bySeed.get(prior.s);
-      if (same?.st === 'out' && same.to2 && !same.ped) return this._attach(a, same);
+      if (same?.st === 'out' && same.to2 && !same.ped && !this.interiorClaims.has(same.s)) return this._attach(a, same);
       a.citizen = null; a.dest = null; return null;
     }
     const P = this.people; let best = null, bs = Infinity;
-    for (let t = 0; t < 24 && P.length; t++) { const p = P[Math.floor(H(a.id * 131 + t * 17) * P.length)]; if (p.st !== 'out' || p.ped || !p.to2) continue; const d = Math.hypot(p.to2.x - a.x, p.to2.z - a.z) + Math.hypot(p.home.x - a.x, p.home.z - a.z) * 0.3; if (d < bs) { bs = d; best = p; } }
+    for (let t = 0; t < 24 && P.length; t++) { const p = P[Math.floor(H(a.id * 131 + t * 17) * P.length)]; if (p.st !== 'out' || p.ped || !p.to2 || this.interiorClaims.has(p.s)) continue; const d = Math.hypot(p.to2.x - a.x, p.to2.z - a.z) + Math.hypot(p.home.x - a.x, p.home.z - a.z) * 0.3; if (d < bs) { bs = d; best = p; } }
     if (!best) { a.citizen = null; return null; }
     return this._attach(a, best);
   }

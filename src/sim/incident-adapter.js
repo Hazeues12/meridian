@@ -66,6 +66,7 @@ export function makeIncidentAdapter(game) {
       if(kind==='chicagoBridge')return chicagoBridgeSite(game.traffic,x,z);
       if (kind === 'building' || kind === 'road') { // these need streamed buildings and roads near the spot
         if (!city(x, z)) return null;
+        let homes = 0; B.queryRadius(x, z, 260, (i) => { if (B.alive[i]) homes++; }); if (homes < 6) return null; // no muggings or pileups on an empty cliff top: it takes people
         if (kind === 'building') {
           const i = nearestBuilding(x, z); if (i < 0) return null; const bb = B.bb;
           const bx = (bb[4 * i] + bb[4 * i + 2]) / 2, bz = (bb[4 * i + 1] + bb[4 * i + 3]) / 2;

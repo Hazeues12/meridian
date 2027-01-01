@@ -62,9 +62,9 @@ export const NEAR_SURFACE_STEP=LEVELS[0].size/LEVELS[0].n;
 
 /** Cut coarse terrain only where there is continuous finer coverage.
  * Retain a single coarse-cell overlap at open edges to hide LOD height seams. */
-export function terrainLODIndices(k,ix,iz,has,flat=null){
+export function terrainLODIndices(k,ix,iz,has,flat=null,keepBoundary=false){
  const {size:S,n}=LEVELS[k],N=n+1,indices=[];
- if(flat&&k===0)return mergedIndices(n,null,flat);
+ if(flat&&k===0)return mergedIndices(n,null,flat,keepBoundary);
  const cut=flat&&k?new Uint8Array(n*n):null;
  const fine=k>0?LEVELS[k-1].size:0,step=S/n;
  const covered=(x,z)=>has(k-1,Math.floor(x/fine),Math.floor(z/fine));
@@ -76,7 +76,7 @@ export function terrainLODIndices(k,ix,iz,has,flat=null){
   if(cut)continue;
   const a=j*N+i,b=a+1,c=a+N,d=c+1;indices.push(a,c,b,b,c,d);
  }
- return cut?mergedIndices(n,cut,flat):Uint32Array.from(indices);
+ return cut?mergedIndices(n,cut,flat,keepBoundary):Uint32Array.from(indices);
 }
 /** How far a merged square may lie from the real ground, in metres, and how many cells wide it may get, for each ring. Close in, hardly at all: roads lie on it. */
 // Further rings never come nearer than 3, 30 and 260 km, where a point of a phone's picture covers about 6, 60 and 570 m: well under half of that.
@@ -95,12 +95,16 @@ export function* flatness(n,pos,tol,most,wet=null,bed=null,col=null){
  return F;
 }
 /** Triangles over a grid of n x n cells with the even squares merged. A merged square keeps the points its smaller neighbours use, so nothing gapes. */
-export function mergedIndices(n,cut,F){
+export function mergedIndices(n,cut,F,keepBoundary=false){
  const N=n+1,size=new Uint8Array(n*n),out=[];
  const whole=(i,j,s)=>{if(!cut)return true;for(let v=0;v<s;v++)for(let u=0;u<s;u++)if(cut[(j+v)*n+i+u])return false;return true;};
  const lay=(i,j,s)=>{if(s>1&&!(F[j*n+i]&s/2&&whole(i,j,s))){const h=s/2;lay(i,j,h);lay(i+h,j,h);lay(i,j+h,h);lay(i+h,j+h,h);return;}if(s===1&&cut?.[j*n+i])return;for(let v=0;v<s;v++)size.fill(s,(j+v)*n+i,(j+v)*n+i+s);};
  for(let j=0;j<n;j+=8)for(let i=0;i<n;i+=8)lay(i,j,8);
- const at=(i,j)=>i<0||j<0||i>=n||j>=n?255:size[j*n+i]||255;
+ // Two independently merged tile interiors do not know which edge points
+ // their neighbour retained. Keep the original shared perimeter vertices
+ // rather than interpolating across omitted edge samples. This also matches
+ // per-vertex Earth-curvature displacement along the whole same-level seam.
+ const at=(i,j)=>i<0||j<0||i>=n||j>=n?(keepBoundary?1:255):size[j*n+i]||255;
  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
   const s=size[j*n+i];if(!s||i%s||j%s)continue;const a=j*N+i,b=a+s,c=a+s*N,d=c+s;if(s===1){out.push(a,c,b,b,c,d);continue;}
   const rim=[];const side=(p,step,near)=>{rim.push(p);let t=0;while(t<s){const k=near(t),w=Math.min(s-t,k);t+=w;if(t<s)rim.push(p+step*t);}};
@@ -110,6 +114,23 @@ export function mergedIndices(n,cut,F){
   const m=a+(s/2)*N+s/2;for(let q=0;q<rim.length;q++)out.push(m,rim[q],rim[(q+1)%rim.length]);
  }
  return Uint32Array.from(out);
+}
+
+/** The first flight frames can leave most of the physical horizon uncovered
+ * even while every fine terrain job is valid. This guard uses world-space
+ * coarse ownership, not the camera or a new resolution. Existing coarser
+ * parents count as coverage; it never queues an extra tile. */
+export function horizonCoverKeys(want,chunks,hx,hz,above){
+ if(![hx,hz,above].every(Number.isFinite)||above<200||above>1500)return null;
+ const r=Math.min(100000,Math.sqrt(2*6371008.8*above)),S=LEVELS[2].size,P=LEVELS[3].size,out=new Set();
+ for(const [key,w] of want){
+  if(w.k!==2||chunks.has(key))continue;
+  const dx=Math.max(w.ix*S-hx,0,hx-(w.ix+1)*S),dz=Math.max(w.iz*S-hz,0,hz-(w.iz+1)*S);
+  if(dx*dx+dz*dz>r*r)continue;
+  const parent=`3:${Math.floor(w.ix*S/P)}:${Math.floor(w.iz*S/P)}`;
+  if(!chunks.has(parent))out.add(key);
+ }
+ return out.size?out:null;
 }
 
 // Stylised land tint from real geography: boxes of well-known arid / forest / ice regions (lat0,lat1,lon0,lon1).
@@ -150,6 +171,7 @@ export class Terrain {
     this.coast?.setFrame(frame);
     this.material = this._withSea(groundDetail(cutGround(applyCurvature(new THREE.MeshLambertMaterial({ vertexColors: true })))));
     this._c = new THREE.Color();
+    this.keepMergeBoundary = this.horizonCover = true; // neighbouring tiles share every point of their common edge; the far ground all round comes before the fine ground in front (both by Mason's other AI, measured on real tiles)
     this.budget = 2;this.tasks=new Map();this.revisions=new Map();this.timeSlice=typeof document!=='undefined'?(PC_FAST?5:9):Infinity;
     this.dirty = new Set(); // chunks whose ground got finer data since they were built
     this.drape = null;      // DrapeClient (set by the game when map tiles can be fetched)
@@ -356,10 +378,19 @@ export class Terrain {
     const work=[...new Map([...this.queue,...[...this.dirty].map(key=>want.get(key)).filter(Boolean)].map(w=>[`${w.k}:${w.ix}:${w.iz}`,w])).values()];
     // Missing ground around the player and the handful of enclosing horizon
     // tiles must not wait behind repeated elevation refinements of old meshes.
+    const horizon=this.horizonCover&&speed<=900?horizonCoverKeys(want,this.chunks,hx,hz,above):null;
     const priority=w=>{
-      if(!PC_FAST)return 0;
+      if(!PC_FAST&&!horizon)return 0;
       const k=`${w.k}:${w.ix}:${w.iz}`,missing=!this.chunks.has(k),L=LEVELS[w.k];
       const contains=w.ix===Math.floor(hx/L.size)&&w.iz===Math.floor(hz/L.size);
+      if(horizon){
+        if(missing&&contains)return -5;
+        const dx=Math.max(w.ix*L.size-hx,0,hx-(w.ix+1)*L.size),dz=Math.max(w.iz*L.size-hz,0,hz-(w.iz+1)*L.size);
+        // Retain mandatory nearby physical support and stale containing terrain.
+        if(missing&&w.k===0&&dx*dx+dz*dz<=600*600)return -4;
+        if(!missing&&w.k===0&&contains)return -3;
+        if(missing&&horizon.has(k))return -1;
+      }
       if(missing&&contains)return 0;
       if(missing&&w.k===0)return 1;
       if(!missing&&w.k===0&&contains)return 2;
@@ -399,25 +430,32 @@ export class Terrain {
       counts[w.k]++;
       if(!this.chunks.has(`${w.k}:${w.ix}:${w.iz}`))this._build(w.k,w.ix,w.iz);
     }
-    this._clipLOD();this._requestDrapes(new Map(want.map(w=>[`${w.k}:${w.ix}:${w.iz}`,w])));
+    this._clipLOD(1e9);this._requestDrapes(new Map(want.map(w=>[`${w.k}:${w.ix}:${w.iz}`,w])));
   }
 
   /** Synchronous full mesh build for test harnesses. */
   flush(hx, hz) { const save = this.budget,time=this.timeSlice;this.budget=1e9;this.timeSlice=Infinity;try{this.update(hx,hz);}finally{this.budget=save;this.timeSlice=time;} }
 
-  _clipLOD(){
+  /** Cut coarse ground away under finer ground. Where finer ground has gone the hole is closed at once; the rest may take a few frames (meanwhile the two lie on each other). */
+  _clipLOD(ms=3){
     if(!this._lodChanged)return;this._lodChanged=false;
-    const has=(k,x,z)=>this.chunks.has(`${k}:${x}:${z}`);
+    const has=(k,x,z)=>this.chunks.has(`${k}:${x}:${z}`),todo=[],end=typeof document==='undefined'?Infinity:performance.now()+ms;
     for(const [key,m] of this.chunks){
       const [k,x,z]=key.split(':').map(Number);if(!k)continue;
       const ratio=LEVELS[k].size/LEVELS[k-1].size;
       // Only this tile's finer neighbors can affect its overlap mask.
       let signature='';
       for(let j=-1;j<=ratio;j++)for(let i=-1;i<=ratio;i++)signature+=has(k-1,x*ratio+i,z*ratio+j)?'1':'0';
-      if(m.userData.lodSignature===signature)continue;
-      const previous=m.userData.lodSignature;m.userData.lodSignature=signature;
-      if(!m.userData.flat&&!signature.includes('1')&&!previous?.includes('1'))continue;
-      const indices=terrainLODIndices(k,x,z,has,m.userData.flat);
+      const previous=m.userData.lodSignature;if(previous===signature)continue;
+      if(!m.userData.flat&&!signature.includes('1')&&!previous?.includes('1')){m.userData.lodSignature=signature;continue;}
+      let lost=false;if(previous)for(let q=0;q<signature.length&&!lost;q++)lost=previous[q]==='1'&&signature[q]==='0';
+      todo.push({m,k,x,z,signature,lost});
+    }
+    todo.sort((a,b)=>b.lost-a.lost||a.k-b.k);let n=0;
+    for(const {m,k,x,z,signature,lost} of todo){
+      if(!lost&&n&&performance.now()>end){this._lodChanged=true;break;}n++;
+      m.userData.lodSignature=signature;
+      const indices=terrainLODIndices(k,x,z,has,m.userData.flat,this.keepMergeBoundary);
       const index=m.geometry.index;index.array.set(indices);index.needsUpdate=true;m.geometry.setDrawRange(0,indices.length);
     }
   }
@@ -490,7 +528,7 @@ export class Terrain {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeBoundingSphere(); yield;
     const even = MERGE[k], flat = even.most > 1 ? yield* flatness(n, pos, even.tol, even.most, g.attributes.aWater?.array, g.attributes.aBed?.array, k ? col : null) : null;
-    if (flat && k === 0) { const t = mergedIndices(n, null, flat); idx.set(t); g.setDrawRange(0, t.length); }
+    if (flat && k === 0) { const t = mergedIndices(n, null, flat,this.keepMergeBoundary); idx.set(t); g.setDrawRange(0, t.length); }
     const key = `${k}:${ix}:${iz}`, dr = this.drapes.get(key);
     const m = new THREE.Mesh(g, dr?.mat || this.material); // a rebuilt chunk keeps its map image
     m.position.set(cx, 0, cz); m.userData.flat = flat;

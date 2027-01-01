@@ -1,5 +1,5 @@
 import {roofingAt} from '../data/roofing.js';
-import {stoneTown, oldQuarter,houseHabit,habitWalls,wallsAt,roofsAt,wallOf,toLinear} from '../data/walls.js';
+import {relicAt, stoneTown, oldQuarter,houseHabit,habitWalls,wallsAt,roofsAt,wallOf,toLinear} from '../data/walls.js';
 import {sourceLinearColor,roofColors,facadeColors,ROOF} from '../data/building-architecture.js';
 import {roofHeightAt} from '../data/building-roofs.js';
 import {signedArea} from '../data/building-rings.js';
@@ -90,9 +90,11 @@ export function placeId(index, i, frame) {
   const b = 4 * i, whole = index.kin?.get(i), ll = whole ? frame.toLL(whole[0], whole[1]) : frame.toLL((index.bb[b] + index.bb[b + 2]) * .5, (index.bb[b + 1] + index.bb[b + 3]) * .5);
   return (Math.round(ll.lat * 2e4) * 31 + Math.round(ll.lon * 2e4) * 17) | 0;
 }
+/** Mappers write 'blue' or 'green' for a faintly tinted wall, and a whole block came out in poster paint. Brick reds and yellows stay as they are. */
+const weathered = (c) => { const m = Math.max(...c), n = Math.min(...c); if (!m || c[0] === m || (m - n) / m < 0.56) return c; const k = 0.38 * m / (m - n), lift = m < 40 ? 1.25 : 1; return c.map((v) => Math.min(235, (m - (m - v) * k) * lift)); };
 export function wallColour(index, i, id, height, arch, local, seed, walls) {
-  const own = sourceLinearColor(arch?.[3]); if (own) return own;
-  if (index.col[i]) return toLinear(paletteColor(id, height, index.col[i]));
+  const own = sourceLinearColor(arch?.[3]); if (own) return weathered(own);
+  if (index.col[i]) return weathered(toLinear(paletteColor(id, height, index.col[i])));
   const m = FACADE_LINEAR[arch?.[5]]; if (m) return m.map((v) => Math.min(235, v * (0.88 + 0.24 * hash(id * 5 + 3))));
   if (local) return local.walls[Math.floor(hash(seed + 19) * local.walls.length)];
   const u = hash(id * 3 + 1), v = hash(id * 7 + 5), glass = height >= 90 ? 0.62 : height >= 45 ? 0.24 : 0; // tall towers are mostly glass and metal wherever they stand
@@ -111,7 +113,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
   const zones = new Map(), zoneAt = (x, z) => {
     const key = Math.floor(x / 200) * 65536 + Math.floor(z / 200); let q = zones.get(key); if (q) return q;
     const at = frame?.toLL(x, z); if (!at) q = { old: 0, roofs: null, walls: null, stone: 0, pitched: false, habit: 0 };
-    else { const stone = stoneTown(at.lat, at.lon), habit = houseHabit(at.lat, at.lon); q = { old: oldQuarter(at.lat, at.lon), roofs: roofsAt(at.lat, at.lon) ?? roofingAt(at.lat, at.lon), walls: wallsAt(at.lat, at.lon), stone, pitched: oldQuarter(at.lat, at.lon) > 0 || at.lat > 41 || at.lat < -33 || habit === 1, habit: stone ? 0 : habit }; }
+    else { const stone = stoneTown(at.lat, at.lon), habit = houseHabit(at.lat, at.lon); q = { old: oldQuarter(at.lat, at.lon), roofs: roofsAt(at.lat, at.lon) ?? roofingAt(at.lat, at.lon), walls: wallsAt(at.lat, at.lon), relic: relicAt(at.lat, at.lon), stone, pitched: oldQuarter(at.lat, at.lon) > 0 || at.lat > 41 || at.lat < -33 || habit === 1, habit: stone ? 0 : habit }; }
     zones.set(key, q); return q;
   };
   if (index.nest && ids.length) index.nest(ids[0]); else if (index.slotBase != null && !index.nested?.size) index.nested = nestOf(index, 0, index.vo.length);
@@ -139,12 +141,12 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const holeRings=index.courtyards?.get(i)??[],arch=index.architecture?.get(i),plan=index.roofPlans?.get(i);
     const height = top - bot, style = holeRings.length ? 0 : styleOf(height, area0);
     const b0 = i * 4, xMid = (index.bb[b0] + index.bb[b0 + 2]) * 0.5, zMid = (index.bb[b0 + 1] + index.bb[b0 + 3]) * 0.5;
-    const { roofs: LOCAL_ROOFS, walls: WALLS, stone: STONE, pitched: PITCHED, habit: HABIT, old: OLD } = zoneAt(xMid, zMid);
+    const { roofs: LOCAL_ROOFS, walls: WALLS, stone: STONE, pitched: PITCHED, habit: HABIT, old: OLD, relic: RELIC } = zoneAt(xMid, zMid);
     const local=districts.find(d=>height<(d.maxHeight??22)&&area0<(d.maxArea??1600)&&(d.x-xMid)**2+(d.z-zMid)**2<=d.radius**2);
-    const trad=OLD&&height<(OLD===1?12.8:OLD===2?8.6:9.8)&&area0<1500?OLD:0,material=trad?10+trad:arch?.[5]||local?.material||(STONE&&height<34&&hash(originalId*13+4)<.86?(STONE===1?4:STONE===3?1:2):0)||0,timber=!material&&HABIT&&height<10.5&&area0<420&&!local&&hash(originalId*17+9)<.72?HABIT:0;
+    const trad=OLD&&height<(OLD===1?12.8:OLD===2?8.6:9.8)&&area0<1500?OLD:0,material=RELIC?14:trad?10+trad:arch?.[5]||local?.material||(STONE&&height<34&&hash(originalId*13+4)<.86?(STONE===1?4:STONE===3?1:2):0)||0,timber=!material&&HABIT&&height<10.5&&area0<420&&!local&&hash(originalId*17+9)<.72?HABIT:0;
     const facadeStyle=style+(material||timber)*.01;
-    const mappedRoofColor=sourceLinearColor(arch?.[2])??roofColors[arch?.[4]]??null;
-    const roofStyle=style+(20+(arch?.[4]??0))*.01;
+    const mappedRoofColor=RELIC?toLinear(RELIC):sourceLinearColor(arch?.[2])??roofColors[arch?.[4]]??null;
+    const roofStyle=RELIC?facadeStyle:style+(20+(arch?.[4]??0))*.01;
     const taggedRoof=!!(arch?.[0]||mappedRoofColor),paintRoof=taggedRoof||!!local?.flatRoofs;
     const ll = frame && (local || style === 2) ? frame.toLL(xMid,zMid) : null;
     // Geographic seed, not the index slot (which changes on tile reload).
@@ -153,11 +155,11 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     // latitude alone used to assign this palette to the entire Southern Hemisphere.
     const usSouth = ll && ll.lat >= 24 && ll.lat <= 31.5 && ll.lon >= -115 && ll.lon <= -80;
     const roofs = local?.roofs ?? (usSouth && hash(seed) < .6 ? TILE : LOCAL_ROOFS ?? SHINGLE);
-    const roofColor = trad?[[62,64,68],[70,71,74],[56,58,62],[78,80,84]][Math.floor(hash(seed+7)*4)]:mappedRoofColor??(taggedRoof&&!plan?[137,135,130]:roofs[Math.floor(hash(seed+7)*roofs.length)]);
+    const roofColor = RELIC?toLinear(RELIC):trad?[[62,64,68],[70,71,74],[56,58,62],[78,80,84]][Math.floor(hash(seed+7)*4)]:mappedRoofColor??(taggedRoof&&!plan?[137,135,130]:roofs[Math.floor(hash(seed+7)*roofs.length)]);
     const front=index.fronts?.get(i),rseed=front&&frame?(q=>rowSeed(q.lat,q.lon))(frame.toLL(xMid,zMid)):0,lay=front&&frame&&style!==1&&material!==6&&!glassTower(front,top-index.base[i])?rowPlan(front,top-(index.base?.[i]??bot),rseed):null,by=index.minh?.[i]>0?bot:index.base?.[i]??bot,bhh=top-by;
     const ex=index.exact?.get(i);
     if(ex){ // the surveyed shape as it is: walls in the building's colour, sloping roofs in the local roofing, flat ones left to the shader
-      const own=index.col[i]||sourceLinearColor(arch?.[3]),wc=lay&&!own?toLinear(rowColour(lay)):wallColour(index,i,originalId,height,arch,local,seed,WALLS),base=index.base[i],deep=Math.min(0,index.bot[i]-base);
+      const own=!RELIC&&(index.col[i]||sourceLinearColor(arch?.[3])),wc=lay&&!own?toLinear(rowColour(lay)):RELIC&&!own?toLinear(RELIC):wallColour(index,i,originalId,height,arch,local,seed,WALLS),base=index.base[i],deep=Math.min(0,index.bot[i]-base);
       for(const p of ex.parts){const T=p.tri,home=p.use===1||(!p.use&&p.h<11),fs=(p.use===6?1:home?2:0)+material*.01,lp=front&&frame&&p.use!==6&&material!==6&&!glassTower(front,p.h)?rowPlan(front,p.h,rseed):null,plan2=p.use!==6&&(lp||p.h<55)?wallsOf(T):null;for(let t=0;t<T.length;t+=9){const W=plan2&&plan2.of[t/9]>=0?plan2.walls[plan2.of[t/9]]:null;
         const ux=T[t+3]-T[t],uy=T[t+4]-T[t+1],uz=T[t+5]-T[t+2],vx=T[t+6]-T[t],vy=T[t+7]-T[t+1],vz=T[t+8]-T[t+2],nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,up=ny/(Math.hypot(nx,ny,nz)||1),roof=up>.35,rgb=roof&&up<.985&&p.h<(LOCAL_ROOFS?40:26)?roofColor:wc;
         for(let q=0;q<9;q+=3){const v=nv++,y=T[t+q+1];pos.set([p.x+T[t+q]-cx,base+(y<.05?deep:y),p.z+T[t+q+2]-cz],v*3);col.set(rgb,v*3);bh.set([base,p.h,fs],v*3);if(W)wl.set([Math.max(0,Math.min(65535,Math.round((-W.nz*T[t+q]+W.nx*T[t+q+2]-W.u0)*50))),Math.min(65535,Math.round(W.L*50)),lp?lp.code:7,lp?lp.look:0],v*4);else if(lp)wl.set([65535,0,0,0],v*4);idx[ni++]=v;}}}
@@ -191,7 +193,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     // four corners of one wall, its own so that windows can be measured from its end
     const side=(v,xa,za,xb,zb,y0,y1,lo,hi)=>{const L=Math.hypot(xb-xa,zb-za),q=Math.min(65535,Math.round(L*50)),on=lay||(height<55&&style!==1)?1:0;for(let c=0;c<4;c++){const k=v+c,far=c===1||c===2,up=c>1;pos[3*k]=far?xb:xa;pos[3*k+1]=up?y1:y0;pos[3*k+2]=far?zb:za;col.set(up?hi:lo,3*k);bh[3*k]=by;bh[3*k+1]=bhh;bh[3*k+2]=facadeStyle;if(on){wl[4*k]=far?q:0;wl[4*k+1]=q;wl[4*k+2]=lay?lay.code:7;wl[4*k+3]=lay?lay.look:0;}}};
     const wallTop = gable ? top-gable.rh : hip?top-hip.rh:top;
-    const [r, g, b] = lay && !index.col[i] && !sourceLinearColor(arch?.[3]) ? toLinear(rowColour(lay)) : timber && !index.col[i] && !sourceLinearColor(arch?.[3]) ? habitWalls(timber)[Math.floor(hash(originalId * 3 + 1) * 8)] : wallColour(index, i, originalId, height, arch, local, seed, WALLS), dim = lay ? .9 : .72;
+    const [r, g, b] = !RELIC && lay && !index.col[i] && !sourceLinearColor(arch?.[3]) ? toLinear(rowColour(lay)) : timber && !index.col[i] && !sourceLinearColor(arch?.[3]) ? habitWalls(timber)[Math.floor(hash(originalId * 3 + 1) * 8)] : RELIC ? toLinear(RELIC) : wallColour(index, i, originalId, height, arch, local, seed, WALLS), dim = lay ? .9 : .72;
     if(plan){
       const roofRgb=mappedRoofColor??roofColor,wallRgb=[r,g,b];
       const V=(x,y,z,rgb,styleCode)=>{const v=nv++;if(V.on){const t=V.on,q=Math.min(65535,Math.round(t[2]*50));wl.set([Math.min(q,Math.round(Math.hypot(x-t[0],z-t[1])*50)),q,lay?lay.code:7,lay?lay.look:0],v*4);}pos.set([x-cx,y,z-cz],v*3);col.set(rgb,v*3);bh.set([by,bhh,styleCode],v*3);idx[ni++]=v;};

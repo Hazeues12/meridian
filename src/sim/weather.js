@@ -1,4 +1,5 @@
 import {createStormFront} from '../vendor/allweather/storm-front.js';
+import {SurfaceWeather} from './surface-weather.js';
 // Weather state: what the sky and ground are doing right now. Driven by a live reading (sim/liveweather.js) when there is one,
 // otherwise by a simple state machine (clear / cloudy / rain / storm, and snow when it is freezing). Every value eases toward
 // its target so changes roll in rather than snap. Pure; drawn by world/rain.js, world/clouds.js and the sky.
@@ -7,14 +8,14 @@ const SIM = { clear: { cloud: 0.15, rain: 0 }, cloudy: { cloud: 0.55, rain: 0 },
 const NEXT = { clear: [['clear', 0.5], ['cloudy', 0.5]], cloudy: [['clear', 0.4], ['cloudy', 0.2], ['rain', 0.4]], rain: [['cloudy', 0.5], ['rain', 0.2], ['storm', 0.3]], storm: [['rain', 0.7], ['cloudy', 0.3]] };
 
 export class Weather {
-  constructor(rng = Math.random, kind = 'clear') {
+  constructor(rng = Math.random, kind = 'clear', savedSurface=null) {
     this.rng = rng; this.simKind = kind; this.kind = kind; this.flash = 0; this.forced = 0; this.thunder = []; this.fired = [];
     this.hold = 150 + rng() * 250;
     this.wet = SIM[kind]?.rain ?? 0; this.snow = 0; this.cloud = SIM[kind]?.cloud ?? 0.15; this.fog = 0; this.cover = 0;
     this.wind = { x: 2, z: 0 }; this.windSpeed = 2; this.temp = 15;
     this.live = null;        // latest live reading, or null
     this.useLive = true;     // the player can switch to simulated weather
-    this.coldSim = 0;        // seasonal cold (0..1) for simulated weather: rain turns to snow
+    this.coldSim = 0; this.surface = new SurfaceWeather(savedSurface);        // seasonal cold (0..1) for simulated weather: rain turns to snow
   }
   /** Force a kind for a while (a storm-surge emergency calls this). */
   force(kind, seconds) { if (!(kind in SIM)) return; this.simKind = kind; this.forced = Math.max(0, seconds); this.hold = Math.max(this.hold, seconds); }
@@ -25,7 +26,8 @@ export class Weather {
   cancelFront(){this.front=null;this.passage=null;}
   get source() { return this.front?'weather demo': this.live && this.useLive && this.forced <= 0 ? this.live.source : 'simulated'; }
 
-  update(dtRaw,point) {
+  surfaceAt(lat,lon){return this.surface.at(lat,lon);}
+  update(dtRaw,point,location=null) {
     const dt = clamp(Number.isFinite(dtRaw) ? dtRaw : 0, 0, 1);
     this.fired.length = 0;
     this.forced = Math.max(0, this.forced - dt); this.hold -= dt;
@@ -62,6 +64,11 @@ export class Weather {
         wx:mix(T.wx,p.windX/.45),wz:mix(T.wz,p.windZ/.45),
         kind:p.rain>.48?'storm':p.rain>.09?'rain':p.clouds>.64?'cloudy':T.kind};
     }
+    // Provider faults must not poison the weather or persistent road cells.
+    for(const field of ['rain','snow','cloud','fog','cover'])T[field]=clamp(Number.isFinite(T[field])?T[field]:0,0,1);
+    T.temp=Number.isFinite(T.temp)?T.temp:(Number.isFinite(this.temp)?this.temp:15);
+    T.wx=Number.isFinite(T.wx)?T.wx:this.wind.x;T.wz=Number.isFinite(T.wz)?T.wz:this.wind.z;
+    if(location)this.surface.advance(dt,location.lat,location.lon,{...T,observedSnow:L&&Number.isFinite(L.snowDepth)?L.snowDepth/.08:0});
     this.kind = T.kind;
     const k = 1 - Math.exp(-dt / (p?1.55:20)), kf = 1 - Math.exp(-dt / (p?.weight>0?.72:6));
     this.wet = clamp(this.wet + (T.rain - this.wet) * k, 0, 1);

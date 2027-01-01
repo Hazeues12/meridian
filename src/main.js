@@ -126,6 +126,7 @@ import { makeIncidentAdapter } from './sim/incident-adapter.js';
 import { Reputation, districtLL } from './sim/reputation.js';
 import { IncidentMarkers } from './world/markers.js';
 import { Weather } from './sim/weather.js';
+import {nearbyWeatherReading} from './sim/surface-weather.js';
 import { RainView, SnowView } from './world/rain.js';
 import { Clouds } from './world/clouds.js';
 import { LiveWeather } from './sim/liveweather.js';
@@ -274,6 +275,7 @@ export class Game {
       under:()=>!!this.tunnels?.inside,
       coastalAt:(x,z)=>this.tunnels?.inside?null:this.coastal?.at(x,z),
       roadWet:()=>this.weather?.wet??0,
+      roadSurface:(x,z)=>{const ll=this.frame.toLL(x,z);return this.weather?.surfaceAt(ll.lat,ll.lon);},
       windAt:(x,y,z)=>{
         const a=this.weather?.wind;if(!a)return {x:0,z:0};
         const t=this.clock.t*.57, gust=1+.14*Math.sin(t+x*.010+z*.008)+.075*Math.sin(t*1.9-z*.028);
@@ -399,9 +401,9 @@ export class Game {
     this.floodView = new FloodView(this.scene, { groundAt, night: this.sky.uniforms.uNight }); // water for burst mains and storm surges
     this.xrayView = new XrayView(this.scene, this.buildings); // the people inside, seen through walls
     this.markers = new IncidentMarkers(this.scene, this.director);
-    this.weather = new Weather(this.rng); this.rain = new RainView(this.scene); this._grey = new THREE.Color();
+    this.weather = new Weather(this.rng,'clear',state.world.weatherSurface); this.rain = new RainView(this.scene); this._grey = new THREE.Color();
     this.snowView = new SnowView(this.scene); this.clouds = new Clouds(this.scene, this.rng);
-    this.liveWeather = new LiveWeather(); this.weather.useLive = !state.flags?.simWeather; this._snowAcc = 0; this._white = new THREE.Color(0.86, 0.88, 0.9);
+    this.liveWeather = new LiveWeather(); this.weather.useLive = !state.flags?.simWeather; this._white = new THREE.Color(0.86, 0.88, 0.9);
     this.crises = new CrisisBoard(state.world, this.rng, this.packs.world.header.countries, this.rep);
     this.life = new LifeSim(state.life, this.rng); this.fortress = new Fortress(state.fortress);
     if (state.life.civilian) this.avatar.setCivilian(true);
@@ -639,7 +641,7 @@ export class Game {
 
   _newTraffic({ arrays, roadY,roadNames,roadGuide,roadJunctions },deferBuild=false) {
     return new Traffic(arrays, { services: {police: LOW_POWER ? 1 : 2, relief: this._nearCivicHub() ? 1 : 0},
-      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, roadNames,roadGuide,roadJunctions, groundAt: this.env.groundAt, surfaceAt:(x,z)=>this.tunnels?.cutAt(x,z)??this.terrain.surfaceAt(x,z), pedSurfaceAt:(x,z)=>this.tunnels?.cutAt(x,z)??this.terrain.scenerySurfaceAt(x,z), coastalAt:this.env.coastalAt,
+      locateProfile:(x,z)=>{const p=this.frame.toLL(x,z);return regionAt(p.lat,p.lon);}, roadY, roadNames,roadGuide,roadJunctions, groundAt: this.env.groundAt, surfaceAt:(x,z)=>this.tunnels?.cutAt(x,z)??this.terrain.surfaceAt(x,z), pedSurfaceAt:(x,z)=>this.tunnels?.cutAt(x,z)??this.terrain.scenerySurfaceAt(x,z), coastalAt:this.env.coastalAt,roadSurface:this.env.roadSurface,
       pedClear: (x, y, z) => this.buildings.containsAt(x, y + .8, z) < 0,
       deferBuild,maxCars: this.crowdBudget.carTarget, maxPeds: this.crowdBudget.target, spawnBurst:PC_FAST?2:6, rng: this._trafficRng });
   }
@@ -763,6 +765,7 @@ export class Game {
   /** Name of the place under (x,z): streamed place names, else the nearest world city. */
   placeName(x, z) {
     const p = this.stream.placeNear(x, z); if (p) return p.name;
+    const w = this.stream.wildNear?.(x, z); if (w?.peak) return w.peak.name; if (w?.park) return w.park.name;
     const ll = this.frame.toLL(x, z); let best = null, bd = Infinity;
     for (const c of this.packs.world.header.cities) { const d = (c.lat - ll.lat) ** 2 + ((c.lon - ll.lon) * Math.cos((ll.lat * Math.PI) / 180)) ** 2; if (d < bd) { bd = d; best = c; } }
     return best && bd < 1.5 ? `near ${best.name}` : 'open country';
@@ -989,17 +992,17 @@ export class Game {
 
   _weather(dt) {
     const w = this.weather, hero = this.state.hero, fs = this.fs;
-    if (this.net?.ok && w.useLive) this.liveWeather.want(hero.lat, hero.lon);
-    w.live = this.liveWeather.reading; w.coldSim = this.clock.winter(hero.lat, true);
-    w.update(dt,fs); const wet = w.wet;
+    const ll=this.frame.toLL(fs.x,fs.z);
+    if (this.net?.ok && w.useLive) this.liveWeather.want(ll.lat,ll.lon);
+    w.live = nearbyWeatherReading(ll.lat,ll.lon,this.liveWeather.at)?this.liveWeather.reading:null; w.coldSim = this.clock.winter(ll.lat, true);
+    w.update(dt,fs,ll); const wet = w.wet;
     const cam = this.camera.position;
     this.sky.setAtmosphere(w,cam,this.terrain.groundAt(cam.x,cam.z));
     const land = Math.max(0, this.terrain.groundAt(fs.x, fs.z) || 0); // weather hangs over the ground, not over the sea
     this.rain.update(dt, cam, wet, w.wind, land); this.snowView.update(dt, cam, w.snow, w.wind, land);
     this.clouds.update(dt, { x: fs.x, y: cam.y, z: fs.z, vx: fs.vx, vy: fs.vy, vz: fs.vz }, w, this.sky, this.scene, land);
     // season on every surface: browning by date and latitude, snow from the weather (falling snow builds up, melts above freezing)
-    this._snowAcc = Math.max(0, Math.min(1, this._snowAcc + (w.snow > 0.05 ? w.snow * dt / 900 : 0) - (w.temp > 2 ? dt / 1800 : 0)));
-    this.clock.season = this.state.flags.season; SEASON.uWinter.value = this.clock.winter(hero.lat); SEASON.uSnow.value = /summer|autumn/.test(this.clock.season ?? '') ? 0 : Math.max(w.cover, this._snowAcc);
+    this.clock.season = this.state.flags.season; SEASON.uWinter.value = this.clock.winter(hero.lat); SEASON.uSnow.value = /summer|autumn/.test(this.clock.season ?? '') ? 0 : Math.max(w.surfaceAt(ll.lat,ll.lon).visualCover, w.surfaceAt(ll.lat,ll.lon).snow);
     // overcast skies dim the sun; rain, snow and storms grey the sky; fog and being inside a cloud close the view in
     const day = 1 - this.sky.uniforms.uNight.value, v = 0.15 + 0.85 * day;
     const k = Math.min(0.8, Math.max(wet * 0.8, w.snow * 0.7, (w.cloud - 0.5) * 1.1, 0)) * Math.max(0, 1 - cam.y / 15000), grey = this._grey.setRGB(0.5 * v, 0.53 * v, 0.58 * v);
@@ -1165,7 +1168,7 @@ export class Game {
     }
     if (i < 0 || !this.buildings.alive[i]) return false;
     const T = this._trappedIn(i), use = this.airportTerminals?.infoOf(i)??this.town?.useOf(i, fs.x, fs.z)??null;
-    if (!this.interior.enter(i, fs.x + Math.sin(this.aim.yaw) * 1.5, fs.y, fs.z - Math.cos(this.aim.yaw) * 1.5, T?.left || 0, use)) return false;
+    if (!this.interior.enter(i, fs.x + Math.sin(this.aim.yaw) * 1.5, fs.y, fs.z - Math.cos(this.aim.yaw) * 1.5, T?.left || 0, use,this.town?.interiorContext(i,use))) return false;
     fs.vx = fs.vy = fs.vz = 0; fs.phasing = i; this.aim.pitch = 0;
     this.ui?.toast(T ? `Inside. ${T.left} people trapped here: find them (X-ray helps), hold E to carry them out.` : use?.room==='airport' ? use.airport+' · Public concourse (inferred) · interact to exit' : use ? `${use.name} · ${use.kind}, ${use.open ? `open ${use.hours}` : 'closed (they let you in)'}. “${use.line}” ${use.about}` : 'Inside. WASD to walk, mouse to look, stairs at the end of the corridor.', 6);
     return true;
@@ -1208,6 +1211,7 @@ export class Game {
     const ev = I.step(dt, inp, a, { night: this.sky.uniforms.uNight.value, burning: T?.inc.type === 'fire',airportFlights });
     const fs = this.fs, [x, y, z] = I.eye(); fs.x = x; fs.z = z; fs.y = y - 0.62; fs.vx = fs.vy = fs.vz = 0; fs.mode = 'ground'; fs.yaw = a.yaw; fs.phasing = I.building;
     for (const e of ev) {
+      if(e.kind==='occupant')this.town?.chatInterior(e.seed,e.activity);
       if (e.kind === 'rescue' && T) { this.director.rescueOne(T.inc.id); this.ui?.toast(`Carried out. ${Math.max(0, T.left - 1)} still inside.`, 3); }
       if (e.kind === 'exit') {
         let o=this._outsideOf(I.building,fs.x,fs.z);
@@ -1273,6 +1277,7 @@ export class Game {
       } else if (e.kind==='seabed' && e.speed>8) {
         this.fx.emit('dust',e.point,9,[0,1,0],2);
       } else if (e.kind === 'breach') {
+        this.town?.noteInteriorIncident(e.id);
         const dmg = impactDamage(e.speed, e.absorbed), s = Math.min(1, e.speed / 400);
         const own = this.bridges?.owns(e.id); let solid = false; this.ruins._busy = true; try { this.damage.damage(e.id, dmg * (this.ruins.ready && !own ? 0.3 : 1), e.point, { fire: false, push: [fs.vx, fs.vy, fs.vz] }); } finally { this.ruins._busy = false; }
         if (!own && this.buildings.alive[e.id]) solid = this.ruins.tunnel(e.id, e.point, 2.2 + s * 2.6, [fs.vx, fs.vy, fs.vz]);
@@ -1374,6 +1379,7 @@ export class Game {
   save() {
     if (this._reloadingSave) return false;
     this.state.t = this.clock.t;
+    if(this.weather?.surface)this.state.world.weatherSurface=this.weather.surface.snapshot();
     const ok = saveToStorage(this.state, this._storage());
     this.lastSaveFailed = !ok;
     return ok;

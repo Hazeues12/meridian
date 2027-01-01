@@ -2,6 +2,7 @@
 // grip-limited steering that understeers at speed and skids when you ask too much, rolling resistance and air drag,
 // brakes and reverse. Crashing into a building stops the car and hands the impact energy to the damage model.
 // Pure (no THREE). Units: metres, seconds, kilograms.
+import {frozenGrip} from './surface-weather.js';
 const G = 9.81;
 
 // mass kg, time to 100 km/h s, top m/s, wheelbase m, grip (lateral g)
@@ -39,8 +40,9 @@ export class Vehicle {
     dt = Math.max(0,Math.min(Number.isFinite(dt)?dt:0,0.05));
     const s = this.spec, out = [],priorX=this.x,priorZ=this.z,priorY=this.y,priorV=this.v;
     const flood=this.y-env.groundAt(this.x,this.z)<1.7?env.coastalAt?.(this.x,this.z):null;
-    const wet=Math.max(0,Math.min(1,env.roadWet?.()??0));
-    const traction=Math.max(.23,1-.34*wet-.47*Math.min(1,flood?.depth??0));
+    const observedWet=env.roadWet?.()??0,wet=Math.max(0,Math.min(1,Number.isFinite(observedWet)?observedWet:0));
+    const frozen=env.under?.()?1:frozenGrip(env.roadSurface?.(this.x,this.z));
+    const traction=Math.max(.12,Math.max(.23,1-.34*wet-.47*Math.min(1,flood?.depth??0))*frozen);
     const wind=env.windAt?.(this.x,this.y,this.z), [fx,fz]=this.heading;
     const against=this.v-(wind?(wind.x??0)*fx+(wind.z??0)*fz:0);
     // steering: fast wheel, less lock at speed
@@ -50,8 +52,8 @@ export class Vehicle {
     const th = ctrl.throttle || 0, top = s.top * (ctrl.boost ? 1.25 : 1);
     this.engineLoad=ctrl.brake?0:Math.abs(th);
     if (ctrl.brake) this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), 9 * traction * dt);
-    else if (th > 0) this.v += (this.v < 0 ? 9 : this.accel * (ctrl.boost ? 1.6 : 1) * Math.max(0, 1 - this.v / top)) * th * dt;
-    else if (th < 0) this.v += (this.v > 0.5 ? -9 : -this.accel * 0.6 * (this.v > -8 ? 1 : 0)) * -th * dt;
+    else if (th > 0) this.v += (this.v < 0 ? 9 : this.accel * (ctrl.boost ? 1.6 : 1) * Math.max(0, 1 - this.v / top)) * th * dt * frozen;
+    else if (th < 0) this.v += (this.v > 0.5 ? -9 : -this.accel * 0.6 * (this.v > -8 ? 1 : 0)) * -th * dt * frozen;
     // rolling resistance and air drag (Cd*A ~ 0.75 m2 cars, ~6 m2 trucks and buses)
     const cda = s.mass > 5000 ? 6 : 0.75, drag = 0.015 * G;
     this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), drag * dt);
@@ -62,7 +64,7 @@ export class Vehicle {
     const rate = latA > maxA ? (wantRate * maxA) / latA : wantRate;
     this.skid = latA > maxA ? Math.min(1, (latA - maxA) / maxA) : Math.max(0, this.skid - dt * 2);
     this.vLat += (latA > maxA ? Math.sign(wantRate) * (latA - maxA) * 0.25 : 0) * dt;
-    this.vLat *= Math.exp(-dt * 6);
+    this.vLat *= Math.exp(-dt * 6 * frozen);
     this.yaw += rate * dt;
     // move, then check buildings along the way
     const current=flood?Math.min(.53,flood.depth*.30):0;

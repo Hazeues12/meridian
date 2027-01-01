@@ -71,7 +71,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
   const bld = { id:[],anchor: [], h: [], minh: [], col: [], n: [], v: [], key: [] };
   let road=decodeRoadLayer({},x,y,z,frame);
   const water = new PolySet(), parks = new PolySet(), flow = [];
-  const places = [],poiRows=[],shops=[],statues=[];
+  const places = [],poiRows=[],shops=[],statues=[],nature=[];
   let rejectedCourtyards=0,exactSourceDuplicates=0;const keyAliases=[];
   let seen = 0, untagged = 0, heightsFromOverture = 0, addedFromOverture = 0, addedFromLINZ = 0;
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf || 0);
@@ -185,7 +185,14 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
         for (const [lon, lat] of seg) { const pt = frame.toLocal(lat, lon); flow.push(pt.x, pt.z); }
       }
     }
-    if (L.park) for (let i = 0; i < L.park.length; i++) for (const poly of polysOf(L.park.feature(i).toGeoJSON(x, y, z).geometry)) parks.add(0, poly.map(toLocalRing));
+    if (L.park) for (let i = 0; i < L.park.length; i++) {
+      const ft = L.park.feature(i); if (ft.type !== 3) continue; const pr = ft.properties, nm = pr['name:en'] || pr.name;
+      for (const poly of polysOf(ft.toGeoJSON(x, y, z).geometry)) { const rings = poly.map(toLocalRing); parks.add(0, rings); if (nm && nature.length < 24) nature.push({ name: String(nm), cls: String(pr.class ?? 'park'), ring: Float32Array.from(rings[0].flat()) }); }
+    }
+    if (L.mountain_peak) for (let i = 0; i < L.mountain_peak.length; i++) {
+      const ft = L.mountain_peak.feature(i), pr = ft.properties; if (!pr.name || ft.type !== 1) continue; const [lon, lat] = ft.toGeoJSON(x, y, z).geometry.coordinates; if (!inTile(lon, lat)) continue;
+      const q = frame.toLocal(lat, lon); nature.push({ name: String(pr['name:en'] || pr.name), cls: 'peak', x: q.x, z: q.z, ele: Number(pr.ele) || 0 });
+    }
     if (L.landcover) for (let i = 0; i < L.landcover.length; i++) {
       const ft = L.landcover.feature(i), c = { grass: 1, wood: 2, sand: 3, farmland: 4 }[ft.properties.class];
       if (!c) continue;
@@ -221,7 +228,7 @@ export function decodeTile(buf, x, y, z, origin, extra = null) {
     ...road.arrays,
     w_line: Float32Array.from(flow), ...water.arrays('w'), ...parks.arrays('p'),
   };
-  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays,archUpdates, roadNames:road.roadNames,roadGuide:road.roadGuide,roadJunctions:road.roadJunctions,hiddenRoadNames:road.hiddenRoadNames, keys: bld.key, keyAliases, places,pois:selectPublicPlaces(poiRows),stations:road.stations??[],stops:road.stops??[],lots:road.lots??[],shops,statues, stats: { buildings: bld.n.length, courtyardRings:holeN.length,architectureBuildings:arch.length/9,rejectedCourtyards, exactSourceDuplicates, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, ...road.stats } };
+  return { x, y, z, origin: { lat: origin.lat, lon: origin.lon }, arrays,archUpdates, roadNames:road.roadNames,roadGuide:road.roadGuide,roadJunctions:road.roadJunctions,hiddenRoadNames:road.hiddenRoadNames, keys: bld.key, keyAliases, places,nature,pois:selectPublicPlaces(poiRows),stations:road.stations??[],stops:road.stops??[],lots:road.lots??[],shops,statues, stats: { buildings: bld.n.length, courtyardRings:holeN.length,architectureBuildings:arch.length/9,rejectedCourtyards, exactSourceDuplicates, seen, untagged, heightsFromOverture, addedFromOverture, addedFromLINZ, ...road.stats } };
 }
 
 /** Latitude and longitude of a point (fractions across and down) in a web-map tile. */

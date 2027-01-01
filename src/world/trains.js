@@ -50,7 +50,7 @@ export class Trains {
 
   /** Read the loaded tiles' tracks, thick enough with points to follow the ground. */
   _load() {
-    const g = this.g, fs = g.fs, recs = [...g.city.recs.values()].filter((r) => r.b && r.tile.arrays.r_class?.includes(8) && Math.hypot(r.b.cx - fs.x, r.b.cz - fs.z) < LINE_R + r.b.r), lie = (r) => [0.2, 0.5, 0.8].map((k) => Math.round(g.terrain.groundAt(r.b.x0 + (r.b.x1 - r.b.x0) * k, r.b.z0 + (r.b.z1 - r.b.z0) * k) / 3)).join('/'), stamp = recs.map((r) => r.key + ':' + r.tile.arrays.r_class.length + ':' + lie(r)) /* laid again when finer hills arrive, or the line would hang in the air */.sort().join() + '|' + Math.round(fs.x / 450) + ',' + Math.round(fs.z / 450); if (stamp === this.stamp) return; this.stamp = stamp; this.job = this._lay(recs); this.around = recs; if (!this.rail.lines.length && g.skipRender) { for (const _ of this.job); this.job = null; }
+    const g = this.g, fs = g.fs, recs = [...g.city.recs.values()].filter((r) => r.b && r.tile.arrays.r_class?.includes(8) && Math.hypot(r.b.cx - fs.x, r.b.cz - fs.z) < LINE_R + r.b.r), lie = (r) => [0.2, 0.5, 0.8].map((k) => Math.round(g.terrain.surfaceAt(r.b.x0 + (r.b.x1 - r.b.x0) * k, r.b.z0 + (r.b.z1 - r.b.z0) * k) / 3)).join('/'), stamp = recs.map((r) => r.key + ':' + r.tile.arrays.r_class.length + ':' + lie(r)) /* laid again when finer hills arrive, or the line would hang in the air */.sort().join() + '|' + Math.round(fs.x / 450) + ',' + Math.round(fs.z / 450); if (stamp === this.stamp) return; this.stamp = stamp; this.job = this._lay(recs); this.around = recs; if (!this.rail.lines.length && g.skipRender) { for (const _ of this.job); this.job = null; }
   }
   /** Rails, trains and platforms from the map, a little each frame. */
   *_lay(recs) {

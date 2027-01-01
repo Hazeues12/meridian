@@ -1,3 +1,4 @@
+import {weatherTravel} from './surface-weather.js';
 import {roadHalfWidth,laneOffset} from '../data/world-traffic.js';
 import {oppositeSeams} from '../data/road-detail.js';
 // Ambient life: cars and pedestrians that follow the baked street polylines. Pure simulation (no THREE) — rendering is in world/crowdview.js.
@@ -19,7 +20,7 @@ export class Traffic {
     this.layer=arrays.r_layer;this.form=arrays.r_form;this.lanes=arrays.r_lanes;this.surface=arrays.r_surface;this.tile=arrays.r_tile;this.seam=arrays.r_seam;this.names=opts.roadNames;this.roadGuide=opts.roadGuide;this.roadJunctions=opts.roadJunctions??[];
     this.roadY = opts.roadY || null; this.groundAt = opts.groundAt || null; this.rng = opts.rng || Math.random;
     this.surfaceAt=opts.surfaceAt; this.pedSurfaceAt=opts.pedSurfaceAt;
-    this.services = opts.services || {};this.coastalAt=opts.coastalAt;
+    this.services = opts.services || {};this.coastalAt=opts.coastalAt;this.roadSurface=opts.roadSurface;
     this.pedClear = opts.pedClear || null;
     this.locateProfile=opts.locateProfile||null;this.roadProfiles=new Map();
     this.maxCars = opts.maxCars ?? 220; this.maxPeds = opts.maxPeds ?? 360;
@@ -550,21 +551,22 @@ export class Traffic {
       else {
         const here=this.coastalAt?.(a.x,a.z), aheadWater=this.coastalAt?.(a.x+a.hx*11,a.z+a.hz*11);
         const depth=Math.max(here&&here.level>a.y-.72?here.depth:0,aheadWater&&aheadWater.level>a.y-.72?aheadWater.depth:0);
-        a.target = depth>.42?0:a.base*(1-depth*1.45);
+        const caution=weatherTravel(!a.incident&&!a.driven?this.roadSurface?.(a.x,a.z):null);
+        a.target = depth>.42?0:a.base*(1-depth*1.45)*caution.speed;
         if (this.hazards?.length) this._minding(a, dt);
-        const gx = Math.floor(a.x / cell), gz = Math.floor(a.z / cell);
-        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const gx = Math.floor(a.x / cell), gz = Math.floor(a.z / cell), scan=caution.headway>0?2:1;
+        for (let i = -scan; i <= scan; i++) for (let j = -scan; j <= scan; j++) {
           const key=(gx+i)*65537+gz+j;
           for(const p of peopleGrid.get(key)??[]){
             if(Math.abs(p.y-(a.y-.75))>1.6)continue;
             const dx=p.x-a.x,dz=p.z-a.z,ahead=dx*a.hx+dz*a.hz,side=Math.abs(dx*-a.hz+dz*a.hx);
-            if(ahead>0&&ahead<Math.min(12,3+a.speed*.8)&&side<1.4)a.target=Math.min(a.target,ahead<4?0:Math.max(1,(ahead-4)*.8));
+            if(ahead>0&&ahead<Math.min(12+caution.headway*.5,3+a.speed*.8+caution.headway*.5)&&side<1.4)a.target=Math.min(a.target,ahead<4?0:Math.max(1,(ahead-4)*.8));
           }
           const l = grid.get(key); if (!l) continue;
           for (const o of l) {
             if (o === a || Math.abs(o.y-a.y)>2.2) continue;
             const dx = o.x - a.x, dz = o.z - a.z, ahead = dx * a.hx + dz * a.hz, lat = Math.abs(dx * -a.hz + dz * a.hx);
-            const space=(a.bus||o.bus?10:a.truck||o.truck?7.5:5.5),look=space+Math.min(18,a.speed*.9);
+            const space=(a.bus||o.bus?10:a.truck||o.truck?7.5:5.5)+caution.headway,look=space+Math.min(18,a.speed*.9);
             if(ahead>0&&ahead<look&&lat<2.25&&o.hx*a.hx+o.hz*a.hz>.5)
               a.target=Math.min(a.target,ahead<space?0:Math.max(o.speed*.9,(ahead-space)*.85));
           }
@@ -588,7 +590,7 @@ export class Traffic {
       if(ahead>.30&&ahead>depth+.10&&this.time>(a.nextFloodTurn??0)){
         a.nextFloodTurn=this.time+1.7;a.side*=-1;this._place(a,a.v,a.u,-a.dir);
       }
-      a.target = a.base * (a.panicT > 0 ? 2.6 : 1)*Math.max(.22,1-depth*.65);
+      a.target = a.base * (a.panicT > 0 ? 2.6 : 1)*Math.max(.22,1-depth*.65)*weatherTravel(!a.panicT&&!a.keep?this.roadSurface?.(a.x,a.z):null).ped;
       if(!a.panicT&&this.walk){
         const gx=Math.floor(a.x/cell),gz=Math.floor(a.z/cell);
         // Keep walkers from passing through the person directly ahead. A small stationary
@@ -605,10 +607,13 @@ export class Traffic {
             if(front>0&&front<1.4&&side<.5)a.target=Math.min(a.target,front<.55?0:p.speed*.9);
           }
       }
-      if (this.signals && !a.panicT && !a.keep) a.target = Math.min(a.target, this.signals.limit(a)); // wait at the kerb
+      const fence = this._signalFence ??= {distance: Infinity}; fence.distance = Infinity;
+      if (this.signals && !a.panicT && !a.keep) a.target = Math.min(a.target, this.signals.limit(a, fence)); // wait at the kerb, including residual walking inertia
       if (a.talkT > 0) { a.talkT -= dt; a.target = 0; } // stopped to talk to you
       a.speed += (a.target - a.speed) * (1 - Math.exp(-6 * dt));
-      this._advance(a, a.speed * dt);
+      const travel = a.speed * dt, allowed = Math.min(travel, fence.distance);
+      this._advance(a, allowed); // stationary walkers still reseat on changing ground
+      if (allowed < travel) a.speed = 0;
     }
   }
 }

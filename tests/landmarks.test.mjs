@@ -45,7 +45,7 @@ test('source ID whitelist, suppression restoration, and terrain re-seating prese
 });
 test('three new models retain official heights, real source whitelist, and intact original footprints',()=>{
  for(const [id,H]of [['nairobi-kicc',105],['bogota-colpatria',196],['montevideo-salvo',95]]){const L=LANDMARKS.find(l=>l.id===id);assert.ok(L?.sourceIds.length===3,id);assert.equal(Math.max(...L.parts.map(p=>p.y1)),H);assert.ok(L.parts.some(p=>p.s==='poly'&&p.fp.length>3));}
- assert.equal(LANDMARKS.length,68);
+ assert.equal(LANDMARKS.length,70);
 });
 test('concave replacement geometry is triangulated, not mis-clipped as a convex outline',()=>{
  const p={s:'poly',x:0,z:0,fp:[[0,0],[18,0],[18,6],[6,6],[6,18],[0,18]],y0:0,y1:10,c:0xffffff},L={parts:[p]},I=new BuildingIndex( {arrays:landmarkArrays(L,0,0).arrays} );

@@ -433,7 +433,8 @@ export class UI {
     const district=g.stream?.placeNear(g.fs.x,g.fs.z);
     const settlement=g.stream?.placeNear(g.fs.x,g.fs.z,true);
     const labels=[];
-    const nearby=p=>(Math.hypot(p.x-g.fs.x,p.z-g.fs.z)>420?'Near ':'')+placeLabel(p);
+    const reach={city:12000,town:3000,village:1100,hamlet:500},nearby=p=>(Math.hypot(p.x-g.fs.x,p.z-g.fs.z)>(reach[p.cls]??1500)?'Near ':'')+placeLabel(p); // a city is its whole area, not the dot on the map
+    if(!settlement||/hamlet|village/.test(settlement.cls)){const w=g.stream?.wildNear?.(g.fs.x,g.fs.z);if(w?.peak)labels.push((w.distance>350?'Near ':'')+w.peak.name);if(w?.park&&(!district||/national/.test(w.park.cls)||/National Park/.test(w.park.name)))labels.push(w.park.name);}
     if(district && district!==settlement)labels.push(nearby(district));
     if(settlement)labels.push(nearby(settlement));
     const indexed=profile.id&&!settlement?(indexedPlaceNear(ll.lat,ll.lon,profile.country)??
@@ -447,11 +448,11 @@ export class UI {
         const d=haversine(ll.lat,ll.lon,c.lat,c.lon);
         if(d<range){city=c.name;range=d;}
       }
-      if(city)labels.push('Near '+city);
+      if(city)labels.push((district&&range<14000?'':'Near ')+city); // in one of its districts is in the city
     }
     if(admin?.name){
       const formatted=formatAdminName(admin),qualified=formatted!==admin.name;
-      if(!qualified&&labels.includes('Near '+admin.name))labels.splice(labels.indexOf('Near '+admin.name),1);
+      if(!qualified)for(const l of [admin.name,'Near '+admin.name])if(labels.includes(l))labels.splice(labels.indexOf(l),1);
       labels.push(formatted);
       if(admin.nation)labels.push(admin.nation);
     }

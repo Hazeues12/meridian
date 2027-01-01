@@ -139,7 +139,11 @@ const WINDOWS_FRAG_BODY = `
   float materialCode=code;bool madeRoof=code>=39.5,mappedRoof=code>=20.&&!madeRoof;
   if(madeRoof){wall=0.;materialCode=0.;} // a roof the game pitched itself: always tiles or shingles, never windows, however shallow
   if(mappedRoof){wall=0.;materialCode=code-20.;} // windows and rooms only on the outside
-  if (gl_FrontFacing && (madeRoof ? wn.y < .9995 : (mappedRoof || wn.y > 0.6) && wn.y < (mappedRoof ? .991 : .978))) { // pitched roofs: courses of shingles or tiles running along the slope
+  bool relic = code > 13.5 && code < 14.5;
+  if (relic) { wall = 0.; materialCode = 0.; // an ancient tomb or temple: weathered blocks, no windows
+    vec3 an_ = abs(wn); vec2 q_ = an_.y > .8 ? vWPos.xz / 1.4 : vec2((an_.x > an_.z ? vWPos.z : vWPos.x) / 1.5, vWPos.y / .8); float rw_ = floor(q_.y); q_.x += .5 * mod(rw_, 2.) + .3 * h21(vec2(rw_, 3.)); float nr_ = 1. - smoothstep(.2, .8, max(fwidth(q_.x), fwidth(q_.y))); vec2 f_ = fract(q_);
+    float big_ = scV(vWPos.xz * .07 + vWPos.y * .11) * .6 + scV(vec2(vWPos.x + vWPos.z, vWPos.y) * .6) * .4; diffuseColor.rgb *= (.74 + .46 * big_) * mix(1., (.82 + .28 * h21(floor(q_))) * mix(.5, 1., smoothstep(0., .06, f_.x) * smoothstep(0., .08, f_.y)), nr_); }
+  if (!relic && gl_FrontFacing && (madeRoof ? wn.y < .9995 : (mappedRoof || wn.y > 0.6) && wn.y < (mappedRoof ? .991 : .978))) { // pitched roofs: courses of shingles or tiles running along the slope
     if (uScan > .5 && length(vWPos - cameraPosition) < 420.) { bool rz = abs(wn.x) > abs(wn.z); vec3 rt = rz ? vec3(0., 0., 1.) : vec3(1., 0., 0.); float ru = rz ? vLPos.z : vLPos.x, rv = (vWPos.y - vBH.x) / max(.2, sqrt(max(.04, 1. - wn.y * wn.y))); int L = materialCode == 2. || materialCode == 3. || vColor.r > vColor.b * 2.2 ? 13 : 14; scan(L, vec2(ru, rv), vec2(dFdx(ru), dFdx(rv)), vec2(dFdy(ru), dFdy(rv))); roofK = mix(vec3(1.), L == 14 ? vec3(dot(scC, vec3(.3333))) : scC, .85); normal = normalize(normal + (viewMatrix * vec4(rt * scN.x + normalize(vec3(-wn.x * wn.y, 1. - wn.y * wn.y, -wn.z * wn.y)) * scN.y, 0.)).xyz); }
     else { float course = fract(vWPos.y * 4.2 + 0.0); diffuseColor.rgb *= 0.88 + 0.12 * step(0.3, course) + 0.05 * h21(floor(vWPos.xz * 1.5)); }
     if((mappedRoof&&(materialCode==2.||materialCode==3.||materialCode==4.))||(!mappedRoof&&(materialCode==2.||materialCode==3.))){
@@ -147,7 +151,7 @@ const WINDOWS_FRAG_BODY = `
       float ribs=pow(.5+.5*cos(coord*6.283),6.)*(1.-smoothstep(.12,.7,fwidth(coord)));
       diffuseColor.rgb*=.91+.12*ribs;
     }
-  } else if (gl_FrontFacing && wn.y >= 0.978 && !madeRoof) { // flat roofs: gravel, with darker plant rooms and water tanks here and there
+  } else if (!relic && gl_FrontFacing && wn.y >= 0.978 && !madeRoof) { // flat roofs: gravel, with darker plant rooms and water tanks here and there
     vec2 rc = floor(vWPos.xz / 6.0); float unit = step(0.82, h21(rc + 3.7)) * step(0.15, fract(vWPos.x / 6.0)) * step(fract(vWPos.x / 6.0), 0.75) * step(0.2, fract(vWPos.z / 6.0)) * step(fract(vWPos.z / 6.0), 0.7);
     if (uScan > .5 && length(vWPos - cameraPosition) < 420.) { scanWoven(15, vLPos.xz, dFdx(vLPos.xz), dFdy(vLPos.xz)); roofK = mix(vec3(1.), scC, .6); }
     if(mappedRoof)diffuseColor.rgb*=.95+.08*h21(floor(vWPos.xz*2.));
@@ -261,7 +265,12 @@ const WINDOWS_FRAG_BODY = `
     float aa = 1.0 - smoothstep(0.12, 0.42, max(fwidth(cell.x), fwidth(cell.y)));
     { float shock_ = 0.; for (int i = 0; i < ${PANES.value.length}; i++) { vec4 q = uPanes[i]; if (q.w > 0.) shock_ = max(shock_, 1. - length(vWPos - q.xyz) / q.w); }
       if (shock_ > 0. && win > .3 && h21(id + vBH.xy * .37) < shock_ * 1.8) { vec2 c_ = f - .5; float an_ = atan(c_.y, c_.x), jag_ = .16 + .3 * h21(vec2(floor(an_ * 2.6), id.x + id.y * 3.)) + .08 * sin(an_ * 9. + id.x), gone_ = step(length(c_), jag_ + .12 * shock_); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012, .013, .015), gone_); win *= 1. - gone_; } } // broken panes: a dark hole with teeth of glass round it
-    if (row < .5) win = mix(0.5, win, aa);
+    if (row < .5) { // far away a window is smaller than a pixel: count exactly how much of each pixel is glass, so rows and columns fade one after the other instead of all at once into grey
+      vec2 fw = max(fwidth(cell), vec2(1e-4)), a0 = cell - fw * .5, a1 = cell + fw * .5, span = wr.yw - wr.xz, c0 = floor(a0) * span + clamp(fract(a0) - wr.xz, vec2(0.), span), c1 = floor(a1) * span + clamp(fract(a1) - wr.xz, vec2(0.), span), cov = clamp((c1 - c0) / fw, 0., 1.);
+      win = mix(cov.x * cov.y * (glassT > .5 ? 1. : .9), win, aa);
+      if (H > 30.) { // what still reads from a kilometre up: pier lines every few bays, darker plant floors, a crown
+        float far1 = (1. - aa), px4 = fwidth(cell.x) / 4., pier = smoothstep(.0, .14 + px4, abs(fract(cell.x / 4.) - .5)) , belt = 15. + floor(h21(floor(vBH.xy * 4.) + 2.2) * 8.), by = fract((cell.y + 1.) / belt) * belt, plant = (1. - smoothstep(.9, 1.1 + fwidth(cell.y), by)) * step(70., H) * step(belt, cell.y), crown = smoothstep(H - csz.y * 1.6, H - csz.y * 1.2, yb);
+        diffuseColor.rgb *= 1. + wall * (far1 * (.16 * (1. - pier) * (1. - smoothstep(.25, .6, px4)) - .05)); win *= 1. - .85 * plant * far1; diffuseColor.rgb *= 1. - wall * plant * far1 * .5; win *= 1. - .6 * crown * far1; } }
     float seed = h21(id + floor(vWPos.xz * 0.02));
     vec3 glass = mix(vec3(0.10, 0.15, 0.21), vec3(0.24, 0.33, 0.42), seed);
     float camD = length(vWPos - cameraPosition), near = 1.0 - smoothstep(500.0, 2600.0, camD);
@@ -366,7 +375,7 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
       .replace('#include <common>', '#include <common>\n' + SCAN_GLSL + MIRROR_GLSL + NEAR_DECL + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'cityg20';
+  m.customProgramCacheKey = () => 'cityg22';
   return m;
 }
 
@@ -375,7 +384,7 @@ export function ruinSkin(city) {
   const m = buildingMaterial(city.sharedNight, city.xray, city.holes, { value: 0 }), was = m.onBeforeCompile, swap = (s, a, b) => { if (!s.includes(a)) throw Error('ruin skin: ' + a.slice(0, 40)); return s.replace(a, b); };
   m.onBeforeCompile = (s, r) => { was(s, r); s.vertexShader = 'attribute vec3 aR; attribute vec2 aT; varying vec3 vRN;\n' + swap(s.vertexShader, 'vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vLPos = transformed;', 'vWPos = aR; vLPos = vec3(aR.x - aT.x, aR.y, aR.z - aT.y); vRN = normal;');
     s.fragmentShader = 'varying vec3 vRN;\n' + swap(s.fragmentShader, 'vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));', 'vec3 wn = normalize(vRN);'); };
-  m.customProgramCacheKey = () => 'cityg20-ruin'; return m;
+  m.customProgramCacheKey = () => 'cityg22-ruin'; return m;
 }
 
 // Floor slabs inside a broken-into building: concrete on top, lighter ceiling below, cut away around the hero and the wall holes.

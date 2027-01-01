@@ -68,7 +68,7 @@ export class Signals {
     const gx = Math.floor(a.x / CELL), gz = Math.floor(a.z / CELL), ped = a.kind === 'ped'; let out = Infinity;
     for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const j of this.grid.get((gx + i) * 65537 + gz + k) || []) {
       const dx = j.x - a.x, dz = j.z - a.z, ahead = dx * a.hx + dz * a.hz, side = Math.abs(dx * -a.hz + dz * a.hx), d = ahead - j.r;
-      if (ped) { if (d < -0.6 || d > 1.6 || side > j.r + 5) continue; if (this.colours(j)[this.group(j, a.hx, a.hz)] !== 'green') out = 0; continue; }
+      if (ped) { if (d < -0.6 || d > 1.6 || side > j.r + 5) continue; if (this.colours(j)[this.group(j, a.hx, a.hz)] !== 'green') { out = 0; if (fence && d >= 0) fence.distance = Math.min(fence.distance, d); } continue; }
       if (d < -1 || d > 34 || side > j.r + 1) continue; // past the line, too far, or on another street
       const c = this.colours(j)[this.group(j, a.hx, a.hz)]; if (c === 'green' || (c === 'amber' && d < a.speed * 0.9)) continue;
       out = Math.min(out, d < 1.2 ? 0 : Math.max(0.8, (d - 1) * 0.7));
