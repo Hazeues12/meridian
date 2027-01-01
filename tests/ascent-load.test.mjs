@@ -11,7 +11,7 @@ import {City} from '../src/world/city.js';
 import {Terrain} from '../src/world/terrain.js';
 import {FarCity} from '../src/world/farcity.js';
 import * as THREE from 'three';
-const tick=()=>new Promise(r=>setTimeout(r,0));
+const tick=()=>new Promise(r=>setTimeout(r,0)),until=async f=>{for(let i=0;i<900&&!f();i++)await tick();};
 const nyc=readPack(fs.readFileSync('data/nyc.pack')),baked=new BakedTiles(nyc);
 const start=nyc.header.origin,frame=new Frame(start.lat,start.lon);
 test('startup climb gates immediately at altitude and restores normal detail on descent; hover/invalid inputs safe',()=>{
@@ -28,8 +28,8 @@ test('real baked Manhattan ascent admits one mapped base tile at a time; suppres
  const s=new WorldStream({frame,index,city,baked,net:null,groundAt:()=>0,radius:3000,maxInflight:4});
  let detail=0,road=0;s._nearbyDetail=()=>detail++;s._nearbyBakedRoads=()=>road++;
  s.ascentLoad=true;s.update(start.lat,start.lon,0,0,50);assert.equal(s.inflight,1);assert.equal(detail+road,0);
- await tick();const first=[...s.recs.values()].find(r=>r.state==='ready');assert.ok(first.blk.n>100);
- for(let i=0;i<5;i++){s.update(start.lat,start.lon,0,0,50);assert.ok(s.inflight<=1);await tick();}
+ const ready=()=>[...s.recs.values()].find(r=>r.state==='ready');await until(ready);const first=ready();assert.ok(first.blk.n>100);
+ for(let i=0;i<5;i++){s.update(start.lat,start.lon,0,0,50);assert.ok(s.inflight<=1);await until(()=>!s.inflight);}
  const count=s.stats.buildings;assert.ok(count>first.blk.n);
  s.ascentLoad=false;s.update(start.lat,start.lon,0,0,10);assert.ok(s.inflight<=4);assert.equal(detail,1);assert.equal(road,1);
  assert.equal(s.recs.get(first.key),first);assert.ok(index.valid[first.blk.start]);assert.equal(city.tiles.get(first.key),first.tile);

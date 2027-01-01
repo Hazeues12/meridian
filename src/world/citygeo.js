@@ -86,7 +86,7 @@ function outFace(pos, idx, ni, a, b, c, mx, mz) {
 /** What a building is known by: where it stands. Its slot in memory changes every visit, and its paint must not. */
 export function placeId(index, i, frame) {
   if (!frame) return (index.slotBase ?? 0) + i;
-  const b = 4 * i, ll = frame.toLL((index.bb[b] + index.bb[b + 2]) * .5, (index.bb[b + 1] + index.bb[b + 3]) * .5);
+  const b = 4 * i, whole = index.kin?.get(i), ll = whole ? frame.toLL(whole[0], whole[1]) : frame.toLL((index.bb[b] + index.bb[b + 2]) * .5, (index.bb[b + 1] + index.bb[b + 3]) * .5);
   return (Math.round(ll.lat * 2e4) * 31 + Math.round(ll.lon * 2e4) * 17) | 0;
 }
 export function wallColour(index, i, id, height, arch, local, seed, walls) {

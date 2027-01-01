@@ -3,6 +3,8 @@ import { until as till } from '../core/allowance.js';
 import {nearPublicPlaces} from '../data/public-places.js';
 import {pickDetails} from '../data/detail-pick.js';
 import {Frame} from '../core/geo.js';
+import {openPassagesSoon} from './passages.js';
+import {KnownBridges,knownFor,layDecks} from './bridge-deck.js';
 import {seamAt} from '../data/road-detail.js';
 import { inferredWalk, canDriveClass } from '../data/road-rules.js';
 // Decides which map tiles the hero needs, loads them (baked New York first, then the network, then partial baked as a last resort),
@@ -165,9 +167,11 @@ export class WorldStream {
       }
       const limit=Math.min(this.detailTileLimit,this.detailResidentLimit-this.detailCount);
       if(limit<120)return;
-      const tile=pickDetails(raw,f.x,f.z,limit);
-      if(!tile.keys.length){r.detailRetry=Date.now()+8000;return;}
-      r.detailCut=tile.keys.length<raw.keys.length;
+      const picked=pickDetails(raw,f.x,f.z,limit);
+      if(!picked.keys.length){r.detailRetry=Date.now()+8000;return;}
+      const tile=await this._passages(r,picked,r.tile);
+      if(fid!==this.frameId||this.recs.get(r.key)!==r||r.state!=='ready')return;
+      r.detailCut=picked.keys.length<raw.keys.length;
       const blk=this.index.addBlock(tile.arrays,this.groundAt), key=r.key+':detail';
       r.extra={tile,blk,key}; this.detailCount+=blk.n; this.stats.buildings+=blk.n;
       for(const k of destroyedTileSlots(tile,this.destroyed))this.index.kill(blk.start+k);
@@ -207,10 +211,24 @@ export class WorldStream {
       if(fid!==this.frameId||this.recs.get(r.key)!==r)return; // do not start old-city elevation after travel
       if (!tile.baked && this.elev) await (heightWait??this.elev.ready(r.b.ll)); // real ground before buildings get their bases
       if (fid !== this.frameId || this.recs.get(r.key) !== r) return; // frame changed or dropped while loading
-      this._integrate(r, tile);
+      const cut = await this._passages(r, tile);
+      if (fid !== this.frameId || this.recs.get(r.key) !== r) return;
+      this._integrate(r, cut);
     } catch {
       if (fid === this.frameId && this.recs.get(r.key)===r) { r.state = 'failed'; r.at = Date.now(); this.stats.failed++; }
     } finally { if(fid===this.frameId&&!r.superseded)this.inflight--; }
+  }
+
+  /** Cut the ways that this tile's roads take through its buildings (world/passages.js). roads: a tile to take the roads from, when the buildings came alone. */
+  async _passages(r, tile, roads = null) {
+    if (!r.b || !tile?.arrays?.b_n?.length) return tile;
+    try {
+      const net = roads?.arrays, a = net ? { ...tile.arrays, ...Object.fromEntries(Object.entries(net).filter(([k]) => k.startsWith('r_') || k.startsWith('x_'))) } : tile.arrays, whole = net ? { ...tile, arrays: a } : tile;
+      const decks = () => { const known = this.city ? (this.city.known ??= new KnownBridges()) : null, q = { tile: whole, b: r.b }; layDecks(q, [q], this.groundAt, knownFor(known, this.frame, r.b, this.groundAt)); return q.roadY; };
+      const out = await openPassagesSoon(whole, decks, this.groundAt, this.stats.buildings ? 3 : 1e9); // the ground you start on comes in one go
+      if (out === whole) return tile;
+      return net ? { ...out, arrays: { ...tile.arrays, ...Object.fromEntries(Object.entries(out.arrays).filter(([k]) => k.startsWith('b_'))) } } : out;
+    } catch (e) { this.passageError = String(e?.message ?? e).slice(0, 160); return tile; }
   }
 
   _integrate(r, tile) {

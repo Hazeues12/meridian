@@ -130,7 +130,7 @@ test('exact launch tile unblocks starting Manhattan without waiting for the full
  const s=new WorldStream({frame,index,city,groundAt:()=>0,baked:null,bakedBox:nyc.header.bbox,net:null,elev:null,radius:2800});
  s.update(lat,lon,p.x,p.z);assert.equal(s.recs.get(key).state,'idle');
  const tile=baked.get(x,y,nyc.header.origin);s.installLaunch(tile);s.update(lat,lon,p.x,p.z);await settle();
- const rec=s.recs.get(key);assert.equal(rec.state,'ready');assert.equal(rec.tile,tile);assert.ok(rec.blk.n>4000);
+ const rec=s.recs.get(key);assert.equal(rec.state,'ready');assert.deepEqual(rec.tile.keys.slice(0,tile.keys.length),tile.keys);assert.ok(rec.blk.n>4000);
  s.installBaked(baked);s.update(lat,lon,p.x,p.z);await settle();
  assert.equal(s.recs.get(key),rec);assert.equal(city.tiles.get(key),tile);assert.equal(s.launchTile,null);
 });

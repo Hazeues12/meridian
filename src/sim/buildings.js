@@ -22,7 +22,7 @@ export class BuildingIndex {
     this.grid = new Map(); // cell key -> array of slots
     this.free = [];this.freeVertices=[]; // independent reusable slot and vertex ranges
     this._stamp = 0;
-    this.blocks = new Set();this.courtyards=new Map();this.architecture=new Map();this.fronts=new Map();this.roofPlans=new Map();this.exact=new Map();
+    this.blocks = new Set();this.courtyards=new Map();this.architecture=new Map();this.fronts=new Map();this.roofPlans=new Map();this.exact=new Map();this.kin=new Map();
     if (pack) this.addBlock(pack.arrays, groundAt);
   }
 
@@ -69,6 +69,7 @@ export class BuildingIndex {
     const N = a.b_n.length;
     let V = 0; for (let i = 0; i < N; i++) V += a.b_n[i];
     const blk = this._alloc(N, V),holes=holeRecords(a),arch=archRecords(a);
+    const kin=a.b_kin;if(kin?.length)for(let q=0;q<kin.length;q+=3)this.kin.set(blk.start+kin[q],[kin[q+1]/10,kin[q+2]/10]); // pieces of one building, cut where a road goes through, are painted as one
     let k = 0;
     for (let j = 0; j < N; j++) {
       const i = blk.start + j, n = a.b_n[j], vo = blk.vstart + k;
@@ -117,6 +118,7 @@ export class BuildingIndex {
   roofAt(i,x,z){const e=this.exact.get(i);if(e){const y=exactAt(e,x,z);return y<0?-Infinity:this.base[i]+y;}return roofHeightAt(this.roofPlans.get(i),x,z)??this.top[i];}
   /** Give building i its surveyed shape (sim/exact.js): what is drawn, stood on and hit from now on. */
   setExact(i, parts) {
+    if (this.kin.has(i)) return; // a road goes through this one: the survey's closed walls would block it again
     let h = 0; const b = 4 * i, ys = []; for (const p of parts) { h = Math.max(h, p.h); for (const y of p.g.y) if (y >= 0) ys.push(y); } ys.sort((q, w) => q - w); this.exact.set(i, { parts, eave: ys[Math.floor(ys.length * 0.35)] ?? h }); this.roofPlans.delete(i); this.hgt[i] = h; this.minh[i] = 0; this.top[i] = this.base[i] + h; this.bot[i] = Math.min(this.bot[i], this.base[i]);
     const B = [this.bb[b], this.bb[b + 1], this.bb[b + 2], this.bb[b + 3]]; for (const p of parts) { B[0] = Math.min(B[0], p.x + p.g.x0); B[1] = Math.min(B[1], p.z + p.g.z0); B[2] = Math.max(B[2], p.x + p.g.x0 + p.g.w * p.g.s); B[3] = Math.max(B[3], p.z + p.g.z0 + p.g.d * p.g.s); } this.bb.set(B, b);
     for (let cz = Math.floor(B[1] / CELL); cz <= Math.floor(B[3] / CELL); cz++) for (let cx = Math.floor(B[0] / CELL); cx <= Math.floor(B[2] / CELL); cx++) { const k = this._key(cx, cz), l = this.grid.get(k); if (!l) this.grid.set(k, [i]); else if (!l.includes(i)) l.push(i); }
@@ -132,7 +134,7 @@ export class BuildingIndex {
     if (!this.blocks.delete(blk)) return;
     const touched = new Set();
     for (let i = blk.start; i < blk.start + blk.n; i++) {
-      this.valid[i] = 0; this.alive[i] = 0; this.courtyards.delete(i);this.architecture.delete(i);this.fronts.delete(i);this.roofPlans.delete(i);this.exact.delete(i);
+      this.valid[i] = 0; this.alive[i] = 0; this.courtyards.delete(i);this.architecture.delete(i);this.fronts.delete(i);this.roofPlans.delete(i);this.exact.delete(i);this.kin.delete(i);
       const b = 4 * i;
       for (let cz = Math.floor(this.bb[b + 1] / CELL); cz <= Math.floor(this.bb[b + 3] / CELL); cz++) for (let cx = Math.floor(this.bb[b] / CELL); cx <= Math.floor(this.bb[b + 2] / CELL); cx++) touched.add(this._key(cx, cz));
     }
@@ -141,7 +143,7 @@ export class BuildingIndex {
   }
 
   /** Remove everything (frame change). */
-  clear() { this.grid.clear(); this.free = [];this.freeVertices=[]; this.blocks.clear(); this.courtyards.clear(); this.architecture.clear(); this.fronts.clear(); this.roofPlans.clear(); this.exact.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
+  clear() { this.grid.clear(); this.free = [];this.freeVertices=[]; this.blocks.clear(); this.courtyards.clear(); this.architecture.clear(); this.fronts.clear(); this.roofPlans.clear(); this.exact.clear(); this.kin.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
 
   kill(i) { this.alive[i] = 0; }
   revive(i) { this.alive[i] = 1; }
