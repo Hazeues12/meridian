@@ -857,7 +857,10 @@ export class City {
     return { n, off: c.bMesh.position, pos: pick(A.position.array, 3, Float32Array), col: pick(A.color.array, 3, Uint8Array), bh: pick(A.aBH.array, 3, Float32Array), wl: A.aWL ? pick(A.aWL.array, 4, Float32Array) : null };
   }
   /** Remove a building's mesh (its index range is collapsed to degenerate triangles). */
-  hide(i) { this.index.kill(i); const c = this._recOf(i)?.cell; if (c) this._hideIn(c, i); }
+  hide(i, reveal = true) {
+    this.index.kill(i); const r = this._recOf(i), c = r?.cell; if (c) this._hideIn(c, i);
+    if (r && reveal && this.index.nested?.size) for (const [k, l] of this.index.nested) if (this.index.alive[k] && l.includes(i)) { r.walls = true; break; } // what stood inside it shows its own walls again
+  }
   show(i) {
     this.index.revive(i);
     const c = this._recOf(i)?.cell; const k = c?.slot?.get(i);

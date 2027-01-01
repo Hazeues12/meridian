@@ -42,6 +42,11 @@ function palm() { // a leaning, ringed trunk and a full head of arching fronds, 
     for (let q = 0; q < 4; q++) { const i = k * 4 + q, m = V(P.getX(i), P.getY(i), P.getZ(i)), sgn = q < 2 ? -1 : 1; m.addScaledVector(c.r, sgn * c.s * 0.12); m.y -= c.s * 0.16; P.setXYZ(i, m.x, m.y, m.z); } });
   return { wood: mergeGeometries(wood), leaf: g, list };
 }
+/** Bracken: a ring of arching fronds, each in two pieces, one metre across. */
+export function frondRosette(n = 9) {
+  const list = []; for (let k = 0; k < n; k++) { const a = k * 2.39996, lift = 1.05 - .3 * rnd(k, 2), dir = V(Math.cos(a), 0, Math.sin(a)), side = V(-Math.sin(a), 0, Math.cos(a)), L = .3 + .1 * rnd(k); let p = V(0, 0, 0), t = lift; for (let j = 0; j < 2; j++) { const u = dir.clone().multiplyScalar(Math.cos(t)).add(V(0, Math.sin(t), 0)); list.push({ p: p.clone(), r: side, u, s: L, cell: 4, foot: true, seg: j }); p.addScaledVector(u, L); t -= .8; } }
+  const g = cards(list, V(0, .1, 0), .6), uv = g.attributes.uv; list.forEach((c, k) => { for (let q = 0; q < 4; q++) { const hi = q === 0 || q === 3; uv.setY(k * 4 + q, 1 - (1.994 - (c.seg + (hi ? 1 : 0)) / 2 * .985) / ROWS); } }); return g;
+}
 function umbrella() { // savanna acacia: a few long arms holding a flat plate of leaves
   const wood = [stick(V(0, 0, 0), V(0.03, 0.42, 0), 0.034, 0.024, 6)], list = [];
   for (let i = 0; i < 7; i++) { const a = i * 0.8976 + 0.4, x = Math.cos(a), z = Math.sin(a), k = 0.62 + 0.4 * rnd(i), m = V(x * 0.2 * k, 0.66, z * 0.2 * k); wood.push(stick(V(0.03, 0.4, 0), m, 0.017, 0.01, 4), stick(m, V(x * 0.42 * k, 0.86, z * 0.42 * k), 0.01, 0.004, 3)); }
@@ -82,7 +87,7 @@ export function leafCards(m, { wood = 0x6a5440 } = {}) {
   m.map = leafSheet(); m.side = THREE.DoubleSide; m.vertexColors = true; m.alphaTest = 0.4; const before = m.onBeforeCompile, key = m.customProgramCacheKey?.bind(m), W = new THREE.Color(wood);
   m.onBeforeCompile = (s, r) => {
     before?.call(m, s, r);
-    s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularF90 = .05; // leaves against the sun must not flash white')
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularF90 = .05; material.specularColor *= .3; // leaves against the sun must not flash white')
       .replace('#include <map_fragment>', `vec3 k_ = vColor.rgb; float bare_ = step(k_.g * 1.05, k_.r) * (1. - smoothstep(.46, .6, (k_.r - k_.b) / max(k_.r, .01))); bool wood_ = vMapUv.x < -.5; vec2 lu_ = vMapUv;
         vec2 px_ = vMapUv * vec2(768., 512.); float lod_ = max(0., .5 * log2(max(dot(dFdx(px_), dFdx(px_)), dot(dFdy(px_), dFdy(px_)))));
         if (bare_ > .5 && vMapUv.y > .5 && vMapUv.x < .6667) lu_ = vec2(fract(vMapUv.x * 3.) / 3., vMapUv.y - .5);
@@ -91,7 +96,7 @@ export function leafCards(m, { wood = 0x6a5440 } = {}) {
       .replace('#include <alphatest_fragment>', 'if (diffuseColor.a < .4) discard; diffuseColor.a = 1.;')
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
   };
-  m.customProgramCacheKey = () => (key ? key() : '') + '+cards2' + wood; return m;
+  m.customProgramCacheKey = () => (key ? key() : '') + '+cards3' + wood; return m;
 }
 
 /** Bark made in the shader: long plates and deep cracks running up the trunk, paler where the light has bleached it, green and damp near the ground.

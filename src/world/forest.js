@@ -5,7 +5,7 @@ import { until as till } from '../core/allowance.js';
 import * as THREE from 'three';
 import { treeFar, leafCards } from './tree-kit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { flora } from '../data/flora.js'; import { PlantGrid, spot, pointKey, treeHeight, crownHeight } from './plant-grid.js';
+import { flora } from '../data/flora.js'; import { PlantGrid, spot, pointKey, treeHeight, woodHeight, woodWidth, isWood, crownHeight } from './plant-grid.js';
 import { treeChance, plantCrown } from '../data/canopy.js';
 import { applySeason } from './season.js'; import { CURV } from './terrain.js';
 import { sceneryRoadClear, buildingClearForTree, sceneryMapKey, mappedSceneryCover } from './scenery-clearance.js';
@@ -44,9 +44,10 @@ export class Forest {
     // single trees where the aerial photo shows a crown
     if (!J.crowns) { J.crowns = T.crownsNear?.(J.x, J.z, this.rings[0][0], this.rings[0][1]) ?? []; J.ci = 0; if (J.crowns.length > this.cap * 0.8) J.crowns.length = Math.floor(this.cap * 0.8); J.recs = g.stream.near(J.x, J.z, this.rings[0][1] + 50); }
     for (; J.ci < J.crowns.length; J.ci++) {
-      if (!(J.ci & 7) && performance.now() > until) return; const [cx, cz, size] = J.crowns[J.ci], [a, b] = pointKey(g.frame, cx, cz), v = spot(a, b, 4), k = KIND[flora(J.lat, J.lon, v, true)] ?? 0;
+      if (!(J.ci & 7) && performance.now() > until) return; const [cx, cz, size] = J.crowns[J.ci], [a, b] = pointKey(g.frame, cx, cz), v = spot(a, b, 4);
       const y = T.scenerySurfaceAt?.(cx, cz) ?? T.groundAt(cx, cz); if (!Number.isFinite(y) || y < 0.4 || y > treeline) continue; const q = g.frame.toLL(cx, cz); if (g.hf.mapWater?.(q.lat, q.lon) > 0) continue;
-      const t = plantCrown(cx, cz, crownHeight(size, spot(a, b, 5)), (x, z, h) => sceneryRoadClear(J.recs, x, z, 0.4) && buildingClearForTree(B, x, y, z, h)); if (t) J.out[pick(k, v)].push(t.x, y - 0.2, t.z, t.h, t.h, v);
+      const sat = cover?.frame ? cover.at(cx, cz) : 0, wood = isWood(sat > 0 ? sat : mappedSceneryCover(J.recs, cx, cz)), sort = flora(J.lat, J.lon, v, !wood, y), k = KIND[sort] ?? 0;
+      const t = plantCrown(cx, cz, crownHeight(size, spot(a, b, 5)) * (wood ? 1.7 : 1), (x, z, h) => sceneryRoadClear(J.recs, x, z, 0.4) && buildingClearForTree(B, x, y, z, h)); if (t) J.out[pick(k, v)].push(t.x, y - 0.2, t.z, wood ? woodWidth(sort, t.h) : t.h, t.h, v);
     }
     for (; J.ring < this.rings.length; J.ring++) {
       const [r0, r1, K, size] = this.rings[J.ring], G = J.grid ??= new PlantGrid(g.frame, this.step), S = this.step * K, j0 = Math.round(G.row(J.z) / K), n = Math.ceil(r1 / S) + 1; J.j ??= -n;
@@ -58,7 +59,7 @@ export class Forest {
           if(!Number.isFinite(y)||y<.4||y>treeline)continue;
           const q=g.frame.toLL(x,z);if(g.hf.mapWater?.(q.lat,q.lon)>0)continue;
           if(Math.hypot(x-J.fx,z-J.fz)<(this.rings[0][0]+7)&&recs.some(r=>x>=r.b.x0&&x<r.b.x1&&z>=r.b.z0&&z<r.b.z1))continue;
-          const v = spot(gi, gj, 4), sort = flora(J.lat, J.lon, v), k = y > treeline * 0.62 ? (v < 0.8 ? 1 : 0) : KIND[sort] ?? 0, H = treeHeight(sort, spot(gi, gj, 5)); if(!sceneryRoadClear(recs,x,z,Math.max(.7,H*size*.15))||!buildingClearForTree(B,x,y,z,H,false,size))continue; J.out[pick(k, v)].push(x, y - 0.2, z, H * (size > 1 ? size * 0.95 : 1), H * (size > 1 ? 1.05 : 1), v);
+          const v = spot(gi, gj, 4), sort = flora(J.lat, J.lon, v, false, y), wood = isWood(c), k = y > treeline * 0.62 ? (v < 0.8 ? 1 : 0) : KIND[sort] ?? 0, H = (wood ? woodHeight : treeHeight)(sort, spot(gi, gj, 5), J.lat) * (c === 8 ? .55 : 1), Wd = wood ? woodWidth(sort, H) : H; if(!sceneryRoadClear(recs,x,z,Math.max(.7,H*size*.15))||!buildingClearForTree(B,x,y,z,H,false,size))continue; J.out[pick(k, v)].push(x, y - 0.2, z, Wd * (size > 1 ? size * 0.95 : 1), H * (size > 1 ? 1.05 : 1), v);
         }
       }
       J.j = null;

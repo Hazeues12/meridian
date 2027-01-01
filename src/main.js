@@ -75,6 +75,7 @@ import { InteriorMode } from './world/interior.js';
 import { ArmorColumn } from './world/armor.js';
 import { Ruins } from './world/ruins.js'; import { GroundBreak } from './world/ground-break.js'; import { breakPanes } from './world/city.js'; import { bytesFromBase64 } from './data/pack.js'; import { DetailOffer } from './ui/detail-offer.js'; import { SandMap } from './world/sand.js'; import { inAerialCoverage } from './data/drape.js'; import { orthoAt } from './data/ortho-sources.js'; import { wallsAt } from './data/walls.js'; import { noteWater, forgetWater } from './data/aquatic-habitats.js'; import { placeId, wallColour } from './world/citygeo.js'; import { NearPhoto } from './world/near-photo.js';
 import { Rocks } from './world/rocks.js';
+import { Undergrowth } from './world/undergrowth.js';
 import { ElevationStream } from './world/elevation.js';
 import { Renderer, QUALITY } from './world/quality.js';
 import {ascentLoad} from './core/ascent-load.js';
@@ -409,7 +410,7 @@ export class Game {
     this.fortressView = new FortressView(this.scene); // the base itself, once founded
     this.interior = new InteriorMode(this.scene, this.buildings); // walk inside buildings, storey by storey
     this.armor = new ArmorColumn({ scene: this.scene, physics: this.physics, buildings: this.buildings, damage: this.damage, fx: this.fx, bus: this.bus, groundAt }); // runaway armor columns
-    this.areaNet = new TileClient(1); this.suburbs = new Suburbs(this, this.areaNet, { low: LOW_POWER, light: LIGHT }); this.forest = new Forest(this, { low: LOW_POWER, light: LIGHT }); this.rocks = new Rocks(this, { low: LOW_POWER, light: LIGHT }); // the land between the cities
+    this.areaNet = new TileClient(1); this.suburbs = new Suburbs(this, this.areaNet, { low: LOW_POWER, light: LIGHT }); this.forest = new Forest(this, { low: LOW_POWER, light: LIGHT }); this.undergrowth = new Undergrowth(this, { low: LOW_POWER, light: LIGHT }); this.rocks = new Rocks(this, { low: LOW_POWER, light: LIGHT }); // the land between the cities
     Object.assign(this.stream, { detailReach: LIGHT ? 325 : LOW_POWER ? 1100 : 2600, detailParallel: LOW_POWER ? 1 : 2, onDetail: (r) => { this.suburbs.changed(r.b); this.japan.changed(); } });
     this.seaWall = new SeaWall(this);
     this.japan = new Japan(this, this.areaNet, { low: LOW_POWER, light: LIGHT && TOUCH }); // Japan's surveyed building shapes
@@ -491,7 +492,7 @@ export class Game {
     this.frame = next; this.nearPhoto?.clear(); this.sandMap?.clear(); forgetWater(); this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.japan?.reset();this.seaWall?.reset();this.seaCities?.reset();this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.metro?.reset();this.parking?.reset();this.transit?.reset();this.market?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.rocks?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
+    this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.japan?.reset();this.seaWall?.reset();this.seaCities?.reset();this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.metro?.reset();this.parking?.reset();this.transit?.reset();this.market?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.rocks?.reset();this.undergrowth?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); this.ruins?.clear(); this.pits?.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.blasts?.reset(); this.online?.reframe(); this.cityShade?.reset?.(); this.flags3?.reset(); if (this.cine) this.cine.shot = null; this.grass?.reset(); this.sidewalks?.reset(); this.nyFront?.reset(); this.chase.reset();
@@ -931,7 +932,7 @@ export class Game {
     NIGHT.value = this.sky.uniforms.uNight.value;
     (this.placeLabels ??= new PlaceLabels(this, LOW_POWER)).update(dt);
     this.farCity.update(hero.lat, hero.lon, fs.x, fs.z, Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), this.sky.uniforms.uNight.value);
-    { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), alt = this.camera.position.y; this.suburbs.update(dt, hero, fs, sp, alt); this.forest.update(dt, this.camera.position, sp); this.rocks.update(dt, this.camera.position, fs, sp); this.japan.update(dt); this.seaWall.update(TIDE.value); this.seaCities.update(dt); }
+    { const sp = Math.hypot(fs.vx || 0, fs.vy || 0, fs.vz || 0), alt = this.camera.position.y; this.suburbs.update(dt, hero, fs, sp, alt); this.forest.update(dt, this.camera.position, sp); this.undergrowth.update(dt, this.camera.position, sp); this.rocks.update(dt, this.camera.position, fs, sp); this.japan.update(dt); this.seaWall.update(TIDE.value); this.seaCities.update(dt); }
     // Before the first shell is visible, spend a bounded extra slice
     // on its geometry instead of making the player wait through dozens of
     // frames. Return to the normal smooth streaming budget immediately.
@@ -1021,7 +1022,7 @@ export class Game {
   /** People within r metres are thrown outward, harder the closer they are. */
   _shockwave(pt, r, strength) {
     if (strength > 9) { breakPanes([pt[0], pt[1] + 4, pt[2]], Math.min(70, r * 0.9)); this._shards([pt[0], pt[1] + 6, pt[2]], r * 0.6); }
-    this.breakables.queue(pt,r,strength*1.8);
+    this.breakables.queue(pt,r,strength*1.8);this.undergrowth?.clear(pt[0],pt[2],r*.55);
     for (const p of this.traffic.peds) { const dx = p.x - pt[0], dz = p.z - pt[2], d = Math.hypot(dx, dz); if (d > r || p.rag) continue; const f = strength * (1 - d / r); this.bus.emit('ped:struck', { agent: p, vel: [(dx / (d || 1)) * f, f * 0.5, (dz / (d || 1)) * f] }); }
   }
 

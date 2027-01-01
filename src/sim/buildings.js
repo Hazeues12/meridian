@@ -7,6 +7,14 @@ import {holeRecords,ringContains} from '../data/building-rings.js';
 
 const CELL = 256;
 
+
+/** How high building i is buried in standing ones around it: nothing below this height can be seen. Infinity when all of it is. slotBase: for a worker's copy. */
+export function hiddenTo(I, i, slotBase = 0) {
+  const around = I.nested?.get(i); if (!around || I.exact?.has(i)) return -Infinity; let to = -Infinity;
+  const foot = (k) => (I.minh[k] > 0 ? I.bot[k] : I.base[k]);
+  for (const j0 of around) { const j = j0 - slotBase; if (!I.alive[j] || I.exact?.has(j) || foot(j) > foot(i) + 0.5) continue; const h = I.top[j] - foot(j), plan = I.roofPlans?.get(j); to = Math.max(to, plan ? plan.eave : h < 14 ? foot(j) + h * 0.5 : I.top[j]); }
+  return to < foot(i) + 0.5 ? -Infinity : to + 0.05 >= I.top[i] ? Infinity : to;
+}
 export class BuildingIndex {
   /**
    * A dynamic index: map tiles stream in and out, so buildings arrive in blocks (addBlock) and leave in blocks (removeBlock).
@@ -22,7 +30,7 @@ export class BuildingIndex {
     this.grid = new Map(); // cell key -> array of slots
     this.free = [];this.freeVertices=[]; // independent reusable slot and vertex ranges
     this._stamp = 0;
-    this.blocks = new Set();this.courtyards=new Map();this.architecture=new Map();this.fronts=new Map();this.roofPlans=new Map();this.exact=new Map();this.kin=new Map();
+    this.blocks = new Set();this.courtyards=new Map();this.architecture=new Map();this.fronts=new Map();this.roofPlans=new Map();this.exact=new Map();this.kin=new Map();this.nested=new Map();
     if (pack) this.addBlock(pack.arrays, groundAt);
   }
 
@@ -93,7 +101,7 @@ export class BuildingIndex {
         const key = this._key(cx, cz); const l = this.grid.get(key); if (l) l.push(i); else this.grid.set(key, [i]);
       }
     }
-    this.blocks.add(blk);
+    this.blocks.add(blk); this._nest(blk);
     return blk;
   }
 
@@ -108,6 +116,18 @@ export class BuildingIndex {
     this.base[i] = base; this.top[i] = base + this.hgt[i];
     this.bot[i] = this.minh[i] > 0 ? base + this.minh[i] : low - 2;
     this._planRoof(i);
+  }
+  /** Maps often draw a tower and the block it grows out of as two full outlines, or one building twice. Note who stands inside whom (same tile only),
+   *  so that walls shared by two of them are drawn once: see hiddenTo(). */
+  _nest(blk) {
+    const X = this.xz, near = 0.3, edge = (j, x, z) => { const o = this.vo[j], n = this.vn[j]; for (let a = 0, b = n - 1; a < n; b = a++) { const ax = X[2 * (o + b)], az = X[2 * (o + b) + 1], dx = X[2 * (o + a)] - ax, dz = X[2 * (o + a) + 1] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if ((ax + dx * t - x) ** 2 + (az + dz * t - z) ** 2 < near * near) return true; } return false; };
+    const within = (i, j) => { const o = this.vo[i], n = this.vn[i]; for (let k = 0; k < n; k++) { const x = X[2 * (o + k)], z = X[2 * (o + k) + 1]; if (!this._pip(j, x, z, true) && !edge(j, x, z)) return false; } return true; };
+    for (let i = blk.start; i < blk.start + blk.n; i++) {
+      this.nested.delete(i); const b = 4 * i, B = this.bb, l = this.grid.get(this._key(Math.floor((B[b] + B[b + 2]) / 2 / CELL), Math.floor((B[b + 1] + B[b + 3]) / 2 / CELL))); if (!l || l.length < 2) continue;
+      for (const j of l) { const c = 4 * j; if (j === i || j < blk.start || j >= blk.start + blk.n || this.courtyards.has(j) || B[b] < B[c] - near || B[b + 1] < B[c + 1] - near || B[b + 2] > B[c + 2] + near || B[b + 3] > B[c + 3] + near) continue;
+        const si = (B[b + 2] - B[b]) * (B[b + 3] - B[b + 1]), sj = (B[c + 2] - B[c]) * (B[c + 3] - B[c + 1]); if (sj < si * 1.02 && within(j, i) && (this.hgt[i] > this.hgt[j] || this.hgt[i] === this.hgt[j] && i < j)) continue; /* the same outline twice: the lower one is the one inside */
+        if (within(i, j)) { const r = this.nested.get(i); if (r) r.push(j); else this.nested.set(i, [j]); } }
+    }
   }
   _planRoof(i){
     const a=this.exact.has(i)?null:this.architecture.get(i),o=this.vo[i],n=this.vn[i];
@@ -134,7 +154,7 @@ export class BuildingIndex {
     if (!this.blocks.delete(blk)) return;
     const touched = new Set();
     for (let i = blk.start; i < blk.start + blk.n; i++) {
-      this.valid[i] = 0; this.alive[i] = 0; this.courtyards.delete(i);this.architecture.delete(i);this.fronts.delete(i);this.roofPlans.delete(i);this.exact.delete(i);this.kin.delete(i);
+      this.valid[i] = 0; this.alive[i] = 0; this.courtyards.delete(i);this.architecture.delete(i);this.fronts.delete(i);this.roofPlans.delete(i);this.exact.delete(i);this.kin.delete(i);this.nested.delete(i);
       const b = 4 * i;
       for (let cz = Math.floor(this.bb[b + 1] / CELL); cz <= Math.floor(this.bb[b + 3] / CELL); cz++) for (let cx = Math.floor(this.bb[b] / CELL); cx <= Math.floor(this.bb[b + 2] / CELL); cx++) touched.add(this._key(cx, cz));
     }
@@ -143,7 +163,7 @@ export class BuildingIndex {
   }
 
   /** Remove everything (frame change). */
-  clear() { this.grid.clear(); this.free = [];this.freeVertices=[]; this.blocks.clear(); this.courtyards.clear(); this.architecture.clear(); this.fronts.clear(); this.roofPlans.clear(); this.exact.clear(); this.kin.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
+  clear() { this.grid.clear(); this.free = [];this.freeVertices=[]; this.blocks.clear(); this.courtyards.clear(); this.architecture.clear(); this.fronts.clear(); this.roofPlans.clear(); this.exact.clear(); this.kin.clear(); this.nested.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
 
   kill(i) { this.alive[i] = 0; }
   revive(i) { this.alive[i] = 1; }

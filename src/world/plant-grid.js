@@ -26,4 +26,9 @@ export class PlantGrid {
 }
 /** How tall a tree of a kind grows, r: its own 0..1. */
 export const treeHeight = (kind, r) => kind === 'cactus' ? 2 + r * 4 : 4.5 + r * (kind === 'pine' || kind === 'gum' || kind === 'column' ? 9 : 7.8);
+/** Trees of a closed wood race each other for light: twice as tall as those in the open, and slim. */
+export const woodHeight = (kind, r, lat) => kind === 'cactus' || kind === 'brush' ? treeHeight(kind, r) : kind === 'umbrella' ? 6 + r * 7 : Math.abs(lat) < 13 && kind === 'broadleaf' ? 15 + r * r * 22 : Math.abs(lat) < 23.5 && kind !== 'pine' ? 11 + r * 12 : kind === 'pine' ? 12 + r * 15 : kind === 'gum' ? 13 + r * 17 : 11 + r * 11;
+/** Width of a wood's tree for its height. */
+export const woodWidth = (kind, h) => h * (kind === 'pine' ? 0.62 : kind === 'palm' || kind === 'umbrella' || kind === 'cactus' || kind === 'column' ? 1 : h > 24 ? 0.58 : 0.68);
+export const isWood = (c) => c === 1 || c === 8;
 export const crownHeight = (size, r) => 4.5 + size * 6.5 + r * 2.6;

@@ -1,13 +1,13 @@
 import { until as till } from '../core/allowance.js';
 import * as THREE from 'three';
 import { VARIANTS, treeParts, barkMaterial,leafCards } from './tree-kit.js';
-import { flora, blossom } from '../data/flora.js'; import { PlantGrid, spot, pointKey, treeHeight, crownHeight } from './plant-grid.js';
+import { flora, blossom } from '../data/flora.js'; import { PlantGrid, spot, pointKey, treeHeight, woodHeight, woodWidth, isWood, crownHeight } from './plant-grid.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RigidWorld, qaxis, qrot } from '../sim/rigid.js';
 import { PLANT, foliageContact, plantHit, shockAt, vehicleWeight } from '../sim/breakables.js';
 import { axlesOf } from './cars.js';
 import { photoStreetTrees } from '../data/photo-street-trees.js';
-import { sceneryRoadClear, buildingClearForTree, sceneryMapKey } from './scenery-clearance.js';
+import { sceneryRoadClear, buildingClearForTree, sceneryMapKey, mappedSceneryCover } from './scenery-clearance.js';
 
 const clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
 const hash=(x,z,k=0)=>{const n=Math.sin(x*127.1+z*311.7+k*72.9)*43758.5453;return n-Math.floor(n);};
@@ -148,16 +148,17 @@ export class Breakables{
    const y=this.g.env.groundAt(x,z);
    if(this.g.buildings.containsAt(x,y+1,z)>=0||this.g.env.waterColumn?.(x,z))return null;
    if(Math.max(Math.abs(this.g.env.groundAt(x+3,z)-y),Math.abs(this.g.env.groundAt(x,z+3)-y))>3)return null;
-   const kind=spot(i,j,6)<.25?'brush':flora(lat,lon,spot(i,j,4)),h=kind==='brush'?.8+spot(i,j,5)*1.3:treeHeight(kind,spot(i,j,5));
+   const sat=this.g.suburbs?.cover?.frame?this.g.suburbs.cover.at(x,z):0,c=sat>0?sat:mappedSceneryCover(near,x,z),wood=isWood(c);
+   const kind=spot(i,j,6)<.25?'brush':flora(lat,lon,spot(i,j,4),false,y),h=kind==='brush'?.8+spot(i,j,5)*1.3:(wood?woodHeight:treeHeight)(kind,spot(i,j,5),lat)*(c===8?.55:1);
    const margin=kind==='brush'?Math.max(.6,h*.40):Math.max(.8,h*.075);
    if(!sceneryRoadClear(near,x,z,margin)||!buildingClearForTree(this.g.buildings,x,y,z,h,kind==='brush'))return null;
-   return [kind,h];});
-   if(got)out.push(this._plant(i+','+j,x,z,got[0],got[1],spot(i,j,4)));
+   return [kind,h,wood&&kind!=='brush'?woodWidth(kind,h):h];});
+   if(got){const p=this._plant(i+','+j,x,z,got[0],got[1],spot(i,j,4));p.w=got[2];out.push(p);}
   }
   for(const [cx,cz,size] of this.g.terrain.crownsNear?.(fs.x,fs.z,0,reach)??[]){if(out.length>=count*1.6)break;if(++tick%8===0)yield;
    const [a,b]=pointKey(frame,cx,cz),y=this.g.terrain.surfaceAt(cx,cz);if(this.g.env.waterColumn?.(cx,cz)||this.yard&&Math.hypot(cx-this.yard.x,cz-this.yard.z)<33)continue;
-   const t=once('c'+cx+','+cz,()=>plantCrown(cx,cz,crownHeight(size,spot(a,b,5)),(x,z,h)=>sceneryRoadClear(near,x,z,.4)&&buildingClearForTree(this.g.buildings,x,y,z,h)));
-   if(t&&!out.some(q=>Math.hypot(q.x-t.x,q.z-t.z)<2.6))out.push(this._plant('c'+a+','+b,t.x,t.z,flora(lat,lon,spot(a,b,4),true),t.h,spot(a,b,4)));}
+   const t=once('c'+cx+','+cz,()=>{const sat=this.g.suburbs?.cover?.frame?this.g.suburbs.cover.at(cx,cz):0,wood=isWood(sat>0?sat:mappedSceneryCover(near,cx,cz)),q=plantCrown(cx,cz,crownHeight(size,spot(a,b,5))*(wood?1.7:1),(x,z,h)=>sceneryRoadClear(near,x,z,.4)&&buildingClearForTree(this.g.buildings,x,y,z,h));if(q){q.kind=flora(lat,lon,spot(a,b,4),!wood,y);q.w=wood?woodWidth(q.kind,q.h):q.h;}return q;});
+   if(t&&!out.some(q=>Math.hypot(q.x-t.x,q.z-t.z)<2.6)){const p=this._plant('c'+a+','+b,t.x,t.z,t.kind,t.h,spot(a,b,4));p.w=t.w;out.push(p);}}
   // Street trees at their real mapped positions, where the city has mapped them.
   const census=this.g.ny?.treesNear(fs.x,fs.z,reach);
   if(census){ // New York counted every street tree: its place, species and trunk
@@ -206,7 +207,7 @@ export class Breakables{
   }
   if(!brush){
    const len=h*.72,r=h*.047,angle=.12;
-   const log=new THREE.Group(),crown=this._mesh(this.groups[kind][1].geometry,this.crowns[kind],[h*.88,h,h*.88]);
+   const log=new THREE.Group(),cw=(p.w??h)*.88,crown=this._mesh(this.groups[kind][1].geometry,this.crowns[kind],[cw,h,cw]);
    crown.position.y=-h*.53;crown.rotation.y=p.v*6.283;
    log.add(this._mesh(this.wood,this.trunk,[r,len,r]),crown);
    this._piece('trunk',[p.x+x*.24,p.y+h*.53,p.z+z*.24],qaxis([z,0,-x],angle),[x*2.4,1,z*2.4],[z*1.1,0,-x*1.1],[r,len/2,r],h*h*3,log);
@@ -338,10 +339,10 @@ export class Breakables{
     this.stumps.setMatrixAt(this.stumps.count++,v.matrix);
    }
    v.position.set(p.x,p.y,p.z);v.rotation.set(clamp(-p.dz,-.45,.45),rot,clamp(p.dx,-.45,.45),'YXZ');
-   v.scale.setScalar(p.broken?.0001:p.h);
+   if(p.broken)v.scale.setScalar(.0001);else v.scale.set(p.w??p.h,p.h,p.w??p.h);
    v.updateMatrix();b.setMatrixAt(i,v.matrix);l.setMatrixAt(i,v.matrix);
    const fade=p.kind==='broadleaf'||p.kind==='brush'||p.kind==='cherry'?clamp(season,0,1)*(1-this.bloom):0;
-   const colors={palm:[.17,.43,.13],pine:[.10,.27,.14],broadleaf:[.18,.36,.12],brush:[.29,.43,.13],umbrella:[.27,.36,.13],column:[.09,.21,.11],gum:[.24,.36,.17],cactus:[.20,.36,.17],cherry:[.22+.62*this.bloom,.38+.18*this.bloom,.14+.52*this.bloom]};
+   const colors={palm:[.15,.34,.09],pine:[.070,.165,.058],broadleaf:[.145,.29,.075],brush:[.29,.43,.13],umbrella:[.27,.36,.13],column:[.09,.21,.11],gum:[.20,.29,.12],cactus:[.20,.36,.17],cherry:[.22+.62*this.bloom,.38+.18*this.bloom,.14+.52*this.bloom]};
    const [r,g,blue]=colors[p.kind];const variation=.78+.39*own(1);
    {const gold=Math.min(1,fade*2.3)*(1-clamp((fade-.45)/.25,0,1)),bare=clamp((fade-.45)/.25,0,1);const t=own(4),A=t<.2?[.52,.20,.05]:t<.62?[.60,.36,.06]:t<.86?[.62,.46,.10]:[.34,.36,.10],k2=gold*(.55+.45*own(6)),m=(a,i,w)=>(a+(A[i]-a)*k2+(w-a-(A[i]-a)*k2)*bare)*variation;this.color.setRGB(m(r,0,.21),m(g,1,.17),m(blue,2,.13));}l.setColorAt(i,this.color);
   }

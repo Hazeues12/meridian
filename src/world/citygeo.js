@@ -9,6 +9,7 @@ import { WATER } from '../data/water-types.js';
 // Pure geometry builders for the city (typed arrays out, no THREE): buildings, road ribbons, draped polygons.
 // All positions are written relative to a cell center (cx, cz) so Float32 stays precise far from the origin.
 import earcut from 'earcut';
+import { hiddenTo } from '../sim/buildings.js';
 import { rowPlan, rowColour, rowSeed, wallsOf, glassTower } from './row-plan.js';
 import { planarGround,rectClip,surfaceTriangles,roofKernel,rectLine,ROAD_DRAW_ORDER,roadLift } from './surface-mesh.js';
 
@@ -131,7 +132,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const o = index.vo[i], n = index.vn[i];
     if (!index.alive[i] || n < 3) continue;
     const start = ni;
-    const top = index.top[i], bot = index.bot[i];
+    const top = index.top[i], bury = hiddenTo(index, i, index.slotBase), bot = index.bot[i], low = bury > bot ? bury - .05 : bot; if (bury === Infinity) continue; // low: where its walls come out of the block it stands in
     // footprint box, to decide on a pitched roof: houses whose footprint is close to a rectangle get a gable along their long side
     let area0 = 0; for (let j = 0; j < n; j++) { const a = 2 * (o + j), b = 2 * (o + ((j + 1) % n)); area0 += index.xz[a] * index.xz[b + 1] - index.xz[b] * index.xz[a + 1]; } area0 = Math.abs(area0) / 2;
     const holeRings=index.courtyards?.get(i)??[],arch=index.architecture?.get(i),plan=index.roofPlans?.get(i);
@@ -195,7 +196,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
       const V=(x,y,z,rgb,styleCode)=>{const v=nv++;if(V.on){const t=V.on,q=Math.min(65535,Math.round(t[2]*50));wl.set([Math.min(q,Math.round(Math.hypot(x-t[0],z-t[1])*50)),q,lay?lay.code:7,lay?lay.look:0],v*4);}pos.set([x-cx,y,z-cz],v*3);col.set(rgb,v*3);bh.set([by,bhh,styleCode],v*3);idx[ni++]=v;};
       const outer=Array.from(index.xz.subarray(2*o,2*(o+n))),positive=signedArea(outer)>0;
       const wall=(a,b2)=>{
-        const A=[a[0],bot,a[1]],B=[b2[0],bot,b2[1]],C=[b2[0],roofHeightAt(plan,...b2)??plan.eave,b2[1]],D=[a[0],roofHeightAt(plan,...a)??plan.eave,a[1]];
+        const A=[a[0],low,a[1]],B=[b2[0],low,b2[1]],C=[b2[0],roofHeightAt(plan,...b2)??plan.eave,b2[1]],D=[a[0],roofHeightAt(plan,...a)??plan.eave,a[1]];
         for(const p of positive?[A,C,B,A,D,C]:[A,B,C,A,C,D])V(...p,wallRgb,facadeStyle);
       };
       for(let j=0;j<n;j++){const k=(j+1)%n,a=[outer[2*j],outer[2*j+1]],b2=[outer[2*k],outer[2*k+1]],C=plan.cuts,_=V.on=lay||(height<55&&style!==1)?[...a,Math.hypot(b2[0]-a[0],b2[1]-a[1])]:null,at=t=>[a[0]+(b2[0]-a[0])*t,a[1]+(b2[1]-a[1])*t];for(let q=1;q<C.length;q++)if(C[q]-C[q-1]>.002)wall(at(C[q-1]),at(C[q]));}
@@ -213,7 +214,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
         const positive=signedArea(rr)>0,flip=q? !positive:positive;
         for(let j=0;j<m;j++){
           const j2=(j+1)%m,v=nv;flat.push(rr[2*j]-cx,rr[2*j+1]-cz);
-          side(v,rr[2*j]-cx,rr[2*j+1]-cz,rr[2*j2]-cx,rr[2*j2+1]-cz,bot,top,[r*dim,g*dim,b*dim],[r,g,b]);nv+=4;
+          side(v,rr[2*j]-cx,rr[2*j+1]-cz,rr[2*j2]-cx,rr[2*j2+1]-cz,low,top,[r*dim,g*dim,b*dim],[r,g,b]);nv+=4;
           for(const c of flip?[0,2,1,0,3,2]:[0,1,2,0,2,3])idx[ni++]=v+c;
         }
       }
@@ -237,7 +238,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
       S += x * z2 - x2 * z;
     }
     for (let j = 0; j < n; j++) {
-      const j2 = (j + 1) % n, v = nv + 4 * j; side(v, ring[2 * j], ring[2 * j + 1], ring[2 * j2], ring[2 * j2 + 1], bot, wallTop, [r * dim, g * dim, b * dim], [r, g, b]);
+      const j2 = (j + 1) % n, v = nv + 4 * j; side(v, ring[2 * j], ring[2 * j + 1], ring[2 * j2], ring[2 * j2 + 1], Math.min(low, wallTop), wallTop, [r * dim, g * dim, b * dim], [r, g, b]);
       for (const c of S < 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) idx[ni++] = v + c;
     }
     if (gable) { // the roof: two slopes up to the ridge, and a gable triangle at each end in the wall colour
