@@ -1,11 +1,12 @@
 // Road tunnels you can drive, walk or fly through. sim/tunnel.js works out each tube from the mapped route; this draws it, cuts the ground open at the
 // mouths, runs traffic through it, and while you are inside gives the physics and the camera a floor, walls and a roof instead of the world above.
 import * as THREE from 'three';
-import { buildTunnels, locate, confine, groundCuts, TUBE } from '../sim/tunnel.js';
+import { tunnelSteps, locate, confine, groundCuts, TUBE } from '../sim/tunnel.js';
 import { setCuts, CUT_MAX } from './ground-cut.js';
 import { LiteCars } from './lite-cars.js';
 import { pickCar } from './cars.js';
 import { regionAt } from '../data/world-regions.js';
+import { until as till } from '../core/allowance.js';
 const R = 2600, SHOW = 1700, CELL = 16;
 const LOOK = `
   float s = vT.x, v = vT.y, part = vT.z, deep = vT.w; vec3 c = vec3(.5); float lit = mix(uDay, 1., deep);
@@ -31,31 +32,32 @@ export class Tunnels {
   /** The road tunnel you are in, or the underground (world/metro.js): anything truthy means the world above does not apply. */
   get inside() { return this.dry ? null : this.tube ?? (this.g.metro?.active ? this.g.metro : null); }
   get under() { return !!this.g.metro?.active || (!!this.tube && !!this.q?.under); }
-  reset() { this.list = []; this.cells.clear(); this.tube = null; this.q = null; this.stamp = ''; this.run = []; setCuts([]); this._mesh(); this.cars.begin(); this.cars.end(); }
+  reset() { this.list = []; this.cells.clear(); this.tube = null; this.q = null; this.stamp = ''; this.run = []; setCuts([]); this.job = null; for (const _ of this._mesh()); this.cars.begin(); this.cars.end(); }
   /** The road level in an open cut, or null: anything on the surface asks this first. */
   cutAt(x, z) { if (!this.cells.size) return null; const l = this.cells.get(Math.floor(x / CELL) * 65537 + Math.floor(z / CELL)); if (!l) return null; for (const t of l) { const q = locate(t, x, z); if (q && !q.under && Math.abs(q.lat) < t.hw + 0.3 && q.d < t.hw + 0.4 && q.g - q.y > 0.05) return q.y; } return null; }
   /** While you are inside: the floor under a point in the tube, or null. */
   floorAt(x, z) { if (this.g.metro?.active) return this.g.metro.floorAt(x, z); const t = this.tube; if (!t) return null; const q = locate(t, x, z, this.s); return q && q.d < 45 ? q.y : null; } // generous: a fast frame can overshoot the wall before after() puts you back
 
-  _load() {
-    const g = this.g, fs = g.fs, recs = [...g.city.recs.values()].filter((r) => r.b && Math.hypot(r.b.cx - fs.x, r.b.cz - fs.z) < R + r.b.r), stamp = recs.map((r) => `${r.key}:${r.tile.arrays.u_class?.length ?? 0}:${r.tile.arrays.r_class?.length ?? 0}`).sort().join() + '|' + Math.round(fs.x / 700) + ',' + Math.round(fs.z / 700);
+  *_load() {
+    const g = this.g, fs = g.fs, frame = g.frame, recs = [...g.city.recs.values()].filter((r) => r.b && Math.hypot(r.b.cx - fs.x, r.b.cz - fs.z) < R + r.b.r), stamp = recs.map((r) => `${r.key}:${r.tile.arrays.u_class?.length ?? 0}:${r.tile.arrays.r_class?.length ?? 0}`).sort().join() + '|' + Math.round(fs.x / 700) + ',' + Math.round(fs.z / 700);
     if (stamp === this.stamp) return; const wait = performance.now(); if (g.stream?.pending?.() && wait - (this.waited ??= wait) < 6000 && !this.fresh) return; this.waited = null; this.fresh = false; this.stamp = stamp; /* once for a batch of tiles, not once for each */ const tubes = [], roads = [], poly = (v, a, b) => { const x = [], z = []; for (let i = a; i < b; i++) { x.push(v[2 * i]); z.push(v[2 * i + 1]); } return { x, z }; };
-    for (const r of recs) { const a = r.tile.arrays, n = a.u_class?.length ?? 0; for (let p = 0; p < n; p++) if (a.u_kind[p] === 1 && a.u_class[p] >= 1 && a.u_class[p] <= 5) tubes.push({ ...poly(a.u_v, a.u_vstart[p], a.u_vstart[p + 1]), cls: a.u_class[p], dir: a.u_dir?.[p] ?? 0, name: r.tile.hiddenRoadNames?.[p] ?? '' }); }
-    if (tubes.length) { const near = tubes.map((t) => [Math.min(...t.x) - 260, Math.min(...t.z) - 260, Math.max(...t.x) + 260, Math.max(...t.z) + 260]); for (const r of recs) { const a = r.tile.arrays; for (let p = 0; p < (a.r_class?.length ?? 0); p++) { if (a.r_class[p] < 1 || a.r_class[p] > 6) continue; const s = a.r_vstart[p], e = a.r_vstart[p + 1], x = a.r_v[2 * s], z = a.r_v[2 * s + 1], X = a.r_v[2 * e - 2], Z = a.r_v[2 * e - 1]; if (near.some((b) => (x > b[0] && x < b[2] && z > b[1] && z < b[3]) || (X > b[0] && X < b[2] && Z > b[1] && Z < b[3]))) roads.push({ ...poly(a.r_v, s, e), cls: a.r_class[p], flag: a.r_flag?.[p] ?? 0 }); } } }
-    const keep = this.tube, hold = keep && locate(keep, fs.x, fs.z, this.s); const T = g.terrain, water = (x, z) => { const w = this._water(x, z); return w ? w.bed : null; };
-    this.list = tubes.length ? buildTunnels(tubes, roads, { ground: (x, z) => T.surfaceAt(x, z), bed: water, max: this.low ? 10 : 24 }) : []; for (const t of this.list) t.d = 1e9;
+    for (const r of recs) { if (!r.tile) continue; const a = r.tile.arrays, n = a.u_class?.length ?? 0; for (let p = 0; p < n; p++) if (a.u_kind[p] === 1 && a.u_class[p] >= 1 && a.u_class[p] <= 5) tubes.push({ ...poly(a.u_v, a.u_vstart[p], a.u_vstart[p + 1]), cls: a.u_class[p], dir: a.u_dir?.[p] ?? 0, name: r.tile.hiddenRoadNames?.[p] ?? '' }); }
+    if (tubes.length) { const near = tubes.map((t) => [Math.min(...t.x) - 260, Math.min(...t.z) - 260, Math.max(...t.x) + 260, Math.max(...t.z) + 260]); for (const r of recs) { yield; if (!r.tile) continue; const a = r.tile.arrays; for (let p = 0; p < (a.r_class?.length ?? 0); p++) { if (a.r_class[p] < 1 || a.r_class[p] > 6) continue; const s = a.r_vstart[p], e = a.r_vstart[p + 1], x = a.r_v[2 * s], z = a.r_v[2 * s + 1], X = a.r_v[2 * e - 2], Z = a.r_v[2 * e - 1]; if (near.some((b) => (x > b[0] && x < b[2] && z > b[1] && z < b[3]) || (X > b[0] && X < b[2] && Z > b[1] && Z < b[3]))) roads.push({ ...poly(a.r_v, s, e), cls: a.r_class[p], flag: a.r_flag?.[p] ?? 0 }); } } }
+    const list = tubes.length ? yield* tunnelSteps(tubes, roads, { ground: (x, z) => g.terrain.surfaceAt(x, z), bed: (x, z) => this._water(x, z)?.bed ?? null, max: this.low ? 10 : 24 }) : []; yield; if (g.frame !== frame) { this.stamp = ''; return; }
+    const keep = this.tube, hold = keep && locate(keep, fs.x, fs.z, this.s);
+    this.list = list; for (const t of this.list) t.d = 1e9;
     this.cells.clear(); for (const t of this.list) for (const [a, b] of [[0, t.from], [t.to, t.x.length - 1]]) for (let i = a; i < b; i++) for (let u = 0; u <= 1; u += 0.5) { const x = t.x[i] + (t.x[i + 1] - t.x[i]) * u, z = t.z[i] + (t.z[i + 1] - t.z[i]) * u; for (let I = -1; I <= 1; I++) for (let J = -1; J <= 1; J++) { const k = (Math.floor(x / CELL) + I) * 65537 + Math.floor(z / CELL) + J, l = this.cells.get(k); if (!l) this.cells.set(k, [t]); else if (!l.includes(t)) l.push(t); } }
     if (keep) { let best = null, bd = keep.hw + 6; for (const t of this.list) { const q = locate(t, fs.x, fs.z); if (q && q.d < bd) { bd = q.d; best = [t, q]; } } if (best) { const dy = best[1].y - (hold?.y ?? best[1].y); this.tube = best[0]; this.s = best[1].s; fs.y += dy; if (g.driving) g.driving.veh.y += dy; } else this.list.push(keep); }
-    this._mesh(); this._traffic(true); if (g.traffic) this._portals();
+    yield; const now = this.list; for (const _ of this._mesh()) { yield; if (this.list !== now || g.frame !== frame) { this.stamp = ''; return; } } yield; this._traffic(true); if (g.traffic) this._portals();
   }
   /** The map's own water, not what the hero's surroundings say. */
   _water(x, z) { this.dry = true; try { return this.g.env.waterColumn(x, z); } finally { this.dry = false; } }
   /** Traffic that reaches a mouth drives in: tell the road network where they are. */
   _portals() { const T = this.g.traffic, set = new Set(); for (const t of this.list) for (const [e, i] of [[0, t.from], [1, t.to]]) if (t.ends[e]) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) set.add(Math.round(t.x[i]) + a + ',' + (Math.round(t.z[i]) + b)); T.portals = set.size ? set : null; this.traffic = T; }
 
-  _mesh() {
+  *_mesh() {
     const P = [], A = [], W = [], I = [], cuts = [], fs = this.g.fs; for (const s of this.signs) { this.root.remove(s); s.material.map?.dispose(); s.material.dispose(); s.geometry.dispose(); } this.signs = [];
-    for (const t of this.list) {
+    for (const t of this.list) { yield;
       const n = t.x.length, two = t.oneway ? 0 : 1, H = TUBE.H, w = t.hw, k = TUBE.wall; cuts.push(...groundCuts(t));
       const ring = (i) => { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = t.x[b] - t.x[a], dz = t.z[b] - t.z[a], L = Math.hypot(dx, dz) || 1; return [-dz / L, dx / L]; };
       const strip = (from, to, f) => { let on = false; for (let i = from; i <= to; i++) { const [nx, nz] = ring(i), pair = f(i); if (!pair) { on = false; continue; } const base = P.length / 3; for (const [lat, y, v, part, deep] of pair) { P.push(t.x[i] + nx * lat, y, t.z[i] + nz * lat); A.push(t.s[i], v, part, deep); W.push(w, two); } if (on) I.push(base - 2, base - 1, base, base, base - 1, base + 1); on = true; } };
@@ -99,7 +101,7 @@ export class Tunnels {
 
   _traffic(fresh) {
     const g = this.g, f = g.fs, ll = g.frame.toLL(f.x, f.z), reg = regionAt(ll.lat, ll.lon), side = reg.side ?? 1; if (fresh) { this.run = []; let id = 1; const list = [...this.list].map((t) => [t, locate(t, f.x, f.z, NaN)?.d ?? 1e9]).sort((a, b) => a[1] - b[1]).slice(0, 6);
-      for (const [t, d] of list) { if (d > SHOW) continue; const n = Math.min(this.low ? 10 : 26, Math.floor((t.s1 - t.s0) / (t.cls <= 2 ? 48 : 90))); for (let k = 0; k < n; k++) { const lane = k % 2 ? 1 : -1, dir = t.oneway ? t.way || 1 : lane, m = pickCar(++id * 7 + 13, 5, reg.style, reg.id), model = this.cars.m[m.model.id] ? m.model.id : 'sedan'; this.run.push({ t, dir, lat: t.oneway ? (t.hw > 3.6 ? lane * t.hw * 0.46 : 0) : dir * side * t.hw * 0.5, s: t.s0 + ((k + 0.5) / n) * (t.s1 - t.s0), v: 14, top: (t.cls <= 1 ? 21 : 14) * (0.85 + (id % 7) * 0.04), id: model, paint: m.paint }); } } }
+      for (const [t, d] of list) { if (d > SHOW) continue; const n = Math.min(this.low ? 10 : 26, Math.floor((t.s1 - t.s0) / (t.cls <= 2 ? 48 : 90))); for (let k = 0; k < n; k++) { const lane = k % 2 ? 1 : -1, dir = t.oneway ? t.way || 1 : lane, m = pickCar(++id * 7 + 13, 5, reg.style, reg.id), model = this.cars.models.includes(m.model.id) ? m.model.id : 'sedan'; this.run.push({ t, dir, lat: t.oneway ? (t.hw > 3.6 ? lane * t.hw * 0.46 : 0) : dir * side * t.hw * 0.5, s: t.s0 + ((k + 0.5) / n) * (t.s1 - t.s0), v: 14, top: (t.cls <= 1 ? 21 : 14) * (0.85 + (id % 7) * 0.04), id: model, paint: m.paint }); } } }
   }
   _move(dt) {
     const g = this.g, v = g.driving?.veh, C = this.cars; C.begin(); const ps = this.tube && locate(this.tube, g.fs.x, g.fs.z, this.s);
@@ -111,7 +113,7 @@ export class Tunnels {
     C.end();
   }
   update(dt) {
-    const g = this.g, away = !!g.space?.active || Math.max(0, g.fs.y) > 2500; this.root.visible = this.cars.root.visible = !away; if (away) return; this.day.value = 1 - 0.86 * g.sky.uniforms.uNight.value; if ((this.t -= dt) <= 0) { this.t = 1.1; this._load(); this._cuts(); if (g.traffic !== this.traffic) this._portals(); } this._move(dt);
+    const g = this.g, away = !!g.space?.active || Math.max(0, g.fs.y) > 2500; this.root.visible = this.cars.root.visible = !away; if (away) return; this.day.value = 1 - 0.86 * g.sky.uniforms.uNight.value; if ((this.t -= dt) <= 0) { this.t = 1.1; this.job ??= this._load(); this._cuts(); if (g.traffic !== this.traffic) this._portals(); } if (this.job) { const end = till(1.5); do { if (this.job.next().done) { this.job = null; break; } } while (performance.now() < end); } this._move(dt);
   }
 }
 function at(t, s) { let a = 0, b = t.s.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (t.s[m] <= s) a = m; else b = m; } const d = t.s[b] - t.s[a] || 1, u = (s - t.s[a]) / d, dx = t.x[b] - t.x[a], dz = t.z[b] - t.z[a]; return [t.x[a] + dx * u, t.y[a] + (t.y[b] - t.y[a]) * u, t.z[a] + dz * u, dx / d, dz / d, (t.y[b] - t.y[a]) / d]; }

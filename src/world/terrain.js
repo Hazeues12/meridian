@@ -62,18 +62,54 @@ export const NEAR_SURFACE_STEP=LEVELS[0].size/LEVELS[0].n;
 
 /** Cut coarse terrain only where there is continuous finer coverage.
  * Retain a single coarse-cell overlap at open edges to hide LOD height seams. */
-export function terrainLODIndices(k,ix,iz,has){
+export function terrainLODIndices(k,ix,iz,has,flat=null){
  const {size:S,n}=LEVELS[k],N=n+1,indices=[];
+ if(flat&&k===0)return mergedIndices(n,null,flat);
+ const cut=flat&&k?new Uint8Array(n*n):null;
  const fine=k>0?LEVELS[k-1].size:0,step=S/n;
  const covered=(x,z)=>has(k-1,Math.floor(x/fine),Math.floor(z/fine));
  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
   if(k>0){
    const x=ix*S+(i+.5)*step,z=iz*S+(j+.5)*step;
-   if(covered(x,z)&&covered(x-step,z)&&covered(x+step,z)&&covered(x,z-step)&&covered(x,z+step))continue;
+   if(covered(x,z)&&covered(x-step,z)&&covered(x+step,z)&&covered(x,z-step)&&covered(x,z+step)){if(cut)cut[j*n+i]=1;continue;}
   }
+  if(cut)continue;
   const a=j*N+i,b=a+1,c=a+N,d=c+1;indices.push(a,c,b,b,c,d);
  }
- return Uint32Array.from(indices);
+ return cut?mergedIndices(n,cut,flat):Uint32Array.from(indices);
+}
+/** How far a merged square may lie from the real ground, in metres, and how many cells wide it may get, for each ring. Close in, hardly at all: roads lie on it. */
+// Further rings never come nearer than 3, 30 and 260 km, where a point of a phone's picture covers about 6, 60 and 570 m: well under half of that.
+export const MERGE=LOW_POWER?[{tol:.08,most:8},{tol:2.8,most:8},{tol:24,most:4},{tol:110,most:2}]:[{tol:.03,most:8},{tol:1,most:8},{tol:9,most:4},{tol:60,most:2}];
+/** Which squares of 2, 4 and 8 cells are so even that two triangles draw them as well: a bit for each size on the square's first cell. The sea's
+ *  edge, and changes of ground colour, keep their points. */
+export function* flatness(n,pos,tol,most,wet=null,bed=null,col=null){
+ const N=n+1,F=new Uint8Array(n*n),Y=i=>pos[i*3+1];
+ for(let s=2,bit=1;s<=most;s*=2,bit*=2)for(let j=0;j<n;j+=s){if(!(j&7))yield;for(let i=0;i<n;i+=s){
+  if(s>2){const h=s/2,b=bit/2;if(!(F[j*n+i]&b&&F[j*n+i+h]&b&&F[(j+h)*n+i]&b&&F[(j+h)*n+i+h]&b))continue;}
+  const q=j*N+i,a=Y(q),b=Y(q+s),c=Y(q+s*N),d=Y(q+s*N+s),w=wet?wet[q*3]+wet[q*3+1]*256+wet[q*3+2]*65536:0,b0=bed?bed[q]:0;let ok=true;
+  for(let v=0;v<=s&&ok;v++)for(let u=0;u<=s;u++){const p=q+v*N+u,x=u/s,z=v/s,y=x+z<=1?a*(1-x-z)+b*x+c*z:d*(x+z-1)+c*(1-x)+b*(1-z);
+   if(Math.abs(Y(p)-y)>tol||wet&&wet[p*3]+wet[p*3+1]*256+wet[p*3+2]*65536!==w||bed&&Math.abs(bed[p]-b0)>.5-b0*.04||col&&Math.abs(col[p*3]-col[q*3])+Math.abs(col[p*3+1]-col[q*3+1])>.16){ok=false;break;}}
+  if(ok)F[j*n+i]|=bit;
+ }}
+ return F;
+}
+/** Triangles over a grid of n x n cells with the even squares merged. A merged square keeps the points its smaller neighbours use, so nothing gapes. */
+export function mergedIndices(n,cut,F){
+ const N=n+1,size=new Uint8Array(n*n),out=[];
+ const whole=(i,j,s)=>{if(!cut)return true;for(let v=0;v<s;v++)for(let u=0;u<s;u++)if(cut[(j+v)*n+i+u])return false;return true;};
+ const lay=(i,j,s)=>{if(s>1&&!(F[j*n+i]&s/2&&whole(i,j,s))){const h=s/2;lay(i,j,h);lay(i+h,j,h);lay(i,j+h,h);lay(i+h,j+h,h);return;}if(s===1&&cut?.[j*n+i])return;for(let v=0;v<s;v++)size.fill(s,(j+v)*n+i,(j+v)*n+i+s);};
+ for(let j=0;j<n;j+=8)for(let i=0;i<n;i+=8)lay(i,j,8);
+ const at=(i,j)=>i<0||j<0||i>=n||j>=n?255:size[j*n+i]||255;
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  const s=size[j*n+i];if(!s||i%s||j%s)continue;const a=j*N+i,b=a+s,c=a+s*N,d=c+s;if(s===1){out.push(a,c,b,b,c,d);continue;}
+  const rim=[];const side=(p,step,near)=>{rim.push(p);let t=0;while(t<s){const k=near(t),w=Math.min(s-t,k);t+=w;if(t<s)rim.push(p+step*t);}};
+  // round the square the way its triangles turn: down the left, along the bottom, up the right, back along the top
+  side(a,N,t=>at(i-1,j+t));side(c,1,t=>at(i+t,j+s));side(d,-N,t=>at(i+s,j+s-1-t));side(b,-1,t=>at(i+s-1-t,j-1));
+  if(rim.length===4){out.push(a,c,b,b,c,d);continue;}
+  const m=a+(s/2)*N+s/2;for(let q=0;q<rim.length;q++)out.push(m,rim[q],rim[(q+1)%rim.length]);
+ }
+ return Uint32Array.from(out);
 }
 
 // Stylised land tint from real geography: boxes of well-known arid / forest / ice regions (lat0,lat1,lon0,lon1).
@@ -380,8 +416,8 @@ export class Terrain {
       for(let j=-1;j<=ratio;j++)for(let i=-1;i<=ratio;i++)signature+=has(k-1,x*ratio+i,z*ratio+j)?'1':'0';
       if(m.userData.lodSignature===signature)continue;
       const previous=m.userData.lodSignature;m.userData.lodSignature=signature;
-      if(!signature.includes('1')&&!previous?.includes('1'))continue;
-      const indices=terrainLODIndices(k,x,z,has);
+      if(!m.userData.flat&&!signature.includes('1')&&!previous?.includes('1'))continue;
+      const indices=terrainLODIndices(k,x,z,has,m.userData.flat);
       const index=m.geometry.index;index.array.set(indices);index.needsUpdate=true;m.geometry.setDrawRange(0,indices.length);
     }
   }
@@ -401,7 +437,7 @@ export class Terrain {
       uv[q * 2] = i / n; uv[q * 2 + 1] = j / n; // map image rows run south (+z), unflipped
     }}
     yield;
-    const idx = new Uint32Array(n * n * 6);
+    const idx = new (N * N < 65536 ? Uint16Array : Uint32Array)(n * n * 6);
     let t = 0;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const a = j * N + i, b = a + 1, c = a + N, d = c + 1;
@@ -452,10 +488,12 @@ export class Terrain {
       col[q * 3] = this._c.r; col[q * 3 + 1] = this._c.g; col[q * 3 + 2] = this._c.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g.computeBoundingSphere();
+    g.computeBoundingSphere(); yield;
+    const even = MERGE[k], flat = even.most > 1 ? yield* flatness(n, pos, even.tol, even.most, g.attributes.aWater?.array, g.attributes.aBed?.array, k ? col : null) : null;
+    if (flat && k === 0) { const t = mergedIndices(n, null, flat); idx.set(t); g.setDrawRange(0, t.length); }
     const key = `${k}:${ix}:${iz}`, dr = this.drapes.get(key);
     const m = new THREE.Mesh(g, dr?.mat || this.material); // a rebuilt chunk keeps its map image
-    m.position.set(cx, 0, cz);
+    m.position.set(cx, 0, cz); m.userData.flat = flat;
     m.frustumCulled = k < 2; m.receiveShadow = k === 0;
     m.matrixAutoUpdate = false; m.updateMatrix();
     this.group.add(m);

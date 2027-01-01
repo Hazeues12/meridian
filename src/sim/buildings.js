@@ -8,11 +8,27 @@ import {holeRecords,ringContains} from '../data/building-rings.js';
 const CELL = 256;
 
 
-/** How high building i is buried in standing ones around it: nothing below this height can be seen. Infinity when all of it is. slotBase: for a worker's copy. */
-export function hiddenTo(I, i, slotBase = 0) {
+/** Maps often draw a tower and the block it grows out of as two full outlines, or one building twice. Who stands inside whom among n slots from `from`
+ *  on, so that walls shared by two of them are drawn once: see hiddenTo(). Works on the live index and on a worker's copy. */
+export function nestOf(I, from, n, out = new Map()) {
+  const X = I.xz, B = I.bb, near = 0.3, C = 48, grid = new Map(), end = from + n, pip = (j, x, z) => { const o = I.vo[j], m = I.vn[j]; let c = false; for (let a = 0, b = m - 1; a < m; b = a++) { const ax = X[2 * (o + a)], az = X[2 * (o + a) + 1], bx = X[2 * (o + b)], bz = X[2 * (o + b) + 1]; if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) c = !c; } return c; };
+  const edge = (j, x, z) => { const o = I.vo[j], m = I.vn[j]; for (let a = 0, b = m - 1; a < m; b = a++) { const ax = X[2 * (o + b)], az = X[2 * (o + b) + 1], dx = X[2 * (o + a)] - ax, dz = X[2 * (o + a) + 1] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if ((ax + dx * t - x) ** 2 + (az + dz * t - z) ** 2 < near * near) return true; } return false; };
+  const within = (i, j) => { const o = I.vo[i], m = I.vn[i]; for (let k = 0; k < m; k++) { const x = X[2 * (o + k)], z = X[2 * (o + k) + 1]; if (!pip(j, x, z) && !edge(j, x, z)) return false; } return true; };
+  // only what is big enough to hold something goes on the grid, under every cell it covers
+  for (let j = from; j < end; j++) { const c = 4 * j; if (I.vn[j] < 3 || I.valid && !I.valid[j] || I.courtyards?.has(j) || (B[c + 2] - B[c]) * (B[c + 3] - B[c + 1]) < 60) continue; for (let u = Math.floor(B[c] / C); u <= Math.floor(B[c + 2] / C); u++) for (let v = Math.floor(B[c + 1] / C); v <= Math.floor(B[c + 3] / C); v++) { const k = u * 65537 + v, l = grid.get(k); if (l) l.push(j); else grid.set(k, [j]); } }
+  for (let i = from; i < end; i++) {
+    const b = 4 * i, x0 = B[b], z0 = B[b + 1], x1 = B[b + 2], z1 = B[b + 3]; if (I.vn[i] < 3) continue; const l = grid.get(Math.floor((x0 + x1) / 2 / C) * 65537 + Math.floor((z0 + z1) / 2 / C)); if (!l) continue;
+    for (const j of l) { const c = 4 * j; if (x0 < B[c] - near || z0 < B[c + 1] - near || x1 > B[c + 2] + near || z1 > B[c + 3] + near || j === i) continue;
+      const hi = I.top[i] - I.base[i], hj = I.top[j] - I.base[j]; if ((B[c + 2] - B[c]) * (B[c + 3] - B[c + 1]) < (x1 - x0) * (z1 - z0) * 1.02 && (hi > hj || hi === hj && i < j) && within(j, i)) continue; /* the same outline twice: the lower one is the one inside */
+      if (within(i, j)) { const r = out.get(i); if (r) r.push(j); else out.set(i, [j]); } }
+  }
+  return out;
+}
+/** How high building i is buried in standing ones around it: nothing below this height can be seen. Infinity when all of it is.  */
+export function hiddenTo(I, i) {
   const around = I.nested?.get(i); if (!around || I.exact?.has(i)) return -Infinity; let to = -Infinity;
   const foot = (k) => (I.minh[k] > 0 ? I.bot[k] : I.base[k]);
-  for (const j0 of around) { const j = j0 - slotBase; if (!I.alive[j] || I.exact?.has(j) || foot(j) > foot(i) + 0.5) continue; const h = I.top[j] - foot(j), plan = I.roofPlans?.get(j); to = Math.max(to, plan ? plan.eave : h < 14 ? foot(j) + h * 0.5 : I.top[j]); }
+  for (const j of around) { if (!I.alive[j] || I.exact?.has(j) || foot(j) > foot(i) + 0.5) continue; const h = I.top[j] - foot(j), plan = I.roofPlans?.get(j); to = Math.max(to, plan ? plan.eave : h < 14 ? foot(j) + h * 0.5 : I.top[j]); }
   return to < foot(i) + 0.5 ? -Infinity : to + 0.05 >= I.top[i] ? Infinity : to;
 }
 export class BuildingIndex {
@@ -73,13 +89,20 @@ export class BuildingIndex {
    * Add the buildings of one tile/pack. Arrays use the baked layout (b_anchor dm, b_v deltas dm, b_n, b_h dm, b_minh dm, b_col).
    * Returns a block handle {start, n, ...} whose ids are start..start+n-1 in source order.
    */
-  addBlock(a, groundAt = () => 0) {
+  addBlock(a, groundAt = () => 0) { const it = this.blockSteps(a, groundAt); for (;;) { const r = it.next(); if (r.done) return r.value; } }
+  /** The same a few milliseconds at a time, while the game runs. Null when the world was swapped meanwhile. */
+  async addBlockSoon(a, groundAt, until) {
+    const it = this.blockSteps(a, groundAt), epoch = this.epoch; let end = until();
+    for (;;) { const r = it.next(); if (r.done) return r.value; if (performance.now() > end) { await new Promise((f) => setTimeout(f, 0)); if (this.epoch !== epoch) return null; end = until(); } }
+  }
+  *blockSteps(a, groundAt) {
     const N = a.b_n.length;
     let V = 0; for (let i = 0; i < N; i++) V += a.b_n[i];
     const blk = this._alloc(N, V),holes=holeRecords(a),arch=archRecords(a);
     const kin=a.b_kin;if(kin?.length)for(let q=0;q<kin.length;q+=3)this.kin.set(blk.start+kin[q],[kin[q+1]/10,kin[q+2]/10]); // pieces of one building, cut where a road goes through, are painted as one
     let k = 0;
     for (let j = 0; j < N; j++) {
+      if (j % 16 === 15) yield;
       const i = blk.start + j, n = a.b_n[j], vo = blk.vstart + k;
       this.vo[i] = vo; this.vn[i] = n;
       if(arch.has(j))this.architecture.set(i,arch.get(j));else this.architecture.delete(i);
@@ -101,7 +124,7 @@ export class BuildingIndex {
         const key = this._key(cx, cz); const l = this.grid.get(key); if (l) l.push(i); else this.grid.set(key, [i]);
       }
     }
-    this.blocks.add(blk); this._nest(blk);
+    this.blocks.add(blk); blk.nest=false;
     return blk;
   }
 
@@ -117,18 +140,8 @@ export class BuildingIndex {
     this.bot[i] = this.minh[i] > 0 ? base + this.minh[i] : low - 2;
     this._planRoof(i);
   }
-  /** Maps often draw a tower and the block it grows out of as two full outlines, or one building twice. Note who stands inside whom (same tile only),
-   *  so that walls shared by two of them are drawn once: see hiddenTo(). */
-  _nest(blk) {
-    const X = this.xz, near = 0.3, edge = (j, x, z) => { const o = this.vo[j], n = this.vn[j]; for (let a = 0, b = n - 1; a < n; b = a++) { const ax = X[2 * (o + b)], az = X[2 * (o + b) + 1], dx = X[2 * (o + a)] - ax, dz = X[2 * (o + a) + 1] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if ((ax + dx * t - x) ** 2 + (az + dz * t - z) ** 2 < near * near) return true; } return false; };
-    const within = (i, j) => { const o = this.vo[i], n = this.vn[i]; for (let k = 0; k < n; k++) { const x = X[2 * (o + k)], z = X[2 * (o + k) + 1]; if (!this._pip(j, x, z, true) && !edge(j, x, z)) return false; } return true; };
-    for (let i = blk.start; i < blk.start + blk.n; i++) {
-      this.nested.delete(i); const b = 4 * i, B = this.bb, l = this.grid.get(this._key(Math.floor((B[b] + B[b + 2]) / 2 / CELL), Math.floor((B[b + 1] + B[b + 3]) / 2 / CELL))); if (!l || l.length < 2) continue;
-      for (const j of l) { const c = 4 * j; if (j === i || j < blk.start || j >= blk.start + blk.n || this.courtyards.has(j) || B[b] < B[c] - near || B[b + 1] < B[c + 1] - near || B[b + 2] > B[c + 2] + near || B[b + 3] > B[c + 3] + near) continue;
-        const si = (B[b + 2] - B[b]) * (B[b + 3] - B[b + 1]), sj = (B[c + 2] - B[c]) * (B[c + 3] - B[c + 1]); if (sj < si * 1.02 && within(j, i) && (this.hgt[i] > this.hgt[j] || this.hgt[i] === this.hgt[j] && i < j)) continue; /* the same outline twice: the lower one is the one inside */
-        if (within(i, j)) { const r = this.nested.get(i); if (r) r.push(j); else this.nested.set(i, [j]); } }
-    }
-  }
+  /** Work out who stands inside whom in the block of building i, once. */
+  nest(i) { for (const k of this.blocks) if (!k.nest && i >= k.start && i < k.start + k.n) { k.nest = true; nestOf(this, k.start, k.n, this.nested); return; } }
   _planRoof(i){
     const a=this.exact.has(i)?null:this.architecture.get(i),o=this.vo[i],n=this.vn[i];
     const plan=a&&!this.courtyards.has(i)?mappedRoofPlan(this.xz.subarray(2*o,2*(o+n)),a,this.top[i],this.base[i],this.minh[i]):null;
@@ -163,7 +176,7 @@ export class BuildingIndex {
   }
 
   /** Remove everything (frame change). */
-  clear() { this.grid.clear(); this.free = [];this.freeVertices=[]; this.blocks.clear(); this.courtyards.clear(); this.architecture.clear(); this.fronts.clear(); this.roofPlans.clear(); this.exact.clear(); this.kin.clear(); this.nested.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
+  clear() { this.epoch = (this.epoch ?? 0) + 1; this.grid.clear(); this.free = [];this.freeVertices=[]; this.blocks.clear(); this.courtyards.clear(); this.architecture.clear(); this.fronts.clear(); this.roofPlans.clear(); this.exact.clear(); this.kin.clear(); this.nested.clear(); this.count = 0; this.vUsed = 0; this.valid.fill(0); this.alive.fill(0); }
 
   kill(i) { this.alive[i] = 0; }
   revive(i) { this.alive[i] = 1; }

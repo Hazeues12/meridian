@@ -126,21 +126,23 @@ export function spiky(x, y, z) {
 }
 
 /** Surface nets over a box: one vertex a cell the surface passes through, normals from the field itself. Skips empty blocks. */
-export function mesh(f, lo, hi, h) {
+export function mesh(f, lo, hi, h) { const it = meshSteps(f, lo, hi, h); let r; do r = it.next(); while (!r.done); return r.value; }
+/** The same in small steps, for doing it between frames. */
+export function* meshSteps(f, lo, hi, h) {
   const B = 4, n = [0, 1, 2].map((a) => Math.ceil((hi[a] - lo[a]) / h / B) * B), [nx, ny, nz] = n, sx = nx + 1, sy = ny + 1, F = new Float32Array(sx * sy * (nz + 1)).fill(2);
   const at = (i, j, k) => i + sx * (j + sy * k), R = h * B * 0.87 + h * 2;
-  for (let k = 0; k < nz; k += B) for (let j = 0; j < ny; j += B) for (let i = 0; i < nx; i += B) {
+  for (let k = 0; k < nz; k += B) for (let j = 0; j < ny; j += B) { yield; for (let i = 0; i < nx; i += B) {
     const c = f(lo[0] + (i + B / 2) * h, lo[1] + (j + B / 2) * h, lo[2] + (k + B / 2) * h), far = abs(c) > R * 1.7;
     for (let w = 0; w <= B; w++) for (let v = 0; v <= B; v++) for (let u = 0; u <= B; u++) { const q = at(i + u, j + v, k + w); if (far) { if (F[q] === 2) F[q] = c < 0 ? -1 : 1; } else if (abs(F[q]) >= 1) F[q] = f(lo[0] + (i + u) * h, lo[1] + (j + v) * h, lo[2] + (k + w) * h); }
-  }
+  } }
   const pos = [], nor = [], idx = [], cell = new Int32Array(sx * sy * (nz + 1)).fill(-1), E = [[0, 0, 0, 1, 0, 0], [0, 1, 0, 1, 1, 0], [0, 0, 1, 1, 0, 1], [0, 1, 1, 1, 1, 1], [0, 0, 0, 0, 1, 0], [1, 0, 0, 1, 1, 0], [0, 0, 1, 0, 1, 1], [1, 0, 1, 1, 1, 1], [0, 0, 0, 0, 0, 1], [1, 0, 0, 1, 0, 1], [0, 1, 0, 0, 1, 1], [1, 1, 0, 1, 1, 1]];
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) { if (!(j & 7)) yield; for (let i = 0; i < nx; i++) {
     let X = 0, Y = 0, Z = 0, m = 0;
     for (const [a, b, c, d, e, g] of E) { const p = F[at(i + a, j + b, k + c)], q = F[at(i + d, j + e, k + g)]; if (p < 0 === q < 0) continue; const t = p / (p - q); X += a + (d - a) * t; Y += b + (e - b) * t; Z += c + (g - c) * t; m++; }
     if (!m) continue;
     let x = lo[0] + (i + X / m) * h, y = lo[1] + (j + Y / m) * h, z = lo[2] + (k + Z / m) * h; const e = h * 0.35, c0 = f(x, y, z), gx = f(x + e, y, z) - f(x - e, y, z), gy = f(x, y + e, z) - f(x, y - e, z), gz = f(x, y, z + e) - f(x, y, z - e), l = hypot(gx, gy, gz) || 1, d = max(-h * 0.5, min(h * 0.5, c0)) * 0.9; x -= (gx / l) * d; y -= (gy / l) * d; z -= (gz / l) * d; // onto the surface
     cell[at(i, j, k)] = pos.length / 3; pos.push(x, y, z); nor.push(gx / l, gy / l, gz / l);
-  }
+  } }
   const quad = (a, b, c, d, flip) => { if (min(a, b, c, d) < 0) return; if (flip) idx.push(a, c, b, a, d, c); else idx.push(a, b, c, a, c, d); };
   for (let k = 1; k < nz; k++) for (let j = 1; j < ny; j++) for (let i = 1; i < nx; i++) {
     const v = F[at(i, j, k)] < 0;
@@ -163,5 +165,8 @@ const BOX = {
   spiky: [spiky, [-0.12, -0.07, -0.13], [0.12, 0.21, 0.175], 0.0064],
 };
 const made = new Map();
+/** Whether a shape is ready, and the steps that make it (the last one keeps it). */
+export const sculpted = (name, detail = 1) => made.has(name + detail);
+export function* sculptSteps(name, detail = 1) { const [f, lo, hi, h] = BOX[name]; const s = yield* meshSteps(f, lo, hi, h / detail); made.set(name + detail, s); return s; }
 /** detail 1 full, below 1 coarser (phones). Shapes are made once and shared. */
 export function sculpt(name, detail = 1) { const key = name + detail; if (!made.has(key)) { const [f, lo, hi, h] = BOX[name]; made.set(key, mesh(f, lo, hi, h / detail)); } return made.get(key); }

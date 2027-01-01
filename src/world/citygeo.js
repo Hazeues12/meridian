@@ -9,7 +9,7 @@ import { WATER } from '../data/water-types.js';
 // Pure geometry builders for the city (typed arrays out, no THREE): buildings, road ribbons, draped polygons.
 // All positions are written relative to a cell center (cx, cz) so Float32 stays precise far from the origin.
 import earcut from 'earcut';
-import { hiddenTo } from '../sim/buildings.js';
+import { hiddenTo, nestOf } from '../sim/buildings.js';
 import { rowPlan, rowColour, rowSeed, wallsOf, glassTower } from './row-plan.js';
 import { planarGround,rectClip,surfaceTriangles,roofKernel,rectLine,ROAD_DRAW_ORDER,roadLift } from './surface-mesh.js';
 
@@ -114,6 +114,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     else { const stone = stoneTown(at.lat, at.lon), habit = houseHabit(at.lat, at.lon); q = { old: oldQuarter(at.lat, at.lon), roofs: roofsAt(at.lat, at.lon) ?? roofingAt(at.lat, at.lon), walls: wallsAt(at.lat, at.lon), stone, pitched: oldQuarter(at.lat, at.lon) > 0 || at.lat > 41 || at.lat < -33 || habit === 1, habit: stone ? 0 : habit }; }
     zones.set(key, q); return q;
   };
+  if (index.nest && ids.length) index.nest(ids[0]); else if (index.slotBase != null && !index.nested?.size) index.nested = nestOf(index, 0, index.vo.length);
   let maxV = 0, maxI = 0;
   for (const i of ids) {
     const n = index.vn[i];
@@ -132,7 +133,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const o = index.vo[i], n = index.vn[i];
     if (!index.alive[i] || n < 3) continue;
     const start = ni;
-    const top = index.top[i], bury = hiddenTo(index, i, index.slotBase), bot = index.bot[i], low = bury > bot ? bury - .05 : bot; if (bury === Infinity) continue; // low: where its walls come out of the block it stands in
+    const top = index.top[i], bury = hiddenTo(index, i), bot = index.bot[i], low = bury > bot ? bury - .05 : bot; if (bury === Infinity) continue; // low: where its walls come out of the block it stands in
     // footprint box, to decide on a pitched roof: houses whose footprint is close to a rectangle get a gable along their long side
     let area0 = 0; for (let j = 0; j < n; j++) { const a = 2 * (o + j), b = 2 * (o + ((j + 1) % n)); area0 += index.xz[a] * index.xz[b + 1] - index.xz[b] * index.xz[a + 1]; } area0 = Math.abs(area0) / 2;
     const holeRings=index.courtyards?.get(i)??[],arch=index.architecture?.get(i),plan=index.roofPlans?.get(i);

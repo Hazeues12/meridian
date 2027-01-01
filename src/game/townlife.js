@@ -10,6 +10,7 @@ import { FarCrowd } from '../world/crowd-far.js';
 import { CATS, profile, economyOf } from '../data/businesses.js';
 import { regionAt } from '../data/world-regions.js';
 import { LED, ROOF_TONE } from '../world/city.js';
+import { until as till } from '../core/allowance.js';
 import { LOW_POWER, LIGHT } from '../core/device.js';
 
 // what low roofs are mostly made of: clay tile, metal sheet, dark tile, or gravel and felt
@@ -24,16 +25,17 @@ export class TownLife {
   }
   /** Shop fronts near a point, a step out from the wall, for the light they throw on the pavement (world/lamplight.js). */
   fronts(x, z, r) { const out = []; for (const [, s] of this.signs.near(this.g.stream, x, z, r)) if (s.at) out.push([s.at.x + s.at.nx * 2, s.at.z + s.at.nz * 2]); return out; }
-  reset(frame) { this.street.reset(frame); this.signals.reset(); this.signs.reset(); this.civic.reset(); this.far.reset(); this.people.reset(); this.at = null; this.region = regionAt(frame.lat0, frame.lon0); toneFor(this.region); }
+  reset(frame) { this.street.reset(frame); this.signals.reset(); this.signs.reset(); this.civic.reset(); this.far.reset(); this.people.reset(); this.at = null; this.settling = null; this.region = regionAt(frame.lat0, frame.lon0); toneFor(this.region); }
 
   /** Who lives and works within walking distance. */
-  _settle(fs) {
-    const g = this.g, B = g.buildings, recs = g.stream.near(fs.x, fs.z, 650); if (!recs.length) return; const homes = [], jobs = [], busy = new Set();
-    for (const [, s] of this.signs.near(g.stream, fs.x, fs.z, 900)) { jobs.push(s); if (['school', 'hospital', 'office', 'civic', 'worship', 'museum'].includes(s.cat) && s.at) busy.add(s.at.i); if (jobs.length > 900) break; }
-    for (const rec of recs) for (const r of [rec, rec.extra, rec.est]) for (let k = 0; k < (r?.blk.n ?? 0); k++) { const i = r.blk.start + k; if (!B.alive[i] || busy.has(i)) continue; const q = 4 * i, x = (B.bb[q] + B.bb[q + 2]) / 2, z = (B.bb[q + 1] + B.bb[q + 3]) / 2, d = Math.hypot(x - fs.x, z - fs.z); if (d > 650) continue;
+  /** Who lives and works around here, a little each frame. */
+  *_settle(fs) {
+    let step = 0; const g = this.g, B = g.buildings, recs = g.stream.near(fs.x, fs.z, 650); if (!recs.length) return; const homes = [], jobs = [], busy = new Set();
+    for (const [, s] of this.signs.near(g.stream, fs.x, fs.z, 900)) { jobs.push(s); if (['school', 'hospital', 'office', 'civic', 'worship', 'museum'].includes(s.cat) && s.at) busy.add(s.at.i); if (jobs.length > 900) break; if (++step % 40 === 0) yield; }
+    for (const rec of recs) for (const r of [rec, rec.extra, rec.est]) for (let k = 0; k < (r?.blk?.n ?? 0); k++) { if (++step % 200 === 0) { yield; if (!r.blk) break; } const i = r.blk.start + k; if (!B.alive[i] || busy.has(i)) continue; const q = 4 * i, x = (B.bb[q] + B.bb[q + 2]) / 2, z = (B.bb[q + 1] + B.bb[q + 3]) / 2, d = Math.hypot(x - fs.x, z - fs.z); if (d > 650) continue;
       const area = (B.bb[q + 2] - B.bb[q]) * (B.bb[q + 3] - B.bb[q + 1]) * 0.7, h = B.top[i] - B.base[i]; if (area < 30 || h < 2.6) continue; if (area > 700 && h < 14) { if (jobs.length < 60) jobs.push({ x, z, cat: 'office', name: 'the works' }); continue; } homes.push({ d, x, z, i, key: r.tile.keys[k], area, floors: Math.max(1, Math.round(h / 3.4)) }); }
     homes.sort((a, b) => a.d - b.d); homes.length = Math.min(homes.length, 1500); const ll = g.frame.toLL(fs.x, fs.z);
-    this.people.hour = g.clock.civilHour; this.people.settle(homes, jobs, this.region.id, g.populationDensity?.(ll.lat, ll.lon) || 3000, g.transit?.places() ?? []); for (const a of g.traffic.peds) if (!a.keep) this.people.bind(a);
+    yield; this.people.hour = g.clock.civilHour; yield* this.people.settleSteps(homes, jobs, this.region.id, g.populationDensity?.(ll.lat, ll.lon) || 3000, g.transit?.places() ?? []); for (const a of g.traffic.peds) if (!a.keep) this.people.bind(a);
   }
 
   update(dt) {
@@ -46,7 +48,8 @@ export class TownLife {
     this.signs.update(dt, cam, { stream: g.stream, B: g.buildings, hour: g.clock.civilHour, region: this.region.id, above, hidden, traffic: T, ground, frame: g.frame, city:g.city, news: g.news?.map?.((n) => n.text ?? n.headline ?? n.title ?? (typeof n === 'string' ? n : '')).filter(Boolean) });
     this.civic.update(dt, cam, { street: this.street, stream: g.stream, signs: this.signs, B: g.buildings, ground, above, hidden, country: this.region?.id });
     this.far.update(dt, T, fs, { ground: (x,z)=>g.terrain.scenerySurfaceAt(x,z), clear: T.pedClear, above, hidden });
-    const a = this.at, n = g.stream.near(fs.x, fs.z, 650).reduce((q, r) => q + 1 + (r.extra ? 1 : 0) + (r.est ? 1 : 0), 0); if ((this.t -= dt) <= 0) { this.t = this.stabilityTier>=2?3:1.5; if (above < 400 && (!a || Math.hypot(fs.x - a.x, fs.z - a.z) > 380 || a.n !== n || a.stream !== this.street.frame)) { this.at = { x: fs.x, z: fs.z, n, stream: this.street.frame }; this._settle(fs); } }
+    const a = this.at, n = g.stream.near(fs.x, fs.z, 650).reduce((q, r) => q + 1 + (r.extra ? 1 : 0) + (r.est ? 1 : 0), 0); if ((this.t -= dt) <= 0) { this.t = this.stabilityTier>=2?3:1.5; if (above < 400 && (!a || Math.hypot(fs.x - a.x, fs.z - a.z) > 380 || a.n !== n || a.stream !== this.street.frame)) { this.at = { x: fs.x, z: fs.z, n, stream: this.street.frame }; this.settling = this._settle({ x: fs.x, z: fs.z }); } }
+    if (this.settling) { const end = till(1.5); do { if (this.settling.next().done) { this.settling = null; break; } } while (performance.now() < end); }
     this.people.sweep(g.clock.civilHour); const lit = Math.min(1, this.signs.stats.shops / (LOW_POWER ? 50 : 130)); this.glow = (this.glow ?? 0) + (lit - (this.glow ?? 0)) * Math.min(1, dt * 0.8); // shopfronts light the street
     if ((this.tidy -= dt) <= 0) { // walkers who have arrived go indoors; people whose walker is gone are free to go out again
       this.tidy = 0.6; for (let i = T.peds.length - 1; i >= 0; i--) { const p = T.peds[i]; if (!p.dest || p.keep || p.wait || p.rag || p.detached || p.talkT > 0) continue; if (Math.hypot(p.x - p.dest.x, p.z - p.dest.z) < 12) { if (g.transit?.join(p, p.dest)) continue; this.people.release(p); T.peds.splice(i, 1); this.arrived = (this.arrived || 0) + 1; } }

@@ -15,8 +15,9 @@ function even(l, step) { const n = Math.max(2, Math.ceil(l.L / step)), x = [], z
  * (the rest of the tunnel is on a map tile that has not loaded). ground(x, z): the surface; bed(x, z): the river or sea bed, or null.
  * Returns null when it can't get under the ground, which is how the shortest underpasses come out.
  */
-export function profile(line, { cls, oneway = false, name = '', cut0 = null, cut1 = null, ground, bed = () => null }) {
-  const E = even(line, TUBE.step), n = E.x.length, G = E.x.map((x, i) => ground(x, E.z[i])), low = E.x.map((x, i) => { const b = bed(x, E.z[i]); return (b == null ? G[i] : Math.min(b, G[i])); });
+export function profile(...a) { const it = profileSteps(...a); for (;;) { const r = it.next(); if (r.done) return r.value; } }
+export function* profileSteps(line, { cls, oneway = false, name = '', cut0 = null, cut1 = null, ground, bed = () => null }) {
+  const E = even(line, TUBE.step), n = E.x.length, G = [], low = []; for (let i = 0; i < n; i++) { if (i % 6 === 5) yield; const g = ground(E.x[i], E.z[i]), b = bed(E.x[i], E.z[i]); G.push(g); low.push(b == null ? g : Math.min(b, g)); }
   const L = line.L, need = low.map((_, i) => { let m = Infinity; for (let k = Math.max(0, i - 6); k <= Math.min(n - 1, i + 6); k++) m = Math.min(m, low[k]); return m - TUBE.H - TUBE.cover; });
   const lenOf = (c) => { let s = 0; for (let i = 1; i < c.length; i++) s += Math.hypot(c[i].x - c[i - 1].x, c[i].z - c[i - 1].z); return s; }, dig = (c) => (c ? Math.min(TUBE.H + 0.9, lenOf(c) * 0.09) : 0), d0 = dig(cut0), d1 = dig(cut1);
   const y0 = cut0 ? G[0] - d0 : null, y1 = cut1 ? G[n - 1] - d1 : null, y = [];
@@ -73,15 +74,17 @@ function cross(ax, az, bx, bz, cx, cz, dx, dz) { const rX = bx - ax, rZ = bz - a
 /**
  * Every tunnel in the loaded map. tubes: [{ x, z, cls, dir, name }]; roads: surface roads [{ x, z, cls, flag }] around their ends.
  */
-export function buildTunnels(tubes, roads, { ground, bed, max = 24 } = {}) {
+export function buildTunnels(...a) { const it = tunnelSteps(...a); for (;;) { const r = it.next(); if (r.done) return r.value; } }
+export function* tunnelSteps(tubes, roads, { ground, bed, max = 24 } = {}) {
   const T = tubes.filter((t) => t.cls <= 5 && t.x.length > 1), lines = joinTracks(T.map((t) => ({ code: t.cls, x: t.x, z: t.z, y: t.x.map(() => 0) })), 40), out = [];
   const ends = new Map(), key = (x, z) => Math.round(x / 2) + ',' + Math.round(z / 2); for (const r of roads) if (r.cls <= 6) for (const i of [0, r.x.length - 1]) ends.set(key(r.x[i], r.z[i]), true);
   const meets = (x, z) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (ends.has(Math.round(x / 2) + i + ',' + (Math.round(z / 2) + j))) return true; return false; };
-  for (const l of lines) {
+  for (const l of lines) { yield;
     if (out.length >= max) break; const n = l.x.length - 1; let way = 0, name = '', cls = l.kind; // which of the joined pieces is this, and which way does its traffic go
     for (const t of T) { const k = t.x.length >> 1, at = nearestS(l, t.x[k], t.z[k]); if (at.d > 0.5) continue; name ||= t.name || ''; if (t.dir) way ||= Math.sign(nearestS(l, t.x[k], t.z[k]).s - nearestS(l, t.x[k - 1], t.z[k - 1]).s) * t.dir; }
     const p0 = meets(l.x[0], l.z[0]), p1 = meets(l.x[n], l.z[n]); if (!p0 && !p1 && l.L < 150) continue;
-    const t = profile(l, { cls, oneway: !!way, name, ground, bed, cut0: p0 ? approach(roads, { x: l.x[0], z: l.z[0] }, l.x[0] - l.x[1], l.z[0] - l.z[1]) : null, cut1: p1 ? approach(roads, { x: l.x[n], z: l.z[n] }, l.x[n] - l.x[n - 1], l.z[n] - l.z[n - 1]) : null });
+    yield; const beside = (x, z) => roads.filter((r) => { const b = (r.box ??= [Math.min(...r.x), Math.min(...r.z), Math.max(...r.x), Math.max(...r.z)]); return x > b[0] - 90 && x < b[2] + 90 && z > b[1] - 90 && z < b[3] + 90; }); // an approach is 72 m long
+    const t = yield* profileSteps(l, { cls, oneway: !!way, name, ground, bed, cut0: p0 ? approach(beside(l.x[0], l.z[0]), { x: l.x[0], z: l.z[0] }, l.x[0] - l.x[1], l.z[0] - l.z[1]) : null, cut1: p1 ? approach(beside(l.x[n], l.z[n]), { x: l.x[n], z: l.z[n] }, l.x[n] - l.x[n - 1], l.z[n] - l.z[n - 1]) : null });
     if (t) { t.way = way; t.id = out.length; out.push(t); }
   }
   return out;

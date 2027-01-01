@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { disposeMeshRoots } from '../core/dispose-meshes.js';
 import { HERO } from '../config/hero.js';
 import { LOW_POWER } from '../core/device.js';
-import { sculpt, HEAD } from './body-shape.js';
+import { sculpt, sculpted, sculptSteps, HEAD } from './body-shape.js';
 
 // Which cloth, skin or paint covers each point, decided in the shader from the point's place on the resting body, so every edge is crisp.
 // The face moves in the vertex shader: uFace = blink, jaw, smile, brow (each about -1..1).
@@ -81,13 +81,22 @@ const KIT_LOOK = {
 import { Motion, moveFor, POSE } from './motion.js';
 export const HAIR_STYLES = ['hair', 'crop', 'long', 'spiky'];
 const GEO = new Map(); // one copy of each sculpted part, shared by every hero shown
-function partGeometry(name, left = false) {
-  const key = name + (left ? '-' : ''); if (GEO.has(key)) return GEO.get(key);
-  let s = sculpt(name, LOW_POWER ? 0.72 : 1); if (left) { const f = (a) => a.map((v, i) => (i % 3 ? v : -v)), idx = s.idx.slice(); for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } s = { pos: f(s.pos), nor: f(s.nor), idx }; } // the left limb is the right one in a mirror
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(s.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.nor, 3)); g.setIndex(new THREE.BufferAttribute(s.idx, 1));
+const FINE = LOW_POWER ? 0.72 : 1, ROUGH = 0.4, rough = []; // the body is there at once in a rough cut; refineBody() carves each part properly between frames
+function dressPart(g, name, left, s) {
+  if (left) { const f = (a) => a.map((v, i) => (i % 3 ? v : -v)), idx = s.idx.slice(); for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } s = { pos: f(s.pos), nor: f(s.nor), idx }; } // the left limb is the right one in a mirror
+  g.setAttribute('position', new THREE.BufferAttribute(s.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.nor, 3)); g.setIndex(new THREE.BufferAttribute(s.idx, 1));
   const joint = { arm: [-0.32, 0.055], leg: [-0.42, 0.07] }[name]; // the elbow and the knee bend softly
   if (joint) { const n = s.pos.length / 3, si = new Uint8Array(n * 4), sw = new Float32Array(n * 4); for (let i = 0; i < n; i++) { const t = Math.max(0, Math.min(1, (joint[0] + joint[1] - s.pos[i * 3 + 1]) / (joint[1] * 2))), w = t * t * (3 - 2 * t); si[i * 4 + 1] = 1; sw[i * 4] = 1 - w; sw[i * 4 + 1] = w; } g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); }
-  GEO.set(key, g); return g;
+}
+function partGeometry(name, left = false) {
+  const key = name + (left ? '-' : ''); if (GEO.has(key)) return GEO.get(key); const g = new THREE.BufferGeometry(), now = sculpted(name, FINE); dressPart(g, name, left, sculpt(name, now ? FINE : ROUGH)); if (!now) rough.push([g, name, left]); GEO.set(key, g); return g;
+}
+let carving = null;
+/** Carve for a few milliseconds; call once a frame. Returns whether anything is left to do. */
+export function refineBody(ms = 2) {
+  if (!rough.length) return false; const end = performance.now() + ms, name = rough[0][1];
+  if (!sculpted(name, FINE)) { carving ??= sculptSteps(name, FINE); let r; do { r = carving.next(); if (performance.now() > end && !r.done) return true; } while (!r.done); carving = null; }
+  for (let i = rough.length - 1; i >= 0; i--) if (rough[i][1] === name) { const [g, n, left] = rough.splice(i, 1)[0]; g.dispose(); g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight'); dressPart(g, n, left, sculpt(name, FINE)); g.boundingSphere = g.boundingBox = null; } return rough.length > 0;
 }
 
 /** A smooth sheet over a coarse net of ROWS x COLS points: curved between them, with soft gathers that start at the shoulders and open toward the hem. */

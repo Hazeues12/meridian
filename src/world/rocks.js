@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { until as till } from '../core/allowance.js';
 import { inflate } from '../data/pack.js';
-import { ROCK_INDEX, ROCK_DATA } from '../data/rock-shapes.js';
+import { lateData } from '../core/late.js';
 import { ROCKS, rockAt, ARCHES } from '../data/geology.js';
 import { PlantGrid, spot } from './plant-grid.js';
 import { CURV } from './terrain.js';
@@ -25,9 +25,9 @@ export class Rocks {
     this.g = g; this.low = low; this.root = new THREE.Group(); this.root.name = 'Rocks'; g.scene.add(this.root); this.stats = { rocks: 0 }; this.gone = new Set(); this.near = []; this.O = new THREE.Object3D(); this.c = new THREE.Color(); this.job = null; this.step = 9;
     // [from, to, spots per side, smallest and largest in metres, crags?]
     this.rings = light ? [[0, 80, 1, 0.5, 2.2, 0], [0, 420, 5, 4, 9, 1]] : low ? [[0, 110, 1, 0.45, 2.4, 0], [0, 560, 3, 3.5, 10, 1], [380, 2200, 16, 16, 38, 1]] : [[0, 170, 1, 0.4, 2.6, 0], [0, 900, 3, 3.5, 11, 1], [600, 4200, 14, 18, 46, 1]]; this.cap = light ? 260 : low ? 700 : 2200;
-    this.ready = false; Promise.resolve().then(async () => { const raw = await inflate(Uint8Array.from(atob(ROCK_DATA), (q) => q.charCodeAt(0))); this._make(raw.buffer ? raw : new Uint8Array(raw)); }).catch((e) => { this.failed = String(e?.message ?? e); });
+    this.ready = false; Promise.resolve().then(async () => { const D = await lateData('rocks'), raw = await inflate(Uint8Array.from(atob(D.ROCK_DATA), (q) => q.charCodeAt(0))); this._make(raw.buffer ? raw : new Uint8Array(raw), D.ROCK_INDEX); }).catch((e) => { this.failed = String(e?.message ?? e); });
   }
-  _make(raw) {
+  _make(raw, ROCK_INDEX) {
     const buf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength), material = this._material(); this.sets = new Map();
     for (const [id, levels] of Object.entries(ROCK_INDEX)) this.sets.set(id, levels.map(([p, v, t, n, a], k) => {
       const g = new THREE.BufferGeometry(), P = new Int16Array(buf, p, v * 3), f = new Float32Array(v * 3); for (let i = 0; i < f.length; i++) f[i] = P[i] / 32000; g.setAttribute('position', new THREE.BufferAttribute(f, 3)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, t, n).slice(), 1)); g.setAttribute('aShade', new THREE.BufferAttribute(new Uint8Array(buf, a, v).slice(), 1, true)); g.computeVertexNormals(); g.computeBoundingBox();

@@ -45,15 +45,17 @@ export class Citizens {
    * Fill the town. homes: [{x, z, key, floors, area}] nearest first; jobs: [{x, z, cat, name}].
    * density: residents per km² here (census), used to decide how full each home is.
    */
-  settle(homes, jobs, country, density = 4000, transit = []) {
+  settle(...a) { for (const _ of this.settleSteps(...a)); }
+  *settleSteps(homes, jobs, country, density = 4000, transit = []) {
+    const people = [], bySeed = new Map(); // those who live here now carry on until the new ones are known
     this.day ??= 0; const far = transit.length ? Math.min(0.55, 0.06 + density / 24000) : 0; // the bigger the town, the more people ride to work
-    for (const b of homes) b.folk = null; this.homes = homes; this.jobs = jobs; this.country = country; const E = this.econ = economyOf(country); this.people = []; this.bySeed.clear();
+    for (const b of homes) b.folk = null; const E = economyOf(country);
     const floor = homes.reduce((s, b) => s + b.area * b.floors, 0) || 1, land = homes.length ? Math.PI * Math.max(200, Math.hypot(homes.at(-1).x - homes[0].x, homes.at(-1).z - homes[0].z)) ** 2 / 1e6 : 1;
     const perM2 = Math.min(0.035, Math.max(0.002, (density * land) / floor)); // people per square metre of floor
     const schools = jobs.filter((j) => j.cat === 'school'), work = jobs.filter((j) => j.cat !== 'worship');
-    for (const b of homes) {
+    let step = 0; for (const b of homes) { if (++step % 12 === 0) yield;
       const s0 = seedOf(b.key), want = b.area * b.floors * perM2, n = Math.max(1, Math.min(40, Math.floor(want + H(s0))));
-      for (let k = 0; k < n && this.people.length < this.max; k++) {
+      for (let k = 0; k < n && people.length < this.max; k++) {
         const s = (s0 + k * 7919) >>> 0, r = H(s) * 100, age = r < E.kids ? 4 + H(s + 1) * 12 : r > 100 - E.old ? 65 + H(s + 1) * 24 : 17 + H(s + 1) * 48;
         const p = { s, home: b, age: Math.floor(age), type: 'worker', job: null, from: 0, to: 0, st: 'home' };
         if (age < 16) { p.type = 'child'; p.job = schools.length ? nearestOf(schools, b, s) : null; p.from = 8 + H(s + 2) * 0.5; p.to = 14.5 + H(s + 3) * 1.5; }
@@ -61,12 +63,12 @@ export class Citizens {
         else if (H(s + 4) * 100 < E.jobless * 1.6 || !work.length) p.type = 'jobless';
         else { p.job = nearestOf(work, b, s); const [o, c] = CATS[p.job.cat].hours, len = Math.min(8.5, c - o), late = Math.max(0, c - o - len); p.from = (o + late * H(s + 5)) % 24; p.to = p.from + len; if (H(s + 30) < far) p.via = nearestOf(transit, b, s + 60); }
         p.shopAt = 9.5 + H(s + 6) * 11; p.shop = jobs.length ? jobs[Math.floor(H(s + 7) * jobs.length)] : null;
-        if (this.bySeed.has(s)) continue; // one identity even if two generated homes hash alike
-        p.n = this.people.length; p.of = b; this.people.push(p); this.bySeed.set(s, p); (b.folk ??= []).push(p);
+        if (bySeed.has(s)) continue; // one identity even if two generated homes hash alike
+        p.n = people.length; p.of = b; people.push(p); bySeed.set(s, p); (b.folk ??= []).push(p);
       }
-      if (this.people.length >= this.max) break;
+      if (people.length >= this.max) break;
     }
-    this.cursor = 0; this.sweep(this.hour ?? 12, true);
+    Object.assign(this, { homes, jobs, country, econ: E, people, bySeed }); this.cursor = 0; this.sweep(this.hour ?? 12, true);
   }
 
   /** Where someone is at an hour: { st: home|work|school|out, to: destination while out, why }. Walking pace sets how long a trip takes. */

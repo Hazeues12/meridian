@@ -84,7 +84,7 @@ export class Signs {
     const steel = new THREE.MeshLambertMaterial({ color: 0x3d4347 }); this.posts = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), steel, 220); this.posts.name = 'Billboard posts'; this.posts.count = 0; this.posts.frustumCulled = false; this.root.add(this.posts);
     this.o = new THREE.Object3D(); this.stats = { signs: 0, ads: 0, shops: 0 };
   }
-  reset() { this.cache.clear(); this.signs.reset(); this.hot = null; this.ads.reset(); this.tickers.reset(); this.last = null; }
+  reset() { this.cache.clear(); this.signs.reset(); this.hot = null; this.ads.reset(); this.tickers.reset(); this.last = null; this.job = null; this.laid = false; }
 
   _tile(rec) { let c = this.cache.get(rec.key); if (!c || c.tile !== rec.tile) { c = { tile: rec.tile, shops: unpackShops(rec.tile.shops), slots: new Map(), done: new Set() }; this.cache.set(rec.key, c); } return c; }
   /** Real shops within r metres (each once), nearest first. */
@@ -112,15 +112,21 @@ export class Signs {
     for (const [, s] of this.near(stream, cx, cz, r)) if (B._pip(i, s.x, s.z) || s.at?.i === i) out.push([Math.hypot(s.x - x, s.z - z), s]); return out.sort((a, b) => a[0] - b[0]).map((q) => q[1]); }
 
   update(dt, cam, { stream, B, hour, region, above, hidden, traffic, ground, news, frame, city }) {
-    for (const b of [this.ads, this.signs, this.tickers]) b.uniforms.uT.value = (b.uniforms.uT.value + dt) % 5040; if (news) this.news = news; const on = !hidden && above < 420; this.root.visible = on; if (!on) { this.last = null; return; }
+    for (const b of [this.ads, this.signs, this.tickers]) b.uniforms.uT.value = (b.uniforms.uT.value + dt) % 5040; if (news) this.news = news; const on = !hidden && above < 420; this.root.visible = on; if (!on) { this.last = null; this.job = null; return; }
     if ((this.frame = (this.frame || 0) + 1) % 2) this.signs.paint(this.low ? 1 : 3); else if (this.frame % 8 === 0) { this.ads.paint(1); this.tickers.paint(1); }
     if (this.todo?.length) { const end = till(1.2); while (this.todo.length && performance.now() < end) { const [s, rec] = this.todo.shift(); if (rec.tile && rec.blk) this._place(s, this._tile(rec), B, this.asia); } }
+    if (this.job) { const end = till(1.5); do { if (this.job.next().done) { this.job = null; break; } } while (performance.now() < end); return; }
     this.t -= dt; if (this.t > 0 && this.last && Math.hypot(cam.x - this.last.x, cam.z - this.last.z) < 14) return; this.t = 0.5; this.last = { x: cam.x, z: cam.z };
+    const job = this._lay({ x: cam.x, y: cam.y, z: cam.z }, { stream, B, hour, region, above, traffic, ground, frame, city }); if (this.laid) this.job = job; else { while (!job.next().done); this.laid = true; }
+  }
+  /** Hang every sign again around one spot. A busy street has thousands: a few at a time, and the old ones stay up until the last is done. */
+  *_lay(cam, { stream, B, hour, region, above, traffic, ground, frame, city }) {
+    let step = 0;
     for (const k of this.cache.keys()) if (!stream.recs.has(k)) this.cache.delete(k);
-    const rendered=i=>!city||city.renderedBuilding(i); const near = this.near(stream, cam.x, cam.z, this.R), asia = [392, 156, 158, 344, 410, 446].includes(region); this.stats.shops = near.length;
-    this.asia = asia; this.todo = []; for (const [, s, rec] of near) if (s.at === undefined || (s.at && s.gen !== rec.blk?.start)) { s.gen = rec.blk?.start; this.todo.push([s, rec]); }
+    const rendered=i=>!city||city.renderedBuilding(i); for (const rec of stream.near(cam.x, cam.z, this.R)) { this._tile(rec); yield; } const near = this.near(stream, cam.x, cam.z, this.R), asia = [392, 156, 158, 344, 410, 446].includes(region); this.stats.shops = near.length;
+    this.asia = asia; this.todo = []; yield; for (const [, s, rec] of near) if (s.at === undefined || (s.at && s.gen !== rec.blk?.start)) { s.gen = rec.blk?.start; this.todo.push([s, rec]); }
     this.signs.begin(); this.np=0; const O = this.o; let ads = []; const roofs=new Set();
-    for (const [d, s] of near) {
+    for (const [d, s] of near) { if (++step % 8 === 0) yield;
       const a = s.at; if (!a || !B.alive[a.i] || !B.valid[a.i] || !rendered(a.i)) continue; const lit = isOpen(s.cat, hour) || seedOf(s.name) % 3 === 0 ? 1 : 0.12;
       const treatment=signTreatment(s.name,s.cat), mode=treatment==='neon'?2:treatment==='channel'?3:0;
       const l = this.signs.layer(s.name + '|' + s.cat, paintSign(s.name, s.cat, false,treatment));
@@ -147,13 +153,13 @@ export class Signs {
       }
       if (a.len > 6 && d < this.R) ads.push([a, s]);
     }
-    this.signs.end(); this.stats.signs = this.signs.n;
+    this.signs.end(); this.stats.signs = this.signs.n; yield;
     const spot = frame && HOT.find((h) => { const q = frame.toLocal(h[0], h[1]); return Math.hypot(q.x - cam.x, q.z - cam.z) < h[2] + this.R; });
-    if (spot) { const q = frame.toLocal(spot[0], spot[1]); if (!this.hot || this.hot.spot !== spot || this.hot.frame !== frame || this.hot.n !== stream.stats.buildings || Math.hypot(this.hot.x - cam.x, this.hot.z - cam.z) > 70) this.hot = { spot, frame, n: stream.stats.buildings, x: cam.x, z: cam.z, faces: this._faces(B, cam, q, spot[2]) }; ads = [...this.hot.faces.filter((f) => B.alive[f.i] && B.valid[f.i] && rendered(f.i)).map((f) => [f, { name: HOUSE[f.i%HOUSE.length][1].name, k: f.e, cat: HOUSE[f.i%HOUSE.length][1].cat, crowd: 60, of: near.length >> 4 }]), ...ads]; } else this.hot = null;
+    if (spot) { const q = frame.toLocal(spot[0], spot[1]); if (!this.hot || this.hot.spot !== spot || this.hot.frame !== frame || this.hot.n !== stream.stats.buildings || Math.hypot(this.hot.x - cam.x, this.hot.z - cam.z) > 70) this.hot = { spot, frame, n: stream.stats.buildings, x: cam.x, z: cam.z, faces: yield* this._faces(B, cam, q, spot[2]) }; ads = [...this.hot.faces.filter((f) => B.alive[f.i] && B.valid[f.i] && rendered(f.i)).map((f) => [f, { name: HOUSE[f.i%HOUSE.length][1].name, k: f.e, cat: HOUSE[f.i%HOUSE.length][1].cat, crowd: 60, of: near.length >> 4 }]), ...ads]; } else this.hot = null;
     // advertising only where shops really crowd together
     this.ads.begin(); this.tickers.begin(); const lines = this._lines(hour); const seen = new Set(), brands = near.filter(([, s]) => !PUBLIC.has(s.cat)).slice(0, 60);
     const rid = this.region?.() ?? 0, bright = rid === 392 || rid === 410 || rid === 156 || rid === 158 || rid === 344 || rid === 702; // where shopping streets really are walled with screens
-    for (const [a, s] of ads) {
+    for (const [a, s] of ads) { if (++step % 8 === 0) yield;
       if (this.ads.n >= this.ads.cap) break; if (s.crowd === undefined || s.of !== near.length >> 4) { s.of = near.length >> 4; let n = 0; for (const [, q] of near) if (Math.abs(q.x - s.x) < 60 && Math.abs(q.z - s.z) < 60) n++; s.crowd = n; } const crowd = s.crowd; if (crowd < 13) continue; if (!spot && !bright && seedOf(a.i + '|' + Math.round(a.x)) % 9) continue; const F = B.fronts.get(a.i); if (F && !spot && (F.kind <= 2 || F.kind === 5 || seedOf(Math.round(a.x) + ',' + Math.round(a.z)) % 5)) continue; // outside the screen districts New York's homes and schools carry no billboards
       const roof = a.room > 5 && a.room < 34 && seedOf(s.name + s.k) % 3 === 0; if (roof && !seen.has('r' + a.i)) { // a board on the roof edge, on legs
         seen.add('r' + a.i); const w = Math.min(a.len * 0.9, 11), h = w / 2, m = this._pair(brands, seedOf(s.name), s); if (m) { O.position.set(a.x - a.nx * 0.9, B.top[a.i] + 1.3 + h / 2, a.z - a.nz * 0.9); O.rotation.set(0, Math.atan2(a.nx, a.nz), 0); O.scale.set(w, h, 0.4); O.updateMatrix(); this.ads.add(O.matrix, m[0], 0, 1, m[1]); for (const e of [-0.4, 0.4]) this._post(a.x - a.nx * 1.1 - a.nz * w * e, B.top[a.i] - 0.2, a.z - a.nz * 1.1 + a.nx * w * e, 1.6 + h * 0.5, 0.16); } }
@@ -168,13 +174,13 @@ export class Signs {
     this.posts.count = this.np; this.posts.instanceMatrix.needsUpdate = true; this.tickers.end(); this.stats.tickers = this.tickers.n; this.ads.end(); this.stats.ads = this.ads.n;
   }
   /** Every broad wall that looks onto open street around (cam) inside a screen district, nearest first. */
-  _faces(B, cam, q, r) {
-    const out = []; B.queryRadius(cam.x, cam.z, this.R, (i) => {
-      const room = B.top[i] - B.base[i]; if (!B.valid[i] || !B.alive[i] || room < 15) return; const o = B.vo[i], n = B.vn[i];
+  *_faces(B, cam, q, r) {
+    const out = [], all = []; B.queryRadius(cam.x, cam.z, this.R, (i) => { all.push(i); }); for (const i of all) { yield;
+      const room = B.top[i] - B.base[i]; if (!B.valid[i] || !B.alive[i] || room < 15) continue; const o = B.vo[i], n = B.vn[i];
       for (let e = 0; e < n; e++) { const a = 2 * (o + e), b = 2 * (o + ((e + 1) % n)), ax = B.xz[a], az = B.xz[a + 1], dx = B.xz[b] - ax, dz = B.xz[b + 1] - az, len = Math.hypot(dx, dz); if (len < 9) continue; const mx = ax + dx / 2, mz = az + dz / 2; if (Math.hypot(mx - q.x, mz - q.z) > r) continue;
         let nx = -dz / len, nz = dx / len; if (B._pip(i, mx + nx * 0.4, mz + nz * 0.4)) { nx = -nx; nz = -nz; } if ([1.5, 5, 9].some((d) => B.containsAt(mx + nx * d, B.base[i] + 12, mz + nz * d) >= 0)) continue;
         out.push({ i, e, x: mx, z: mz, nx, nz, len, room, ax, az, ux: dx / len, uz: dz / len, d: Math.hypot(mx - cam.x, mz - cam.z) }); }
-    }); return out.sort((a, b) => a.d - b.d).slice(0, 90);
+    } return out.sort((a, b) => a.d - b.d).slice(0, 90);
   }
   /** Two adverts for one screen to play in turn. */
   _pair(brands, seed, fallback) {

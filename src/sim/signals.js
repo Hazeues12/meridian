@@ -1,5 +1,6 @@
 // Traffic lights. Where the real signals are mapped (data/street-data.js) those junctions get them; in other built-up places the game
 // puts them where two busy streets cross. Cars stop at red, people wait at the kerb. Pure simulation: world/signal-view.js draws it.
+import { until as till } from '../core/allowance.js';
 const CYCLE = [24, 3, 2, 19, 3, 2], TOTAL = CYCLE.reduce((a, b) => a + b, 0); // main green, amber, all red, side green, amber, all red
 const HALF = { 1: 7, 2: 5.5, 3: 4.5, 4: 3.6, 5: 3, 7: 1.8 };
 const CELL = 64, R = 460;
@@ -14,20 +15,22 @@ export function phase(t) {
 export class Signals {
   /** real(x, z, r): mapped signal points; urban(x, z): is this built-up? */
   constructor({ real = () => [], urban = () => true } = {}) { this.real = real; this.urban = urban; this.t = 0; this.list = []; this.grid = new Map(); this.at = null; this.version = 0; }
-  reset() { this.list = []; this.grid.clear(); this.at = null; this.version++; }
+  reset() { this.job = null; this.list = []; this.grid.clear(); this.at = null; this.version++; }
   colours(j) { return phase(this.t + j.offset); }
   /** Which of the two streets a heading belongs to: 0 = main, 1 = side. */
   group(j, hx, hz) { return Math.abs(hx * j.ax + hz * j.az) > 0.7071 ? 0 : 1; }
 
   update(dt, T, hero, stamp = 0) {
     this.t += dt;
-    const a = this.at; if (a && a.T === T && a.stamp === stamp && Math.hypot(hero.x - a.x, hero.z - a.z) < 150) return;
-    this.at = { T, stamp, x: hero.x, z: hero.z }; this._build(T, hero);
+    if (this.job) this._work(); const a = this.at; if (a && a.T === T && a.stamp === stamp && Math.hypot(hero.x - a.x, hero.z - a.z) < 150) return;
+    this.at = { T, stamp, x: hero.x, z: hero.z }; this.job = this._build(T, { x: hero.x, z: hero.z }); if (!this.list.length) while (!this.job.next().done); this._work();
   }
+  /** The lights that stand keep working until the new set is known. */
+  _work() { if (!this.job) return; const end = till(1); do { if (this.job.next().done) { this.job = null; break; } } while (performance.now() < end); }
 
-  _build(T, hero) {
+  *_build(T, hero) {
     const { rv, cls, ends, grid, segPoly } = T, nodes = new Map(), g0 = 128;
-    for (let gx = Math.floor((hero.x - R) / g0); gx <= Math.floor((hero.x + R) / g0); gx++) for (let gz = Math.floor((hero.z - R) / g0); gz <= Math.floor((hero.z + R) / g0); gz++) for (const v of grid.get(gx * 65537 + gz) || []) for (const q of [v, v + 1]) {
+    for (let gx = Math.floor((hero.x - R) / g0); gx <= Math.floor((hero.x + R) / g0); gx++) { yield; for (let gz = Math.floor((hero.z - R) / g0); gz <= Math.floor((hero.z + R) / g0); gz++) for (const v of grid.get(gx * 65537 + gz) || []) for (const q of [v, v + 1]) {
       const x = rv[2 * q], z = rv[2 * q + 1], key = T._key(x, z); if (nodes.has(key)) continue; nodes.set(key, null);
       const arms = []; for (const o of ends.get(key) || []) {
         const c = cls[o.p]; if (c > 5 || c < 1) continue; if (T.layer?.[o.p] || (T.lifted ? T.lifted(o.p, o.point ?? o.v) : T.flags?.[o.p]) || T.drive?.[o.p] === 0) continue; // bridges and tunnels cross without meeting
@@ -38,21 +41,23 @@ export class Signals {
         arms.push({ x: dx / L, z: dz / L, c, half: HALF[c] ?? 3, paintHalf:half, lanes, inbound: !way || way !== o.dir, ox:rv[2*s], oz:rv[2*s+1], length:L, walkable:!!T.foot?.[o.p] && form!==3 && (T.surface?.[o.p]??0)!==2, oneway:!!way });
       }
       if (arms.length >= 3) nodes.set(key, { x, z, arms });
-    }
+    } }
+    let step = 0;
     // one signal per crossing: a divided road has two or four nodes a few metres apart
     const all = [...nodes.values()].filter(Boolean), used = new Set(), J = [];
-    for (const n of all) { if (used.has(n)) continue; const grp = all.filter((m) => !used.has(m) && Math.hypot(m.x - n.x, m.z - n.z) < 26); for (const m of grp) used.add(m);
+    for (const n of all) { if (used.has(n)) continue; if (++step % 12 === 0) yield; const grp = all.filter((m) => !used.has(m) && Math.hypot(m.x - n.x, m.z - n.z) < 26); for (const m of grp) used.add(m);
       const arms = []; for (const m of grp) for (const q of m.arms) if (!arms.some((p) => p.x * q.x + p.z * q.z > 0.9)) arms.push(q);
       if (arms.length >= 3) J.push({ x: grp.reduce((s, m) => s + m.x, 0) / grp.length, z: grp.reduce((s, m) => s + m.z, 0) / grp.length, arms, spread: Math.max(...grp.map((m) => Math.hypot(m.x - n.x, m.z - n.z))) }); }
-    const pts = this.real(hero.x, hero.z, R + 40), mapped = pts.length > 0; this.mapped = mapped;
-    this.list = J.filter((j) => {
-      if (mapped) return pts.some((p) => Math.hypot(p[0] - j.x, p[1] - j.z) < 27 + j.spread * 0.5);
-      const busy = j.arms.filter((a) => a.c <= 3 && a.c > 1).length, mid = j.arms.filter((a) => a.c <= 4 && a.c > 1).length;
-      return busy >= 2 && mid >= 3 && this.urban(j.x, j.z);
-    }).map((j) => {
+    yield; const pts = this.real(hero.x, hero.z, R + 40), mapped = pts.length > 0; this.mapped = mapped;
+    yield; const at = new Map(), cellOf = (x, z) => Math.floor(x / 64) * 65537 + Math.floor(z / 64), list = []; for (const p of pts) { const k = cellOf(p[0], p[1]); (at.get(k) ?? at.set(k, []).get(k)).push(p); }
+    const marked = (x, z, r) => { const c = Math.ceil(r / 64); for (let i = -c; i <= c; i++) for (let k = -c; k <= c; k++) for (const p of at.get(cellOf(x + i * 64, z + k * 64)) ?? []) if (Math.hypot(p[0] - x, p[1] - z) < r) return true; return false; };
+    for (const j of J) { if (++step % 4 === 0) yield;
+      if (mapped) { if (!marked(j.x, j.z, 27 + j.spread * 0.5)) continue; }
+      else { const busy = j.arms.filter((a) => a.c <= 3 && a.c > 1).length, mid = j.arms.filter((a) => a.c <= 4 && a.c > 1).length; if (!(busy >= 2 && mid >= 3 && this.urban(j.x, j.z))) continue; }
       const main = j.arms.reduce((b, a) => (a.c < b.c ? a : b)), wide = Math.max(...j.arms.map((a) => a.half));
-      return { x: j.x, z: j.z, arms: j.arms, ax: main.x, az: main.z, r: wide + 3 + j.spread * 0.5, offset: h2(Math.round(j.x / 9), Math.round(j.z / 9)) * TOTAL };
-    });
+      list.push({ x: j.x, z: j.z, arms: j.arms, ax: main.x, az: main.z, r: wide + 3 + j.spread * 0.5, offset: h2(Math.round(j.x / 9), Math.round(j.z / 9)) * TOTAL });
+    }
+    this.list = list;
     this.grid.clear(); for (const j of this.list) { const k = Math.floor(j.x / CELL) * 65537 + Math.floor(j.z / CELL); (this.grid.get(k) || this.grid.set(k, []).get(k)).push(j); }
     this.version++;
   }

@@ -1,6 +1,7 @@
 // Statues on their real mapped spots, hydrants at theirs, and the tower, dome, minaret or tiered roof that tells you what a place of worship is.
 // The shapes are our own simple models, not copies of the real artworks or buildings.
-import * as THREE from 'three'; import { propShape, propMaterial } from './prop-kit.js';
+import * as THREE from 'three';
+import { until as till } from '../core/allowance.js'; import { propShape, propMaterial } from './prop-kit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { seedOf } from '../data/businesses.js';
 const paint = (g, hex) => { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
@@ -34,18 +35,22 @@ export class CivicView {
   }
   reset() { this.last = null; }
   update(dt, cam, { street, stream, signs, B, ground, above, hidden, country }) {
-    this.root.visible = !hidden && above < 900; if (!this.root.visible) { this.last = null; return; }
-    this.t -= dt; if (this.t > 0 && this.last && Math.hypot(cam.x - this.last.x, cam.z - this.last.z) < 30) return; this.t = 1.1; this.last = { x: cam.x, z: cam.z }; if (!this.sets) this._init();
-    const O = this.o, all = [...this.sets.statue, this.sets.hydrant, this.sets.lid, ...Object.values(this.faith)]; for (const m of all) m.count = 0;
-    const put = (m, x, y, z, yaw, s) => { if (m.count >= m.instanceMatrix.count) return; O.position.set(x, y, z); O.rotation.set(0, yaw, 0); O.scale.setScalar(s); O.updateMatrix(); m.setMatrixAt(m.count++, O.matrix); };
+    this.root.visible = !hidden && above < 900; if (!this.root.visible) { this.last = null; this.job = null; return; }
+    if (this.job) { const end = till(1); do { if (this.job.next().done) { this.job = null; break; } } while (performance.now() < end); return; } this.t -= dt; if (this.t > 0 && this.last && Math.hypot(cam.x - this.last.x, cam.z - this.last.z) < 30) return; this.t = 1.1; this.last = { x: cam.x, z: cam.z }; if (!this.sets) this._init();
+    this.job = this._lay({ x: cam.x, z: cam.z }, { street, stream, signs, B, ground, country });
+  }
+  /** Statues, hydrants and steeples around one spot, a few at a time. */
+  *_lay(cam, { street, stream, signs, B, ground, country }) {
+    const O = this.o, all = [...this.sets.statue, this.sets.hydrant, this.sets.lid, ...Object.values(this.faith)]; const N = new Map(all.map((m) => [m, 0]));
+    const put = (m, x, y, z, yaw, s) => { const n = N.get(m); if (n >= m.instanceMatrix.count) return; N.set(m, n + 1); O.position.set(x, y, z); O.rotation.set(0, yaw, 0); O.scale.setScalar(s); O.updateMatrix(); m.setMatrixAt(n, O.matrix); };
     const R = this.low ? 200 : 380, pts = street.near('statues', cam.x, cam.z, R); if (!pts.length) for (const rec of stream.near(cam.x, cam.z, R)) for (const p of rec.tile.statues || []) if (Math.hypot(p[0] - cam.x, p[1] - cam.z) < R) pts.push(p);
-    for (const [x, z] of pts) { const y = ground(x, z), s = seedOf(Math.round(x * 2) + ',' + Math.round(z * 2)); if (B.containsAt(x, y + 1, z) >= 0) continue; put(this.sets.statue[s % 7 === 0 ? 3 : s % 3], x, y, z, (s % 628) / 100, 1); }
-    const lid = hydrantKind(country) === 'lid'; for (const [x, z] of street.near('hydrants', cam.x, cam.z, this.low ? 80 : 150)) { const y = ground(x, z); if (B.containsAt(x, y + 0.5, z) < 0) put(lid ? this.sets.lid : this.sets.hydrant, x, y, z, x % 6, 1); }
+    for (const [x, z] of pts) { yield; const y = ground(x, z), s = seedOf(Math.round(x * 2) + ',' + Math.round(z * 2)); if (B.containsAt(x, y + 1, z) >= 0) continue; put(this.sets.statue[s % 7 === 0 ? 3 : s % 3], x, y, z, (s % 628) / 100, 1); }
+    const lid = hydrantKind(country) === 'lid'; for (const [x, z] of street.near('hydrants', cam.x, cam.z, this.low ? 80 : 150)) { yield; const y = ground(x, z); if (B.containsAt(x, y + 0.5, z) < 0) put(lid ? this.sets.lid : this.sets.hydrant, x, y, z, x % 6, 1); }
     const done = new Set(); for (const [, s] of signs.near(stream, cam.x, cam.z, this.low ? 450 : 900)) {
-      if (s.cat !== 'worship' || !TYPE[s.faith]) continue; let i = -1, bd = 1e9; B.queryRadius(s.x, s.z, 16, (q) => { if (!B.alive[q] || !B.valid[q]) return; const k = 4 * q, d = B._pip(q, s.x, s.z) ? 0 : Math.hypot((B.bb[k] + B.bb[k + 2]) / 2 - s.x, (B.bb[k + 1] + B.bb[k + 3]) / 2 - s.z); if (d < bd) { bd = d; i = q; } });
+      if (s.cat !== 'worship' || !TYPE[s.faith]) continue; yield; let i = -1, bd = 1e9; B.queryRadius(s.x, s.z, 16, (q) => { if (!B.alive[q] || !B.valid[q]) return; const k = 4 * q, d = B._pip(q, s.x, s.z) ? 0 : Math.hypot((B.bb[k] + B.bb[k + 2]) / 2 - s.x, (B.bb[k + 1] + B.bb[k + 3]) / 2 - s.z); if (d < bd) { bd = d; i = q; } });
       if (i < 0 || done.has(i)) continue; done.add(i); const k = 4 * i, w = B.bb[k + 2] - B.bb[k], d = B.bb[k + 3] - B.bb[k + 1], size = Math.min(w, d), h = B.top[i] - B.base[i]; if (size < 7 || h > 26 || w * d > 9000) continue; // tall ones already have their tower in the map
       const sc = Math.min(1.25, Math.max(0.42, size / 20)), cx = (B.bb[k] + B.bb[k + 2]) / 2, cz = (B.bb[k + 1] + B.bb[k + 3]) / 2, long = w > d, off = s.faith === 'christian' ? Math.max(0, (long ? w : d) / 2 - 3 * sc) * 0.8 : 0, px = cx + (long ? off : 0), pz = cz + (long ? 0 : off), ok = B._pip(i, px, pz); put(this.faith[TYPE[s.faith]], ok ? px : s.x, B.top[i], ok ? pz : s.z, 0, sc);
     }
-    for (const m of all) m.instanceMatrix.needsUpdate = true; this.stats = { statues: this.sets.statue.reduce((n, m) => n + m.count, 0), towers: Object.values(this.faith).reduce((n, m) => n + m.count, 0), hydrants: this.sets.hydrant.count };
+    for (const m of all) { m.count = N.get(m); m.instanceMatrix.needsUpdate = true; } this.stats = { statues: this.sets.statue.reduce((n, m) => n + m.count, 0), towers: Object.values(this.faith).reduce((n, m) => n + m.count, 0), hydrants: this.sets.hydrant.count };
   }
 }

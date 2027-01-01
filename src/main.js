@@ -104,7 +104,7 @@ import { BuildingIndex } from './sim/buildings.js';
 import { haversine } from './core/geo.js';
 import { InputMap } from './core/input.js';
 import { makeFlightState, stepFlight, TIERS } from './hero/flight.js';
-import { Avatar } from './hero/avatar.js';
+import { Avatar, refineBody } from './hero/avatar.js';
 import { ChaseCamera } from './hero/chasecam.js';
 import { Cine } from './hero/cine.js';
 import { Flags } from './world/cloth.js';
@@ -898,7 +898,7 @@ export class Game {
       }
     }
     fs.wetColumn=fs.depth>.06?diveWater:null;
-    fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); // the cape feels the real wind
+    fs.wind = [this.weather.wind.x, this.weather.wind.z]; this.avatar.update(dt, fs); refineBody(2); // the cape feels the real wind
     const aerialHeight=fs.y-this.env.groundAt(fs.x,fs.z);
     this.ascentLoad=ascentLoad(this.ascentLoad,aerialHeight,fs.vy||0,this.stream.inflight>0||this.terrain.queue.length>8||this.city.stats.cells<this.city.recs.size);
     this.city.tooHigh=aerialHeight>(this.city.tooHigh?13000:17000);this.stream.ascentLoad=this.city.ascentLoad=this.terrain.ascentLoad=this.farCity.ascentLoad=this.ascentLoad;

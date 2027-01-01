@@ -60,14 +60,15 @@ export function arrowRects(j,a,region){
     for(const piece of arrowShape(t))out.push(piece.map(([f,r])=>{const u=u0+3.6-f,v=lat+r;return [a.ox+a.x*u+a.z*v,a.oz+a.z*u-a.x*v];}));});
   return out;
 }
-export function crossingMesh(junctions, region, ground, step, cap, ready=()=>true, scrambles=[]) {
+export function crossingMesh(...a) { const it=crossingSteps(...a);for(;;){const r=it.next();if(r.done)return r.value;} }
+export function* crossingSteps(junctions, region, ground, step, cap, ready=()=>true, scrambles=[]) {
   const pos=[];let count=0;
   for(const [x,z,r,yaw] of scrambles)for(const k of [0,1]){
     const t=yaw+Math.PI/4+k*Math.PI/2,e=[Math.cos(t)*r*1.28,Math.sin(t)*r*1.28],rects=diagonalRects([x-e[0],z-e[1]],[x+e[0],z+e[1]]);
     if(!rects.every(q=>q.every(([a,b])=>ready(a,b))))continue;
     for(const q of rects)surfaceTriangles(q,step,(...pts)=>{for(const [a,b] of pts)pos.push(a,ground(a,b)+roadLift(1)+.026,b);});count++;
   }
-  for(const j of junctions) for(const a of j.arms) {
+  for(const j of junctions) for(const a of j.arms) { yield;
     if(count>=cap) return {pos:new Float32Array(pos),count};
     const rects=crossingRects(j,a,region);if(!rects.length || !rects.every(r=>r.every(([x,z])=>ready(x,z))))continue;
     // Same triangulation as the draped road mesh; never a flat floating sheet.

@@ -172,7 +172,8 @@ export class WorldStream {
       const tile=await this._passages(r,picked,r.tile);
       if(fid!==this.frameId||this.recs.get(r.key)!==r||r.state!=='ready')return;
       r.detailCut=picked.keys.length<raw.keys.length;
-      const blk=this.index.addBlock(tile.arrays,this.groundAt), key=r.key+':detail';
+      const I=this.index, blk=await I.addBlockSoon(tile.arrays,this.groundAt,()=>till(2)), key=r.key+':detail';
+      if(fid!==this.frameId||this.recs.get(r.key)!==r||r.state!=='ready'||!blk){if(blk)I.removeBlock(blk);return;}
       r.extra={tile,blk,key}; this.detailCount+=blk.n; this.stats.buildings+=blk.n;
       for(const k of destroyedTileSlots(tile,this.destroyed))this.index.kill(blk.start+k);
       this.city?.addTile(key,tile,blk,r.b);this.onDetail?.(r);
@@ -213,7 +214,9 @@ export class WorldStream {
       if (fid !== this.frameId || this.recs.get(r.key) !== r) return; // frame changed or dropped while loading
       const cut = await this._passages(r, tile);
       if (fid !== this.frameId || this.recs.get(r.key) !== r) return;
-      this._integrate(r, cut);
+      const I = this.index, blk = this.stats.buildings ? await I.addBlockSoon(cut.arrays, this.groundAt, () => till(2)) : I.addBlock(cut.arrays, this.groundAt); // the ground you start on comes in one go
+      if (fid !== this.frameId || this.recs.get(r.key) !== r || !blk) { if (blk) I.removeBlock(blk); return; }
+      this._integrate(r, cut, blk);
     } catch {
       if (fid === this.frameId && this.recs.get(r.key)===r) { r.state = 'failed'; r.at = Date.now(); this.stats.failed++; }
     } finally { if(fid===this.frameId&&!r.superseded)this.inflight--; }
@@ -231,9 +234,9 @@ export class WorldStream {
     } catch (e) { this.passageError = String(e?.message ?? e).slice(0, 160); return tile; }
   }
 
-  _integrate(r, tile) {
+  _integrate(r, tile, blk) {
     r.tile = tile;
-    r.blk = this.index.addBlock(tile.arrays, this.groundAt);
+    r.blk = blk ?? this.index.addBlock(tile.arrays, this.groundAt);
     r.state = 'ready'; this.stats.buildings += r.blk.n;
     for(const k of destroyedTileSlots(tile,this.destroyed))this.index.kill(r.blk.start+k);
     this.city?.addTile(r.key, tile, r.blk, r.b);

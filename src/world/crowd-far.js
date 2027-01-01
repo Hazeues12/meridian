@@ -1,6 +1,7 @@
 // The rest of the crowd. People further down the street are simple figures that walk their stretch of real pavement entirely on the
 // graphics card, so a packed avenue costs one draw call. Near you they give way to the full people of sim/traffic.js.
 import * as THREE from 'three';
+import { until as till } from '../core/allowance.js';
 import { buildFarPerson } from './people.js';
 import { walkShare } from '../data/trafficcounts.js';
 const HALF = { 1: 7, 2: 5.5, 3: 4.5, 4: 3.6, 5: 3, 7: 1.8 };
@@ -51,7 +52,7 @@ export class FarCrowd {
   update(dt, T, hero, { ground, clear, above, hidden }) {
     this.u.uT.value += dt; this.u.uHero.value.set(hero.x, 0, hero.z); this.mesh.visible = !hidden && above < 520; if (!this.mesh.visible || !T) return;
     if (!this.job && this.count && (this.look = (this.look ?? 0) - dt) < 0) { this.look = 1.2; const F = this.a.array; let off = 0; for (let k = 0; k < 9; k++) { const i = 4 * Math.floor(rnd(k + this.u.uT.value) * this.count); if (F[i + 3] && Math.abs(F[i + 1] - ground(F[i], F[i + 2])) > 0.8) off++; } if (off > 2) this.at = null; } // sharper ground has loaded under them: set them down on it
-    const a = this.at; if (!this.job && T.walk && (!a || a.T !== T || a.walk !== T.walk || a.shut !== T.shut || Math.hypot(hero.x - a.x, hero.z - a.z) > 85 || Math.abs(a.hour - T.hour) > 0.4)) { this._begin(T, hero); this.job.clear = clear; }
-    if (this.job) this._fill(this.job, ground, 500);
+    const a = this.at; if (!this.job && T.walk && (!a || a.T !== T || a.walk !== T.walk || a.shut !== T.shut || Math.hypot(hero.x - a.x, hero.z - a.z) > Math.max(85, this.R * 0.45) || Math.abs(a.hour - T.hour) > 0.4)) { this._begin(T, hero); this.job.clear = clear; }
+    if (this.job) { const end = till(1.2), T0 = this.job; do this._fill(this.job, ground, 40); while (this.job === T0 && performance.now() < end); }
   }
 }

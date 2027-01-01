@@ -859,6 +859,7 @@ export class City {
   /** Remove a building's mesh (its index range is collapsed to degenerate triangles). */
   hide(i, reveal = true) {
     this.index.kill(i); const r = this._recOf(i), c = r?.cell; if (c) this._hideIn(c, i);
+    if (r && reveal) this.index.nest?.(i);
     if (r && reveal && this.index.nested?.size) for (const [k, l] of this.index.nested) if (this.index.alive[k] && l.includes(i)) { r.walls = true; break; } // what stood inside it shows its own walls again
   }
   show(i) {
