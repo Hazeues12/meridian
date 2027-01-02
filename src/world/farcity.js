@@ -17,27 +17,32 @@ function farMaterial() {
   m.onBeforeCompile = (sh) => {
     applySeason(sh);
     sh.uniforms.uNight = m.userData.uNight;
-    sh.vertexShader = 'varying vec3 vWP_; varying float vSide_;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    sh.vertexShader = 'varying vec3 vWP_; varying float vSide_; varying vec4 vFc_;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       { vec4 wp_ = modelMatrix * instanceMatrix * vec4(transformed, 1.0); vWP_ = wp_.xyz; vSide_ = 1.0 - abs(objectNormal.y);
+        float sx_ = length(instanceMatrix[0].xyz), sy_ = length(instanceMatrix[1].xyz), sz_ = length(instanceMatrix[2].xyz); vFc_ = vec4(abs(objectNormal.x) > .5 ? position.z * sz_ : position.x * sx_, position.y * sy_, sy_, fract(sin(dot(floor(instanceMatrix[3].xz), vec2(12.9898, 78.233))) * 43758.5453)); // metres along the wall, metres up, height, which building
         vec2 d_ = wp_.xz - cameraPosition.xz; transformed.y -= dot(d_, d_) * ${CURV.toExponential(4)} / max(length(instanceMatrix[1].xyz), 0.001); } // the drop is in metres; the box is scaled per building`);
     // lit windows at night: floors every 3.4 m, bays every 4 m, about half of them on
-    sh.fragmentShader = 'uniform float uNight; varying vec3 vWP_; varying float vSide_;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      if (vSide_ > 0.5) { // by day: rows of windows, darker glass with a little sky in it, fading to an even tone far off
-        float fy = fract(vWP_.y / 3.4), bx = (vWP_.x + vWP_.z) / 4.0, fx = fract(bx);
-        float aa = 1.0 - smoothstep(0.15, 0.5, max(fwidth(bx), fwidth(vWP_.y / 3.4)));
-        float win = mix(0.35, step(0.32, fy) * step(fy, 0.82) * step(0.22, fx) * step(fx, 0.82), aa);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.4, 0.5), win * 0.55 * (1.0 - uNight));
+    // Four ways to build a wall (ribbons of glass, tall piers, punched windows, all glass), each with its own bay and storey. How much of a pixel is glass is
+    // counted exactly, so the pattern thins out with distance instead of ending in a blank box; plant floors and a crown read from further still.
+    sh.fragmentShader = `uniform float uNight; varying vec3 vWP_; varying float vSide_; varying vec4 vFc_;
+float fcCov(float c, float w, float a, float b) { float s = b - a, p = c - w * .5, q = c + w * .5; return clamp(((floor(q) * s + clamp(fract(q) - a, 0., s)) - (floor(p) * s + clamp(fract(p) - a, 0., s))) / w, 0., 1.); }
+` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      float fcWin_ = 0., fcLit_ = 0.;
+      if (vSide_ > 0.5) {
+        float k_ = vFc_.w, tall_ = step(45., vFc_.z), kind_ = tall_ > .5 ? floor(fract(k_ * 7.13) * 4.) : 2.;
+        vec2 cs_ = vec2(kind_ < .5 ? 9. : kind_ < 1.5 ? 3.2 : kind_ < 2.5 ? 3.4 + 1.6 * fract(k_ * 3.7) : 1.6, 3.3 + .7 * fract(k_ * 5.3)), c_ = vFc_.xy / cs_, w_ = max(fwidth(c_), vec2(1e-4));
+        vec4 r_ = kind_ < .5 ? vec4(.03, .97, .34, .86) : kind_ < 1.5 ? vec4(.30, .86, .06, .94) : kind_ < 2.5 ? vec4(.24, .78, .26, .80) : vec4(.05, .95, .10, .96);
+        fcWin_ = fcCov(c_.x, w_.x, r_.x, r_.y) * fcCov(c_.y, w_.y, r_.z, r_.w);
+        float belt_ = 13. + floor(fract(k_ * 11.7) * 9.), by_ = fract((c_.y + 1.) / belt_) * belt_, plant_ = tall_ * step(75., vFc_.z) * step(belt_, c_.y) * (1. - smoothstep(.9, 1.1 + w_.y, by_)), crown_ = tall_ * smoothstep(vFc_.z - cs_.y * 1.7, vFc_.z - cs_.y * 1.3, vFc_.y);
+        fcWin_ *= 1. - max(plant_, crown_ * .7); diffuseColor.rgb *= 1. - .45 * plant_ + .10 * crown_; diffuseColor.rgb *= .93 + .14 * fract(k_ * 23.1);
+        vec3 V_ = normalize(vWP_ - cameraPosition), pane_ = mix(vec3(.10, .135, .17), vec3(.33, .44, .56), .25 + .75 * pow(1. - abs(V_.y), 3.) * fract(k_ * 17.3));
+        diffuseColor.rgb = mix(diffuseColor.rgb, pane_, fcWin_ * (kind_ > 2.5 ? .9 : .72) * (1. - uNight * .6));
+        vec2 id_ = floor(c_); float aa_ = 1. - smoothstep(.2, .7, max(w_.x, w_.y)); fcLit_ = mix(.10 + .26 * fract(k_ * 31.7), step(.56, fract(sin(dot(id_, vec2(12.9898, 78.233)) + k_ * 50.) * 43758.5453)), aa_);
       }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      if (uNight > 0.01 && vSide_ > 0.5) {
-        float fl = floor(vWP_.y / 3.4), fy = fract(vWP_.y / 3.4), bx = (vWP_.x + vWP_.z) / 4.0, fx = fract(bx);
-        float aa = 1.0 - smoothstep(0.12, 0.42, max(fwidth(bx), fwidth(vWP_.y / 3.4))); // far away: the average glow, not static
-        float lit = mix(0.08 + 0.3 * fract(sin(dot(floor(vWP_.xz * 0.02), vec2(12.9898, 78.233))) * 43758.5453), step(0.52, fract(sin(fl * 12.9898 + floor(bx) * 78.233) * 43758.5453)), aa);
-        float win = mix(0.27, step(0.3, fy) * step(fy, 0.8) * step(0.25, fx) * step(fx, 0.8), aa);
-        totalEmissiveRadiance += vec3(1.0, 0.82, 0.55) * win * lit * uNight * 0.9;
-      }`);
+      if (uNight > 0.01 && vSide_ > 0.5) totalEmissiveRadiance += mix(vec3(1.0, 0.78, 0.48), vec3(.86, .92, 1.), step(.72, fract(vFc_.w * 41.))) * fcWin_ * fcLit_ * uNight * 1.15;`);
   };
   m.userData.uNight = { value: 0 };
-  m.customProgramCacheKey = () => 'far-city';
+  m.customProgramCacheKey = () => 'far-city2';
   return m;
 }
 

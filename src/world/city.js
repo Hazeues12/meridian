@@ -51,6 +51,7 @@ import { ROW_GLSL } from './row-plan.js';
 import { LOW_POWER, LIGHT, PC_FAST } from '../core/device.js';
 export const NEAR = LIGHT ? 900 : LOW_POWER ? 1300 : 2200, FAR = LIGHT ? 2600 : LOW_POWER ? 4000 : 7000; // lighter mode after a crash loads far less // detail-0 radius / outer load radius (meters); phones load far less
 
+export const OLD_WORLD = { value: 0 }; // 1 in Europe: low and middling blocks keep upright windows, no ribbons of glass
 export const ROOF_TONE = { value: new THREE.Vector4(0.43, 0.42, 0.4, 0) }; // rgb: the local roofing, w: how common it is on low flat-topped buildings
 export const LED = { value: 0 }; // seconds, for the lights that run on tall buildings at night
 // vLPos: metres from the middle of the map cell. Distances along a wall are measured in it: far from the map's origin the world position times a
@@ -59,7 +60,7 @@ const WINDOWS_VERT_DECL = 'varying vec3 vWPos, vLPos; attribute vec3 aBH; flat v
 export const MAX_HOLES = 24;
 export const PANES = { value: Array.from({ length: LOW_POWER ? 6 : 12 }, () => new THREE.Vector4()) }; let paneN = 0; // where a shock has broken the windows: x, y, z, reach
 export function breakPanes(p, r) { for (const q of PANES.value) if (q.w > 0 && Math.hypot(q.x - p[0], q.y - p[1], q.z - p[2]) < Math.max(q.w, r) * 0.35) { q.w = Math.max(q.w, r); return; } PANES.value[paneN++ % PANES.value.length].set(p[0], p[1], p[2], r); }
-const WINDOWS_FRAG_DECL = `varying vec3 vWPos, vLPos; flat varying vec3 vBH; varying float vAlong; flat varying vec3 vWall; uniform float uNight, uLed; uniform vec4 uTone; uniform vec4 uXray; uniform vec4 uPanes[${PANES.value.length}]; uniform int uHoleCount; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
+const WINDOWS_FRAG_DECL = `varying vec3 vWPos, vLPos; flat varying vec3 vBH; varying float vAlong; flat varying vec3 vWall; uniform float uNight, uLed; uniform vec4 uTone; uniform float uOldWorld; uniform vec4 uXray; uniform vec4 uPanes[${PANES.value.length}]; uniform int uHoleCount; uniform vec4 uHoles[${MAX_HOLES}]; uniform sampler2D uRoof; uniform vec4 uRoofBox;
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 ${ROW_GLSL}`;
 // A New York front, laid out by row-plan.js: courses of brick, stone sills and lintels, sash windows set back in the wall, a cornice, a shopfront or a stoop floor.
@@ -171,14 +172,18 @@ const WINDOWS_FRAG_BODY = `
     float wa_ = floor(atan(wn.z, wn.x) * 512. + .5) / 512.; vec3 tng = vec3(-sin(wa_), 0.0, cos(wa_)); // a flat wall's direction, free of rounding noise
     // facade style from the building's real height: glass curtain walls on towers, punched windows on offices and flats, small windows on houses
     float H = vBH.y, yb = vWPos.y - vBH.x, glassT = materialCode==6.?1.:materialCode>0.||(vWall.x > 0. && mod(vWall.y, 8.) < 6.5)||(vWall.x<=0.&&vAlong>1300.)?0.:step(55.0, H)*step(h21(floor(vBH.xy*4.)+5.7),H>130.?.78:.44), house = step(1.5, vBH.z), shed = step(0.5, vBH.z) * (1.0 - house); // style: inferred from size (house, warehouse/factory, other)
-    vec2 csz = glassT > 0.5 ? vec2(1.8, 3.8) : house > 0.5 ? vec2(3.0, 3.0) : H < 26. ? vec2(2.7 + .7 * h21(vec2(vBH.x, 3.)), 3.3) : vec2(3.6, 3.4);
+    float fkR = h21(floor(vBH.xy * 4.) + 9.1); int fk = fkR < .30 ? 0 : fkR < .48 ? 1 : fkR < .66 ? 2 : fkR < .84 ? 3 : 4; // five ways to open a wall, one for each building: even bays, ribbons, tall and narrow, wide panes, small and square
+    if (uOldWorld > .5 && H < 34.) fk = fkR < .62 ? 2 : fkR < .84 ? 0 : 4;
+    vec2 csz = glassT > 0.5 ? vec2(1.8, 3.8) : house > 0.5 ? vec2(fk == 1 ? 3.8 : fk == 2 ? 2.5 : 3.0, 3.0) : H < 26. ? vec2((fk == 1 ? 5.2 : fk == 2 ? 2.3 : fk == 3 ? 3.7 : 2.7) + .7 * h21(vec2(vBH.x, 3.)), 3.3) : vec2(fk == 1 ? 6.4 : fk == 2 ? 2.2 : fk == 3 ? 4.6 : fk == 4 ? 2.9 : 3.6, 3.4);
     if (glassT < .5 && shed < .5 && H > 0.) csz.y = (H - .55) / max(1., floor((H - .55) / csz.y + .3)); // whole floors, spaced to fit this height
     float WL = vWall.x, wcode = vWall.y, row = WL > 0. && mod(wcode, 8.) < 6.5 ? 1. : 0., fit = WL > 0. && glassT < .5 ? 1. : 0.;
     float bayW = csz.x; if (fit > .5) bayW = max(.6, WL - .6) / max(1., floor((WL - .6) / csz.x + .25)); // whole windows, spaced to fit this wall
     vec2 cell = vec2(fit > .5 ? (vAlong - .3) / bayW + floor(vBH.x) * 7. : dot(vLPos, tng) / csz.x, (H > 0.0 ? yb : vWPos.y) / csz.y); if (fit > .5) csz.x = bayW; float nbay = max(1., floor((WL - .6) / bayW + .5));
     vec2 f = fract(cell), id = floor(cell);
     float scU = WL > 0. ? vAlong : dot(vLPos, tng), camS = length(vWPos - cameraPosition), scOn = uScan * step(camS, 420.); vec2 scDx = vec2(dFdx(scU), dFdx(vWPos.y)), scDy = vec2(dFdy(scU), dFdy(vWPos.y)), scB = vec2(0.); float scSide = dot(vec2(dot(dFdx(vWPos), tng), dot(dFdy(vWPos), tng)), vec2(scDx.x, scDy.x)) < 0. ? -1. : 1.;
-    vec4 wr = glassT > 0.5 ? vec4(0.05, 0.95, 0.12, 0.94) : house > 0.5 ? vec4(0.30, 0.70, 0.30, 0.76) : H < 26. ? vec4(.29, .71, .24, .76) : vec4(0.16, 0.84, 0.2, 0.8);
+    vec4 wr = glassT > 0.5 ? vec4(0.05, 0.95, 0.12, 0.94) : house > 0.5 ? (fk == 1 ? vec4(.20, .80, .34, .76) : fk == 2 ? vec4(.29, .71, .24, .78) : vec4(0.30, 0.70, 0.30, 0.76))
+      : H < 26. ? (fk == 1 ? vec4(.08, .92, .32, .76) : fk == 2 ? vec4(.27, .73, .10, .80) : fk == 3 ? vec4(.17, .83, .26, .78) : fk == 4 ? vec4(.33, .67, .36, .74) : vec4(.29, .71, .24, .76))
+      : fk == 1 ? vec4(.03, .97, .30, .80) : fk == 2 ? vec4(.24, .76, .10, .88) : fk == 3 ? vec4(.11, .89, .24, .84) : fk == 4 ? vec4(.28, .72, .32, .76) : vec4(0.16, 0.84, 0.2, 0.8);
     float win = step(wr.x, f.x) * step(f.x, wr.y) * step(wr.z, f.y) * step(f.y, wr.w);
     if (fit > .5) win *= step(.3, vAlong) * step(vAlong, WL - .3) * step(1.5, WL);
     float top = H > 0.0 ? step(H - yb, 1.1) : 0.0;                  // parapet and cornice: no windows in the top metre
@@ -364,7 +369,7 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
   const curv = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     curv(shader, r);
-    shader.uniforms.uLed = LED; shader.uniforms.uTone = ROOF_TONE; shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes;shader.uniforms.uHoleCount=holeCount; shader.uniforms.uPanes = PANES; shader.uniforms.uRoof = roof.tex; shader.uniforms.uRoofBox = roof.box; nearUniforms(shader); scanUniforms(shader); mirrorUniforms(shader);
+    shader.uniforms.uLed = LED; shader.uniforms.uTone = ROOF_TONE; shader.uniforms.uOldWorld = OLD_WORLD; shader.uniforms.uNight = night; shader.uniforms.uXray = xray; shader.uniforms.uHoles = holes;shader.uniforms.uHoleCount=holeCount; shader.uniforms.uPanes = PANES; shader.uniforms.uRoof = roof.tex; shader.uniforms.uRoofBox = roof.box; nearUniforms(shader); scanUniforms(shader); mirrorUniforms(shader);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + WINDOWS_VERT_DECL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -375,7 +380,7 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
       .replace('#include <common>', '#include <common>\n' + SCAN_GLSL + MIRROR_GLSL + NEAR_DECL + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'cityg22';
+  m.customProgramCacheKey = () => 'cityg24';
   return m;
 }
 
@@ -384,7 +389,7 @@ export function ruinSkin(city) {
   const m = buildingMaterial(city.sharedNight, city.xray, city.holes, { value: 0 }), was = m.onBeforeCompile, swap = (s, a, b) => { if (!s.includes(a)) throw Error('ruin skin: ' + a.slice(0, 40)); return s.replace(a, b); };
   m.onBeforeCompile = (s, r) => { was(s, r); s.vertexShader = 'attribute vec3 aR; attribute vec2 aT; varying vec3 vRN;\n' + swap(s.vertexShader, 'vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vLPos = transformed;', 'vWPos = aR; vLPos = vec3(aR.x - aT.x, aR.y, aR.z - aT.y); vRN = normal;');
     s.fragmentShader = 'varying vec3 vRN;\n' + swap(s.fragmentShader, 'vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));', 'vec3 wn = normalize(vRN);'); };
-  m.customProgramCacheKey = () => 'cityg22-ruin'; return m;
+  m.customProgramCacheKey = () => 'cityg24-ruin'; return m;
 }
 
 // Floor slabs inside a broken-into building: concrete on top, lighter ceiling below, cut away around the hero and the wall holes.

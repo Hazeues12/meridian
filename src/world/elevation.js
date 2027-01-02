@@ -28,6 +28,18 @@ export function pullNeedles(d, n = 256, r = 4, tall = 32) {
     for (let j = 1 - r; j < r; j++) for (let i = 1 - r; i < r; i++) { const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= n || Y >= n) continue; const q = Y * n + X; if (out[q] > m + 2) out[q] = m; } }
   return { out, found };
 }
+/** Where two surveys were joined along a coast the smoothing rang: 900 m up beside 400 m down in single cells (a dozen round Sydney stood on the horizon like tents).
+ *  A cell, or a clump of four, that stands far off the middle value of the 25 around it goes back to that value. Cliffs and ridges have company and stay. */
+export function calmRinging(d, n = 256, far = 80) {
+  let out = d, found = 0; const w = new Float32Array(25), v2 = new Float32Array(25);
+  for (let pass = 0; pass < 3; pass++) { let hit = 0; const src = out === d ? d : out.slice(); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const h = src[y * n + x]; let quiet = true; for (const [i, j] of CROSS) { const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= n || Y >= n) continue; if (Math.abs(src[Y * n + X] - h) > far * 0.7) { quiet = false; break; } } if (quiet) continue;
+      let c = 0; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const X = x + i, Y = y + j; if (X >= 0 && Y >= 0 && X < n && Y < n) w[c++] = src[Y * n + X]; }
+      const s = v2.subarray(0, c); s.set(w.subarray(0, c)); s.sort(); const m = s[c >> 1], dev = h - m; if (Math.abs(dev) < far) continue; let like = 0; for (let k = 0; k < c; k++) if ((w[k] - m) / dev > 0.4) like++; if (like > 4) continue;
+      for (let k = 0; k < c; k++) s[k] = Math.abs(w[k] - m); s.sort(); if (Math.abs(dev) < 5 * s[c >> 1]) continue; if (out === d) out = d.slice(); out[y * n + x] = m; hit++; }
+    found += hit; if (!hit) break; }
+  return { out, found };
+}
+const CROSS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const slide = (src, n, r, f) => { // running minimum or maximum over (2r+1) x (2r+1)
   const a = new Float32Array(src.length), b = new Float32Array(src.length); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let v = src[y * n + x]; for (let k = Math.max(0, x - r); k <= Math.min(n - 1, x + r); k++) v = f(v, src[y * n + k]); a[y * n + x] = v; }
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let v = a[y * n + x]; for (let k = Math.max(0, y - r); k <= Math.min(n - 1, y + r); k++) v = f(v, a[k * n + x]); b[y * n + x] = v; } return b;
@@ -119,7 +131,7 @@ export class ElevationStream {
     this.tiles.set(key, t); this.inflight++;
     this.loader(z,x,y,t.controller.signal).then((data) => {
       if(t.cancelled)return;
-      if (z === 12) data = pullNeedles(data).out; t.data = t.raw = data; t.state = 'ready'; this.stats.loaded++; this.offline = false;
+      data = calmRinging(data, 256, z === 12 ? 80 : z === 9 ? 300 : 900).out; if (z === 12) data = pullNeedles(data).out; t.data = t.raw = data; t.state = 'ready'; this.stats.loaded++; this.offline = false;
       const B = tileBounds(x, y, z), lonPad=(B.east-B.west)/256;
       const latPad=Math.max(tileBounds(x,y-1,z).north-B.north,B.north-B.south,B.south-tileBounds(x,y+1,z).south)/256;
       this.onTile({west:B.west-lonPad,east:B.east+lonPad,north:B.north+latPad,south:B.south-latPad}, z);

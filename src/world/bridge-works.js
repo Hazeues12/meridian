@@ -88,8 +88,9 @@ export function buildWorks(site, ground, bed, M, near = true) {
 }
 
 /** Every modelled bridge whose middle lies in this tile, as one mesh's worth of geometry. */
+const OWN_MODEL = new Set(['Sydney Harbour Bridge']); // its arch crosses four map tiles at their common corner: world/landmarks.js draws it whole
 export function tileWorks(rec, ground, bed, widthOf, near) {
-  const b = rec.b, M = new Members(b.cx, b.cz), sites = [], taken = new Set(); for (const r of [...(rec.known ?? [])].sort((p, q) => q.span - p.span)) { if (!LONG.has(r.kind) && r.kind !== 'covered' && r.kind !== 'viaduct') continue; if (r.x < b.x0 || r.x >= b.x1 || r.z < b.z0 || r.z >= b.z1) continue; if (!near && r.span < 60) continue;
+  const b = rec.b, M = new Members(b.cx, b.cz), sites = [], taken = new Set(); for (const r of [...(rec.known ?? [])].sort((p, q) => q.span - p.span)) { if (!LONG.has(r.kind) && r.kind !== 'covered' && r.kind !== 'viaduct' || OWN_MODEL.has(r.name)) continue; if (r.x < b.x0 || r.x >= b.x1 || r.z < b.z0 || r.z >= b.z1) continue; if (!near && r.span < 60) continue;
     const s = siteOf(r, (rec.bridges ?? []).filter((c) => !taken.has(c)), widthOf, ground); if (!s) continue; if (r.span > 25) for (const c of rec.bridges) if (c === s.c) taken.add(c); buildWorks(s, ground, bed, M, near); sites.push(s); }
   return { sites, solids: M.solids, wires: Float32Array.from(M.wires), pos: Float32Array.from(M.pos), col: Uint8Array.from(M.col, (v) => clamp(v, 0, 255)), idx: Uint32Array.from(M.idx) };
 }

@@ -42,7 +42,7 @@ function coastSeaAt({north,west,east,step,rows},lat,lon){
 const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const FEATHER_DEG = 0.012; // ~1.3 km blend into the coarse world grid at the NYC edge
 
-const SUMMITS = [[-22.951916, -43.210487, 704, 16, 1.15], [-22.94926, -43.15465, 394, 26, 1.7]]; // Corcovado, Sugarloaf
+const SUMMITS = [[-22.951916, -43.210487, 704, 16, 1.15], [-22.94926, -43.15465, 394, 26, 1.7], [-31.7542, 159.2514, 551, 8, 3.1]]; // Corcovado, Sugarloaf, Ball's Pyramid
 export class HeightField {
   constructor(worldPack, nycPack) {
     this.wh = worldPack.header; this.we = worldPack.arrays.elev; this.land = worldPack.arrays.land;

@@ -28,6 +28,16 @@ function lattice(c1, c2 = c1, H = 330) { // Eiffel-type iron tower: legs, platfo
 }
 const tiers = (rs, c, h0 = 0) => { const P = []; let y = h0; for (const [r, h] of rs) { P.push(CY(0, 0, r, y, y + h, c, r * 0.97)); y += h; } return P; };
 
+/** The steel arch of Sydney Harbour Bridge: two trussed ribs 30 m apart and 503 m long, the top chord 134 m above the water, the road hung underneath. */
+function harbourArch() {
+  const P = [], c = 0x59616a, n = 28, H = 251.5, X = 15, top = (z) => 134 - 66 * (z / H) ** 2, low = (z) => 116 - 108 * (z / H) ** 2;
+  for (let k = 0; k < n; k += 2) { const z0 = -H + k * 2 * H / n, z1 = z0 + 4 * H / n, zm = (z0 + z1) / 2, decor = [];
+    for (const x of [-X, X]) for (const [a, b] of [[z0, zm], [zm, z1]]) { decor.push({ t: 'beam', a: [x, top(a), a], b: [x, top(b), b], w: 2.2, c }, { t: 'beam', a: [x, low(a), a], b: [x, low(b), b], w: 2.6, c }, { t: 'beam', a: [x, low(a), a], b: [x, top(a), a], w: 1.3, c }, { t: 'beam', a: a < 0 ? [x, top(a), a] : [x, low(a), a], b: a < 0 ? [x, low(b), b] : [x, top(b), b], w: 1.2, c }); if (low(a) > 62) decor.push({ t: 'beam', a: [x, 54, a], b: [x, low(a), a], w: 0.7, c }); }
+    for (const a of [z0, zm]) { decor.push({ t: 'beam', a: [-X, top(a), a], b: [X, top(a), a], w: 1.1, c }); if (Math.abs(low(a) - 58) > 9) decor.push({ t: 'beam', a: [-X, low(a), a], b: [X, low(a), a], w: 1.2, c }); decor.push({ t: 'beam', a: [-X, top(a), a], b: [X, top(a + 2 * H / n), a + 2 * H / n], w: 0.8, c }, { t: 'beam', a: [X, top(a), a], b: [-X, top(a + 2 * H / n), a + 2 * H / n], w: 0.8, c }); }
+    P.push({ ...B(0, zm, 32, z1 - z0, Math.max(0, Math.min(low(z0), low(z1))), Math.max(top(z0), top(z1)), c), hide: true, externalSupport: true, decor }); }
+  return P;
+}
+
 /** The landmarks: id, name, country, lat, lon, and parts (x east, z south, metres; y above the ground). */
 export const LANDMARKS = [
   { id: 'eiffel', name: 'Eiffel Tower', country: 'France', lat: 48.85826, lon: 2.29450, clear: 92, turn: Math.PI / 4, parts: lattice(0x6e5c48, 0x5e4e3e) },
@@ -93,7 +103,7 @@ LANDMARKS.push(
   { id: 'n-seoul', name: 'N Seoul Tower', country: 'South Korea', lat: 37.551200, lon: 126.988223, parts: [CY(0, 0, 8, 0, 120, 0xe8e8e8, 6), CY(0, 0, 14, 120, 150, 0xd8d8d8), { ...CO(0, 0, 3, 150, 236, 0xe8e8e8), decor: [{ t: 'box', y: 200, w: 0.8, h: 70, d: 0.8, c: 0xd83030 }] }] },
   { id: 'lotte-tower', name: 'Lotte World Tower', country: 'South Korea', lat: 37.512537, lon: 127.102659, parts: [...Array.from({ length: 8 }, (_, i) => B(0, 0, 70 - i * 6, 70 - i * 6, i * 62, i * 62 + 62, 0xc8d4dc)), { ...B(0, 0, 18, 18, 496, 555, 0xd0dce4), decor: [{ t: 'cyl', y: 525, r: 13, r2: 0.5, h: 60, seg: 4, ry: Math.PI / 4, c: 0xd0dce4, lat: 1, w: 20 }] }] },
   { id: 'himeji', name: 'Himeji Castle', country: 'Japan', lat: 34.839400, lon: 134.693900, clear: 45, parts: [B(0, 0, 50, 40, 0, 15, 0x8a8478), ...Array.from({ length: 5 }, (_, i) => ({ ...B(0, 0, 38 - i * 6, 30 - i * 4.5, 15 + i * 6.5, 21.5 + i * 6.5, 0xf0eee8), decor: [{ t: 'cyl', y: 21.5 + i * 6.5, r: (38 - i * 6) * 0.82, r2: (38 - i * 6) * 0.55, h: 2.4, seg: 4, ry: Math.PI / 4, c: 0x5a6a74 }] }))] },
-  { id: 'harbour-bridge', name: 'Sydney Harbour Bridge', country: 'Australia', lat: -33.85230, lon: 151.21080, parts: [{ ...B(0, -260, 30, 50, 0, 89, 0xb0a890), decor: [] }, { ...B(0, 260, 30, 50, 0, 89, 0xb0a890) }, { ...B(0, 0, 30, 400, 49, 55, 0x6a7078), decor: Array.from({ length: 16 }, (_, i) => { const z0 = -250 + i * 31.25, z1 = z0 + 31.25, y = (z) => 49 + 85 * (1 - (z / 252) ** 2); return { t: 'beam', a: [0, y(z0), z0], b: [0, y(z1), z1], w: 8, c: 0x6a7078, lat: 1 }; }) }] },
+  { id: 'harbour-bridge', name: 'Sydney Harbour Bridge', country: 'Australia', lat: -33.85223, lon: 151.21068, turn: 0.489, parts: [...harbourArch(), B(0, -282, 38, 18, 0, 46, 0xa39883), B(0, 282, 38, 18, 0, 46, 0xa39883), ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => ({ ...B(a * 24.5, b * 282, 11, 20, 0, 84, 0xb3a893), decor: [{ t: 'box', x: a * 24.5, y: 27, z: b * 282, w: 13.5, h: 54, d: 23, c: 0xaa9f8a }, { t: 'box', x: a * 24.5, y: 85.5, z: b * 282, w: 12, h: 3, d: 21, c: 0xbcb29e }, { t: 'box', x: a * 24.5, y: 88, z: b * 282, w: 8.5, h: 2.4, d: 16, c: 0xb3a893 }, ...[-1, 1].map((q) => ({ t: 'box', x: a * 24.5 + q * 5.6, y: 70, z: b * 282, w: 0.4, h: 9, d: 3.2, c: 0x3c3830 }))] }))] },
   { id: 'sky-tower', name: 'Sky Tower', country: 'New Zealand', lat: -36.84850, lon: 174.76220, parts: [CY(0, 0, 6, 0, 186, 0xe0dcd4), { ...CY(0, 0, 16, 186, 220, 0xd0ccc4), decor: [{ t: 'cyl', y: 200, r: 16.3, h: 6, c: 0x40505c, glass: 1 }] }, CO(0, 0, 2.2, 220, 328, 0xe8e8e8)] },
   { id: 'monas', name: 'National Monument (Monas)', country: 'Indonesia', lat: -6.175400, lon: 106.827164, parts: [B(0, 0, 45, 45, 0, 17, 0xe8e2d4), B(0, 0, 10, 10, 17, 100, 0xece6d8), { ...B(0, 0, 6, 6, 100, 132, 0xece6d8), decor: [{ t: 'sph', y: 127, r: 4, sy: 1.6, c: 0xe0b040, emis: 0xffb030, metal: 1 }] }] },
   { id: 'obelisco', name: 'Obelisco de Buenos Aires', country: 'Argentina', lat: -34.60370, lon: -58.38160, parts: [B(0, 0, 6.8, 6.8, 0, 63.5, 0xe8e2d6), PY(0, 0, 3.5, 63.5, 67.5, 0xe0dace)] },

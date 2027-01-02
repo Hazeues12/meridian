@@ -124,10 +124,10 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
       ${RESPONSE_GLSL}
       ${SURFACE_SWELL_GLSL}
       uniform float uWaterTime, uWaterRough, uTide;
-      varying float vBare;
+      varying float vBare, vLee;
       varying vec3 vWater; varying vec3 vWaterPos;`);
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
-      vWater = aWater; vBare = 0.;
+      vWater = aWater; vBare = 0.; vLee = ${ocean ? '1. - smoothstep(20., 46., -aBed)' : '1.'};
       ${ocean ? `if(uSubmerged < .5 && aWater.x > .01 && aWater.z < .5){ // the tide lifts and drops the sea; where it falls below the bed, the bed lies bare
         float bare=max(0.,aBed-uTide);
         vBare=smoothstep(-.25,.35,aBed-uTide)*step(uTide,-.05);
@@ -145,7 +145,7 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
       vWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
       #include <project_vertex>`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
-      varying float vBare; uniform float uTide;
+      varying float vBare, vLee; uniform float uTide;
       varying vec3 vWater; varying vec3 vWaterPos;
       ${RESPONSE_GLSL}
       uniform float uWaterTime, uWaterRough, uWaterRain, uWaterNight;
@@ -190,6 +190,7 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
         vec2 p = vWaterPos.xz;
         float clocks = uWaterTime;
         vec3 V = normalize(cameraPosition - vWaterPos);
+        float lee = kind > 1.5 ? 1. : vLee * (1. - smoothstep(700., 4200., length(cameraPosition - vWaterPos))); // how far this is sheltered water: a harbour or a river mouth. It fades; a switch drew a straight line across the Hudson
         float distanceFade = 1.0-smoothstep(180.0,2400.0,length(cameraPosition-vWaterPos));
         float rough = uWaterRough, strength = .28 + 1.35 * rough;
         vec3 a = vec3(0.);
@@ -203,7 +204,7 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
           // The same pigment at every LOD; a different tessellation must not draw a blue band.
           float hazeBlend=smoothstep(250.,13000.,length(cameraPosition-vWaterPos));
           base=mix(vec3(.020,.125,.160),vec3(.014,.080,.124),hazeBlend);
-          vec3 regionalSea=mix(uMarineColor,uMarineDeep,.32+.32*hazeBlend);
+          vec3 regionalSea=mix(uMarineColor,uMarineDeep,(.32+.32*hazeBlend)*(1.-lee));
           base=mix(base,regionalSea,uHabitatMix.x*.82);
           if(distanceFade>.005 && uSubmerged<.5){
             vec2 w=surfaceWake(p), waveFront=impactWaves(p);
@@ -226,14 +227,14 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
           ${lowPower ? '' : 'a += wave(p,vec2(-uWaterWind.y,uWaterWind.x),.92,1.17,.018*distanceFade,clocks);'}
           base = mix(mix(vec3(.028,.108,.152),vec3(.055,.12,.086),pond),uLakeColor,uHabitatMix.z*(.83-.20*pond));
         }
-        if (kind > 1.5 || ${ocean ? 'vWater.y < .02 && length(cameraPosition - vWaterPos) < 900.' : 'true'}) { float fp_ = max(length(dFdx(p)), length(dFdy(p))); vec2 wd_ = kind < 2.5 && length(vWater.yz) > .1 ? normalize(vWater.yz + uWaterWind * .4) : normalize(uWaterWind + vec2(.001)); a = ripples(p, wd_, clocks, (kind < 2.5 ? .075 : .05) * (.5 + strength)) * vec3(.05, 1., 1.) * (1. - smoothstep(.5, 4., fp_)); }
+        if (lee > .004) { float fp_ = max(length(dFdx(p)), length(dFdy(p))); vec2 wd_ = kind < 2.5 && length(vWater.yz) > .1 ? normalize(vWater.yz + uWaterWind * .4) : normalize(uWaterWind + vec2(.001)); a = mix(a, ripples(p, wd_, clocks, (kind < 2.5 ? .075 : .05) * (.5 + strength)) * vec3(.05, 1., 1.) * (1. - smoothstep(.5, 4., fp_)), lee); }
         float antiAlias = 1.-smoothstep(.34,1.46,max(fwidth(p.x),fwidth(p.y)));
         float fine = (.10+rough*.19)*distanceFade*antiAlias*mix(1.,.34,step(3.5,kind))*${ocean ? 'step(kind,1.5)*smoothstep(.0,.05,vWater.y)' : '0.'};
         vec2 warp=vec2(sin(p.y*.63+p.x*.23-clocks*1.27),cos(p.x*.78-p.y*.22+clocks*.91));
         vec2 nudge=vec2(cos(p.x*2.4+p.y*.8-clocks*3.1+warp.x*1.85),
                         sin(p.y*2.1-p.x*.65+clocks*2.2+warp.y*1.62));
         vec3 N = normalize(vec3(-a.y*.98+nudge.x*fine*.45,1.,-a.z*.98+nudge.y*fine*.45));
-        float fresnel = .026+(kind<1.5?.40:.69)*pow(1.-max(0.,dot(V,N)),4.7);
+        float fresnel = .026+mix(.40,.69,lee)*pow(1.-max(0.,dot(V,N)),4.7);
         float foamShape=.57+.43*sin(dot(p,vec2(1.8,2.6))+sin(p.y*1.43+clocks*1.3)*1.35);
         flecks*=.63+.67*foamShape;
         float wash=sin(dot(p,vec2(.115,.084))+clocks*.57+1.25*sin(p.y*.043-p.x*.063));
@@ -241,8 +242,8 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
         float washAA=1.-smoothstep(1.4,11.,max(length(dFdx(p)),length(dFdy(p))));
         base*=.99+(.022*wash+.017*crossWash)*washAA+fine*sin(dot(p,vec2(4.2,3.7)))*.075;
         // Far out you see the near faces of the waves, and they mirror the sky well above the horizon: that is why a sea is bluer than the air over it.
-        vec3 sky = mix(uWaterHorizon,uWaterSky,smoothstep(.0,.8,max(reflect(-V,N).y,kind<1.5?.62:0.)))*(1.-.41*uWaterRain);
-        if (kind > 1.5 || ${ocean ? 'vWater.y < .02 && length(cameraPosition - vWaterPos) < 900.' : 'true'}) { float ry_ = reflect(-V, N).y; sky = mix(sky * .30 + vec3(.022, .024, .018) * (1. - uWaterNight), sky, smoothstep(.05, .30, ry_ + (rpN(p * .02) - .5) * .12)); } // low angles see the far bank, not the sky
+        vec3 sky = mix(uWaterHorizon,uWaterSky,smoothstep(.0,.8,max(reflect(-V,N).y,mix(.62,0.,lee))))*(1.-.41*uWaterRain);
+        if (lee > .004) { float ry_ = reflect(-V, N).y; sky = mix(sky, mix(sky * .30 + vec3(.022, .024, .018) * (1. - uWaterNight), sky, smoothstep(.05, .30, ry_ + (rpN(p * .02) - .5) * .12)), lee); } // low angles see the far bank, not the sky
         ${lowPower ? '' : 'if(uPlaY.z>.5)discard; { vec4 pl_=planar(vWaterPos,N); if(pl_.a>0.){ sky=mix(sky,pl_.rgb,pl_.a); fresnel=mix(fresnel,.022+.80*pow(1.-max(0.,dot(V,N)),4.2),pl_.a*.8); } } // what stands on the far bank, upside down'}
         float sun = pow(max(0.,dot(N,normalize(uWaterSun+V))),mix(165.,37.,rough))*(1.-uWaterNight)*max(0.,uWaterSun.y)*.43*mix(1.,.25,step(3.5,kind));
         float rain = 0.;
@@ -272,12 +273,19 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
       ${ocean ? 'if(vWater.x>shoreLine+.04 && shelfCovers(vWaterPos.xz))discard;' : 'if(shelfCovers(vWaterPos.xz))discard;'}
       ${ocean ? 'if (vWater.x > shoreLine+.04 && (shoreMask<0. || shoreMask>=shoreLine || vWater.z>.5)) { if(uSubmerged>.5){ vec2 p=vWaterPos.xz; float fines=sin(p.x*2.4+cos(p.y*2.1))*.08; float a=sin(p.x*.81+sin(p.y*.75+uWaterTime*.56)+uWaterTime*.9), b=sin(p.y*.95+cos(p.x*.61+uWaterTime*.5)-uWaterTime*.68); float caustic=pow(max(0.,a*b),5.)*exp(min(0.,vWaterPos.y)*.054); float lamp=uDiveLight.y*(1.-smoothstep(.8,max(2.,uDiveLight.z),length(cameraPosition-vWaterPos))); float contour=1.-smoothstep(.025,.12,abs(fract(vWaterPos.y*.9+.5)-.5)); vec3 sand=mix(vec3(.24,.26,.14),uMarineColor,.17); outgoingLight=sand*(.11+uDiveLight.x*(.66+caustic*.54)+fines)+lamp*(vec3(.06,.15,.15)+contour*vec3(.02,.045,.04)); } else outgoingLight = mix(outgoingLight,shadeWater(outgoingLight,vWater.z>.5?3.0:1.0),(shoreMask>=shoreLine&&vWater.z<.5)?1.:smoothstep(.54,.96,vWater.x)); }' :
       'outgoingLight = shadeWater(outgoingLight,vWater.x);'}
+      ${ocean&&!precise?`
+      #ifdef USE_MAP
+      if(vWater.x<=shoreLine+.04 && uSubmerged<.5){ // rivers, lakes and harbours that are only painted on the ground picture, beyond the loaded blocks: the same water, not a flat blue
+        float inked=1.-smoothstep(.035,.085,distance(texture2D(map,vMapUv).rgb,vec3(.040,.140,.245)));
+        if(inked>.01)outgoingLight=mix(outgoingLight,shadeWater(outgoingLight,1.),inked);
+      }
+      #endif`:''}
       ${ocean?'if(vBare>.01&&vWater.x>shoreLine+.04&&uSubmerged<.5){vec2 p=vWaterPos.xz;float rill=sin(p.x*.9+sin(p.y*.31)*2.2)*sin(p.y*1.3+sin(p.x*.23)*1.7);outgoingLight=mix(outgoingLight,(vec3(.33,.27,.19)+.045*rill)*(.18+.82*(1.-uWaterNight)),vBare);}':''}
       #include <opaque_fragment>`);
     if (this.userData.seaMask) { // far ground (world/terrain.js): the mapped shoreline decides sea or land for every pixel, not for every 2 km triangle
       shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'float seaAt_;\nvoid main() {\n seaAt_ = 1. - texture2D(uGlow, vMapUv).a;').replaceAll('vWater.x', 'seaAt_');
     }
   };
-  material.customProgramCacheKey = () => key + (material.userData.seaMask ? '-mask' : '') + (ocean ? '-animated-sea' : '-animated-water') + (lowPower ? '-low' : '') + (precise ? '-precise' : '');
+  material.customProgramCacheKey = () => key + (material.userData.seaMask ? '-mask' : '') + (ocean ? '-animated-sea3' : '-animated-water2') + (lowPower ? '-low' : '') + (precise ? '-precise' : '');
   return material;
 }

@@ -86,7 +86,7 @@ export function paintPatch(ctx, tiles, p) { // eslint-disable-line no-param-reas
   if (!A) pass('landcover', (t, f) => { const s = STYLE.landcover[f.properties.class] || STYLE.landcover[f.properties.subclass]; return s ? fill(t, f, s[0], s[1]) : false; });
   if (!A) pass('park', (t, f) => fill(t, f, STYLE.park[0], STYLE.park[1]));
   if (!A) pass('landuse', (t, f) => { const s = STYLE.landuse[f.properties.class]; return s ? fill(t, f, s[0], s[1]) : false; });
-  if (!(A && mpp > 100)) pass('water', (t, f) => (f.properties.brunnel === 'tunnel' ? false : fill(t, f, STYLE.water[0], A ? (mpp > 16 ? 0.25 : 0.45) : STYLE.water[1])));
+  if (!(A && mpp > 100)) pass('water', (t, f) => (f.properties.brunnel === 'tunnel' ? false : fill(t, f, STYLE.water[0], A ? (mpp > 16 ? 0.25 : 0.92) : STYLE.water[1])));
   pass('waterway', (t, f) => { const s = STYLE.waterway[f.properties.class]; if (!s || f.properties.brunnel === 'tunnel' || s[0] / mpp < 0.15) return false; return stroke(t, f, STYLE.water[0], s[0], s[1], A ? 0.4 : 0.9); });
   if (!A) pass('aeroway', (t, f) => { const c = STYLE.aeroway[f.properties.class]; if (!c) return false; return f.type === 3 ? fill(t, f, c, 0.9) : stroke(t, f, c, 45, 1); });
   if (mpp < 6 && !A) pass('building', (t, f) => !t.clip && fill(t, f, STYLE.building, 0.95));

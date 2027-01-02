@@ -10,13 +10,13 @@ import { CivicView } from '../world/civic-view.js';
 import { FarCrowd } from '../world/crowd-far.js';
 import { CATS, profile, economyOf } from '../data/businesses.js';
 import { regionAt } from '../data/world-regions.js';
-import { LED, ROOF_TONE } from '../world/city.js';
+import { LED, ROOF_TONE, OLD_WORLD } from '../world/city.js';
 import { until as till } from '../core/allowance.js';
 import { LOW_POWER, LIGHT } from '../core/device.js';
 
 // what low roofs are mostly made of: clay tile, metal sheet, dark tile, or gravel and felt
 const TONES = { 'Latin America & Caribbean': [0.55, 0.27, 0.17, 0.72], Europe: [0.5, 0.25, 0.17, 0.5], Africa: [0.42, 0.33, 0.28, 0.6], Asia: [0.36, 0.34, 0.33, 0.55], 'North America': [0.27, 0.26, 0.26, 0.45], Oceania: [0.38, 0.27, 0.24, 0.55] };
-const toneFor = (r) => ROOF_TONE.value.set(...(TONES[r?.region] ?? [0.43, 0.42, 0.4, 0]));
+const toneFor = (r) => (OLD_WORLD.value = /Europe/.test(r?.region ?? '') ? 1 : 0, ROOF_TONE.value.set(...(TONES[r?.region] ?? [0.43, 0.42, 0.4, 0])));
 export class TownLife {
   constructor(g) {
     this.g = g; const o = { low: LOW_POWER, light: LIGHT }; this.street = new StreetData(); this.street.reset(g.frame);
