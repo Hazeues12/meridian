@@ -13,7 +13,7 @@ try {
   await page.evaluate(() => { const g = window.__meridian; cancelAnimationFrame(g._raf); g.skipRender = true; g.director.nextSpawn = 1e9; window.__inp = {}; const snap = g.input.snapshot.bind(g.input); g.input.snapshot = (dt) => Object.assign(snap(dt), window.__inp);
     window.__park = (id) => { for (const b of [...g.physics.bodies]) if (b.kind === 'threat') g.physics.remove(b); g.kits.apply({ archetype: id, created: true }); g.state.hero.energy = 100; const p = g.frame.toLocal(40.7812, -73.9665); Object.assign(g.fs, { x: p.x, z: p.z, y: g.env.groundAt(p.x, p.z) + 1.2, vx: 0, vy: 0, vz: 0, mode: 'ground', tier: 2 }); g.aim.yaw = 0; g.aim.pitch = 0; g.kits.abilities.reset(); for (let k = 0; k < 3; k++) g.step(1 / 30); };
     window.__drone = (dz = -40, dy = 0.5) => { const f = g.fs, d = g.physics.add({ pos: [f.x, f.y + dy, f.z + dz], radius: 1.2, mass: 80, kind: 'threat', hp: 400, data: {} }); d.pinned = true; return d; };
-    window.__press = (k, n = 1) => { for (let i = 0; i < n; i++) { window.__inp = { [k]: true }; g.step(1 / 30); window.__inp = {}; g.step(1 / 30); } };
+    window.__press = (k, n = 1) => { g.aim.yaw = 0; g.aim.pitch = 0; for (let i = 0; i < n; i++) { window.__inp = { [k]: true }; g.step(1 / 30); window.__inp = {}; g.step(1 / 30); } };
     window.__hold = (k, n) => { window.__inp = { [k]: true }; for (let i = 0; i < n; i++) g.step(1 / 30); window.__inp = {}; g.step(1 / 30); };
   });
   const run = (fn) => page.evaluate(fn);
@@ -29,7 +29,7 @@ try {
   r = await run(() => { const g = window.__meridian; window.__park('fulcrum'); let slam = 0; const off = g.bus.on('hero:slam', () => slam++); g.fs.y += 80; g.fs.mode = 'fly'; g.fs.grounded = false; window.__press('boost'); for (let k = 0; k < 60 && !g.fs.grounded; k++) g.step(1 / 30); return { slam, grounded: g.fs.grounded }; });
   ok(r.slam === 1 && r.grounded, 'Fulcrum: Shift in the air crushes down to the ground', r);
   // Rime
-  r = await run(() => { const g = window.__meridian; window.__park('rime'); const d = window.__drone(-40); window.__press('fire1'); for (let k = 0; k < 20; k++) g.step(1 / 30); const frozen = d.frozen > 0;
+  r = await run(() => { const g = window.__meridian; window.__park('rime'); g.fs.y += 8; g.fs.mode = 'fly'; g.fs.grounded = false; const d = window.__drone(-40); window.__press('fire1'); for (let k = 0; k < 20; k++) g.step(1 / 30); const frozen = d.frozen > 0;
     const d2 = window.__drone(-30); window.__press('fire2'); return { frozen, frozen2: d2.frozen > 0, speeds: g.kits.a.runSpeeds }; });
   ok(r.frozen && r.frozen2, 'Rime: an ice shard and the frost wave both freeze a drone in place', r);
   r = await run(() => { const g = window.__meridian; window.__park('rime'); let ramp = 0; g.bus.on('hero:ramp', () => ramp++); window.__inp = { throttle: 1 }; for (let k = 0; k < 120; k++) g.step(1 / 30); const sp = g.fs.hSpeed; window.__inp = { throttle: 1, boost: true }; g.step(1 / 30); let top = 0; for (let k = 0; k < 40; k++) { g.step(1 / 30); top = Math.max(top, g.fs.y - g.env.groundAt(g.fs.x, g.fs.z)); } window.__inp = {}; return { sp, ramp, top }; });

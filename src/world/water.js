@@ -43,7 +43,7 @@ export class WaterSurface {
       uPulses:{value:Array.from({length:MAX_WATER_PULSES},()=>new THREE.Vector4())},
       uWakeA:{value:Array.from({length:8},()=>new THREE.Vector4())},
       uWakeB:{value:Array.from({length:8},()=>new THREE.Vector4())},
-      uWaterRough: { value: this.roughness },
+      uWaterRough: { value: this.roughness }, uWaterIce: { value: new THREE.Vector2() },
       uWaterWind: { value: new THREE.Vector2(.8,.6) }, uWaterRain: { value: 0 },
       uWaterSun: sky.uniforms.uSun, uWaterSky: sky.uniforms.uZenith,
       uWaterHorizon: sky.uniforms.uHorizon, uWaterNight: sky.uniforms.uNight,
@@ -62,6 +62,7 @@ export class WaterSurface {
   update(dt, weather, hero) {
     this.time += dt; this.uniforms.uWaterTime.value = this.time;
     this.roughness = this.uniforms.uWaterRough.value = Math.max(waterRoughness(weather.windSpeed, weather.wet), this.sea?.hs != null ? roughFromWaves(this.sea.hs) : 0); // real waves where there is sea data (sim/seastate.js)
+    { const ice = weather.usual?.ice; this.uniforms.uWaterIce.value.set(ice?.[0] ?? 0, ice?.[1] ?? 0); if (ice?.[0] > 0) this.roughness = this.uniforms.uWaterRough.value *= 1 - 0.9 * ice[0]; } // a frozen sea lies still
     if (this.sea?.dir != null) { const v = travelVector(this.sea.dir); this.uniforms.uWaterWind.value.set(v.x, v.z); }
     else if (weather.windSpeed > .01) this.uniforms.uWaterWind.value.set(weather.wind.x, weather.wind.z).normalize();
     this.uniforms.uWaterRain.value = weather.wet;
@@ -149,7 +150,7 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
       varying vec3 vWater; varying vec3 vWaterPos;
       ${RESPONSE_GLSL}
       uniform float uWaterTime, uWaterRough, uWaterRain, uWaterNight;
-      uniform vec2 uWaterWind;
+      uniform vec2 uWaterWind, uWaterIce;
       uniform vec4 uShelfBox;
       uniform sampler2D uShelfMask,uCoastMask,uCoastDetail;
       uniform vec4 uCoastRect,uCoastDetailRect;
@@ -172,7 +173,7 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
       bool shelfCovers(vec2 p){
         if(uShelfBox.w<.5||uSubmerged>.5)return false;
         vec2 k=(p-uShelfBox.xy)*uShelfBox.z;
-        if(min(k.x,k.y)<0.||max(k.x,k.y)>=1.)return false;
+        if(min(k.x,k.y)<.11||max(k.x,k.y)>.89)return false; // in the outer ring both are drawn and the close-up water fades in over this one
         return texture2D(uShelfMask,k).r>.5;
       }
       uniform vec3 uWaterSky, uWaterHorizon, uWaterSun;
@@ -254,8 +255,16 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
           float age = fract(clocks*(1.25+seed*.7)+seed), r = length(fract(gridP)-drop);
           rain = (1.-smoothstep(.018,.05,abs(r-age*.38)))*(1.-age)*uWaterRain*distanceFade*.042;
         }
-        return mix(base*(.25+.75*(1.-uWaterNight)),sky,fresnel)
+        vec3 open_ = mix(base*(.25+.75*(1.-uWaterNight)),sky,fresnel)
           + vec3(1.,.87,.60)*sun + vec3(.55,.69,.69)*(flecks*.36+rain);
+        float ice_ = kind > 1.5 ? uWaterIce.y : max(uWaterIce.x, uWaterIce.y * lee * .8);
+        if (ice_ > .01) { // frozen over: snow-covered sheets with dark cracks between them, broken into floes while there is little of it
+          float ip_ = max(fwidth(p.x), fwidth(p.y)), far_ = smoothstep(2., 30., ip_), big_ = rpN(p * .011), mid_ = rpN(p * .047 + 5.), sheet_ = smoothstep(0., .07, ice_ * 1.3 - .72 * big_ - .28 * mid_);
+          float crack_ = (1. - smoothstep(.004, .016 + ip_ * .012, abs(rpN(p * .018 + 3.) - .5))) * (1. - far_) * .55, bare_ = smoothstep(.56, .78, rpN(p * .03 + 11.)) * .5 * (1. - far_ * .6);
+          vec3 snow_ = mix(vec3(.80, .85, .90), vec3(.42, .55, .62), bare_) * (.94 + .1 * mid_), light_ = mix(vec3(.05, .06, .09), mix(vec3(1.), uWaterHorizon * 1.25, .45) * (.45 + .5 * clamp(uWaterSun.y * 2.2, 0., 1.)), 1. - uWaterNight);
+          open_ = mix(open_, mix(snow_, vec3(.10, .17, .21), crack_) * light_, sheet_);
+        }
+        return open_;
       }`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
       float shoreMask=coastAt(vWaterPos.xz), shoreLine=.5-clamp(uTide*.07,-.24,.2); // the water's edge walks in and out
@@ -286,6 +295,6 @@ export function animateWater(material, ocean = false, lowPower = false, precise 
       shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'float seaAt_;\nvoid main() {\n seaAt_ = 1. - texture2D(uGlow, vMapUv).a;').replaceAll('vWater.x', 'seaAt_');
     }
   };
-  material.customProgramCacheKey = () => key + (material.userData.seaMask ? '-mask' : '') + (ocean ? '-animated-sea3' : '-animated-water2') + (lowPower ? '-low' : '') + (precise ? '-precise' : '');
+  material.customProgramCacheKey = () => key + (material.userData.seaMask ? '-mask' : '') + (ocean ? '-animated-sea5' : '-animated-water4') + (lowPower ? '-low' : '') + (precise ? '-precise' : '');
   return material;
 }

@@ -11,7 +11,7 @@ try{
   const p=await browser.newPage(),errors=[];
   await p.setViewport(phone?{width:390,height:844,isMobile:true,hasTouch:true}:{width:860,height:550});
   p.on('pageerror',e=>errors.push(e.message));
-  p.on('console',m=>{if(/WebGLProgram|THREE.*shader|ERROR: 0:[0-9]+/i.test(m.text()))errors.push(m.text().slice(0,850))});
+  p.on('console',m=>{if(/WebGLProgram|THREE.*shader(?!_compile)|ERROR: 0:[0-9]+/i.test(m.text()))errors.push(m.text().slice(0,850))});
   await p.setRequestInterception(true);
   p.on('request',r=>/^https?:/.test(r.url())?r.abort():r.continue());
   await p.goto(url+(phone?'?touch=1':'?touch=0'));

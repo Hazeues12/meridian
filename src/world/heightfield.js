@@ -43,6 +43,7 @@ const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 *
 const FEATHER_DEG = 0.012; // ~1.3 km blend into the coarse world grid at the NYC edge
 
 const SUMMITS = [[-22.951916, -43.210487, 704, 16, 1.15], [-22.94926, -43.15465, 394, 26, 1.7], [-31.7542, 159.2514, 551, 8, 3.1]]; // Corcovado, Sugarloaf, Ball's Pyramid
+import { iceSheet } from './elevation.js'; import { cutFalls } from './fall-lines.js';
 export class HeightField {
   constructor(worldPack, nycPack) {
     this.wh = worldPack.header; this.we = worldPack.arrays.elev; this.land = worldPack.arrays.land;
@@ -54,7 +55,7 @@ export class HeightField {
   _outside(lat, lon) {
     const local=faroeElevation(lat,lon);
     if(local?.weight>=.999)return local.height;
-    const streamed=this.stream?.sample(lat,lon),base=streamed??this._world(lat,lon);
+    const streamed=this.stream?.sample(lat,lon),base=streamed??(lat<-60||lat>59.4?iceSheet(lat,lon):null)??this._world(lat,lon);
     return local?base+(local.height-base)*local.weight:base;
   }
 
@@ -95,7 +96,7 @@ export class HeightField {
   }
   addCarve(lat, lon, r, level) { this.carve ??= new Map(); this.carveNear ??= new Set(); if (this.carve.size > 6000) { this.carve.clear(); this.carveNear.clear(); } for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) this.carveNear.add(Math.floor(lat * 100 + i * 0.2) * 1e5 + Math.floor(lon * 100 + j * 0.2)); const k = Math.floor(lat * 500) * 1e6 + Math.floor(lon * 500); (this.carve.get(k) ?? this.carve.set(k, []).get(k)).push([lat, lon, r, level]); }
   heightAt(lat, lon) {
-    const h = this._summit(lat, lon, this._height(lat, lon)); if (h < 0.3 || !this.carve || !this.carveNear.has(Math.floor(lat * 100) * 1e5 + Math.floor(lon * 100))) return h; let low = h; const a = Math.floor(lat * 500), b = Math.floor(lon * 500), kx = 111320 * Math.cos(lat * Math.PI / 180);
+    const h = cutFalls(lat, lon, this._summit(lat, lon, this._height(lat, lon))); if (h < 0.3 || !this.carve || !this.carveNear.has(Math.floor(lat * 100) * 1e5 + Math.floor(lon * 100))) return h; let low = h; const a = Math.floor(lat * 500), b = Math.floor(lon * 500), kx = 111320 * Math.cos(lat * Math.PI / 180);
     for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) for (const d of this.carve.get(i * 1e6 + j) ?? []) if (d[3] < low && Math.hypot((d[0] - lat) * 111320, (d[1] - lon) * kx) < d[2]) low = d[3];
     return low < h && this.mapWater?.(lat, lon) > 0 ? low : h;
   }

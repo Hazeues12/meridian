@@ -87,11 +87,12 @@ async function bounded(promise,ms){
 }
 
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
-let template = null, templateFailedAt = 0;
+let template = null, templateFailedAt = 0, asking = null; // one question at a time: dozens of tiles used to ask it together whenever the service was out of reach
 async function urlFor(z, x, y) {
   if (!template) {
     if (Date.now() - templateFailedAt < 30000) throw new Error('tile service unreachable');
-    try { const j = await (await fetch(TILEJSON,{signal:AbortSignal.timeout(6000)})).json(); template = j.tiles[0]; } catch (e) { templateFailedAt = Date.now(); throw e; }
+    asking ??= fetch(TILEJSON,{signal:AbortSignal.timeout(6000)}).then((r) => r.json()).then((j) => { template = j.tiles[0]; }, (e) => { templateFailedAt = Date.now(); throw e; }).finally(() => { asking = null; });
+    await asking;
   }
   return template.replace('{z}', z).replace('{x}', x).replace('{y}', y);
 }

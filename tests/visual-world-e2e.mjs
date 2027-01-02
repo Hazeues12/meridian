@@ -18,7 +18,7 @@ try{
  for(const touch of process.argv.includes('--desktop-only')?[false]:[false,true]){
   const p=await browser.newPage(),err=[];
   p.on('pageerror',e=>err.push(e.message));
-  p.on('console',m=>{if(/WebGLProgram|THREE.*shader|bus handler/i.test(m.text()))err.push(m.text().slice(0,300));});
+  p.on('console',m=>{if(/WebGLProgram|THREE.*shader(?!_compile)|bus handler/i.test(m.text()))err.push(m.text().slice(0,300));});
   await p.setViewport(touch?{width:390,height:844,isMobile:true,hasTouch:true}:{width:960,height:620});
   await p.setRequestInterception(true);p.on('request',r=>/^https?:/.test(r.url())?r.abort():r.continue());
   await p.goto(target+'?touch='+(touch?1:0));

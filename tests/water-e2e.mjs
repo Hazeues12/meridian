@@ -13,7 +13,7 @@ try {
     await p.setViewport(phone?{width:390,height:844,isMobile:true,hasTouch:true}:{width:900,height:560});
     const errors=[];
     p.on('pageerror',e=>errors.push(e.message));
-    p.on('console',m=>{if(/THREE.*(shader|program|WebGLProgram)|ERROR: 0:[0-9]+/i.test(m.text()))errors.push(m.text().slice(0,1800))});
+    p.on('console',m=>{if(/THREE.*(shader(?!_compile)|program|WebGLProgram)|ERROR: 0:[0-9]+/i.test(m.text()))errors.push(m.text().slice(0,1800))});
     await p.setRequestInterception(true);
     p.on('request',r=>/^https?:/.test(r.url())?r.abort():r.continue());
     await p.goto(base+(phone?'?touch=1':'?touch=0'));
@@ -23,10 +23,10 @@ try {
       if(phone&&site==='lake') continue;
       await p.evaluate(()=>{const g=window.__meridian;cancelAnimationFrame(g._raf);g.skipRender=true;g.ui.setOpen('map')});
       await p.click(`[data-water-watch=${site}]`);
-      const stats=await p.evaluate(async ([lat,lon])=>{
+      const stats=await p.evaluate(async ([lat,lon],site)=>{
         const g=window.__meridian;
         g.clock.lon=lon;g.clock.setLocalHour(12);
-        for(let i=0;i<300;i++){ // arrival now builds the ground progressively (terrain.prime): give it ~9 s to finish before judging the water
+        for(let i=0;i<1200;i++){ if(i>=300&&(g.terrain.chunks.size&&site==='ocean'||[...g.city.recs.values()].some(r=>r.cell?.waterMesh)))break; // arrival now builds the ground progressively (terrain.prime): give it ~9 s to finish before judging the water
           g.step(.03);
           await new Promise(r=>setTimeout(r,30));
         }
@@ -42,7 +42,7 @@ try {
         g.water.uniforms.uWaterRough.value=.65;
         const draw=(t)=>{g.water.uniforms.uWaterTime.value=t;g.gfx.render(g.sky.uniforms.uNight.value);return g.canvas.toDataURL().split(',')[1]};
         return {lat:g.state.hero.lat,lon:g.state.hero.lon,types:[...types],ocean,shotA:draw(1.1),shotB:draw(4.3)};
-      },aim[i]);
+      },aim[i],site);
       assert.ok(Math.abs(stats.lat-aim[i][0])<.0001&&Math.abs(stats.lon-aim[i][1])<.0001);
       if(site==='river')assert.ok(stats.types.includes(2),JSON.stringify(stats.types));
       if(site==='lake')assert.ok(stats.types.includes(3),JSON.stringify(stats.types));

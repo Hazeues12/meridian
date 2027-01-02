@@ -4,8 +4,15 @@
 import * as THREE from 'three';
 import {CHICAGO_RUN,chicagoBridgeSite} from '../sim/chicago-run.js';
 
+/** The whole straight run of a street that piece v is part of: the map may have cut one bridge into several short pieces. */
+function straightRun(t,v){
+ let p=0;while(p+1<t.cls.length&&t.vs[p+1]<=v)p++;
+ const P=i=>[t.rv[2*i],t.rv[2*i+1]],way=(i)=>{const [a,b]=P(i),[c,d]=P(i+1),L=Math.hypot(c-a,d-b)||1;return [(c-a)/L,(d-b)/L];},[tx,tz]=way(v),same=i=>{const [a,b]=way(i);return a*tx+b*tz>.9986;};
+ let a=v,b=v+1;while(a>t.vs[p]&&same(a-1))a--;while(b+1<t.vs[p+1]&&same(b))b++;
+ const [ax,az]=P(a),[bx,bz]=P(b);return {from:a,to:b,ax,az,dx:bx-ax,dz:bz-az,len:Math.hypot(bx-ax,bz-az),y0:t.roadY[a],dy:t.roadY[b]-t.roadY[a]};
+}
 export function dusableLayout(t,x,z){
- const a=chicagoBridgeSite(t,x,z);
+ let a=chicagoBridgeSite(t,x,z);if(a){const r=straightRun(t,a.v);if(r.len>a.len)a={...a,...r};}
  if(!a||a.len<42||a.len>160)return null;
  const tx=a.dx/a.len,tz=a.dz/a.len,nx=tz,nz=-tx;
  let other=null;
@@ -14,12 +21,13 @@ export function dusableLayout(t,x,z){
   const name=t.names?.[p]??'';
   if(name&&!/michigan|dus[ae]ble/i.test(name))continue;
   for(let v=t.vs[p];v+1<t.vs[p+1];v++){
-   if(v===a.v)continue;
-   const k=v*2,x0=t.rv[k],z0=t.rv[k+1],x1=t.rv[k+2],z1=t.rv[k+3],dx=x1-x0,dz=z1-z0,L=Math.hypot(dx,dz);
+   if(v===a.v||v>=(a.from??v+1)&&v<(a.to??v))continue;
+   const run=straightRun(t,v);if(run.from!==v)continue;
+   const x0=run.ax,z0=run.az,x1=x0+run.dx,z1=z0+run.dz,dx=run.dx,dz=run.dz,L=run.len;
    if(L<a.len*.7||Math.abs(dx*tx+dz*tz)<L*.98)continue;
    const off=((x0+x1)*.5-a.ax)*nx+((z0+z1)*.5-a.az)*nz;
    const mid=((x0+x1)*.5-a.ax)*tx+((z0+z1)*.5-a.az)*tz;
-   const height=(t.roadY[v]+t.roadY[v+1])*.5;
+   const height=run.y0+run.dy*.5;
    if(Math.abs(off)<5||Math.abs(off)>15||Math.abs(mid-a.len*.5)>8||Math.abs(height-a.y0-a.dy*.5)>1.1)continue;
    if(!other||Math.abs(off)<Math.abs(other))other=off;
   }

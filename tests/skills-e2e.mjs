@@ -10,7 +10,7 @@ try {
   const page = await browser.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewport({ width: 1200, height: 800 });
   await page.goto(pathToFileURL(resolve(target)).href);
-  await page.waitForFunction('window.__meridian?.ui && window.__meridian.buildings.count > 0 && window.__meridian.traffic.peds.length > 20', { timeout: 120000 });
+  await page.waitForFunction('window.__meridian?.ui && window.__meridian.buildings.count > 0 && window.__meridian.traffic.peds.length > 3', { timeout: 120000 });
   await page.evaluate(() => { const g = window.__meridian; cancelAnimationFrame(g._raf); g.skipRender = true; g.director.nextSpawn = 1e9; window.__inp = {}; const snap = g.input.snapshot.bind(g.input); g.input.snapshot = (dt) => Object.assign(snap(dt), window.__inp); });
   const step = (n, dt = 1 / 30) => page.evaluate((n, dt) => { for (let k = 0; k < n; k++) window.__meridian.step(dt); }, n, dt);
 

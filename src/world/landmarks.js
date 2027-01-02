@@ -8,7 +8,7 @@ import {sourceLandmarks} from './landmark-source-models.js';
 import { LIBERTY } from '../data/liberty.js';
 import {landmarkSite,replacesFootprint} from './landmark-site.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { addDetail } from './landmark-detail.js';
+import { addDetail, hooverParts, neuschwansteinParts, azadiParts, eyeParts } from './landmark-detail.js';
 
 const B = (x, z, w, d, y0, y1, c, rot = 0) => ({ s: 'box', x, z, w, d, y0, y1, c, rot });
 const BL = (...a) => ({ ...B(...a), lat: true }); // an open iron lattice: you see through it
@@ -84,7 +84,7 @@ const sph = (x, y, z, r, c, o = {}) => ({ t: 'sph', x, y, z, r, c, ...o });
 LANDMARKS.push(
   { id: 'spasskaya', name: 'Spasskaya Tower, Kremlin', country: 'Russia', lat: 55.752500, lon: 37.621400, clear: 16, parts: [B(0, 0, 18, 18, 0, 34, 0xa83a30), B(0, 0, 14, 14, 34, 48, 0xb04238), B(0, 0, 10, 10, 48, 56, 0xa83a30), { ...PY(0, 0, 9, 56, 67, 0x3e6a4a), decor: [sph(0, 69.5, 0, 1.8, 0xff2020, { emis: 0xff2020 })] }] },
   { id: 'motherland', name: 'The Motherland Calls', country: 'Russia', lat: 48.74250, lon: 44.53710, parts: [B(0, 0, 16, 16, 0, 16, 0x8a8a84), CY(0, 0, 4.5, 16, 52, 0xc8c4bc, 3), { ...CY(0, 0, 2, 52, 68, 0xc8c4bc, 1.6), decor: [{ t: 'beam', a: [3, 60, 0], b: [12, 85, -6], w: 1.2, c: 0xd8d8d8, metal: 1 }, { t: 'beam', a: [-3, 60, 0], b: [-10, 66, 4], w: 1.6, c: 0xc8c4bc }] }] },
-  { id: 'neuschwanstein', name: 'Neuschwanstein Castle', country: 'Germany', lat: 47.55760, lon: 10.74980, parts: [B(0, 0, 110, 24, 0, 28, 0xe8e2d4), B(-30, 0, 26, 20, 28, 38, 0xe8e2d4), { ...CY(30, 0, 6, 28, 58, 0xe8e2d4), decor: [{ t: 'cyl', x: 30, y: 63, r: 6.6, r2: 0.3, h: 10, c: 0x5a7aa0 }] }, { ...CY(48, -8, 4, 0, 46, 0xe8e2d4), decor: [{ t: 'cyl', x: 48, z: -8, y: 50, r: 4.6, r2: 0.3, h: 8, c: 0x5a7aa0 }] }, { ...B(0, 0, 112, 26, 28, 30, 0x7a3a34), decor: [{ t: 'box', y: 33, w: 108, h: 6, d: 1, rx: 0.6, c: 0x5a7aa0 }] }] },
+  { id: 'neuschwanstein', name: 'Neuschwanstein Castle', country: 'Germany', lat: 47.55760, lon: 10.74980, clear: 74, parts: neuschwansteinParts(B, CY) },
   { id: 'fernsehturm', name: 'Berlin TV Tower', country: 'Germany', lat: 52.52080, lon: 13.40940, parts: [CY(0, 0, 9, 0, 200, 0xd8d8d4, 5), { ...CY(0, 0, 16, 200, 232, 0xb8bcc0), hide: true, decor: [sph(0, 216, 0, 16, 0xb8bcc0, { metal: 1 })] }, CY(0, 0, 3, 232, 300, 0xd8d8d4), { ...CO(0, 0, 1.6, 300, 368, 0xe8e8e8), decor: [{ t: 'box', y: 330, w: 0.8, h: 76, d: 0.8, c: 0xd83030 }] }] },
   { id: 'atomium', name: 'Atomium', country: 'Belgium', lat: 50.894927, lon: 4.341514, clear: 60, parts: (() => { const P = [], c = 0xc8ccd0, r = 9; const pts = [[0, 4, 0], [0, 98, 0], [0, 51, 0]]; for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { pts.push([sx * 26, 51 + (sx * sz > 0 ? 23 : -23), sz * 26]); } pts.push([36, 51, 0], [-36, 51, 0]); P.push({ ...B(0, 0, 4, 4, 0, 42, c), decor: [{ t: 'beam', a: [0, 4, 0], b: [0, 98, 0], w: 3.3, c, metal: 1 }] }); for (const [x, y, z] of pts) P.push({ ...B(x, z, r * 1.6, r * 1.6, Math.max(0, y - r), y + r, c), hide: true, decor: [sph(x, y, z, r, c, { metal: 1 }), { t: 'beam', a: [0, 51, 0], b: [x, y, z], w: 3, c, metal: 1 }] }); return P; })() },
   { id: 'kinderdijk', name: 'Windmills of Kinderdijk', country: 'Netherlands', lat: 51.88560, lon: 4.63770, parts: [0, 1, 2, 3, 4].map((i) => ({ ...CY(i * 90, i * 20, 6, 0, 18, 0x6a5a4a, 4.2), decor: [{ t: 'cyl', x: i * 90, z: i * 20, y: 20, r: 4.4, r2: 1.5, h: 4, c: 0x3a3a3a }, ...[0, 1, 2, 3].map((b) => ({ t: 'box', x: i * 90, y: 18, z: i * 20 - 5, w: 2, h: 26, d: 0.4, rz: b * Math.PI / 2 + 0.3, c: 0xd8d0c0 }))] })) },
@@ -92,7 +92,7 @@ LANDMARKS.push(
   { id: 'hu-parliament', name: 'Hungarian Parliament Building', country: 'Hungary', lat: 47.507100, lon: 19.045600, clear: 142, parts: [B(0, 0, 268, 60, 0, 30, 0xe6dcc8), { ...CY(0, 0, 22, 30, 66, 0xe6dcc8), decor: [{ t: 'cyl', y: 81, r: 20, r2: 1.5, h: 30, seg: 16, c: 0x8a3a30 }] }, ...[-110, -60, 60, 110].map((x) => ({ ...B(x, -28, 6, 6, 30, 58, 0xe6dcc8), decor: [{ t: 'cyl', x, z: -28, y: 62, r: 3, r2: 0.2, h: 8, c: 0x8a3a30 }] }))] },
   { id: 'edinburgh', name: 'Edinburgh Castle', country: 'United Kingdom', lat: 55.94860, lon: -3.19990, own: true, parts: [B(0, 0, 160, 70, 0, 12, 0x7a7468), B(-40, 0, 40, 26, 12, 28, 0x8a8478), B(30, -10, 30, 20, 12, 32, 0x8a8478), CY(-70, 10, 8, 12, 30, 0x8a8478)] },
   { id: 'galata', name: 'Galata Tower', country: 'Turkey', lat: 41.025636, lon: 28.974209, clear: 18, parts: [CY(0, 0, 8.5, 0, 52, 0xb0a08a, 8), { ...CO(0, 0, 9.2, 52, 67, 0x3a4a5a), decor: [{ t: 'cyl', y: 49, r: 9, h: 4, c: 0x605040, open: 1 }] }] },
-  { id: 'azadi', name: 'Azadi Tower', country: 'Iran', lat: 35.699736, lon: 51.338055, clear: 36, parts: [{ ...B(-18, 0, 12, 40, 0, 26, 0xe8e2d8), decor: [{ t: 'beam', a: [-26, 0, 0], b: [-5, 30, 0], w: 10, c: 0xe8e2d8 }] }, { ...B(18, 0, 12, 40, 0, 26, 0xe8e2d8), decor: [{ t: 'beam', a: [26, 0, 0], b: [5, 30, 0], w: 10, c: 0xe8e2d8 }] }, { ...B(0, 0, 50, 40, 26, 36, 0xe8e2d8), decor: [{ t: 'cyl', y: 41, r: 9, r2: 4, h: 10, seg: 4, ry: Math.PI / 4, c: 0x7a9ab8 }] }] },
+  { id: 'azadi', name: 'Azadi Tower', country: 'Iran', lat: 35.699736, lon: 51.338055, clear: 36, parts: azadiParts(B) },
   { id: 'burj-al-arab', name: 'Burj Al Arab', country: 'United Arab Emirates', lat: 25.14120, lon: 55.18530, parts: [B(0, 0, 80, 60, 0, 12, 0xe0e0e0), { ...B(0, 0, 60, 40, 12, 200, 0xf2f2f2), hide: true, decor: [{ t: 'sph', y: 12, z: -10, r: 60, phi: Math.PI, theta: Math.PI / 2, sy: 3.2, ry: Math.PI / 2, c: 0xf6f6f6 }, { t: 'beam', a: [0, 12, 30], b: [0, 300, 0], w: 8, c: 0xd8d8d8 }] }, { ...B(0, 8, 30, 20, 200, 321, 0xf2f2f2), hide: true, decor: [{ t: 'cyl', y: 214, z: 40, r: 12, h: 2, c: 0xd8d8d8 }] }] },
   { id: 'kingdom-centre', name: 'Kingdom Centre', country: 'Saudi Arabia', lat: 24.71130, lon: 46.67440, parts: [B(0, 0, 60, 34, 0, 200, 0x8a9aa8), { ...B(-22, 0, 16, 34, 200, 302, 0x8a9aa8), decor: [{ t: 'beam', a: [-30, 200, 0], b: [0, 302, 0], w: 8, c: 0x9aaab8, metal: 1 }] }, { ...B(22, 0, 16, 34, 200, 302, 0x8a9aa8), decor: [{ t: 'beam', a: [30, 200, 0], b: [0, 302, 0], w: 8, c: 0x9aaab8, metal: 1 }, { t: 'box', y: 270, w: 50, h: 3, d: 30, c: 0x7a8a98 }] }] },
   { id: 'gateway-india', name: 'Gateway of India', country: 'India', lat: 18.922054, lon: 72.834681, clear: 24, turn: -0.67, parts: [B(-10, 0, 8, 15, 0, 18, 0xc8a878), B(10, 0, 8, 15, 0, 18, 0xc8a878), { ...B(0, 0, 28, 15, 18, 26, 0xc8a878), decor: [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => ({ t: 'cyl', x: a * 12, z: b * 6, y: 28, r: 1.4, r2: 0.3, h: 4, c: 0xc8a878 })) }] },
@@ -110,7 +110,8 @@ LANDMARKS.push(
   { id: 'sun-pyramid', name: 'Pyramid of the Sun, Teotihuacan', country: 'Mexico', lat: 19.692428, lon: -98.843609, clear: 150, parts: [B(0, 0, 225, 222, 0, 20, 0x9a8a72), B(0, 0, 180, 178, 20, 38, 0x9a8a72), B(0, 0, 130, 128, 38, 52, 0x9a8a72), B(0, 0, 80, 78, 52, 62, 0x9a8a72), B(0, 0, 40, 40, 62, 65, 0x9a8a72)] },
   { id: 'angel', name: 'Angel of Independence', country: 'Mexico', lat: 19.42700, lon: -99.16770, parts: [B(0, 0, 20, 20, 0, 8, 0xd8d0c0), CY(0, 0, 2.2, 8, 36, 0xe0d8c8, 1.8), { ...CY(0, 0, 1.4, 36, 45, 0xd6b24a), decor: [{ t: 'box', y: 42, w: 6, h: 0.4, d: 1.2, rz: 0.3, c: 0xd6b24a, metal: 1 }] }] },
   { id: 'lincoln', name: 'Lincoln Memorial', country: 'United States', lat: 38.889282, lon: -77.050165, clear: 44, turn: Math.PI / 2, parts: [B(0, 0, 62, 41, 0, 6, 0xe8e4dc), { ...B(0, 0, 52, 30, 6, 23, 0xe8e4dc), decor: [...Array.from({ length: 12 }, (_, i) => ({ t: 'cyl', x: -27.5 + i * 5, y: 14.5, z: -17.5, r: 1.1, h: 17, c: 0xf0ece4 })), ...Array.from({ length: 12 }, (_, i) => ({ t: 'cyl', x: -27.5 + i * 5, y: 14.5, z: 17.5, r: 1.1, h: 17, c: 0xf0ece4 }))] }, B(0, 0, 58, 36, 23, 30, 0xe8e4dc)] },
-  { id: 'hoover', name: 'Hoover Dam', country: 'United States', lat: 36.01600, lon: -114.73770, own: true, parts: Array.from({ length: 9 }, (_, i) => { const a = -0.62 + i * 0.155, R = 300; return B(Math.sin(a) * R, R - Math.cos(a) * R - 40, 48, 14 + (4 - Math.abs(i - 4)) * 10, -150, 71, 0xc8bca8, -a); }) },
+  { id: 'london-eye', name: 'London Eye', country: 'United Kingdom', lat: 51.503336, lon: -0.119673, clear: 72, turn: 0.11, parts: eyeParts(B) },
+  { id: 'hoover', name: 'Hoover Dam', country: 'United States', lat: 36.01590, lon: -114.73665, level: 366, parts: hooverParts(B) },
   { id: 'louvre-pyramid', name: 'Louvre Pyramid', country: 'France', lat: 48.86100, lon: 2.33580, parts: [{ ...PY(0, 0, 35, 0, 21.6, 0x9ab0c0), hide: true, decor: [{ t: 'cyl', y: 10.8, r: 24.7, r2: 0.2, h: 21.6, seg: 4, ry: Math.PI / 4, c: 0xaac4d4, glass: 1 }, { t: 'cyl', y: 10.8, r: 24.8, r2: 0.25, h: 21.7, seg: 4, ry: Math.PI / 4, c: 0x6a7a84, lat: 1, w: 35, open: 1 }] }] },
 );
 // The red glass steps of Duffy Square: 27 lit steps over the ticket booth, on the outline the map gives.
@@ -169,6 +170,9 @@ export function decorMesh(d, mats) {
     g=new THREE.ExtrudeGeometry(shape,{depth:d.h,bevelEnabled:false});g.rotateX(-Math.PI/2);g.translate(0,-d.h/2,0);
   }
   else if (d.t === 'liberty') { const raw = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0)).buffer, [p, t] = LIBERTY[d.k]; g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(new Int16Array(raw(p)), (v) => v / 500), 3)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(raw(t)), 1)); g.computeVertexNormals(); }
+  else if (d.t === 'loft') { const P = [], I = [], m = d.top.length, q = d.top.map((a, i) => { const b = d.foot[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [a[0] + ((b[0] - a[0]) / L) * d.out, a[1] + ((b[1] - a[1]) / L) * d.out]; }); // a wall between two curves, bending out to its foot
+    for (let r = 0; r <= d.n; r++) { const k = r / d.n, f = k ** d.bend; for (let i = 0; i < m; i++) P.push(q[i][0] + (d.foot[i][0] - q[i][0]) * f, d.y0 + (d.y1 - d.y0) * k, q[i][1] + (d.foot[i][1] - q[i][1]) * f); } for (let r = 0; r < d.n; r++) for (let i = 0; i + 1 < m; i++) { const a = r * m + i, c = a + m; I.push(a, c + 1, a + 1, a, c, c + 1); }
+    g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(P.flatMap((v, i) => (i % 3 === 0 ? [v / 10] : i % 3 === 1 ? [v / 10] : [])), 2)); g.setIndex(I); g.computeVertexNormals(); }
   else if (d.t === 'box') g = new THREE.BoxGeometry(d.w, d.h, d.d);
   else if (d.t === 'cyl') g = new THREE.CylinderGeometry(d.r2 ?? d.r, d.r, d.h, d.seg || 20, 1, !!d.open);
   else if (d.t === 'sph') g = new THREE.SphereGeometry(d.r, 20, 14, 0, d.phi || 2 * Math.PI, 0, d.theta || Math.PI);
@@ -230,7 +234,7 @@ export class Landmarks {
     if (st.gone.length && st.t && Date.now() - st.t > 7 * 864e5) { st.gone = []; st.t = 0; st.fell=false; g.ui?.toast?.(`${L.name} has been rebuilt`, 4); }
     const p = g.frame.toLocal(L.lat, L.lon), skip = new Set(st.gone), { arrays, map } = landmarkArrays(L, p.x, p.z, skip);
     if (!map.length) { this.live.set(L.id, { L, frame: frameKey, blk: null, meshes: [], map, ids: new Map(), x: p.x, z: p.z }); return; }
-    const ground = (x, z) => g.env.groundAt(x, z), g0 = ground(p.x, p.z), blk = g.buildings.addBlock(arrays, ground), ids = new Map();
+    const ground = (x, z) => g.env.groundAt(x, z), g0 = L.level ?? ground(p.x, p.z), blk = g.buildings.addBlock(arrays, ground), ids = new Map();
     const grp = new THREE.Group(); grp.position.set(p.x, g0, p.z); this.root.add(grp); const meshes = [];
     map.forEach((k, j) => {
       const i = blk.start + j, I = g.buildings, part = L.parts[k];
@@ -258,7 +262,7 @@ export class Landmarks {
 
   _reseat(r){
     const g=this.g,I=g.buildings;if(!r.blk||!I.blocks.has(r.blk))return;
-    const ground=(x,z)=>g.env.groundAt(x,z),g0=ground(r.x,r.z);
+    const ground=(x,z)=>g.env.groundAt(x,z),g0=r.L.level??ground(r.x,r.z);
     if(!Number.isFinite(g0))return;
     let changed=Math.abs(g0-r.g0)>.18;
     if(r.L.own&&!changed)for(const [i,k]of r.ids){const p=r.L.parts[k];if(Math.abs(ground(r.x+p.x,r.z+p.z)-I.base[i])>.18){changed=true;break;}}
@@ -274,7 +278,7 @@ export class Landmarks {
   _clearSite(r) {
     const g=this.g,I=g.buildings;if(!r.blk||!I.blocks.has(r.blk)||!r.site)return;
     for(const [i,rec]of r.suppressed)if(g.city?._recOf?.(i)!==rec)r.suppressed.delete(i);
-    I.queryRadius(r.x,r.z,r.site.R,(i)=>{
+    I.queryRadius(r.x,r.z,Math.max(r.site.R,(r.L.clear??0)*1.42),(i)=>{
       const rec=g.city?._recOf?.(i),b=4*i,mine=r.L.clear&&Math.max(Math.abs(I.bb[b]-r.x),Math.abs(I.bb[b+2]-r.x),Math.abs(I.bb[b+1]-r.z),Math.abs(I.bb[b+3]-r.z))<r.L.clear; // everything the map draws of the monument itself lies in this square
       if(!rec||r.ids.has(i)||!I.alive[i]||!mine&&!replacesFootprint(I,i,r.site))return;
       // New carefully sourced models may whitelist source feature IDs to avoid

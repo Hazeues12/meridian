@@ -114,3 +114,45 @@ export function addDetail(LANDMARKS) {
   { const M = L('moai'); M.parts.forEach((p, k) => { if (k === 0) return; add(M, k, { t: 'box', x: p.x, y: 10.6, z: p.z - 0.2, w: 2.9, h: 3, d: 2.4, c: 0x7a6e62 }, { t: 'box', x: p.x, y: 9.8, z: p.z - 1.3, w: 0.7, h: 2.2, d: 0.6, c: 0x6e6256 }); if (k % 3 === 1) add(M, k, { t: 'cyl', x: p.x, y: 12.8, z: p.z, r: 1.3, h: 1.6, c: 0x9c4a34 }); }); }
   { const S = L('sagrada'); for (const k of [2, 3, 4, 5, 6, 7, 8, 9]) { const p = S.parts[k]; if (p) add(S, k, { t: 'sph', x: p.x, z: p.z, y: p.y1, r: 1.6, c: 0xd84a30 }); } add(S, 1, { t: 'box', y: 176, w: 1.5, h: 14, d: 1.5, c: 0xf0f0f0, emis: 0xffffff }, { t: 'box', y: 178, w: 9, h: 1.5, d: 1.5, c: 0xf0f0f0, emis: 0xffffff }); }
 }
+
+/** Hoover Dam: its crest road and the foot of its face as mapped (metres east and south of the middle), the face curving out between them. */
+const DAM_TOP = [[-179.2, -80.7], [-151.4, -81.3], [-128.1, -78.5], [-106.4, -71.4], [-83.7, -60.4], [-64.0, -45.1], [-49.9, -30.7], [-36.6, -12.4], [-24.3, 11.1], [-18.4, 32.3], [-15.2, 54.7], [-16.2, 85.5], [-21.9, 113.3]], DAM_FOOT = [[-185.9, 1.5], [-175.0, 1.4], [-162.3, 4.9], [-153.8, 8.7], [-144.4, 14.1], [-135.6, 20.6], [-125.4, 30.0], [-118.5, 37.8], [-109.9, 50.0], [-105.7, 57.7], [-102.4, 64.2], [-101.1, 69.6], [-100.4, 84.0]];
+export function hooverParts(B) {
+  const deck = 0xb9ad98, out = DAM_TOP.slice(1).map((b, i) => { const a = DAM_TOP[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); return B((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, L + 3, 13, -158, 9, 0xc6baa4, Math.atan2(b[1] - a[1], b[0] - a[0])); });
+  out[5].decor = [{ t: 'loft', top: DAM_TOP, foot: DAM_FOOT, y0: 8.6, y1: -165, out: 8, bend: 2.1, n: 14, c: 0xcbbfa9 }];
+  for (const i of [3, 4, 6, 7]) { const [x, z] = DAM_TOP[i + 1]; (out[i].decor ??= []).push({ t: 'box', x: x, z: z, y: 15, w: 9, h: 18, d: 9, c: deck, ry: -Math.atan2(DAM_TOP[i + 1][1] - DAM_TOP[i][1], DAM_TOP[i + 1][0] - DAM_TOP[i][0]) }); }
+  for (const [x, z] of [[62, -66], [78, -28], [84, 26], [66, 70]]) out.push({ ...B(x + 20, z, 11, 11, -60, 18, 0xbfb39c), decor: [{ t: 'cyl', x: x + 20, z, y: 21, r: 6, r2: 4, h: 6, seg: 12, c: 0xa89c86 }] }); // the intake towers in the lake
+  return out;
+}
+const gable = (x, z, len, wide, y, c, ry = 0) => ({ t: 'cyl', x, z, y: y + wide * 0.2887, r: wide / Math.sqrt(3) * 1.04, h: len, seg: 3, rx: -Math.PI / 2, rz: Math.PI / 2, c, ...(ry ? { across: 1 } : {}) });
+/** Neuschwanstein: the tall Palas to the west, its stair tower, the square tower, the low wings round the court and the red gatehouse. */
+export function neuschwansteinParts(B, CY) {
+  const W = 0xe9e5db, R = 0x5d6c78, K = 0x9a5c48, spire = (x, z, r, y, h) => ({ t: 'cyl', x, z, y: y + h / 2, r: r * 1.22, r2: 0.12, h, seg: 16, c: R }), rows = (x, z, w, d, y0, n, m) => { const o = []; for (let f = 0; f < n; f++) for (let i = 0; i < m; i++) for (const s of [-1, 1]) o.push({ t: 'box', x: x - w / 2 + (w / m) * (i + 0.5), z: z + (s * d) / 2, y: y0 + f * 5.2, w: 1.3, h: 2.9, d: 0.35, c: 0x2c3036 }); return o; };
+  return [
+    { ...B(-36, 0, 46, 19, -8, 36, W), decor: [gable(-36, 0, 46, 19.6, 36, R), ...rows(-36, 0, 46, 19, 5, 6, 11), { t: 'box', x: -36, y: 33.6, w: 46.8, h: 0.7, d: 19.8, c: 0xd6d0c2 }] },
+    { ...CY(-58.5, -9.5, 2.9, -8, 47, W), decor: [spire(-58.5, -9.5, 2.9, 47, 12)] }, { ...CY(-58.5, 9.5, 2.9, -8, 47, W), decor: [spire(-58.5, 9.5, 2.9, 47, 12)] }, { ...CY(-13.5, 9.5, 2.4, -6, 44, W), decor: [spire(-13.5, 9.5, 2.4, 44, 10)] },
+    { ...CY(-19, -13, 4.3, -6, 61, W), decor: [{ t: 'cyl', x: -19, z: -13, y: 58, r: 5.3, h: 5, seg: 20, c: W }, { t: 'cyl', x: -19, z: -13, y: 64, r: 3.1, h: 6, seg: 16, c: W }, spire(-19, -13, 3.1, 67, 13)] },
+    { ...B(-2, 9.5, 24, 9, -8, 22, W), decor: [gable(-2, 9.5, 24, 9.4, 22, R), ...rows(-2, 9.5, 24, 9, 5, 3, 6)] }, { ...B(0, -10, 32, 10, -6, 20, W), decor: [gable(0, -10, 32, 10.4, 20, R), ...rows(0, -10, 32, 10, 5, 3, 8)] },
+    { ...B(21, -11, 8.5, 8.5, -6, 44, W), decor: [{ t: 'box', x: 21, z: -11, y: 42.5, w: 10, h: 3.4, d: 10, c: W }, { t: 'cyl', x: 21, z: -11, y: 47.5, r: 3, h: 7, seg: 16, c: W }, spire(21, -11, 3, 51, 9)] },
+    B(38, -11, 26, 5, -6, 9, W), B(34, 9.5, 46, 2.4, -8, 6, 0xd8d2c4),
+    { ...B(60, -1, 15, 26, -6, 17, K), decor: [gable(60, -1, 15, 15, 17, R), ...rows(60, -1, 15, 26, 5, 2, 3), { t: 'box', x: 67.6, z: -1, y: 4, w: 0.5, h: 7, d: 4.5, c: 0x3a2a22 }, { t: 'box', x: 60, z: -1, y: 17.4, w: 15.8, h: 1.2, d: 26.8, c: 0xd9cdb8 }] },
+    { ...CY(66, -14, 3.2, -6, 24, W), decor: [spire(66, -14, 3.2, 24, 6)] }, { ...CY(66, 12, 3.2, -6, 24, W), decor: [spire(66, 12, 3.2, 24, 6)] }];
+}
+/** Azadi Tower: four marble legs sweeping in to a slotted shaft, 45 m. */
+export function azadiParts(B) {
+  const C = 0xeae5da, T = 0x4f9db0, sweep = [[31.5, 21, 0], [25, 18, 5], [18.5, 15, 11], [13.5, 12.4, 18], [10.6, 10.8, 25], [9.6, 10, 33], [9.4, 9.8, 41]], ribs = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (let i = 1; i < sweep.length; i++) { const [x0, z0, y0] = sweep[i - 1], [x1, z1, y1] = sweep[i]; ribs.push({ t: 'beam', a: [sx * x0, y0, sz * z0], b: [sx * x1, y1 + 0.4, sz * z1], w: 9 - i * 0.7, w2: 8.4 - i * 0.7, c: C }); }
+  const arch = []; for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI, x = Math.cos(a) * 9.8, y = 12 + Math.sin(a) * 9.5; for (const s of [-1, 1]) arch.push({ t: 'box', x, y, z: s * 10.9, w: 3.3, h: 2.2, d: 1.3, rz: a + Math.PI / 2, c: 0xd9d3c6 }); }
+  const slots = []; for (const s of [-1, 1]) for (let i = -3; i <= 3; i++) slots.push({ t: 'box', x: i * 2.2, y: 34, z: s * 9.9, w: 0.55, h: 13, d: 0.5, c: i % 2 ? T : 0x3b4650 });
+  return [{ ...B(0, 0, 18.5, 19, 21.5, 43, C), decor: [...ribs, ...arch, ...slots, { t: 'box', y: 43.6, w: 20, h: 1.4, d: 20.5, c: C }, { t: 'box', y: 45, w: 12, h: 1.6, d: 12, c: T }] }, ...[-1, 1].flatMap((x) => [-1, 1].map((z) => B(x * 25, z * 18, 5, 4.5, 0, 6.5, C))), ...[-1, 1].flatMap((x) => [-1, 1].map((z) => B(x * 14, z * 12.6, 4.4, 4.2, 10, 20, C)))];
+}
+
+/** The London Eye: two thin rims 120 m across, 32 glass capsules, cable spokes, and a hub held out over the river on two leaning legs. River to the west (-x), legs to the east. */
+export function eyeParts(B) {
+  const W = 0xe6e9ec, H = 69, R = 60, d = [{ t: 'torus', x: -1.6, y: H, R, r: 0.42, ry: Math.PI / 2, c: W }, { t: 'torus', x: 1.6, y: H, R, r: 0.42, ry: Math.PI / 2, c: W }, { t: 'torus', x: 0, y: H, R: R - 3.2, r: 0.36, ry: Math.PI / 2, c: W }, { t: 'cyl', x: 2, y: H, r: 1.9, h: 20, rz: Math.PI / 2, c: W }];
+  for (let i = 0; i < 32; i++) { const a = (i / 32) * 2 * Math.PI, y = Math.sin(a), z = Math.cos(a);
+    d.push({ t: 'sph', x: 0, y: H + y * (R + 2.6), z: z * (R + 2.6), r: 2.3, glass: 1, c: 0x9fc3d6 }, { t: 'beam', a: [i % 2 ? 7 : -7, H, 0], b: [0, H + y * (R - 3), z * (R - 3)], w: 0.16, c: 0xcfd6da });
+    for (const s of [-1.6, 1.6]) d.push({ t: 'beam', a: [s, H + y * R, z * R], b: [0, H + Math.sin(a + 0.098) * (R - 3.2), Math.cos(a + 0.098) * (R - 3.2)], w: 0.24, c: W }); }
+  for (const s of [-1, 1]) d.push({ t: 'beam', a: [10.5, H - 1, 0], b: [37, 0, s * 12], w: 2.2, w2: 1.8, c: W }, { t: 'beam', a: [11, H, 0], b: [66, 0, s * 6], w: 0.3, c: 0xcfd6da });
+  return [{ ...B(2, 0, 20, 3.6, H - 1.8, H + 1.8, W), decor: d }, B(0, 0, 9, 62, 0, 2.2, 0x9ba3a8), B(37, 12, 4, 4, 0, 5, W), B(37, -12, 4, 4, 0, 5, W), B(32.5, 10.2, 3, 3, 5, 16, W), B(32.5, -10.2, 3, 3, 5, 16, W)];
+}

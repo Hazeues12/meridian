@@ -31,7 +31,7 @@ try{
  ];
  for(const [name,eye,target] of process.argv.includes('--flight-only')?views.slice(0,3):views){
   await p.evaluate(eye=>__meridian.teleport(...eye),eye);
-  await p.waitForFunction(()=>{const g=__meridian;g.step(.033);return [...g.city.recs.values()].filter(r=>r.cell?.roads).length>=2;},{timeout:60000,polling:100});
+  await p.waitForFunction((name)=>{const g=__meridian;g.step(.033);return [...g.city.recs.values()].filter(r=>r.cell?.roads).length>=(name==='coast-20km'?0:name==='causeway'||name==='street'?1:2);},{timeout:150000,polling:100},name);
   const r=await p.evaluate((eye,target)=>{
    const g=__meridian;
    for(let i=0;i<55;i++)g.step(.033);

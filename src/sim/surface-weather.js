@@ -42,8 +42,9 @@ export class SurfaceWeather {
   // a small clear-sky offset prevent one frame of cold air from freezing all.
   const target=clamp(temp+(1-cloud)*2,-80,80);
   let s=this.cells.get(key);
-  if(!s){s={snow:unit(reading.observedSnow),water:0,ice:0,pavement:target,rain:0,visualCover:0};}
-  else this.cells.delete(key); // deterministic LRU bound; no wall-clock weather invention
+  if(!s){s={snow:unit(reading.observedSnow),water:0,ice:0,pavement:target,rain:0,visualCover:unit(reading.arrived?reading.cover:0)};}
+  else if(reading.arrived&&unit(reading.cover)>s.visualCover)s.visualCover=unit(reading.cover); // snow that fell while he was away
+  if(this.cells.has(key))this.cells.delete(key); // deterministic LRU bound; no wall-clock weather invention
   s.pavement+=(target-s.pavement)*(1-Math.exp(-dt/180));s.rain=rain;s.visualCover=unit(s.visualCover+(unit(reading.cover)-s.visualCover)*(1-Math.exp(-dt/60)));
   s.water=unit(s.water+rain*dt/90);
   if(s.pavement<1)s.snow=unit(s.snow+snowfall*dt/900);

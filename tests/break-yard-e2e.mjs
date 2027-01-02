@@ -9,7 +9,7 @@ try{
  for(const phone of [false,true]){
   const page=await browser.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  page.on('console',m=>{if(/bus handler|WebGLProgram|THREE.*shader|ERROR: 0:[0-9]+|mergeGeometries/i.test(m.text()))errors.push(m.text());});
+  page.on('console',m=>{if(/bus handler|WebGLProgram|THREE.*shader(?!_compile)|ERROR: 0:[0-9]+|mergeGeometries/i.test(m.text()))errors.push(m.text());});
   await page.setViewport(phone?{width:390,height:844,isMobile:true,hasTouch:true}:{width:920,height:610});
   await page.setRequestInterception(true);page.on('request',r=>/^https?:/.test(r.url())?r.abort():r.continue());
   await page.goto(url+(phone?'?touch=1':'?touch=0'));

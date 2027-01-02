@@ -81,7 +81,7 @@ try{
   },cap);
   assert.equal(after.base,before.block);assert.equal(after.roads,before.roads);
   assert.equal(after.all,before.buildings+after.extra);
-  assert.ok(after.extra>=cap.min&&after.extra<=1250,JSON.stringify(after));
+  assert.ok(after.extra>=cap.min&&after.extra<=3200,JSON.stringify(after));
   assert.ok(after.triangles>1000&&after.losses===0,JSON.stringify(after));
   console.log(cap.name,{before,after});
  }

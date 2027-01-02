@@ -140,8 +140,13 @@ const WINDOWS_FRAG_BODY = `
   float materialCode=code;bool madeRoof=code>=39.5,mappedRoof=code>=20.&&!madeRoof;
   if(madeRoof){wall=0.;materialCode=0.;} // a roof the game pitched itself: always tiles or shingles, never windows, however shallow
   if(mappedRoof){wall=0.;materialCode=code-20.;} // windows and rooms only on the outside
-  bool relic = code > 13.5 && code < 14.5;
-  if (relic) { wall = 0.; materialCode = 0.; // an ancient tomb or temple: weathered blocks, no windows
+  bool relic = code > 13.5 && code < 15.5;
+  if (code > 14.5 && code < 15.5) { wall = 0.; materialCode = 0.; // the steep face of a mansard: slates in courses, a dormer over every bay, a zinc gutter below
+    float dn_ = vBH.x + vBH.y - vWPos.y, W_ = vWall.x, nb_ = max(1., floor(W_ / 3.0)), b_ = W_ > 0. ? vAlong / W_ * nb_ : vAlong / 3.0, u_ = (fract(b_) - .5) * (W_ > 0. ? W_ / nb_ : 3.0), pw_ = max(fwidth(vAlong), fwidth(vWPos.y)), sharp_ = 1. - smoothstep(.10, .55, pw_);
+    vec2 sl_ = vec2(vAlong / .28, dn_ / .21); sl_.x += .5 * mod(floor(sl_.y), 2.); diffuseColor.rgb *= mix(1., (.84 + .30 * h21(floor(sl_))) * mix(.72, 1., smoothstep(0., .16, fract(sl_.y))), 1. - smoothstep(.06, .22, pw_));
+    float box_ = step(abs(u_), .74) * step(.45, dn_) * step(dn_, 2.55), pane_ = step(abs(u_), .50) * step(.80, dn_) * step(dn_, 2.35) * step(.035, abs(u_)), lit_ = step(.6, h21(vec2(floor(b_) + 7., floor(vBH.x * 3.))));
+    vec3 dorm_ = mix(vec3(.56, .55, .52), mix(vec3(.035, .042, .05), vec3(1., .72, .38), uNight * lit_), pane_); diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(.13, .135, .14), .26), mix(diffuseColor.rgb, dorm_, box_), sharp_); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .36, .38), step(2.95, dn_)); }
+  else if (relic) { wall = 0.; materialCode = 0.; // an ancient tomb or temple: weathered blocks, no windows
     vec3 an_ = abs(wn); vec2 q_ = an_.y > .8 ? vWPos.xz / 1.4 : vec2((an_.x > an_.z ? vWPos.z : vWPos.x) / 1.5, vWPos.y / .8); float rw_ = floor(q_.y); q_.x += .5 * mod(rw_, 2.) + .3 * h21(vec2(rw_, 3.)); float nr_ = 1. - smoothstep(.2, .8, max(fwidth(q_.x), fwidth(q_.y))); vec2 f_ = fract(q_);
     float big_ = scV(vWPos.xz * .07 + vWPos.y * .11) * .6 + scV(vec2(vWPos.x + vWPos.z, vWPos.y) * .6) * .4; diffuseColor.rgb *= (.74 + .46 * big_) * mix(1., (.82 + .28 * h21(floor(q_))) * mix(.5, 1., smoothstep(0., .06, f_.x) * smoothstep(0., .08, f_.y)), nr_); }
   if (!relic && gl_FrontFacing && (madeRoof ? wn.y < .9995 : (mappedRoof || wn.y > 0.6) && wn.y < (mappedRoof ? .991 : .978))) { // pitched roofs: courses of shingles or tiles running along the slope
@@ -380,7 +385,7 @@ function buildingMaterial(night, xray, holes, holeCount, roof = NO_ROOF) {
       .replace('#include <common>', '#include <common>\n' + SCAN_GLSL + MIRROR_GLSL + NEAR_DECL + WINDOWS_FRAG_DECL)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + WINDOWS_FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'cityg24';
+  m.customProgramCacheKey = () => 'cityg25';
   return m;
 }
 
@@ -389,7 +394,7 @@ export function ruinSkin(city) {
   const m = buildingMaterial(city.sharedNight, city.xray, city.holes, { value: 0 }), was = m.onBeforeCompile, swap = (s, a, b) => { if (!s.includes(a)) throw Error('ruin skin: ' + a.slice(0, 40)); return s.replace(a, b); };
   m.onBeforeCompile = (s, r) => { was(s, r); s.vertexShader = 'attribute vec3 aR; attribute vec2 aT; varying vec3 vRN;\n' + swap(s.vertexShader, 'vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vLPos = transformed;', 'vWPos = aR; vLPos = vec3(aR.x - aT.x, aR.y, aR.z - aT.y); vRN = normal;');
     s.fragmentShader = 'varying vec3 vRN;\n' + swap(s.fragmentShader, 'vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));', 'vec3 wn = normalize(vRN);'); };
-  m.customProgramCacheKey = () => 'cityg24-ruin'; return m;
+  m.customProgramCacheKey = () => 'cityg25-ruin'; return m;
 }
 
 // Floor slabs inside a broken-into building: concrete on top, lighter ceiling below, cut away around the hero and the wall holes.
@@ -814,7 +819,7 @@ export class City {
       if (cur && cur.detail === detail && !rec.dirty && !rec.walls && !rec.task) continue;
       if (!rec.task || rec.task.detail !== detail) { rec.task = { gen: this._build(rec, detail, hx,hz,PC_FAST&&!this.stats.cells&&!rec.cell), detail, walls: !!rec.walls && !rec.dirty && !!cur && cur.detail === detail && !cur.preview && (!rec.segs.length || !!cur.done) }; rec.dirty = rec.walls = false; }
       const playerCell=hx>=rec.b.x0&&hx<=rec.b.x1&&hz>=rec.b.z0&&hz<=rec.b.z1;
-      const rank=PC_FAST?(playerCell&&(!cur?.bMesh||cur.preview||!cur.roads&&!cur.roadPreview)?0:!cur?.bMesh||cur.preview?1:!cur.roads?2:rec.task?3:4):0;
+      const rank=PC_FAST?(playerCell&&(!cur?.bMesh||cur.preview||!cur.roads&&!cur.roadPreview)?0:d<300&&cur?.bMesh&&!cur.roads?1:!cur?.bMesh||cur.preview?2:!cur.roads?3:rec.task?4:5):0; // the streets around you before the houses far off
       work.push({rec,d,rank});
     }
     work.sort((a,b)=>a.rank-b.rank||a.d-b.d);

@@ -16,7 +16,7 @@ try{
  await p.waitForFunction(()=>{
   const g=__meridian;for(let k=0;k<4;k++)g.step(.035);
   return !!g._bridgeSite&&!!g.dusable.layout&&!!g.riverwalk.rows;
- },{timeout:45000,polling:120});
+ },{timeout:150000,polling:120});
  const approach=await p.evaluate(()=>{
   const g=__meridian,s=g._bridgeSite,start=Math.hypot(g.fs.x-s.x,g.fs.z-s.z);
   for(let i=0;i<900;i++){

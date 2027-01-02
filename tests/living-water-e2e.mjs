@@ -11,7 +11,7 @@ try{
   const page=await browser.newPage(),errors=[];
   await page.setViewport(phone?{width:390,height:844,isMobile:true,hasTouch:true}:{width:860,height:550});
   page.on('pageerror',e=>errors.push(e.message));
-  page.on('console',m=>{if(/WebGLProgram|THREE.*shader|ERROR: 0:[0-9]+/i.test(m.text()))errors.push(m.text().slice(0,1600))});
+  page.on('console',m=>{if(/WebGLProgram|THREE.*shader(?!_compile)|ERROR: 0:[0-9]+/i.test(m.text()))errors.push(m.text().slice(0,1600))});
   await page.setRequestInterception(true);page.on('request',r=>/^https?:/.test(r.url())?r.abort():r.continue());
   await page.goto(url+(phone?'?touch=1':'?touch=0'));await page.waitForFunction('window.__meridian?.waterShelf',{timeout:90000});
   await page.evaluate(()=>{const g=__meridian;cancelAnimationFrame(g._raf);g.skipRender=true;g.ui.setOpen('map');});

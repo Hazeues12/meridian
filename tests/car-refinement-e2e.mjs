@@ -48,6 +48,7 @@ try{
    g.camera.position.set(v.x-hx*7+hz*4,v.y+3.2,v.z-hz*7-hx*4);g.camera.lookAt(v.x,v.y+.8,v.z);g.gfx.render(1);
    const png=g.canvas.toDataURL().split(',')[1];
    g.audio.update(.033);
+   if(!g.carInterior){g.cockpit=true;g.step(1/60);g.cockpit=false;}
    const cockpit=g.carInterior.eye(v,sedan.w,a.driverSide,sedan);
    return {distance,roll,rendered,impact,remainingHp:v.hp,otherIntegrity:o.integrity,lampCount,trim:g.crowd.carById.get('sedan').trim.count+g.crowd.carById.get('sedan').dentTrim.count,engine:!!g.audio.engineOsc,ctxState:g.audio.ctx?.state,cockpitFinite:cockpit.p.every(Number.isFinite),contextLost:g.renderer.getContext().isContextLost(),png};
  });

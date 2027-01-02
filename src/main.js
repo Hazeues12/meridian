@@ -46,6 +46,7 @@ import { loadFromStorage, saveToStorage, clearSaveStorage } from './core/save.js
 import { loadPacks } from './data/loader.js';
 import { HeightField } from './world/heightfield.js';
 import { Trains } from './world/trains.js';
+import { Waterfalls } from './world/waterfalls.js';
 import { Tunnels } from './world/tunnels.js';
 import { Metro } from './world/metro.js';
 import { Parking } from './world/parking.js';
@@ -445,7 +446,7 @@ export class Game {
     this.online = new Online(this); this.systems.push(this.online); { const av = this.avatar, act = av.act.bind(av); av.act = (n) => { act(n); this.online.act(n); }; } // other players' heroes (net/online.js)
     this.space = new Space(this); // past the atmosphere: the real solar system (space/)
     this.streetKit.painted = false; this.lampLight = new LampLight(this); this.facadeKit = new FacadeKit(this, { low: LOW_POWER }); this.flags3 = new Flags(this, LOW_POWER ? { n: 2, R: 110 } : {}); this._filmHooks(); this.scans = new Scans(this.renderer); this.sidewalks = new Sidewalks(this, { low: LOW_POWER }); this.nyFront = new NYFront(this, { low: LOW_POWER }); this.trains = new Trains(this, { low: LOW_POWER }); this.tunnels = new Tunnels(this, { low: LOW_POWER }); this.metro = new Metro(this, { low: LOW_POWER }); this.parking = new Parking(this, { low: LOW_POWER }); this.transit = new Transit(this, { low: LOW_POWER }); this.bus.on('train:saved', (e) => { this.rep.record({ kind: 'rescue', district: dist(e.pos[0], e.pos[2]), weight: 7, t: this.clock.t }); pushNews('Runaway train stopped by hand. Nobody hurt.'); this.heroics?.growth.add('strength', 70); }); this.bus.on('train:lost', () => { this.rep.record({ kind: 'miss', district: dist(this.fs.x, this.fs.z), weight: 3, t: this.clock.t }); pushNews('A runaway train has derailed outside the station.'); });
-    this.bridges = new BridgeBreak(this); this.landmarks = new Landmarks(this); this.airportTerminals=new AirportTerminals(this); // famous landmarks you can break (world/landmarks.js)
+    this.bridges = new BridgeBreak(this); this.landmarks = new Landmarks(this); this.waterfalls = new Waterfalls(this); this.airportTerminals=new AirportTerminals(this); // famous landmarks you can break (world/landmarks.js)
     this.training = new Training(this); // each hero's guided first outing (sim/training.js)
     this.plot = new Plot(this); this.market = new Market(this, { low: LOW_POWER }); if (!LOCAL && !navigator.webdriver) setTimeout(() => loadRates(), 15000); // today's exchange rates, once the map is in
     this.arcs = new Arcs(this); // story missions across real cities, one per villain (sim/arcs.js)
@@ -494,7 +495,7 @@ export class Game {
     this.frame = next; this.nearPhoto?.clear(); this.sandMap?.clear(); forgetWater(); this.fs.x = p.x; this.fs.z = p.z;
     this.elev.cancelPending();
     this.terrain.setFrame(next); this.waterAction?.reset();this.coastal?.reset();this.coastalView?.reset();this.weather?.cancelFront();this.underwater?.reset(next);this.waterShelf?.reset();this.shoreLife?.reset();this.breakables?.reset(); this.wildlife?.reset(next); this.city.frame = next; this.aviation?.reset(next); this.shipping?.reset(next); this.marine?.reset(next);
-    this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.japan?.reset();this.seaWall?.reset();this.seaCities?.reset();this.bridges?.reset();this.trains?.reset();this.tunnels?.reset();this.metro?.reset();this.parking?.reset();this.transit?.reset();this.market?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.rocks?.reset();this.undergrowth?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
+    this.streetKit?.reset();this.highwaySigns?.reset();this.town?.reset(this.frame);this.suburbs?.reset(this.frame);this.japan?.reset();this.seaWall?.reset();this.seaCities?.reset();this.bridges?.reset();this.waterfalls?.reset();this.trains?.reset();this.tunnels?.reset();this.metro?.reset();this.parking?.reset();this.transit?.reset();this.market?.reset();this.lampLight?.reset();this.facadeKit?.reset();this.forest?.reset();this.rocks?.reset();this.undergrowth?.reset();this.ocean?.reset(this.frame);this.dusable?.reset();this.riverwalk?.reset();this.landmarks?.reset();this.airportTerminals?.reset();
     this.stream.reset(next); this.farCity.reset(next); this.debris.clear(); this.ruins?.clear(); this.pits?.clear(); if (this.driving) { this.driving = null; this.avatar.root && (this.avatar.root.visible = true); } this.interior?.leave(); this.buildings.clear(); this.city.clear(); this.damage.clear(); this.fs.phasing = -1; // tiles reload in the new frame
     this._trafficAt.n = -1; this._trafficAt.x = 1e12; this._trafficAt.t=-Infinity;
     this.avatar.reset(); this.blasts?.reset(); this.online?.reframe(); this.cityShade?.reset?.(); this.flags3?.reset(); if (this.cine) this.cine.shot = null; this.grass?.reset(); this.sidewalks?.reset(); this.nyFront?.reset(); this.chase.reset();
@@ -783,7 +784,7 @@ export class Game {
     const inp = this.input.snapshot(dt);
     if (this.photo?.active) { this.photo.step(dt, inp); return; } // photo mode: the world holds still while you frame the shot
     if (this.heroics?.hitStop > 0) { this.heroics.hitStop -= dt; dt *= 0.15; } // a big hit lands with a beat of slow motion
-    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.airportTerminals?.update(dt); this.bridges?.update(dt); this.trains?.update(dt); this.tunnels?.update(dt); this.metro?.update(dt); this.parking?.update(dt); this.transit?.update(dt); this.market?.update(dt); this.secrets?.update(dt); this.training?.update(dt); this.arcs?.update(dt); this.plot?.update(dt);
+    this.crashWatch?.update(dt); this.landmarks?.update(dt); this.airportTerminals?.update(dt); this.bridges?.update(dt); this.trains?.update(dt); this.waterfalls?.update(dt); this.tunnels?.update(dt); this.metro?.update(dt); this.parking?.update(dt); this.transit?.update(dt); this.market?.update(dt); this.secrets?.update(dt); this.training?.update(dt); this.arcs?.update(dt); this.plot?.update(dt);
     if (this.creator?.open) { for (const k in inp) inp[k] = typeof inp[k] === 'number' ? 0 : typeof inp[k] === 'boolean' ? false : inp[k]; Object.assign(this.fs, { vx: 0, vy: 0, vz: 0 }); } // the character creator: the world keeps loading, the hero holds still
     const slowF = this.kits ? this.kits.slowFactor(inp) : 1; dt *= slowF; // the speedster's bullet time: the world slows, the hero doesn't
     if(this.marine?.active){
@@ -940,7 +941,7 @@ export class Game {
     // on its geometry instead of making the player wait through dozens of
     // frames. Return to the normal smooth streaming budget immediately.
     const firstCity=this.city.stats.cells===0&&this.city.recs.size>0;
-    const cityBudget=this.stability?.tier>=2?(firstCity?5:2):this.stability?.tier===1?(firstCity?7:sparse?5:3):PC_FAST?(firstCity?9:sparse?(slowView?9:6):3):firstCity?(LOW_POWER?10:24):(LOW_POWER?4:6); this.city.update(fs.x,fs.z,this.ascentLoad?Math.min(3,cityBudget):cityBudget); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
+    const cityBudget=this.stability?.tier>=2?(firstCity?5:2):this.stability?.tier===1?(firstCity?7:sparse?5:3):PC_FAST?(firstCity?9:sparse?(slowView?9:6):3):firstCity?(LOW_POWER?10:24):(LOW_POWER?4:6); this.city.update(fs.x,fs.z,this.ascentLoad?Math.min(3,cityBudget):cityBudget+(this._spare??0)); this.city.tickInteriors(fs.x, fs.y, fs.z); this.city.tickCollapses(dt, this.fx);
     const elev = this.clock.sunElevation(hero.lat);
     this.sky.update(this.camera.position, this.clock.hour, elev, hero.lat, hero.alt);
     this.markers.update(this.camera.position, performance.now() * 0.001);
@@ -995,6 +996,7 @@ export class Game {
     const ll=this.frame.toLL(fs.x,fs.z);
     if (this.net?.ok && w.useLive) this.liveWeather.want(ll.lat,ll.lon);
     w.live = nearbyWeatherReading(ll.lat,ll.lon,this.liveWeather.at)?this.liveWeather.reading:null; w.coldSim = this.clock.winter(ll.lat, true);
+    ll.elev = Math.max(0, this.terrain.groundAt(fs.x, fs.z) || 0); ll.day = this.clock.dayOfYear; ll.hour = this.clock.civilHour ?? 12;
     w.update(dt,fs,ll); const wet = w.wet;
     const cam = this.camera.position;
     this.sky.setAtmosphere(w,cam,this.terrain.groundAt(cam.x,cam.z));
@@ -1002,7 +1004,7 @@ export class Game {
     this.rain.update(dt, cam, wet, w.wind, land); this.snowView.update(dt, cam, w.snow, w.wind, land);
     this.clouds.update(dt, { x: fs.x, y: cam.y, z: fs.z, vx: fs.vx, vy: fs.vy, vz: fs.vz }, w, this.sky, this.scene, land);
     // season on every surface: browning by date and latitude, snow from the weather (falling snow builds up, melts above freezing)
-    this.clock.season = this.state.flags.season; SEASON.uWinter.value = this.clock.winter(hero.lat); SEASON.uSnow.value = /summer|autumn/.test(this.clock.season ?? '') ? 0 : Math.max(w.surfaceAt(ll.lat,ll.lon).visualCover, w.surfaceAt(ll.lat,ll.lon).snow);
+    this.clock.season = this.state.flags.season; SEASON.uWinter.value = this.clock.winter(hero.lat); SEASON.uSnow.value = /summer|autumn/.test(this.clock.season ?? '') ? 0 : Math.max(w.surfaceAt(ll.lat,ll.lon).visualCover, w.surfaceAt(ll.lat,ll.lon).snow); SEASON.uSnowAt.value = ll.elev; SEASON.uSnowLine.value = /summer|autumn/.test(this.clock.season ?? '') || !(w.snowFrom < 9000) ? 1e5 : w.snowFrom;
     // overcast skies dim the sun; rain, snow and storms grey the sky; fog and being inside a cloud close the view in
     const day = 1 - this.sky.uniforms.uNight.value, v = 0.15 + 0.85 * day;
     const k = Math.min(0.8, Math.max(wet * 0.8, w.snow * 0.7, (w.cloud - 0.5) * 1.1, 0)) * Math.max(0, 1 - cam.y / 15000), grey = this._grey.setRGB(0.5 * v, 0.53 * v, 0.58 * v);
@@ -1309,6 +1311,11 @@ export class Game {
     this._reanchor();
   }
 
+  /** Extra milliseconds for building the world while the device keeps up easily: it creeps up as long as frames come on time with room left, and drops at the first late one. */
+  _spareMs(ms) {
+    const cpu = this._cpuMs ?? 99, on = !(this.stability?.tier >= 1) && ms < 17.8 && cpu < 12.5; this._spare = on ? Math.min(8, (this._spare ?? 0) + 0.15) : Math.max(0, (this._spare ?? 0) - (ms > 24 ? 4 : 1)); return this._spare;
+  }
+
   run() {
     // The next frame is scheduled before this one runs, so a throw can never end the loop silently. FrameGuard decides when to give up.
     this.guard = new FrameGuard({
@@ -1323,7 +1330,8 @@ export class Game {
       this._raf = requestAnimationFrame(loop);
       const dt = (t - this._last) / 1000; this._last = t;
       if(this._contextLost||document.hidden)return;
-      const cpu0 = performance.now(); { const v = Math.hypot(this.fs.vx || 0, this.fs.vy || 0, this.fs.vz || 0), slow = v < 12; frameBegins(this._thin ? (slow ? 22 : 9) : slow ? 8 : 6); } /* standing in an empty place, fill it fast; on the move, keep the picture moving */ this.guard.run(() => this.step(dt)); frameEnds(); if (this.speedTest.on) this.guard.run(() => this.speedTest.frame(dt, performance.now() - cpu0));
+      const cpu0 = performance.now(); { const v = Math.hypot(this.fs.vx || 0, this.fs.vy || 0, this.fs.vz || 0), slow = v < 12; frameBegins((this._thin ? (slow ? 22 : 9) : slow ? 8 : 6) + this._spareMs(dt * 1000)); } /* standing in an empty place, fill it fast; on the move, keep the picture moving */ this.guard.run(() => this.step(dt)); frameEnds(); if (this.speedTest.on) this.guard.run(() => this.speedTest.frame(dt, performance.now() - cpu0));
+      this._cpuMs = performance.now() - cpu0;
       if(!document.hidden)(this.detailOffer??=new DetailOffer(this)).frame(dt*1000);
       if(!document.hidden&&this.renderer.info.render.frame>0)this.perfReport.frame(dt*1000,this.city.stats.cells>0,!this.paused&&!this.creator?.open);
       this._startSurvey?.();

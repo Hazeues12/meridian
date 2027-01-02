@@ -75,7 +75,7 @@ const WAVES=`
 `;
 const SURFACE_VERT=`
  attribute vec3 aBedType;attribute float aShore;
- varying vec3 q; varying vec3 k; varying float aEdge;
+ varying vec3 q; varying vec3 k; varying float aEdge, vRim;
  uniform vec4 uShelfBox;
  #include <common>
  #include <logdepthbuf_pars_vertex>
@@ -84,7 +84,7 @@ const SURFACE_VERT=`
  void main(){
   k=aBedType; q=position; vShore=aShore;
   vec2 uv=(q.xz-uShelfBox.xy)*uShelfBox.z;
-  aEdge=clamp(min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y))*9.,0.,1.);
+  vRim=clamp(min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)),0.,.5);aEdge=smoothstep(.11,.28,vRim);
   float w=(shelfWave(q.xz,k.x,k.y)*k.z+shoreWaves(q.xz,min(3.,k.x*1.7),uWaterTime,2.+uWaterRough*7.).z)*mix(.26,1.,aEdge);
   // A small urban pond is not a sea swell. Keep the reflecting
   // surface above its mapped terrain and keep small ripples in shading.
@@ -92,11 +92,14 @@ const SURFACE_VERT=`
   if(k.y<1.5)q.y+=surfHeight(q.xz,vShore,uWaterTime,uWaterRough)*aEdge;
   if(k.y<1.5)q.y+=(clamp(impactWaves(q.xz).x,-1.35,1.35)-.78*surfaceWake(q.xz).x)*smoothstep(.18,1.55,k.x);
   gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
+  if(vRim<.2&&cameraPosition.y>q.y){ // over the ring the sea lies under this sheet: same spot on the screen, a little nearer
+   float dc=length(cameraPosition-q);vec4 near_=projectionMatrix*viewMatrix*vec4(q+(cameraPosition-q)/max(.01,dc)*min(dc*.5,.5+dc*.03),1.);
+   gl_Position=vec4(gl_Position.xy/gl_Position.w*near_.w,near_.zw);}
   #include <logdepthbuf_vertex>
  }
 `;
 const SURFACE_FRAG=`
- varying vec3 q;varying vec3 k;varying float aEdge;
+ varying vec3 q;varying vec3 k;varying float aEdge, vRim;
  uniform vec3 uWaterSky,uWaterHorizon,uWaterSun,uTint,uDeep;
  uniform float uWaterNight,uWaterRain,uClarity;
  #include <common>
@@ -121,6 +124,7 @@ const SURFACE_FRAG=`
   slopes+=vec2(sin(dot(p,vec2(2.75,.93))-t*3.4+warp.x*2.1),
     cos(dot(p,vec2(-1.31,3.18))+t*2.9+warp.y*2.2))*(.076+.111*r)*lod;
   if(k.y<1.5&&vShore<62.){vec2 g=vec2(dFdx(vShore),dFdy(vShore));vec3 px=dFdx(q),py=dFdy(q);float det=px.x*py.z-px.z*py.x;if(abs(det)>1e-7){vec2 G=vec2(g.x*py.z-g.y*px.z,g.y*px.x-g.x*py.x)/det;G/=max(.2,length(G));slopes+=G*(surfHeight(p,vShore+.35,t,r)-surfHeight(p,vShore-.35,t,r))/.7;}}
+  slopes*=mix(1.,.5,smoothstep(6.,34.,length(cameraPosition-q))); // long crests seen from the air are faint, not zebra stripes
   float calm=step(1.5,k.y);
   if(calm>.5){vec2 D=normalize(uWaterWind+vec2(.0003,.0002));float h=calmH(p,D,t);
    slopes=vec2(calmH(p+vec2(.12,0.),D,t)-h,calmH(p+vec2(0.,.12),D,t)-h)*(.30+.55*r)*(1.-smoothstep(.5,4.,max(length(dFdx(p)),length(dFdy(p)))));}
@@ -135,7 +139,7 @@ const SURFACE_FRAG=`
   ${TOUCH?'':'if(above){vec4 pl_=planar(q,N);if(pl_.a>0.){sky=mix(sky,pl_.rgb,pl_.a);fresnel=max(fresnel,mix(fresnel,.022+.80*pow(1.-max(0.,dot(V,N)),4.2),pl_.a*.8));}} // the far bank and its houses, upside down'}
   float depth=max(.02,k.x),dis=length(cameraPosition-q);
   float shallow=exp(-depth*uClarity*.67);
-  vec3 body=mix(uDeep,uTint,shallow*(.59+.19*noise2(p*.13-warp*.3)));
+  vec3 body=k.y<1.5?mix(vec3(.020,.125,.160),mix(mix(uTint,uDeep,.36),uTint,shallow*(.59+.19*noise2(p*.13-warp*.3))),.84):mix(uDeep,uTint,shallow*(.59+.19*noise2(p*.13-warp*.3)));
   body*=.23+.77*(1.-uWaterNight);
   vec3 col=mix(body,sky,fresnel*.87)+vec3(1.,.89,.64)*sun*.68;
   float bubbles=noise2(p*1.31+vec2(t*.32,-t*.19));
@@ -157,7 +161,7 @@ const SURFACE_FRAG=`
   rain*=smoothstep(.29,.62,noise2(p*.53+t*.45));
   foam=clamp(foam+rain*.12,0.,.94);
   col=mix(col,vec3(.84,.92,.92)*(1.-.8*uWaterNight),foam);
-  float alpha=clamp(.12+(1.-shallow)*.76+fresnel*.46+foam*.72,.14,1.);
+  float alpha=clamp(.12+(1.-exp(-depth*uClarity*1.25))*.87+fresnel*.46+foam*.72,.14,1.);
   alpha=mix(.985,alpha,aEdge);
   if(!above){
    float aperture=smoothstep(.57,.77,dot(-V,N));
@@ -166,7 +170,7 @@ const SURFACE_FRAG=`
    col=mix(body*.58,through,aperture*.71*(1.-uWaterNight)) + vec3(.78,.93,.86)*(foam*.39+sun*.34);
    alpha=.48+.24*aperture+foam*.13;
   }
-  gl_FragColor=vec4(col,alpha);
+  gl_FragColor=vec4(col,alpha*smoothstep(0.,.10,vRim));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   gl_FragColor.rgb=waterFog(gl_FragColor.rgb,q);
@@ -224,6 +228,11 @@ const BED_FRAG=`
  }
 `;
 
+/** How fast the bottom is lost to sight: glass over a reef or off a Greek island, soup off New York, in the North Sea and the Yellow Sea. */
+export function seaMurk(lat,lon){const n=Math.abs(lat),base=.12+.30*Math.min(1,Math.max(0,(n-26)/13));
+ if(lat>30&&lat<45.5&&lon>0&&lon<36)return .15; // the Mediterranean
+ if((lat>28&&lat<41&&lon>116&&lon<126)||(lat>50&&lat<58&&lon>-4&&lon<10)||(lat>26&&lat<31&&lon>-98&&lon<-83))return .5;
+ return base;}
 export class WaterShelf {
  constructor(scene,water,lowPower=false){
   Object.assign(this,{water,lowPower});
@@ -374,7 +383,7 @@ export class WaterShelf {
   u.uFogK.value=this.scene.fog.density;
   u.uTint.value.setHex(palette.tint);
   u.uDeep.value.setHex(palette.deep);
-  const clarity=(type==='sea'?(h?.id==='reef'?.114:.19):type==='lake'?.168:.91)*(1+this.water.uniforms.uWaterRain.value*.37);
+  const clarity=(type==='sea'?(h?.id==='reef'?.114:seaMurk(hero.lat,hero.lon)):type==='lake'?.25:.91)*(1+this.water.uniforms.uWaterRain.value*.37);
   u.uClarity.value=clarity;
   u.uSand.value.setHex(type==='sea'?0xc0aa7a:type==='lake'?0xc7ab76:0x827253);
   u.uFlow.value.set(...(col.flow??[.62,.36]));

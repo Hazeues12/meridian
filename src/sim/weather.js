@@ -5,6 +5,7 @@ import {SurfaceWeather} from './surface-weather.js';
 // its target so changes roll in rather than snap. Pure; drawn by world/rain.js, world/clouds.js and the sky.
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const SIM = { clear: { cloud: 0.15, rain: 0 }, cloudy: { cloud: 0.55, rain: 0 }, rain: { cloud: 0.9, rain: 0.6 }, storm: { cloud: 1, rain: 1 } };
+import { tempNow, snowLying, snowLine, skyOdds, waterIce } from './climate.js';
 const NEXT = { clear: [['clear', 0.5], ['cloudy', 0.5]], cloudy: [['clear', 0.4], ['cloudy', 0.2], ['rain', 0.4]], rain: [['cloudy', 0.5], ['rain', 0.2], ['storm', 0.3]], storm: [['rain', 0.7], ['cloudy', 0.3]] };
 
 export class Weather {
@@ -26,26 +27,39 @@ export class Weather {
   cancelFront(){this.front=null;this.passage=null;}
   get source() { return this.front?'weather demo': this.live && this.useLive && this.forced <= 0 ? this.live.source : 'simulated'; }
 
+  /** What is usual here now, worked out again as the hero moves; true when he has just come from far away, or the first live reading for here is in. */
+  _climate(at, live) {
+    const c = this.usual, km = c ? Math.hypot(at.lat - c.lat, (((at.lon - c.lon + 540) % 360) - 180) * Math.cos((at.lat * Math.PI) / 180)) * 111 : Infinity;
+    if (!c || km > 4 || Math.abs(at.elev - c.elev) > 60 || Math.abs(at.hour - c.hour) > 0.2) {
+      const far = km > 60; this.usual = { lat: at.lat, lon: at.lon, elev: at.elev, hour: at.hour, temp: tempNow(at.lat, at.lon, at.elev, at.day, at.hour), cover: snowLying(at.lat, at.lon, at.elev, at.day), line: snowLine(at.lat, at.lon, at.day), odds: skyOdds(at.lat, at.lon, at.day), ice: waterIce(at.lat, at.lon, at.elev, at.day) };
+      if (far) { this._arrived = true; this._heard = false; if (this.forced <= 0) this._sky(); }
+    }
+    if (live && !this._heard) { this._heard = true; this._arrived = true; }
+    const q = this._arrived; this._arrived = false; return q;
+  }
+  /** The next simulated sky, as often wet or dry as it really is here in this month. */
+  _sky() { const o = this.usual.odds, r = this.rng(); this.simKind = r < o.wet * o.thunder ? 'storm' : r < o.wet ? 'rain' : r < o.wet + o.cloudy * (1 - o.wet) ? 'cloudy' : 'clear'; }
+
   surfaceAt(lat,lon){return this.surface.at(lat,lon);}
   update(dtRaw,point,location=null) {
     const dt = clamp(Number.isFinite(dtRaw) ? dtRaw : 0, 0, 1);
     this.fired.length = 0;
     this.forced = Math.max(0, this.forced - dt); this.hold -= dt;
     if (this.hold <= 0 && this.forced <= 0) {
-      let r = this.rng(); for (const [k, p] of NEXT[this.simKind]) { r -= p; if (r <= 0) { this.simKind = k; break; } }
+      if (this.usual) this._sky(); else { let r = this.rng(); for (const [k, p] of NEXT[this.simKind]) { r -= p; if (r <= 0) { this.simKind = k; break; } } }
       this.hold = 150 + this.rng() * 270;
     }
     let T;
-    const L = this.useLive && this.forced <= 0 ? this.live : null;
+    const L = this.useLive && this.forced <= 0 ? this.live : null, arrived = location?.day >= 0 && this._climate(location, L), U = location?.day >= 0 ? this.usual : null;
     if (L) {
       const v = L.windSpeed, b = (((L.windFrom ?? 0) + 180) * Math.PI) / 180; // blowing toward (meteorological "from" + 180)
       T = { kind: L.kind, rain: L.rain, snow: L.snow, cloud: L.cloud, fog: L.fog, wx: Math.sin(b) * v, wz: -Math.cos(b) * v, temp: L.temp ?? this.temp,
-        cover: Math.min(1, (L.snowDepth || 0) / 0.08) };
+        cover: L.snowDepth == null && U ? U.cover : Math.min(1, (L.snowDepth || 0) / 0.08) };
     } else {
-      const s = SIM[this.simKind], cold = this.coldSim > 0.75; // freezing season: precipitation falls as snow
+      const s = SIM[this.simKind], cold = U ? U.temp < 1 : this.coldSim > 0.75; // freezing season: precipitation falls as snow
       const ang = (this._windAng ??= this.rng() * Math.PI * 2), v = this.simKind === 'storm' ? 14 : this.simKind === 'rain' ? 7 : 3.5;
       T = { kind: cold && s.rain ? 'snow' : this.simKind, rain: cold ? 0 : s.rain, snow: cold ? s.rain : 0, cloud: s.cloud, fog: 0, wx: Math.cos(ang) * v, wz: Math.sin(ang) * v,
-        temp: cold ? -3 : 15, cover: cold ? clamp((this.coldSim - 0.75) * 4, 0, 1) * 0.7 : 0 };
+        temp: U ? U.temp : cold ? -3 : 15, cover: U ? U.cover : cold ? clamp((this.coldSim - 0.75) * 4, 0, 1) * 0.7 : 0 };
     }
     let p;
     if(this.front){
@@ -68,8 +82,11 @@ export class Weather {
     for(const field of ['rain','snow','cloud','fog','cover'])T[field]=clamp(Number.isFinite(T[field])?T[field]:0,0,1);
     T.temp=Number.isFinite(T.temp)?T.temp:(Number.isFinite(this.temp)?this.temp:15);
     T.wx=Number.isFinite(T.wx)?T.wx:this.wind.x;T.wz=Number.isFinite(T.wz)?T.wz:this.wind.z;
-    if(location)this.surface.advance(dt,location.lat,location.lon,{...T,observedSnow:L&&Number.isFinite(L.snowDepth)?L.snowDepth/.08:0});
+    if(location)this.surface.advance(dt,location.lat,location.lon,{...T,observedSnow:(L&&Number.isFinite(L.snowDepth)?L.snowDepth/.08:U?U.cover:0)*(U?.35:1),arrived});
     this.kind = T.kind;
+    // the snow line on the mountains around: the usual one, moved to agree with what lies at the hero's feet
+    this.snowFrom = U ? (T.cover >= 0.5 ? Math.min(U.line, location.elev) : U.line < location.elev + 250 ? location.elev + 250 : U.line) : Infinity;
+    if (arrived && !p) { this.wet = T.rain; this.snow = T.snow; this.cloud = T.cloud; this.fog = T.fog; this.cover = T.cover; this.wind.x = T.wx; this.wind.z = T.wz; } // another part of the world: its weather is there already, it does not blow in from home
     const k = 1 - Math.exp(-dt / (p?1.55:20)), kf = 1 - Math.exp(-dt / (p?.weight>0?.72:6));
     this.wet = clamp(this.wet + (T.rain - this.wet) * k, 0, 1);
     this.snow = clamp(this.snow + (T.snow - this.snow) * k, 0, 1);

@@ -7,7 +7,7 @@ import { treeFar, leafCards } from './tree-kit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { flora } from '../data/flora.js'; import { PlantGrid, spot, pointKey, treeHeight, woodHeight, woodWidth, isWood, crownHeight } from './plant-grid.js';
 import { treeChance, plantCrown } from '../data/canopy.js';
-import { applySeason } from './season.js'; import { CURV } from './terrain.js';
+import { applySeason } from './season.js'; import { iceSheet } from './elevation.js'; import { CURV } from './terrain.js';
 import { sceneryRoadClear, buildingClearForTree, sceneryMapKey, mappedSceneryCover } from './scenery-clearance.js';
 /** How likely a tree spot is taken, by land cover class (see data/suburb-tile.js). */
 export const COVER_TREES = { 1: 0.92, 8: 0.9, 2: 0.17, 3: 0.05, 4: 0.012, 5: 0.14, 6: 0.14, 7: 0.006 };
@@ -40,7 +40,7 @@ export class Forest {
     if (this.job) this._work(till(speed > 200 ? 2.4 : 1.4));
   }
   _work(until) {
-    const J = this.job, g = this.g, cover = g.suburbs.cover, T = g.terrain, B = g.buildings, lat = Math.abs(J.lat), treeline = lat < 20 ? 3900 : Math.max(150, 4300 - (lat - 20) * 78);
+    const J = this.job, g = this.g, cover = g.suburbs.cover, T = g.terrain, B = g.buildings, lat = Math.abs(J.lat), treeline = lat > 72.6 || J.lat < -56 || iceSheet(J.lat, J.lon) != null ? -1 : lat < 20 ? 3900 : Math.max(150, 4300 - (lat - 20) * 78);
     // single trees where the aerial photo shows a crown
     if (!J.crowns) { J.crowns = T.crownsNear?.(J.x, J.z, this.rings[0][0], this.rings[0][1]) ?? []; J.ci = 0; if (J.crowns.length > this.cap * 0.8) J.crowns.length = Math.floor(this.cap * 0.8); J.recs = g.stream.near(J.x, J.z, this.rings[0][1] + 50); }
     for (; J.ci < J.crowns.length; J.ci++) {

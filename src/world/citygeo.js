@@ -84,6 +84,23 @@ function outFace(pos, idx, ni, a, b, c, mx, mz) {
   const P = (k) => [pos[3 * k], pos[3 * k + 1], pos[3 * k + 2]], [A, B, C] = [P(a), P(b), P(c)], u = B.map((v, k) => v - A[k]), w = C.map((v, k) => v - A[k]), nx = u[1] * w[2] - u[2] * w[1], ny = u[2] * w[0] - u[0] * w[2], nz = u[0] * w[1] - u[1] * w[0], ox = (A[0] + B[0] + C[0]) / 3 - mx, oz = (A[2] + B[2] + C[2]) / 3 - mz, up = Math.abs(ny) > 1e-6 * Math.hypot(nx, ny, nz) ? ny : nx * ox + nz * oz;
   idx[ni] = a; idx[ni + 1] = up >= 0 ? b : c; idx[ni + 2] = up >= 0 ? c : b; return ni + 3;
 }
+/** An outline moved into the building's own solid, each edge by its own distance (0 where it leans on a neighbour). Null when the shape is too fine for it. */
+export function insetRing(rr, d, solidLeft) {
+  const m = rr.length / 2, out = new Array(2 * m), E = []; for (let j = 0; j < m; j++) { const k = (j + 1) % m, dx = rr[2 * k] - rr[2 * j], dz = rr[2 * k + 1] - rr[2 * j + 1], L = Math.hypot(dx, dz); if (L < 0.35) return null; const g = solidLeft ? 1 : -1; E.push([dx / L, dz / L, -dz / L * g, dx / L * g, d[j]]); }
+  for (let j = 0; j < m; j++) { const a = E[(j + m - 1) % m], b = E[j], x = rr[2 * j], z = rr[2 * j + 1], cr = a[0] * b[1] - a[1] * b[0]; let px, pz;
+    if (Math.abs(cr) < 0.09) { const q = Math.max(a[4], b[4]); px = x + b[2] * q; pz = z + b[3] * q; } else { const ax = x + a[2] * a[4], az = z + a[3] * a[4], bx = x + b[2] * b[4], bz = z + b[3] * b[4], t = ((bx - ax) * b[1] - (bz - az) * b[0]) / cr; px = ax + a[0] * t; pz = az + a[1] * t; }
+    if (Math.hypot(px - x, pz - z) > 9) return null; out[2 * j] = px; out[2 * j + 1] = pz; }
+  for (let j = 0; j < m; j++) { const k = (j + 1) % m; if ((out[2 * k] - out[2 * j]) * E[j][0] + (out[2 * k + 1] - out[2 * j + 1]) * E[j][1] < 0.25) return null; }
+  return out;
+}
+/** Does another building stand against this spot at height y? Works on the live index and on the worker's bare copy of a tile. */
+function leansOn(index, memo, self, x, z, y) {
+  let C = memo.cells; if (!C) { C = memo.cells = new Map(); for (let i = 0; i < index.vn.length; i++) { if (!index.alive[i] || index.vn[i] < 3) continue; const b = 4 * i; for (let u = Math.floor(index.bb[b] / 48); u <= Math.floor(index.bb[b + 2] / 48); u++) for (let v = Math.floor(index.bb[b + 1] / 48); v <= Math.floor(index.bb[b + 3] / 48); v++) { const k = u * 65536 + v, l = C.get(k); if (l) l.push(i); else C.set(k, [i]); } } }
+  for (const i of C.get(Math.floor(x / 48) * 65536 + Math.floor(z / 48)) ?? []) { const b = 4 * i; if (i === self || x < index.bb[b] || x > index.bb[b + 2] || z < index.bb[b + 1] || z > index.bb[b + 3] || index.top[i] < y || index.bot[i] > y) continue; const o = index.vo[i], n = index.vn[i]; let c = false; for (let p = 0, q = n - 1; p < n; q = p++) { const az = index.xz[2 * (o + p) + 1], bz = index.xz[2 * (o + q) + 1]; if ((az > z) !== (bz > z) && x < ((index.xz[2 * (o + q)] - index.xz[2 * (o + p)]) * (z - az)) / (bz - az) + index.xz[2 * (o + p)]) c = !c; } if (c) return true; }
+  return false;
+}
+/** 1: Paris, grey zinc and slate mansards. 2: the tiled street blocks of old Europe. 0: flat roofs. */
+export const blockRoof = (lat, lon) => (lat > 48.8 && lat < 48.915 && lon > 2.22 && lon < 2.44 ? 1 : lat > 43.3 && lat < 60.5 && lon > -5 && lon < 27 && !(lat > 49.9 && lon < 1.9) || lat > 40.5 && lat <= 43.3 && lon > 8 && lon < 24 ? 2 : 0);
 /** What a building is known by: where it stands. Its slot in memory changes every visit, and its paint must not. */
 export function placeId(index, i, frame) {
   if (!frame) return (index.slotBase ?? 0) + i;
@@ -113,7 +130,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
   const zones = new Map(), zoneAt = (x, z) => {
     const key = Math.floor(x / 200) * 65536 + Math.floor(z / 200); let q = zones.get(key); if (q) return q;
     const at = frame?.toLL(x, z); if (!at) q = { old: 0, roofs: null, walls: null, stone: 0, pitched: false, habit: 0 };
-    else { const stone = stoneTown(at.lat, at.lon), habit = houseHabit(at.lat, at.lon); q = { old: oldQuarter(at.lat, at.lon), roofs: roofsAt(at.lat, at.lon) ?? roofingAt(at.lat, at.lon), walls: wallsAt(at.lat, at.lon), relic: relicAt(at.lat, at.lon), stone, pitched: oldQuarter(at.lat, at.lon) > 0 || at.lat > 41 || at.lat < -33 || habit === 1, habit: stone ? 0 : habit }; }
+    else { const stone = stoneTown(at.lat, at.lon), habit = houseHabit(at.lat, at.lon); q = { old: oldQuarter(at.lat, at.lon), roofs: roofsAt(at.lat, at.lon) ?? roofingAt(at.lat, at.lon), block: blockRoof(at.lat, at.lon), walls: wallsAt(at.lat, at.lon), relic: relicAt(at.lat, at.lon), stone, pitched: oldQuarter(at.lat, at.lon) > 0 || at.lat > 41 || at.lat < -33 || habit === 1, habit: stone ? 0 : habit }; }
     zones.set(key, q); return q;
   };
   if (index.nest && ids.length) index.nest(ids[0]); else if (index.slotBase != null && !index.nested?.size) index.nested = nestOf(index, 0, index.vo.length);
@@ -123,13 +140,13 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     if (!index.alive[i] || n < 3) continue;
     const holes=index.courtyards?.get(i)??[],hn=holes.reduce((sum,r)=>sum+r.length/2,0);
     const plan=index.roofPlans?.get(i),ex=index.exact?.get(i);if(ex)for(const p of ex.parts){maxV+=p.tri.length/3;maxI+=p.tri.length/3;}
-    maxV += 7 * n + 5*hn + 12 + (plan?6*n*(plan.cuts.length-1)+3*plan.triangles.length:0); maxI += 18 * n + 3 * (n - 2) + 9*hn + 6*holes.length + 24+(plan?6*n*(plan.cuts.length-1)+3*plan.triangles.length:0); // room for a pitched or hipped roof
+    maxV += 9 * n + 9*hn + 12 + (plan?6*n*(plan.cuts.length-1)+3*plan.triangles.length:0); maxI += 18 * n + 3 * (n - 2) + 15*hn + 6*holes.length + 24+(plan?6*n*(plan.cuts.length-1)+3*plan.triangles.length:0); // room for a pitched or hipped roof
   }
   const pos = new Float32Array(maxV * 3), col = new Uint8Array(maxV * 3), idx = new Uint32Array(maxI), bh = new Float32Array(maxV * 3), wl = new Uint16Array(maxV * 4); // wl: how far along its wall and how long the wall is (2 cm steps), then the front's plan (row-plan.js)
   // bh: building base y, height and style, for facades and roofs
   const ranges = new Uint32Array(ids.length * 2);
   let nv = 0, ni = 0;
-  const ring = [];
+  const ring = [], beside = {};
   for (let k = 0; k < ids.length; k++) {
     const i = ids[k],originalId=placeId(index,i,frame);
     const o = index.vo[i], n = index.vn[i];
@@ -141,7 +158,7 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
     const holeRings=index.courtyards?.get(i)??[],arch=index.architecture?.get(i),plan=index.roofPlans?.get(i);
     const height = top - bot, style = holeRings.length ? 0 : styleOf(height, area0);
     const b0 = i * 4, xMid = (index.bb[b0] + index.bb[b0 + 2]) * 0.5, zMid = (index.bb[b0 + 1] + index.bb[b0 + 3]) * 0.5;
-    const { roofs: LOCAL_ROOFS, walls: WALLS, stone: STONE, pitched: PITCHED, habit: HABIT, old: OLD, relic: RELIC } = zoneAt(xMid, zMid);
+    const { roofs: LOCAL_ROOFS, walls: WALLS, stone: STONE, pitched: PITCHED, habit: HABIT, old: OLD, relic: RELIC, block: BLOCK } = zoneAt(xMid, zMid);
     const local=districts.find(d=>height<(d.maxHeight??22)&&area0<(d.maxArea??1600)&&(d.x-xMid)**2+(d.z-zMid)**2<=d.radius**2);
     const trad=OLD&&height<(OLD===1?12.8:OLD===2?8.6:9.8)&&area0<1500?OLD:0,material=RELIC?14:trad?10+trad:arch?.[5]||local?.material||(STONE&&height<34&&hash(originalId*13+4)<.86?(STONE===1?4:STONE===3?1:2):0)||0,timber=!material&&HABIT&&height<10.5&&area0<420&&!local&&hash(originalId*17+9)<.72?HABIT:0;
     const facadeStyle=style+(material||timber)*.01;
@@ -205,6 +222,20 @@ export function buildBuildings(index, ids, { cx, cz, frame, districts = [] }) {
       for(let j=0;j<n;j++){const k=(j+1)%n,a=[outer[2*j],outer[2*j+1]],b2=[outer[2*k],outer[2*k+1]],C=plan.cuts,_=V.on=lay||(height<55&&style!==1)?[...a,Math.hypot(b2[0]-a[0],b2[1]-a[1])]:null,at=t=>[a[0]+(b2[0]-a[0])*t,a[1]+(b2[1]-a[1])*t];for(let q=1;q<C.length;q++)if(C[q]-C[q-1]>.002)wall(at(C[q-1]),at(C[q]));}
       V.on=null;for(const t of plan.triangles)for(let v=0;v<9;v+=3)V(t[v],t[v+1],t[v+2],roofRgb,roofStyle);
       ranges[2*k]=start;ranges[2*k+1]=ni-start;continue;
+    }
+    if (BLOCK && !RELIC && !taggedRoof && !gable && !hip && !trad && style !== 1 && material !== 6 && height > (BLOCK === 1 ? 11 : 8.5) && height < (BLOCK === 1 ? 36 : 30) && area0 > 45 && area0 < 7000 && (index.minh?.[i] ?? 0) < 1 && hash(originalId * 23 + 11) < (BLOCK === 1 ? .92 : .82)) { // the sloped roof round a street block: steep zinc and slate in Paris, tiles elsewhere; straight up where it meets the house next door
+      const rings = [Array.from(index.xz.subarray(2 * o, 2 * (o + n))), ...holeRings], deep = BLOCK === 1 ? 1.75 : 3.1, rise = BLOCK === 1 ? 3.1 : 2.1, mid = top - rise * .5, inner = [], party = [];
+      for (let q = 0; q < rings.length && inner; q++) { const rr = rings[q], m = rr.length / 2, left = (signedArea(rr) > 0) !== (q > 0), d = []; for (let j = 0; j < m; j++) { const j2 = (j + 1) % m, dx = rr[2 * j2] - rr[2 * j], dz = rr[2 * j2 + 1] - rr[2 * j + 1], L = Math.hypot(dx, dz) || 1, g = left ? 1 : -1; d.push(leansOn(index, beside, i, (rr[2 * j] + rr[2 * j2]) / 2 + dz / L * g * .6, (rr[2 * j + 1] + rr[2 * j2 + 1]) / 2 - dx / L * g * .6, mid) ? 0 : deep); } const r2 = insetRing(rr, d, left); if (!r2) { inner.length = 0; break; } inner.push(r2); party.push(d); }
+      if (inner.length === rings.length && Math.abs(signedArea(inner[0])) > area0 * .3) {
+        const eave = top - rise, flat = [], holesAt = [], zinc = BLOCK === 1 ? toLinear([[112, 120, 128], [124, 131, 137], [98, 106, 115], [88, 93, 102]][Math.floor(hash(originalId * 7 + 3) * 4)]) : roofColor, slope = BLOCK === 1 ? toLinear([[118, 125, 136], [130, 136, 145], [104, 110, 122]][Math.floor(hash(originalId * 5 + 1) * 3)]) : roofColor;
+        for (let q = 0; q < rings.length; q++) { const rr = rings[q], r2 = inner[q], m = rr.length / 2, flip = (signedArea(rr) > 0) !== (q > 0); if (q) holesAt.push(flat.length / 2);
+          for (let j = 0; j < m; j++) { const j2 = (j + 1) % m, A = [rr[2 * j] - cx, rr[2 * j + 1] - cz], B = [rr[2 * j2] - cx, rr[2 * j2 + 1] - cz], C = [r2[2 * j2] - cx, r2[2 * j2 + 1] - cz], D = [r2[2 * j] - cx, r2[2 * j + 1] - cz], up = party[q][j] === 0; flat.push(D[0], D[1]);
+            let v = nv; side(v, A[0], A[1], B[0], B[1], Math.min(low, eave), eave, [r * dim, g * dim, b * dim], [r, g, b]); nv += 4; const order = flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]; for (const c of order) idx[ni++] = v + c;
+            v = nv; side(v, A[0], A[1], B[0], B[1], eave, top, up ? [r, g, b] : slope, up ? [r, g, b] : slope); nv += 4; for (const [c, P] of [[2, C], [3, D]]) { pos[3 * (v + c)] = P[0]; pos[3 * (v + c) + 2] = P[1]; } for (let c = 0; c < 4; c++) bh[3 * (v + c) + 2] = up ? facadeStyle : BLOCK === 1 ? style + .15 : style + .4; for (const c of order) idx[ni++] = v + c; } }
+        const cap = nv; for (let j = 0; j < flat.length / 2; j++) { const v = nv++; pos.set([flat[2 * j], top, flat[2 * j + 1]], 3 * v); col.set(zinc, 3 * v); bh.set([by, bhh, BLOCK === 1 ? roofStyle : style + .4], 3 * v); }
+        const tri = earcut(flat, holesAt, 2); for (let t = 0; t < tri.length; t += 3) { let a = tri[t], b2 = tri[t + 1], c = tri[t + 2]; if ((flat[2 * b2 + 1] - flat[2 * a + 1]) * (flat[2 * c] - flat[2 * a]) - (flat[2 * b2] - flat[2 * a]) * (flat[2 * c + 1] - flat[2 * a + 1]) < 0) [b2, c] = [c, b2]; for (const v of [a, b2, c]) idx[ni++] = cap + v; }
+        ranges[2 * k] = start; ranges[2 * k + 1] = ni - start; continue;
+      }
     }
     if(holeRings.length){
       // Closed exterior walls, reversed inner walls, and a genuinely open roof.

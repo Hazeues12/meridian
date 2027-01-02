@@ -221,6 +221,13 @@ function placesOf(tiles, frame, x0, z0, S) {
   const out = []; for (const t of tiles) { const L = t.vt.layers.place; if (L) for (let i = 0; i < L.length; i++) { const f = L.feature(i), p = f.properties; if (!/^(city|town|borough|suburb|village|hamlet)$/.test(p.class) || !(p['name:en'] || p.name)) continue; const g = f.loadGeometry()[0][0], [lon, lat] = tileXY2LL(t.z, t.x, t.y, g.x, g.y), q = frame.toLocal(lat, lon); if (q.x >= x0 && q.x < x0 + S && q.z >= z0 && q.z < z0 + S) out.push({ name: String(p['name:en'] || p.name), cls: p.class, x: q.x, z: q.z }); } } return out;
 }
 
+/** Mountain sides that lay in shadow when the photo was taken come out near-black and blue, and would look like ponds on the slope: open them up to dark green-grey. Real water is painted over afterwards from the map. */
+function openShadows(g, px) {
+  const c = new OffscreenCanvas(40, 40), h = c.getContext('2d'); h.drawImage(g.canvas, 0, 0, 40, 40); const q = h.getImageData(0, 0, 40, 40).data, blue = (d, i) => d[i + 2] > d[i] * 1.12 + 2 && d[i] < 62 && d[i + 2] < 112; let n = 0; for (let i = 0; i < q.length; i += 4) if (blue(q, i)) n++; if (n < 60) return;
+  const im = g.getImageData(0, 0, px, px), d = im.data;
+  for (let i = 0; i < d.length; i += 4) { const r = d[i], b = d[i + 2], k = Math.min(1, Math.max(0, (b - r * 1.05) / 14)) * Math.min(1, Math.max(0, (78 - r) / 24)); if (k <= 0) continue; const l = 14 + 1.25 * (r * .35 + d[i + 1] * .5 + b * .15); d[i] += (l * .86 - r) * k; d[i + 1] += (l * 1.02 - d[i + 1]) * k; d[i + 2] += (l * .70 - b) * k; }
+  g.putImageData(im, 0, 0);
+}
 self.onmessage = async (e) => {
   if(e.data.wmReply)return; // answered in localmap.js
   if(e.data.inlineStarter){ setInlineStarterMap(e.data.inlineStarter); return; }
@@ -256,6 +263,7 @@ self.onmessage = async (e) => {
     if (S / px > 24 && (aerial === 'ok' || aerial === 'partial')) { // haze eats contrast from high up: put it back into the picture itself
       const copy = new OffscreenCanvas(px, px); copy.getContext('2d').drawImage(canvas, 0, 0); ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.55; ctx.drawImage(copy, 0, 0); ctx.restore();
     }
+    if (aerial === 'ok' || aerial === 'partial') openShadows(ctx, px);
     const drawn = paintPatch(ctx, tiles, { frame, x0, z0, S, px, streetMeshes: !!e.data.streetMeshes, aerial: aerial === 'ok' || aerial === 'partial', soft: !info.sharp, layer: () => new OffscreenCanvas(px, px) });
     if(e.data.progressive&&(aerial==='ok'||aerial==='partial')){
       const copy=new OffscreenCanvas(px,px);copy.getContext('2d').drawImage(canvas,0,0);const bitmap=copy.transferToImageBitmap();

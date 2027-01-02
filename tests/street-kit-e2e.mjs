@@ -39,9 +39,9 @@ try{
    const h=g.state.hero;g.sky.update(g.camera.position,g.clock.hour,g.clock.sunElevation(h.lat),h.lat,h.alt);
    k.update(.65,g.camera.position,g.city,{ground:(x,z)=>g.terrain.surfaceAt(x,z),open:()=>true,water:()=>false});
    g.gfx.render(g.sky.uniforms.uNight.value);
-   return {lit:k.stats.lit,emission:k.lens.color.r,visible:k.root.visible,spill:k.spill.visible&&k.spill.count>0};
+   return {lit:k.stats.lit,emission:k.lens.color.r,visible:k.root.visible,spill:k.painted===false?k.lens.color.r>.9:k.spill.visible&&k.spill.count>0};
   },hour);
-  assert.ok(check.visible&&check.lit===(hour===0),JSON.stringify(check));assert.ok(hour===0?check.emission>.9&&check.spill:check.emission<.5&&!check.spill);
+  assert.ok(check.visible&&check.lit===(hour===0),JSON.stringify(check));assert.ok(hour===0?check.emission>.9&&check.spill:check.emission<.5&&!check.spill,JSON.stringify(check));
   await p.screenshot({path:dir+'/'+name+'.png'});
  }
  assert.deepEqual(errors,[]);console.log(info);

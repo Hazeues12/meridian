@@ -1,3 +1,4 @@
+import { iceSheet } from './elevation.js';
 import { until as till } from '../core/allowance.js';
 import * as THREE from 'three';
 import { VARIANTS, treeParts, barkMaterial,leafCards } from './tree-kit.js';
@@ -137,6 +138,7 @@ export class Breakables{
    if(Math.hypot(x-fs.x,z-fs.z)>reach||this.yard&&Math.hypot(x-this.yard.x,z-this.yard.z)<33)continue;
    if(++tick%24===0)yield;
    const got=once(i+','+j,()=>{
+   if(lat>72.6||lat<-56||iceSheet(lat,lon)!=null)return null; // beyond the last trees
    const t=data.find(d=>x>=d.b.x0&&x<d.b.x1&&z>=d.b.z0&&z<d.b.z1);
    if(!t)return null;
    let p=t.p.find(q=>q.has(x,z));

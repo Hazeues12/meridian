@@ -4,6 +4,7 @@ import { fetchStarterMap, starterMapBase } from '../data/starter-map.js';
 // Real elevation anywhere, streamed from AWS Terrain Tiles (Terrarium PNGs: USGS 3DEP in the US, SRTM / GEBCO elsewhere).
 // Three zooms: z12 (~30 m pixels) close to the hero, z9 (~240 m) out to the horizon rings, z6 (~2 km) for the far ring.
 // HeightField asks sample() first and falls back to the baked 0.2-degree world grid when nothing is loaded yet (or offline).
+import ICE from '../data/ice-sheets.json' with {type:'json'};
 import { lon2tx, lat2ty, llToPixel, tileKey, tileBounds, wrapTileX, unwrapNear } from '../core/tiles.js';
 
 const URL_T = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
@@ -54,6 +55,21 @@ export function flattenRoofs(g, n, pad, px, crowd) {
 /** Places whose tiles come from laser surveys of the bare ground already. */
 const bareEarth = (la, lo) => (la > 24.3 && la < 72 && lo > -170 && lo < -66 && !(la < 32.4 && lo > -114.8 && lo < -97.2 && la < 25.8 + (-97.2 - lo) * 0.42)) || (la > 49.8 && la < 59 && lo > -8.2 && lo < 1.9);
 
+/** The coarse height tiles give the rock under the ice sheets (Greenland's middle stood below the sea); the fine ones give the ice. Thickness and top of the ice, from ETOPO 2022. */
+const SHEETS = [ICE.south, ICE.greenland].map((q) => ({ ...q, s: Uint8Array.from(atob(q.s), (c) => c.charCodeAt(0)), t: Uint8Array.from(atob(q.t), (c) => c.charCodeAt(0)) }));
+const sheetAt = (la, lo) => (la < -60 ? SHEETS[0] : la > 59.4 && la < 83.9 && lo > -74.5 && lo < -10 && !(lo > -26 && la < 67.5) ? SHEETS[1] : null);
+function iceOf(q, k, la, lo) {
+  const y = Math.max(0, Math.min(q.h - 1.001, (la - q.lat) * 2)), x = lo - q.lon, j = Math.floor(y), i = Math.floor(x), v = y - j, u = x - i, A = k === 2 ? (q.f ??= q.s.map((v) => (v < 10 ? Math.min(v, 3) : v))) : k ? q.t : q.s, X = (i) => (q.w === 360 ? ((i % 360) + 360) % 360 : Math.max(0, Math.min(q.w - 1, i)));
+  return mixHeight(A[j * q.w + X(i)], A[j * q.w + X(i + 1)], A[(j + 1) * q.w + X(i)], A[(j + 1) * q.w + X(i + 1)], u, v) * (k === 1 ? 20 : 16);
+}
+/** Top of the ice sheet (m) at a place in Antarctica or Greenland, or null anywhere else and where there is no ice. */
+export function iceSheet(lat, lon) { const lo = unwrapNear(lon, 0), q = sheetAt(lat, lo); return q && iceOf(q, 1, lat, lo) > 60 ? iceOf(q, 0, lat, lo) : null; }
+/** In the far north the fine tiles count from the ellipsoid, not from the sea: Reykjavik stood 75 m too high, its shore a wall. How much to take off one, judged against the coarse tile. */
+export function ellipsoidLift(fine, coarseAt) {
+  const d = []; for (let y = 4; y < 256; y += 8) for (let x = 4; x < 256; x += 8) { const f = fine[y * 256 + x], c = coarseAt(x, y); if (c > 2 && f > 2) d.push(f - c); }
+  if (d.length < 40) return 0; d.sort((a, b) => a - b); const m = d[d.length >> 1], spread = d[(d.length * 3) >> 2] - d[d.length >> 2]; return m > 14 && spread < Math.max(30, m) ? m : 0;
+}
+
 export class ElevationStream {
   /** loader(z,x,y) -> Promise<Float32Array(65536)>; default uses fetch + createImageBitmap + canvas. */
   constructor({ loader = defaultLoader, onTile = () => {} } = {}) {
@@ -87,11 +103,17 @@ export class ElevationStream {
 
   /** Elevation in metres at (lat, lon) from the finest loaded tile, or null. */
   sample(lat, lon) {
-    const fine = this._at(LEVELS[0], lat, lon), mid = this._at(LEVELS[1], lat, lon);
+    const fine = this._at(LEVELS[0], lat, lon), ice = lat < -60 || lat > 59.4 ? sheetAt(lat, unwrapNear(lon, 0)) : null;
+    if (ice) { // the ice sheets
+      if (fine !== null && fine > 0.5 && lat > -85) return fine; const lo = unwrapNear(lon, 0), base = lat < -84.9 ? null : this._at(LEVELS[1], lat, lon) ?? this._at(LEVELS[2], lat, lon), thick = iceOf(ice, 1, lat, lo);
+      if (base === null) return thick > 60 ? iceOf(ice, 0, lat, lo) : fine;
+      const sea = iceOf(ice, 2, lat, lo), land = base + Math.max(0, thick - 100), w = Math.max(0, Math.min(1, base / 80)); return sea * (1 - w) + land * w; // over rock below the sea: shelf ice or open water; over land: the rock and the ice on it
+    }
+    const mid = this._at(LEVELS[1], lat, lon);
     if (fine !== null) {
       // The source mixes surveys; over tidal flats and some coasts the fine tiles carry 50-200 m bumps where the sea is.
       // Where the coarse tile says open water, a tall fine-tile bump is that artifact, not a hill.
-      if (mid !== null && mid <= 8 && fine > mid + 40) return mid;
+      if (mid !== null && mid <= 8 && fine > mid + (lat > 60 ? 18 : 40)) return mid;
       return fine;
     }
     return mid ?? this._at(LEVELS[2], lat, lon);
@@ -111,6 +133,7 @@ export class ElevationStream {
         want.set(tileKey(L.z, x, y), { z: L.z, x, y, d: LEVELS.indexOf(L) * 10 + d / L.radius }); // finest level first: coarse data over a coast smears nearby mountains into the sea
       }
     }
+    if (lat > 59.4) this._sink();
     const now = Date.now();
     this.queue = [...want.values()].filter((w) => { const t = this.tiles.get(tileKey(w.z, w.x, w.y)); return !t || (t.state === 'failed' && now - t.at > RETRY_MS); }).sort((a, b) => a.d - b.d);
     if (this.density && !this._dense) { this._dense = true; for (const t of [...this.tiles.values()]) this._tidy(t); }
@@ -143,7 +166,7 @@ export class ElevationStream {
   ready(B, timeoutMs = 5000) {
     const keys = [];
     for (let x = lon2tx(B.west, 12); x <= lon2tx(B.east - 1e-9, 12); x++) for (let y = lat2ty(B.north, 12); y <= lat2ty(B.south + 1e-9, 12); y++) keys.push({ x:wrapTileX(x,12), y });
-    const done = () => keys.every(({ x, y }) => { const t = this.tiles.get(tileKey(12, x, y)); return t && t.state !== 'loading' && (t.tidy || t.state === 'failed' || !this.density); });
+    const done = () => keys.every(({ x, y }) => { const t = this.tiles.get(tileKey(12, x, y)); return t && t.state !== 'loading' && (t.sunk || t.state === 'failed' || B.south < 59.4) && (t.tidy || t.state === 'failed' || !this.density); });
     for (const { x, y } of keys) if (!this.tiles.has(tileKey(12, x, y)) && this.inflight < MAX_INFLIGHT + 4) this._load({ z: 12, x, y });
     if (done()) return Promise.resolve();
     return new Promise((res) => { const w = { done, res, until: Date.now() + timeoutMs }; this.waiters.push(w); setTimeout(() => this._wake(), timeoutMs + 10); });
@@ -157,7 +180,13 @@ export class ElevationStream {
     const crowd = (x, y) => { const u = (x / 255) * (C - 1), v = (y / 255) * (C - 1), a = Math.min(C - 2, u | 0), b = Math.min(C - 2, v | 0), i = b * C + a; return mixHeight(w[i], w[i + 1], w[i + C], w[i + C + 1], u - a, v - b); };
     const { out, most } = flattenRoofs(g, n, P, 38.22 * Math.cos((la * Math.PI) / 180), crowd); if (most < 1.5) return; t.data = out; this.stats.tidied = (this.stats.tidied ?? 0) + 1; this.onTile({ west: B.west, east: B.east, north: B.north, south: B.south }, 12);
   }
-  _wake() { const now = Date.now(); this.waiters = this.waiters.filter((w) => { if (w.done() || now >= w.until) { w.res(); return false; } return true; }); }
+  /** Far north: take the ellipsoid's lift out of the fine tiles once the coarse tile under them is in. */
+  _sink() {
+    for (const t of this.tiles.values()) { if (t.z !== 12 || t.sunk || !t.data) continue; const B = tileBounds(t.x, t.y, 12); if (B.south < 59.4 || sheetAt(B.north, B.west)) { t.sunk = true; continue; }
+      const c = this.tiles.get(tileKey(9, t.x >> 3, t.y >> 3)); if (!c) { if (this.inflight < MAX_INFLIGHT + 4) this._load({ z: 9, x: t.x >> 3, y: t.y >> 3 }); continue; } if (c.state === 'loading') continue; t.sunk = true; if (!c.data) continue; const ox = (t.x & 7) * 32, oy = (t.y & 7) * 32, m = ellipsoidLift(t.data, (x, y) => c.data[(oy + (y >> 3)) * 256 + ox + (x >> 3)]); if (!m) continue;
+      const low = (d) => { const o = d.slice(); for (let i = 0; i < o.length; i++) if (o[i] > 0) o[i] = o[i] > m + 1 ? o[i] - m : Math.min(o[i], 1); return o; }, raw = low(t.raw); t.data = t.data === t.raw ? raw : low(t.data); t.raw = raw; this.stats.sunk = (this.stats.sunk ?? 0) + 1; this.onTile({ west: B.west, east: B.east, north: B.north, south: B.south }, 12); }
+  }
+  _wake() { if (this.waiters.length) this._sink(); const now = Date.now(); this.waiters = this.waiters.filter((w) => { if (w.done() || now >= w.until) { w.res(); return false; } return true; }); }
 }
 
 let _canvas = null;
